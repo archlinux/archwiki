@@ -30,7 +30,8 @@
 			"Titore",
 			"Valepert",
 			"Wim b",
-			"Ximo17"
+			"Ximo17",
+			"Selven"
 		]
 	},
 	"abusefilter-desc": "Applica un'euristica automatica alle modifiche.",
@@ -61,6 +62,7 @@
 	"right-abusefilter-hide-log": "Nasconde voci nel registro del filtro anti abusi",
 	"right-abusefilter-hidden-log": "Visualizza voci nascoste del registro del filtro anti abusi",
 	"right-abusefilter-modify-global": "Crea o modifica i filtri anti abusi globali",
+	"right-abusefilter-protected-vars-log": "Visualizza i log relativi all'accesso ai valori delle variabili protette",
 	"action-abusefilter-modify": "modificare i filtri anti abusi",
 	"action-abusefilter-view": "visualizzare i filtri anti abusi",
 	"action-abusefilter-log": "visualizzare il registro del filtro anti abusi",
@@ -134,6 +136,7 @@
 	"abusefilter-log-nonexistent": "Una voce con l'ID specificato non esiste.",
 	"abusefilter-log-details-hidden": "Non è possibile visualizzare i dettagli di questa voce, in quanto nascosta al pubblico.",
 	"abusefilter-log-details-hidden-implicit": "Non è possibile visualizzare i dettagli di questa voce in quanto riferita a una revisione nascosta al pubblico.",
+	"abusefilter-log-suppressed-not-included": "Uno o più ID specificati corrispondono a filtri soppressi. Poiché non puoi visualizzare i dettagli di filtri soppressi, questi filtri sono stati esclusi dalla ricerca.",
 	"abusefilter-log-private-not-included": "Uno o più ID filtro che hai indicato sono privati. Poiché non puoi visualizzare i dettagli dei filtri privati, questi filtri non sono stati cercati.",
 	"abusefilter-log-hide-no-selected": "Nessuna voce selezionata",
 	"abusefilter-log-hide-selected": "{{PLURAL:$1|Voce del registro abusi selezionata|Voci del registro abusi selezionate}}:",

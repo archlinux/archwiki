@@ -2,12 +2,13 @@
 	"@metadata": {
 		"authors": [
 			"Amire80",
-			"Guycn2"
+			"Guycn2",
+			"A100Star"
 		]
 	},
 	"oathauth-webauthn-module-label": "מפתח אבטחה",
 	"oathauth-webauthn-javascript-required": "יש להפעיל JavaScript בדפדפן שלך כדי להשתמש במפתח אבטחה.",
-	"oathauth-webauthn-ui-login-prompt": "נא לגעת במפתח האבטחה שלך או לעקוב אחר ההוראות בדפדפן.",
+	"oathauth-webauthn-ui-login-prompt": "יש להשתמש במפתח האבטחה שלך או לפעול לפי הוראות הדפדפן.",
 	"oathauth-webauthn-ui-add-key": "הוספת מפתח",
 	"oathauth-webauthn-error-browser-unsupported": "הדפדפן הזה אינו תומך באימות במפתח אבטחה או שזה לא זמין עבור האתר הזה. נא לנסות עם דפדפן אחר. [https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support מידע נוסף]",
 	"oathauth-webauthn-error-browser-unsupported-console": "הדפדפן הזה אינו תומך באימות במפתח אבטחה או שזה לא זמין עבור האתר הזה.",
