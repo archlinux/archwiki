@@ -1,9 +1,9 @@
 {
 	"@metadata": {
 		"authors": [
+			"Dj",
 			"Máté",
-			"Tacsipacsi",
-			"Dj"
+			"Tacsipacsi"
 		]
 	},
 	"renocaptcha-desc": "reCAPTCHA NoCAPTCHA modul a ConfirmEdit kiterjesztéshez",

@@ -19,6 +19,7 @@
 	"captcha-badlogin": "Vikini avtomatlaşdırılmış hesab yaradılmalarından mühafizə etmək üçün sizdən aşağıdakı tapşırığı həll etməyinizi və cavabını qutuya yazmağınızı xahiş edirik ([[Special:Captcha/help|daha ətraflı]]):",
 	"captcha-createaccount": "Vikini avtomatlaşdırılmış hesab yaradılmalarından mühafizə etmək üçün sizdən aşağıdakı tapşırığı həll etməyinizi və cavabını qutuya yazmağınızı xahiş edirik ([[Special:Captcha/help|daha ətraflı]]):",
 	"captcha-createaccount-fail": "Səhv və ya mövcud olmayan CAPTCHA.",
+	"captcha-login-required": "Əlavə doğrulama tələb olunur. Zəhmət olmasa, formanı yenidən göndərin.",
 	"captcha-create": "Səhifəni yaratmaq üçün aşağıdakı tapşırığı həll edin və cavabını qutuya yazın ([[Special:Captcha/help|daha ətraflı]]):",
 	"captcha-sendemail": "Vikini avtomatlaşdırılmış spamdan mühafizə etmək üçün sizdən aşağıdakı tapşırığı həll etməyinizi və cavabını qutuya yazmağınızı xahiş edirik ([[Special:Captcha/help|daha ətraflı]]):",
 	"captcha-sendemail-fail": "Səhv və ya mövcud olmayan CAPTCHA.",
@@ -36,5 +37,6 @@
 	"confirmedit-preview-valid": "etibarlıdır",
 	"confirmedit-preview-invalid": "etibarsızdır",
 	"confirmedit-preview-description": "Aşağıdakı cədvəl bu səhifədəki sətirlərin siyahısını və bunun etibarlı IP ünvanı və ya IP ünvan diapazonu olub-olmadığını göstərir. Sətr etibarlı IP ünvanı və ya IP ünvan diapazonudursa, o, CAPTCHA yoxlamalarından çıxarılacaq, lakin etibarsız sətirlər nəzərə alınmayacaq. Etibarlı IP ünvanı diapazonuna nümunə: 69.208.0.0/16, 69.208.0.0-dan 69.208.255.255-ə qədər. IP ünvanı diapazonunun hesablanması haqqında [https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Range_blocks#Calculating_the_CIDR_suffix ətraflı məlumat].",
-	"abusefilter-edit-action-showcaptcha": "Əməliyyatı yerinə yetirmək üçün CAPTCHA doğrulamasını tələb etmək"
+	"abusefilter-edit-action-showcaptcha": "Əməliyyatı yerinə yetirmək üçün CAPTCHA doğrulamasını tələb etmək",
+	"abusefilter-edit-action-showcaptcha-help": "Bunu seçmək CAPTCHA-dan başqa hallarda azad edilmiş istifadəçilərə də təsir edəcək."
 }

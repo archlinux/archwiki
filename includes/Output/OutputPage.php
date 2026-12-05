@@ -116,13 +116,20 @@ class OutputPage extends ContextSource {
 	private $mPageTitle = '';
 
 	/**
-	 * @var string The displayed title of the page. Different from page title
-	 * if overridden by display title magic word or hooks. Can contain safe
-	 * HTML. Different from page title which may contain messages such as
-	 * "Editing X" which is displayed in h1. This can be used for other places
-	 * where the page name is referred on the page.
+	 * The display title of this page as safe HTML, split into the
+	 * localized namespace, separator, and main title parts, plus a
+	 * combined form. Null if the display title was not set; the split
+	 * components are null if it was not set in split form.
+	 *
+	 * This is substantially the same as
+	 * $this->metadata->getDisplayTitleParts(), but for historical reasons
+	 * not every ParserOutput added to the OutputPage sets the output page
+	 * display title.  So we keep our own copy here.
+	 *
+	 * @var array{0:?string,1:?string,2:?string,3:?string}|null
+	 * @see ParserOutput::getDisplayTitleParts()
 	 */
-	private $displayTitle;
+	private ?array $displayTitleParts = null;
 
 	/** @var bool See OutputPage::couldBePublicCached. */
 	private $cacheIsFinal = false;
@@ -149,14 +156,15 @@ class OutputPage extends ContextSource {
 	private $mHasCopyright = false;
 
 	/**
-	 * @var bool We have to set isPrintable(). Some pages should
-	 * never be printed (ex: redirections).
-	 */
-	private $mPrintable = false;
-
-	/**
 	 * @var ?TOCData Table of Contents information from ParserOutput, or
 	 *   null if no TOCData was ever set.
+	 *
+	 * This is not the same as $this->metadata->getTOCData().
+	 * ParserOutput::collectMetadata() *appends* the sections of each
+	 * ParserOutput to the TOC of the metadata, while in OutputPage
+	 * ::addParserOutputMetadata() *replaces* the TOC with the
+	 * non-empty TOC of each ParserOutput that has one
+	 * (T307256#8817705; see also T327429).
 	 */
 	private $tocData;
 
@@ -205,7 +213,17 @@ class OutputPage extends ContextSource {
 	 */
 	private bool $mCategoriesSorted = true;
 
-	/** @var array<string,string> */
+	/**
+	 * @var array<string,string> The indicators of this page, as a map
+	 *  from the identifier to the HTML contents.
+	 *
+	 * This is not the same as $this->metadata->getIndicators().
+	 * OutputPage::addParserOutputMetadata() wraps the indicators of each
+	 * ParserOutput with the wrapper div class of that ParserOutput
+	 * (usually .mw-parser-output). Other callers of
+	 * ::setIndicators() can also add indicators that are *not* wrapped.
+	 * (T188443)
+	 */
 	private array $mIndicators = [];
 
 	/**
@@ -281,9 +299,9 @@ class OutputPage extends ContextSource {
 	// Parser related.
 
 	/**
-	 * lazy initialised, use parserOptions()
 	 * @var ParserOptions
-	 * @deprecated since 1.44; see ::parserOptions()
+	 * @deprecated since 1.44; not initialized any more; instead use
+	 *  ParserOptions::newFromContext( $outputPage->getContext() )
 	 */
 	private $mParserOptions = null;
 
@@ -359,19 +377,9 @@ class OutputPage extends ContextSource {
 	private $mProperties = [];
 
 	/**
-	 * @var string|null ResourceLoader target for load.php links. If null, will be omitted
-	 */
-	private $mTarget = null;
-
-	/**
 	 * @var bool Whether parser output contains a table of contents
 	 */
 	private $mEnableTOC = false;
-
-	/**
-	 * @var array<string,true> Flags set in the ParserOutput
-	 */
-	private $mOutputFlags = [];
 
 	/**
 	 * @var string|null The URL to send in a <link> element with rel=license
@@ -382,9 +390,6 @@ class OutputPage extends ContextSource {
 	 * @var Language|null
 	 */
 	private $contentLang;
-
-	/** @var array Profiling data */
-	private $limitReportJSData = [];
 
 	/** @var array Map Title to Content */
 	private $contentOverrides = [];
@@ -459,7 +464,7 @@ class OutputPage extends ContextSource {
 	 */
 	public function redirect( $url, $responsecode = '302' ) {
 		# Strip newlines as a paranoia check for header injection in PHP<5.1.2
-		$this->mRedirect = str_replace( "\n", '', $url );
+		$this->mRedirect = str_replace( [ "\r", "\n" ], '', $url );
 		$this->mRedirectCode = (string)$responsecode;
 	}
 
@@ -630,23 +635,11 @@ class OutputPage extends ContextSource {
 	 * Get the list of modules to include on this page
 	 *
 	 * @param bool $filter Whether to filter out any modules that are not considered to be sufficiently trusted
-	 * @param ?string ...$args Additional arguments deprecated since 1.44
 	 * @return string[] Array of module names
 	 */
-	public function getModules(
-		$filter = false, ...$args
-	) {
-		// Deprecate all arguments other than the first
-		if ( count( $args ) > 0 ) {
-			wfDeprecated( __METHOD__ . ' with >1 argument', '1.44' );
-		}
-		$position = $args[0] ?? null;
-		$param = $args[1] ?? 'mModules';
-		$type = $args[2] ?? RL\Module::TYPE_COMBINED;
+	public function getModules( $filter = false ) {
 		return $this->getModulesInternal(
-			$filter,
-			$param,
-			$type
+			$filter, 'mModules', RL\Module::TYPE_COMBINED,
 		);
 	}
 
@@ -670,6 +663,7 @@ class OutputPage extends ContextSource {
 	/**
 	 * Load one or more ResourceLoader modules on this page.
 	 *
+	 * @since 1.17
 	 * @param string|string[] $modules Module name (string) or array of module names
 	 */
 	public function addModules( $modules ) {
@@ -682,14 +676,9 @@ class OutputPage extends ContextSource {
 	 * Get the list of style-only modules to load on this page.
 	 *
 	 * @param bool $filter Whether to filter out any modules that are not considered to be sufficiently trusted
-	 * @param ?string ...$args Additional arguments deprecated since 1.44
 	 * @return string[] Array of module names
 	 */
-	public function getModuleStyles( $filter = false, ...$args ) {
-		// Deprecate all arguments other than the first
-		if ( count( $args ) > 0 ) {
-			wfDeprecated( __METHOD__ . ' with >1 argument', '1.44' );
-		}
+	public function getModuleStyles( $filter = false ) {
 		return $this->getModulesInternal(
 			$filter, 'mModuleStyles', RL\Module::TYPE_STYLES
 		);
@@ -702,19 +691,13 @@ class OutputPage extends ContextSource {
 	 * using a standard `<link rel=stylesheet>` HTML tag, rather than as a combined
 	 * Javascript and CSS package. Thus, they will even load when JavaScript is disabled.
 	 *
+	 * @since 1.17
 	 * @param string|string[] $modules Module name (string) or array of module names
 	 */
 	public function addModuleStyles( $modules ) {
 		foreach ( (array)$modules as $moduleName ) {
 			$this->mModuleStyles[$moduleName] = $moduleName;
 		}
-	}
-
-	/**
-	 * @return null|string ResourceLoader target
-	 */
-	public function getTarget() {
-		return $this->mTarget;
 	}
 
 	/**
@@ -891,7 +874,7 @@ class OutputPage extends ContextSource {
 			// URLs to other files and services) and must roll-over in a timely manner (T46570)
 			$modifiedTimes['sepoch'] = wfTimestamp(
 				TS::MW,
-				time() - $config->get( MainConfigNames::CdnMaxAge )
+				MWTimestamp::time() - $config->get( MainConfigNames::CdnMaxAge )
 			);
 		}
 		$this->getHookRunner()->onOutputPageCheckLastModified( $modifiedTimes, $this );
@@ -941,7 +924,10 @@ class OutputPage extends ContextSource {
 		# Not modified
 		# Give a 304 Not Modified response code and disable body output
 		wfDebug( __METHOD__ . ": NOT MODIFIED, $info", 'private' );
-		ini_set( 'zlib.output_compression', 0 );
+		if ( !defined( 'MW_PHPUNIT_TEST' ) ) {
+			// Avoid "headers already sent" warnings in tests.
+			ini_set( 'zlib.output_compression', 0 );
+		}
 		$this->getRequest()->response()->statusHeader( 304 );
 		$this->sendCacheControl();
 		$this->disable();
@@ -999,16 +985,18 @@ class OutputPage extends ContextSource {
 	 * @return string The robots policy options.
 	 */
 	private function formatRobotsOptions(): string {
-		$options = $this->mRobotsOptions;
-		// Check if options array has any non-integer keys.
-		if ( count( array_filter( array_keys( $options ), 'is_string' ) ) > 0 ) {
+		$options = [];
+		foreach ( $this->mRobotsOptions as $key => $value ) {
 			// Robots meta tags can have directives that are single strings or
 			// have parameters that should be formatted like <directive>:<setting>.
 			// If the options keys are strings, format them accordingly.
 			// https://developers.google.com/search/docs/advanced/robots/robots_meta_tag
-			array_walk( $options, static function ( &$value, $key ) {
-				$value = is_string( $key ) ? "{$key}:{$value}" : "{$value}";
-			} );
+			if ( is_string( $key ) ) {
+				$options[] = "$key:$value";
+			} else {
+				// string cast done by implode below
+				$options[] = $value;
+			}
 		}
 		return implode( ',', $options );
 	}
@@ -1058,13 +1046,6 @@ class OutputPage extends ContextSource {
 	 */
 	public function setIndexPolicy( $policy ) {
 		$policy = trim( $policy );
-		if ( $policy === 'index' && $this->metadata->getIndexPolicy() === 'noindex' ) {
-			wfDeprecated( __METHOD__ . ' with index after noindex', '1.43' );
-			// ParserOutput::setIndexPolicy has noindex take precedence
-			// (T16899) but the OutputPage version did not.  Preserve
-			// the behavior but deprecate it for future removal.
-			$this->metadata->setOutputFlag( ParserOutputFlags::NO_INDEX_POLICY, false );
-		}
 		$this->metadata->setIndexPolicy( $policy );
 	}
 
@@ -1202,12 +1183,59 @@ class OutputPage extends ContextSource {
 	/**
 	 * Same as page title but only contains the name of the page, not any other text.
 	 *
+	 * Different from page title if overridden by display title magic
+	 * word or hooks. Can contain safe HTML. Different from page title
+	 * which may contain messages such as "Editing X" which is
+	 * displayed in h1. This can be used for other places where the
+	 * page name is referred on the page.
+	 *
 	 * @since 1.32
 	 * @param string $html Page title text.
 	 * @see OutputPage::setPageTitle
+	 * @deprecated since 1.47; use ::setDisplayTitleParts()
 	 */
 	public function setDisplayTitle( $html ) {
-		$this->displayTitle = $html;
+		// clears any split parts previously set by ::setDisplayTitleParts()
+		$this->displayTitleParts = [ null, null, null, (string)$html ];
+	}
+
+	/**
+	 * Set the page display title, and the page title, from the separate
+	 * localized namespace, separator, and main title parts provided by
+	 * ParserOutput::getDisplayTitleParts().
+	 *
+	 * Unlike ::setDisplayTitle(), this keeps the parts available to
+	 * ::getDisplayTitleParts(), so that they don't have to be recovered
+	 * from the combined string (T314399).
+	 *
+	 * @param string|HtmlArmor $nsText Localized namespace text
+	 * @param string|HtmlArmor $nsSeparator Separator between the namespace
+	 *  text and the main part of the title
+	 * @param string|HtmlArmor $mainText Main part of the title
+	 * @param string|HtmlArmor|null $combinedText The combined display
+	 *   title HTML seen by legacy consumers of ::getTitleText() and
+	 *   ::getDisplayTitle(); defaults to the concatenation of the
+	 *   three parts above.
+	 * @since 1.47
+	 * @see Parser::formatPageTitle()
+	 */
+	public function setDisplayTitleParts(
+		string|HtmlArmor $nsText,
+		string|HtmlArmor $nsSeparator,
+		string|HtmlArmor $mainText,
+		string|HtmlArmor|null $combinedText = null
+	): void {
+		// Use the same rules as ParserOutput::setDisplayTitleParts()
+		$parts = [
+			HtmlArmor::getHtml( $nsText ) ?? '',
+			HtmlArmor::getHtml( $nsSeparator ) ?? '',
+			HtmlArmor::getHtml( $mainText ) ?? '',
+		];
+		if ( $combinedText !== null ) {
+			$combinedText = HtmlArmor::getHtml( $combinedText );
+		}
+		$combinedText ??= $parts[0] ? implode( '', $parts ) : $parts[2];
+		$this->displayTitleParts = [ ...$parts, $combinedText ];
 	}
 
 	/**
@@ -1219,7 +1247,7 @@ class OutputPage extends ContextSource {
 	 * @return string HTML
 	 */
 	public function getDisplayTitle() {
-		$html = $this->displayTitle;
+		$html = ( $this->displayTitleParts[3] ?? '' ) ?: null;
 		if ( $html === null ) {
 			return htmlspecialchars( $this->getTitle()->getPrefixedText(), ENT_NOQUOTES );
 		}
@@ -1228,38 +1256,67 @@ class OutputPage extends ContextSource {
 	}
 
 	/**
+	 * Returns the page display title, split into its localized namespace,
+	 * separator, and main title parts, so that they can be used
+	 * individually (see Parser::formatPageTitle()).
+	 *
+	 * If the display title was not set with ::setDisplayTitleParts() the
+	 * parts have to be recovered from the combined string, which is only a
+	 * best effort: a title which can't be split confidently is returned
+	 * whole as the main part, with an empty namespace.
+	 *
+	 * @since 1.47
+	 * @return array{0:HtmlArmor,1:HtmlArmor,2:HtmlArmor} Three elements:
+	 *  namespace text, namespace separator, and main part of title; all
+	 *  "safe HTML"
+	 * @see ParserOutput::getDisplayTitleParts()
+	 * @see Parser::splitPageTitle()
+	 */
+	public function getDisplayTitleParts(): array {
+		// Sanitize like ::getDisplayTitle(), since callers output the parts
+		// unescaped and nothing guarantees that the stored HTML is safe.
+		if ( ( $this->displayTitleParts[0] ?? null ) !== null ) {
+			return array_map(
+				static fn ( string $s ) => new HtmlArmor( Sanitizer::removeSomeTags( $s ) ),
+				array_slice( $this->displayTitleParts, 0, 3 ),
+			);
+		}
+		$displayTitle = $this->displayTitleParts[3] ?? '';
+		$converter = MediaWikiServices::getInstance()
+			->getLanguageConverterFactory()
+			->getLanguageConverter(
+				MediaWikiServices::getInstance()->getContentLanguage()
+			);
+		if ( $displayTitle !== '' ) {
+			// Fallback for unsplit display title; unnecessary after
+			// T314399#12254509 is complete because $displayTitleParts === null
+			// will always imply $displayTitle === ''. Since we're supposed
+			// to maintain ParserCache compatibility with the past two LTS
+			// releases, this can be removed in MW >= 1.52.
+			return Parser::splitPageTitle(
+				new HtmlArmor( Sanitizer::removeSomeTags( $displayTitle ) ),
+				$this->getTitle(),
+				$converter,
+			);
+		}
+		return array_map( static function ( $s ): HtmlArmor {
+			return new HtmlArmor( HtmlArmor::getHtml( $s ) );
+		}, $converter->convertSplitTitle( $this->getTitle() ) );
+	}
+
+	/**
 	 * Returns page display title without the namespace prefix if possible.
 	 *
-	 * This method is unreliable and best avoided. (T314399)
+	 * This method is unreliable when the display title was not set in
+	 * split form (ie, using `{{DISPLAYTITLE}}` or `-{T|...}-`). (T314399)
 	 *
 	 * @since 1.32
 	 * @return string HTML
 	 */
-	public function getUnprefixedDisplayTitle() {
-		$service = MediaWikiServices::getInstance();
-		$languageConverter = $service->getLanguageConverterFactory()
-			->getLanguageConverter( $service->getContentLanguage() );
-		$text = $this->getDisplayTitle();
-
-		// Create a regexp with matching groups as placeholders for the namespace, separator and main text
-		$pageTitleRegexp = '/' . str_replace(
-			preg_quote( '(.+?)', '/' ),
-			'(.+?)',
-			preg_quote( Parser::formatPageTitle( '(.+?)', '(.+?)', '(.+?)' ), '/' )
-		) . '/';
-		$matches = [];
-		if ( preg_match( $pageTitleRegexp, $text, $matches ) ) {
-			// The regexp above could be manipulated by malicious user input,
-			// sanitize the result just in case
-			return Sanitizer::removeSomeTags( $matches[3] );
-		}
-
-		$nsPrefix = $languageConverter->convertNamespace(
-			$this->getTitle()->getNamespace()
-		) . ':';
-		$prefix = preg_quote( $nsPrefix, '/' );
-
-		return preg_replace( "/^$prefix/i", '', $text );
+	public function getUnprefixedDisplayTitle(): string {
+		// The parts are HtmlArmor objects. Thus getHtml() does not escape them again.
+		// @phan-suppress-next-line SecurityCheck-DoubleEscaped
+		return HtmlArmor::getHtml( $this->getDisplayTitleParts()[2] );
 	}
 
 	/**
@@ -1346,20 +1403,19 @@ class OutputPage extends ContextSource {
 	}
 
 	/**
-	 * Set the page as printable, i.e. it'll be displayed with all
-	 * print styles included
+	 * @deprecated since 1.47 No longer needed per T259141
 	 */
 	public function setPrintable() {
-		$this->mPrintable = true;
+		wfDeprecated( __METHOD__, '1.47' );
 	}
 
 	/**
-	 * Return whether the page is "printable"
-	 *
+	 * @deprecated since 1.47 No longer needed per T259141
 	 * @return bool
 	 */
 	public function isPrintable() {
-		return $this->mPrintable;
+		wfDeprecated( __METHOD__, '1.47' );
+		return false;
 	}
 
 	/**
@@ -1376,28 +1432,6 @@ class OutputPage extends ContextSource {
 	 */
 	public function isDisabled() {
 		return $this->mDoNothing;
-	}
-
-	/**
-	 * Show an "add new section" link?
-	 *
-	 * @return bool
-	 * @deprecated since 1.44, use ::getOutputFlag(ParserOutputFlags::NEW_SECTION)
-	 */
-	public function showNewSectionLink() {
-		wfDeprecated( __METHOD__, '1.44' );
-		return $this->metadata->getNewSection();
-	}
-
-	/**
-	 * Forcibly hide the new section link?
-	 *
-	 * @return bool
-	 * @deprecated since 1.44, use ::getOutputFlag(ParserOutputFlags::HIDE_NEW_SECTION)
-	 */
-	public function forceHideNewSectionLink() {
-		wfDeprecated( __METHOD__, '1.44' );
-		return $this->metadata->getHideNewSection();
 	}
 
 	/**
@@ -1572,23 +1606,6 @@ class OutputPage extends ContextSource {
 	}
 
 	/**
-	 * Reset the language links and add new language links
-	 *
-	 * @param string[]|ParsoidLinkTarget[] $newLinkArray Array of interwiki-prefixed (non DB key) titles
-	 *                               (e.g. 'fr:Test page')
-	 * @deprecated since 1.43, use ::addLanguageLinks() instead, or
-	 * use the LanguageLinksHook in the rare case that you need to remove
-	 * or replace language links from the output page.
-	 */
-	public function setLanguageLinks( array $newLinkArray ) {
-		wfDeprecated( __METHOD__, '1.43' );
-		$this->metadata->clearLanguageLinks();
-		foreach ( $newLinkArray as $l ) {
-			$this->metadata->addLanguageLink( $l );
-		}
-	}
-
-	/**
 	 * Get the list of language links
 	 *
 	 * @return string[] Array of interwiki-prefixed (non DB key) titles (e.g. 'fr:Test page')
@@ -1604,17 +1621,6 @@ class OutputPage extends ContextSource {
 			$result[] = $ll;
 		}
 		return $result;
-	}
-
-	/**
-	 * Get the "no gallery" flag
-	 *
-	 * Used directly only in CategoryViewer.php
-	 * @deprecated since 1.44; use ::getOutputFlag(ParserOutputFlags::NO_GALLERY)
-	 */
-	public function getNoGallery(): bool {
-		wfDeprecated( __METHOD__, '1.44' );
-		return $this->metadata->getNoGallery();
 	}
 
 	/**
@@ -1722,22 +1728,6 @@ class OutputPage extends ContextSource {
 		$lb->addResultToCache( $linkCache, $res );
 
 		return $res;
-	}
-
-	/**
-	 * Reset the category links (but not the category list) and add $categories
-	 *
-	 * @param array $categories Mapping category name => sort key
-	 * @deprecated since 1.43, use ::addCategoryLinks()
-	 */
-	public function setCategoryLinks( array $categories ) {
-		wfDeprecated( __METHOD__, '1.43' );
-		$this->mCategoryLinks = [];
-		foreach ( $this->mCategoryData as &$arr ) {
-			// null out the 'link' entry for existing category data
-			$arr['link'] = null;
-		}
-		$this->addCategoryLinks( $categories );
 	}
 
 	/**
@@ -2001,32 +1991,6 @@ class OutputPage extends ContextSource {
 
 	/**
 	 * Get/set the ParserOptions object to use for wikitext parsing
-	 *
-	 * @return ParserOptions
-	 * @deprecated since 1.44; instead use
-	 * ParserOptions::newFromContext( $outputPage->getContext() )
-	 */
-	public function parserOptions() {
-		wfDeprecated( __METHOD__, '1.44' );
-		if ( !$this->mParserOptions ) {
-			if ( !$this->getUser()->isSafeToLoad() ) {
-				// Context user isn't unstubbable yet, so don't try to get a
-				// ParserOptions for it. And don't cache this ParserOptions
-				// either.
-				$po = ParserOptions::newFromAnon();
-				$po->setAllowUnsafeRawHtml( false );
-				return $po;
-			}
-
-			$this->mParserOptions = ParserOptions::newFromContext( $this->getContext() );
-			$this->mParserOptions->setAllowUnsafeRawHtml( false );
-		}
-
-		return $this->mParserOptions;
-	}
-
-	/**
-	 * Get/set the ParserOptions object to use for wikitext parsing
 	 * @param bool $interface Use interface language (instead of content language) while parsing
 	 *   language sensitive magic words like GRAMMAR and PLURAL.  This also disables
 	 *   LanguageConverter.
@@ -2090,28 +2054,15 @@ class OutputPage extends ContextSource {
 	}
 
 	/**
-	 * Set the timestamp of the revision which will be displayed. This is used
-	 * to avoid a extra DB call in SkinComponentFooter::lastModified().
-	 *
-	 * @param string|null $timestamp
-	 * @return mixed Previous value
-	 * @deprecated since 1.44, use ::getMetadata()->setRevisionTimestamp(...)
-	 */
-	public function setRevisionTimestamp( $timestamp ) {
-		wfDeprecated( __METHOD__, '1.44' );
-		$previousValue = $this->metadata->getRevisionTimestamp();
-		$this->metadata->setRevisionTimestamp( $timestamp );
-		return $previousValue;
-	}
-
-	/**
 	 * Get the timestamp of displayed revision.
 	 * This will be null if not filled by setRevisionTimestamp().
 	 *
 	 * @return string|null
 	 * @deprecated since 1.44, use ::getMetadata()->getRevisionTimestamp()
+	 *   Hard-deprecated since 1.47.
 	 */
 	public function getRevisionTimestamp() {
+		wfDeprecated( __METHOD__, '1.44' );
 		return $this->metadata->getRevisionTimestamp();
 	}
 
@@ -2202,49 +2153,6 @@ class OutputPage extends ContextSource {
 	}
 
 	/**
-	 * Convert wikitext *in the user interface language* to HTML and
-	 * add it to the buffer with a `<div class="$wrapperClass">`
-	 * wrapper.  The result will not be language-converted, as user
-	 * interface messages as already localized into a specific
-	 * variant.  The $text will be parsed in start-of-line context.
-	 * Output will be tidy and wrapped.
-	 *
-	 * @param string $wrapperClass The class attribute value for
-	 *   the <div> wrapper in the output HTML, should not be empty
-	 * @param string $text Wikitext in the user interface language
-	 * @since 1.32
-	 * @deprecated since 1.45 Use wrapWikiMsg() or addWikiTextAsInterface() instead
-	 * @phan-param non-empty-string $wrapperClass
-	 */
-	public function wrapWikiTextAsInterface(
-		$wrapperClass, $text
-	) {
-		wfDeprecated( __METHOD__, '1.45' );
-		if ( $wrapperClass === '' ) {
-			// I don't think anyone actually uses this corner case,
-			// but if you call wrapWikiTextAsInterface with
-			// `$wrapperClass===''` the result won't actually be
-			// wrapped. (Since
-			// ParserOptions::getInterfaceMessage()===true the default
-			// 'mw-parser-output' class is suppressed; ordinarily its
-			// presence would ensure the wrapper was created even if
-			// $wrapperClass was empty.)
-			wfDeprecated( __METHOD__ . ' with empty wrapper class', '1.44' );
-		}
-		$title = $this->getTitle();
-		if ( $title === null ) {
-			throw new RuntimeException( 'No title in ' . __METHOD__ );
-		}
-		$this->addWikiTextTitleInternal(
-			$text,
-			$title,
-			true,
-			$this->internalParserOptions( true ),
-			$wrapperClass
-		);
-	}
-
-	/**
 	 * Convert wikitext *in the page content language* to HTML and add
 	 * it to the buffer.  The result with be language-converted to the
 	 * user's preferred variant.  Assumes that the current page title
@@ -2317,10 +2225,7 @@ class OutputPage extends ContextSource {
 	 * @return bool
 	 */
 	public function getOutputFlag( ParserOutputFlags|string $name ): bool {
-		if ( $name instanceof ParserOutputFlags ) {
-			$name = $name->value;
-		}
-		return $this->mOutputFlags[$name] ?? false;
+		return $this->metadata->getOutputFlag( $name );
 	}
 
 	/**
@@ -2409,14 +2314,14 @@ class OutputPage extends ContextSource {
 	 * @param ParserOutput $parserOutput
 	 */
 	public function addParserOutputMetadata( ParserOutput $parserOutput ) {
-		// T301020 This should eventually use the standard "merge ParserOutput"
-		// function between $parserOutput and $this->metadata.
-		foreach (
-			$parserOutput->getLinkList( ParserOutputLinkTypes::LANGUAGE )
-			as $linkItem
-		) {
-			$this->metadata->appendLinkList( ParserOutputLinkTypes::LANGUAGE, $linkItem );
-		}
+		// Merge the metadata of $parserOutput into $this->metadata (T301020).
+		// This merges the flags, language links, template and media links,
+		// page properties, extension data, revision timestamp, and limit
+		// report, among other things.
+		$parserOutput->collectMetadata( $this->metadata );
+
+		// The code below copies the metadata which OutputPage keeps in
+		// other properties, or which have side effects on OutputPage.
 
 		$cats = [];
 		foreach (
@@ -2445,16 +2350,6 @@ class OutputPage extends ContextSource {
 			$this->setTOCData( $tocData );
 		}
 
-		// FIXME: Best practice is for OutputPage to be an accumulator, as
-		// addParserOutputMetadata() may be called multiple times, but the
-		// following lines overwrite any previous data.  These should
-		// be migrated to an injection pattern. (T301020, T300979)
-		// (Note that OutputPage::getOutputFlag() also contains this
-		// information, with flags from each $parserOutput all OR'ed together.)
-		$this->metadata->setNewSection( $parserOutput->getNewSection() );
-		$this->metadata->setHideNewSection( $parserOutput->getHideNewSection() );
-		$this->metadata->setNoGallery( $parserOutput->getNoGallery() );
-
 		if ( !$parserOutput->isCacheable() ) {
 			$this->disableClientCache();
 		}
@@ -2462,9 +2357,6 @@ class OutputPage extends ContextSource {
 		$this->addModules( $parserOutput->getModules() );
 		$this->addModuleStyles( $parserOutput->getModuleStyles() );
 		$this->addJsConfigVars( $parserOutput->getJsConfigVars() );
-		if ( $parserOutput->getPreventClickjacking() ) {
-			$this->metadata->setPreventClickjacking( true );
-		}
 		$scriptSrcs = $parserOutput->getExtraCSPScriptSrcs();
 		foreach ( $scriptSrcs as $src ) {
 			$this->getCSP()->addScriptSrc( $src );
@@ -2502,27 +2394,9 @@ class OutputPage extends ContextSource {
 			}
 		}
 
-		// Template versioning and File Search Options
-		foreach ( [
-			ParserOutputLinkTypes::TEMPLATE,
-			ParserOutputLinkTypes::MEDIA,
-		] as $linkType ) {
-			foreach ( $parserOutput->getLinkList( $linkType ) as $linkItem ) {
-				$this->metadata->appendLinkList( $linkType, $linkItem );
-			}
-		}
-
 		// Enable OOUI if requested via ParserOutput
 		if ( $parserOutput->getEnableOOUI() ) {
 			$this->enableOOUI();
-		}
-
-		// Include parser limit report
-		// FIXME: This should append, rather than overwrite, or else this
-		// data should be injected into the OutputPage like is done for the
-		// other page-level things (like OutputPage::setTOCData()).
-		if ( !$this->limitReportJSData ) {
-			$this->limitReportJSData = $parserOutput->getLimitReportJSData();
 		}
 
 		// Link flags are ignored for now, but may in the future be
@@ -2537,6 +2411,10 @@ class OutputPage extends ContextSource {
 			$this->metadata->addLanguageLink( $l );
 		}
 
+		// ::collectMetadata() copied the flags already. Extract the flags
+		// again to find changes that the hook makes.
+		$flagsBefore = $this->extractParserOutputFlags( $parserOutput );
+
 		$this->getHookRunner()->onOutputPageParserOutput( $this, $parserOutput );
 
 		// This check must be after 'OutputPageParserOutput' runs in addParserOutputMetadata
@@ -2548,16 +2426,48 @@ class OutputPage extends ContextSource {
 		// should be shown (or hidden) in the output.
 		$this->mEnableTOC = $this->mEnableTOC ||
 			$parserOutput->getOutputFlag( ParserOutputFlags::SHOW_TOC );
+
+		// The OutputPageParserOutput hook can change the flags of
+		// $parserOutput. This is deprecated: emit a deprecation
+		// warning if they changed.
+		$flagsAfter = $this->extractParserOutputFlags( $parserOutput );
+		if ( $flagsBefore !== $flagsAfter ) {
+			wfDeprecatedMsg(
+				'Changing ParserOutput flags in the OutputPageParserOutput hook ' .
+				'was deprecated in MediaWiki 1.47. Changed flags: ' .
+				implode( ', ', array_merge(
+					array_diff( $flagsBefore, $flagsAfter ),
+					array_diff( $flagsAfter, $flagsBefore )
+				) ),
+				'1.47'
+			);
+		}
 		// Uniform handling of all boolean flags: they are OR'ed together
 		// (See ParserOutput::collectMetadata())
-		$flags =
+		foreach ( $flagsAfter as $flag ) {
+			$this->metadata->setOutputFlag( $flag );
+		}
+	}
+
+	/**
+	 * Get the flags that are set in a ParserOutput.
+	 *
+	 * @param ParserOutput $parserOutput
+	 * @return string[] The sorted names of the flags that are set in
+	 *  $parserOutput
+	 */
+	private function extractParserOutputFlags( ParserOutput $parserOutput ): array {
+		$names =
 			array_flip( $parserOutput->getAllFlags() ) +
 			array_flip( ParserOutputFlags::values() );
-		foreach ( $flags as $name => $ignore ) {
+		$flags = [];
+		foreach ( $names as $name => $ignore ) {
 			if ( $parserOutput->getOutputFlag( $name ) ) {
-				$this->mOutputFlags[$name] = true;
+				$flags[] = (string)$name;
 			}
 		}
+		sort( $flags );
+		return $flags;
 	}
 
 	private function getParserOutputText(
@@ -2568,7 +2478,7 @@ class OutputPage extends ContextSource {
 		// Add default options from the skin
 		$skin = $this->getSkin();
 		$skinOptions = $skin->getOptions();
-		$oldText = $parserOutput->getRawText();
+		$oldText = $parserOutput->getContentHolderText();
 		$poOptions += [
 			// T371022
 			'allowClone' => false,
@@ -2586,7 +2496,7 @@ class OutputPage extends ContextSource {
 			$parserOptions,
 			$poOptions
 		)->getContentHolderText();
-		$parserOutput->setRawText( $oldText );
+		$parserOutput->setContentHolderText( $oldText );
 		return $text;
 	}
 
@@ -2596,23 +2506,15 @@ class OutputPage extends ContextSource {
 	 *
 	 * @since 1.24
 	 * @param ParserOutput $parserOutput
-	 * @param ParserOptions|null $parserOptions (since 1.44)
+	 * @param ParserOptions $parserOptions (since 1.44)
 	 *   Passing null has been deprecated since MW 1.44.
 	 * @param array|null $poOptions Options to OutputTransformPipeline::run() (to be deprecated)
 	 */
-	public function addParserOutputContent( ParserOutput $parserOutput, $parserOptions = null, $poOptions = null ) {
-		// For backward compatibility, accept $poOptions in the $parserOptions
-		// argument. This will also trigger the deprecation warning below.
-		if ( is_array( $parserOptions ) ) {
-			$poOptions = $parserOptions;
-			$parserOptions = null;
-		}
-		if ( $parserOptions === null ) {
-			wfDeprecated( __METHOD__ . ' without ParserOptions argument', '1.44' );
-			// XXX: This isn't guaranteed to be the same parser options that
-			// generated $parserOutput.
-			$parserOptions = $this->internalParserOptions( false );
-		}
+	public function addParserOutputContent(
+		ParserOutput $parserOutput,
+		ParserOptions $parserOptions,
+		?array $poOptions = null,
+	) {
 		$poOptions ??= [];
 		$text = $this->getParserOutputText( $parserOutput, $parserOptions, $poOptions );
 		$this->addParserOutputText( $text, $poOptions );
@@ -2627,15 +2529,10 @@ class OutputPage extends ContextSource {
 	 * Add the HTML associated with a ParserOutput object, without any metadata.
 	 *
 	 * @internal For local use only
-	 * @param string|ParserOutput $text
+	 * @param string $text
 	 * @param array $poOptions Options to OutputTransformPipeline::run() (to be deprecated)
 	 */
-	public function addParserOutputText( $text, $poOptions = [] ) {
-		if ( $text instanceof ParserOutput ) {
-			wfDeprecated( __METHOD__ . ' with ParserOutput as first arg', '1.42' );
-			$parserOptions = $this->internalParserOptions( false );
-			$text = $this->getParserOutputText( $text, $parserOptions, $poOptions );
-		}
+	public function addParserOutputText( string $text, $poOptions = [] ) {
 		$this->getHookRunner()->onOutputPageBeforeHTML( $this, $text );
 		$this->addHTML( $text );
 	}
@@ -2644,23 +2541,14 @@ class OutputPage extends ContextSource {
 	 * Add everything from a ParserOutput object.
 	 *
 	 * @param ParserOutput $parserOutput
-	 * @param ParserOptions|null $parserOptions (since 1.44)
-	 *   Passing null has been deprecated since MW 1.44.
+	 * @param ParserOptions $parserOptions (since 1.44)
 	 * @param array|null $poOptions Options to OutputTransformPipeline::run() (to be deprecated)
 	 */
-	public function addParserOutput( ParserOutput $parserOutput, $parserOptions = null, $poOptions = null ) {
-		// For backward compatibility, accept $poOptions in the $parserOptions
-		// argument. This will also trigger the deprecation warning below.
-		if ( is_array( $parserOptions ) ) {
-			$poOptions = $parserOptions;
-			$parserOptions = null;
-		}
-		if ( $parserOptions === null ) {
-			wfDeprecated( __METHOD__ . ' without ParserOptions argument', '1.44' );
-			// XXX: This isn't guaranteed to be the same parser options that
-			// generated $parserOutput.
-			$parserOptions = $this->internalParserOptions( false );
-		}
+	public function addParserOutput(
+		ParserOutput $parserOutput,
+		ParserOptions $parserOptions,
+		?array $poOptions = null,
+	) {
 		$poOptions ??= [];
 
 		/** @deprecated please postprocess then use ::addPostProcessedParserOutput() */
@@ -3133,7 +3021,7 @@ class OutputPage extends ContextSource {
 				wfDebug( __METHOD__ .
 					": local proxy caching; {$this->mLastModified} **", 'private' );
 				# start with a shorter timeout for initial testing
-				# header( "Cache-Control: s-maxage=2678400, must-revalidate, max-age=0" );
+				# HttpHeader::send( "Cache-Control: s-maxage=2678400, must-revalidate, max-age=0" );
 				$response->header( 'Cache-Control: ' .
 					"s-maxage={$this->mCdnMaxage}, must-revalidate, max-age=0" );
 			} else {
@@ -3409,7 +3297,7 @@ class OutputPage extends ContextSource {
 		// 2. the only error is insufficient permissions (i.e. no block or something else)
 		// 3. the error can be avoided simply by logging in
 
-		if ( !$this->getUser()->isNamed() && count( $messages ) == 1
+		if ( $action !== null && !$this->getUser()->isNamed() && count( $messages ) == 1
 			&& ( $messages[0]->getKey() == 'badaccess-groups' || $messages[0]->getKey() == 'badaccess-group0' )
 			&& ( $groupPermissionsLookup->groupHasPermission( 'user', $action )
 				|| $groupPermissionsLookup->groupHasPermission( 'autoconfirmed', $action ) )
@@ -3717,9 +3605,7 @@ class OutputPage extends ContextSource {
 				$this->getSkin()->getSkinName(),
 				$this->getUser()->isRegistered() ? $this->getUser()->getName() : null,
 				null, // version; not relevant
-				$this->inDebugMode(),
-				null, // only; not relevant
-				$this->isPrintable()
+				$this->inDebugMode()
 			);
 			$this->rlClientContext = new RL\Context(
 				$this->getResourceLoader(),
@@ -3787,8 +3673,7 @@ class OutputPage extends ContextSource {
 			//   For isKnownEmpty() calls in RL\ClientHtml skipping empty user/embedded JS modules.
 			$preloadBatch = $moduleStyles;
 			foreach ( $generalModules as $name ) {
-				$module = $rl->getModule( $name );
-				if ( $module && $module instanceof RL\WikiModule ) {
+				if ( $rl->getModule( $name ) instanceof RL\WikiModule ) {
 					$preloadBatch[] = $name;
 				}
 			}
@@ -3838,7 +3723,6 @@ class OutputPage extends ContextSource {
 			$clientPrefCookiePrefix = $config->get( MainConfigNames::CookiePrefix );
 
 			$rlClient = new RL\ClientHtml( $context, [
-				'target' => $this->getTarget(),
 				// When 'safemode', disallowUserJs(), or reduceAllowedModules() is used
 				// to only restrict modules to ORIGIN_CORE (ie. disallow ORIGIN_USER), the list of
 				// modules enqueued for loading on this page is filtered to just those.
@@ -3862,15 +3746,59 @@ class OutputPage extends ContextSource {
 	}
 
 	/**
+	 * Returns an array of attributes for the body tag.
+	 * The list of body attributes MUST not vary by user.
+	 *
+	 * @param Skin $sk
+	 * @return array
+	 */
+	final public function getBodyAttributes( Skin $sk ): array {
+		$services = MediaWikiServices::getInstance();
+		$lookupService = $services->getUserOptionsLookup();
+		$sitedir = $services->getContentLanguage()->getDir();
+		$user = $this->getUser();
+		$userdir = $this->getLanguage()->getDir();
+		$skinOptions = $sk->getOptions();
+		$bodyClasses = array_merge( $this->mAdditionalBodyClasses, $skinOptions['bodyClasses'] );
+		$bodyClasses[] = 'mediawiki';
+
+		# Classes for LTR/RTL directionality support
+		$bodyClasses[] = $userdir;
+		$bodyClasses[] = "sitedir-$sitedir";
+
+		// See Article:showDiffPage for class to support article diff styling
+
+		// Parser feature migration class
+		// The idea is that this will eventually be removed, after the wikitext
+		// which requires it is cleaned up.
+		$bodyClasses[] = 'mw-hide-empty-elt';
+
+		$bodyClasses[] = $sk->getPageClasses( $this->getTitle() );
+		$bodyClasses[] = 'skin-' . Sanitizer::escapeClass( $sk->getSkinName() );
+		$bodyClasses[] =
+			'action-' . Sanitizer::escapeClass( $this->getContext()->getActionName() );
+
+		if ( $sk->isResponsive() ) {
+			$bodyClasses[] = 'skin--responsive';
+		}
+
+		$bodyAttrs = [];
+		// While the expandClassList() is not strictly needed, it's used for backwards compatibility
+		// (this used to be built as a string and hooks likely still expect that).
+		$bodyAttrs['class'] = Html::expandClassList( $bodyClasses );
+
+		$this->getHookRunner()->onOutputPageBodyAttributes( $this, $sk, $bodyAttrs );
+		return $bodyAttrs;
+	}
+
+	/**
 	 * @param Skin $sk The given Skin
 	 * @param bool $includeStyle Unused
 	 * @return string The doctype, opening "<html>", and head element.
 	 */
 	public function headElement( Skin $sk, $includeStyle = true ) {
 		$config = $this->getConfig();
-		$userdir = $this->getLanguage()->getDir();
 		$services = MediaWikiServices::getInstance();
-		$sitedir = $services->getContentLanguage()->getDir();
 
 		$rlHtmlAtribs = $this->getRlClient()->getDocumentAttributes();
 		$skinHtmlAttribs = $sk->getHtmlElementAttributes();
@@ -3878,18 +3806,30 @@ class OutputPage extends ContextSource {
 		$lookupService = $services->getUserOptionsLookup();
 		$user = $this->getUser();
 		$thumbnailIndex = $lookupService->getOption( $user, 'thumbsize' );
-		$thumbnailSize = $config->get( 'ThumbLimits' )[ $thumbnailIndex ] ?? 250;
+		$thumbnailSize = $config->get( MainConfigNames::ThumbLimits )[$thumbnailIndex] ?? 250;
 		$thumbValue = $thumbnailSize === 250 ? 'standard' : (
 			$thumbnailSize < 250 ? 'small' : 'large'
 		);
+
 		// Combine the classes from different sources, and convert to a string, which is needed below
-		$htmlClass = Html::expandClassList( [
+		$htmlClassList = [
 			Html::expandClassList( $rlHtmlAtribs['class'] ?? [] ),
 			Html::expandClassList( $skinHtmlAttribs['class'] ?? [] ),
 			Html::expandClassList( $this->mAdditionalHtmlClasses ),
 			// This uses `-clientpref-` for now to support future customization for anonymous users.
-			'skin-theme-clientpref-thumb-' . $thumbValue,
-		] );
+			'skin-thumbsize-clientpref-' . $thumbValue,
+		];
+		$underline = $lookupService->getOption( $user, 'underline' );
+		if ( $underline < 2 ) {
+			// The following classes can be used here:
+			// * mw-underline-always
+			// * mw-underline-never
+			$htmlClassList[] = 'skin-underline-clientpref-' . ( $underline ? 'always' : 'never' );
+		} else {
+			$htmlClassList[] = 'skin-underline-clientpref-browser';
+		}
+
+		$htmlClass = Html::expandClassList( $htmlClassList );
 
 		if ( $htmlClass === '' ) {
 			$htmlClass = null;
@@ -3923,47 +3863,7 @@ class OutputPage extends ContextSource {
 		$pieces = array_merge( $pieces, array_values( $this->mHeadItems ) );
 
 		$pieces[] = Html::closeElement( 'head' );
-
-		$skinOptions = $sk->getOptions();
-		$bodyClasses = array_merge( $this->mAdditionalBodyClasses, $skinOptions['bodyClasses'] );
-		$bodyClasses[] = 'mediawiki';
-
-		# Classes for LTR/RTL directionality support
-		$bodyClasses[] = $userdir;
-		$bodyClasses[] = "sitedir-$sitedir";
-
-		// See Article:showDiffPage for class to support article diff styling
-
-		$underline = $lookupService->getOption( $user, 'underline' );
-		if ( $underline < 2 ) {
-			// The following classes can be used here:
-			// * mw-underline-always
-			// * mw-underline-never
-			$bodyClasses[] = 'mw-underline-' . ( $underline ? 'always' : 'never' );
-		}
-
-		// Parser feature migration class
-		// The idea is that this will eventually be removed, after the wikitext
-		// which requires it is cleaned up.
-		$bodyClasses[] = 'mw-hide-empty-elt';
-
-		$bodyClasses[] = $sk->getPageClasses( $this->getTitle() );
-		$bodyClasses[] = 'skin-' . Sanitizer::escapeClass( $sk->getSkinName() );
-		$bodyClasses[] =
-			'action-' . Sanitizer::escapeClass( $this->getContext()->getActionName() );
-
-		if ( $sk->isResponsive() ) {
-			$bodyClasses[] = 'skin--responsive';
-		}
-
-		$bodyAttrs = [];
-		// While the expandClassList() is not strictly needed, it's used for backwards compatibility
-		// (this used to be built as a string and hooks likely still expect that).
-		$bodyAttrs['class'] = Html::expandClassList( $bodyClasses );
-
-		$this->getHookRunner()->onOutputPageBodyAttributes( $this, $sk, $bodyAttrs );
-
-		$pieces[] = Html::openElement( 'body', $bodyAttrs );
+		$pieces[] = Html::openElement( 'body', $this->getBodyAttributes( $sk ) );
 
 		// Add dedicated ARIA live region container for notifications to assistive technology users.
 		// Note that `aria-atomic="false"` and `aria-relevant="additions text"` are the default
@@ -4051,8 +3951,9 @@ class OutputPage extends ContextSource {
 		$vars['wgBackendResponseTime'] = round( $elapsed * 1000 );
 
 		$vars += $this->getJSVars( self::JS_VAR_LATE );
-		if ( $this->limitReportJSData ) {
-			$vars['wgPageParseReport'] = $this->limitReportJSData;
+		$limitReportJSData = $this->metadata->getLimitReportJSData();
+		if ( $limitReportJSData ) {
+			$vars['wgPageParseReport'] = $limitReportJSData;
 		}
 
 		$rlContext = $this->getRlClientContext();
@@ -4605,7 +4506,7 @@ class OutputPage extends ContextSource {
 			}
 		}
 
-		# Alternate URLs for interlanguage links would be handeled in HTML body tag instead of
+		# Alternate URLs for interlanguage links would be handled in HTML body tag instead of
 		#  head tag, see T326829.
 
 		if ( $languageUrls ) {
@@ -4935,13 +4836,11 @@ class OutputPage extends ContextSource {
 	 */
 	public static function transformResourcePath( Config $config, $path ) {
 		$localDir = MW_INSTALL_PATH;
-		$remotePathPrefix = $config->get( MainConfigNames::ResourceBasePath );
-		if ( $remotePathPrefix === '' ) {
+		$remotePath = $config->get( MainConfigNames::ResourceBasePath );
+		if ( $remotePath === '' ) {
 			// The configured base path is required to be empty string for
 			// wikis in the domain root
 			$remotePath = '/';
-		} else {
-			$remotePath = $remotePathPrefix;
 		}
 		if ( !str_starts_with( $path, $remotePath ) || str_starts_with( $path, '//' ) ) {
 			// - Path is outside wgResourceBasePath, ignore.
@@ -4955,11 +4854,11 @@ class OutputPage extends ContextSource {
 		$uploadPath = $config->get( MainConfigNames::UploadPath );
 		if ( str_starts_with( $path, $uploadPath ) ) {
 			$localDir = $config->get( MainConfigNames::UploadDirectory );
-			$remotePathPrefix = $remotePath = $uploadPath;
+			$remotePath = $uploadPath;
 		}
 
 		$path = RelPath::getRelativePath( $path, $remotePath );
-		return self::transformFilePath( $remotePathPrefix, $localDir, $path );
+		return self::transformFilePath( $remotePath, $localDir, $path );
 	}
 
 	/**
@@ -4968,15 +4867,16 @@ class OutputPage extends ContextSource {
 	 * Caller is responsible for ensuring the file exists. Emits a PHP warning otherwise.
 	 *
 	 * @since 1.27
-	 * @param string $remotePathPrefix URL path prefix that points to $localPath
-	 * @param string $localPath File directory exposed at $remotePath
-	 * @param string $file Path to target file relative to $localPath
+	 * @param string $remotePath URL path prefix that points to $localDir
+	 * @param string $localDir File directory exposed at $remotePath
+	 * @param string $file Path to target file relative to $localDir
 	 * @return string URL
 	 */
-	public static function transformFilePath( $remotePathPrefix, $localPath, $file ) {
+	public static function transformFilePath( $remotePath, $localDir, $file ) {
 		// This MUST match the equivalent logic in CSSMin::remapOne()
-		$localFile = "$localPath/$file";
-		$url = "$remotePathPrefix/$file";
+		$localFile = "$localDir/$file";
+		// Don't insert another slash (T284391).
+		$url = $remotePath === '/' ? "/$file" : "$remotePath/$file";
 		if ( is_file( $localFile ) ) {
 			$hash = md5_file( $localFile );
 			if ( $hash === false ) {
@@ -4989,45 +4889,13 @@ class OutputPage extends ContextSource {
 	}
 
 	/**
-	 * Transform "media" attribute based on request parameters
-	 *
-	 * @param string $media Current value of the "media" attribute
-	 * @param WebRequest|null $request Null (deprecated since 1.46) falls back to $wgRequest
-	 * @return string|null Modified value of the "media" attribute, or null to disable
-	 * this stylesheet
+	 * @deprecated since 1.47 No longer needed per T259141
+	 * @param string $media
+	 * @param WebRequest|null $request
+	 * @return string
 	 */
 	public static function transformCssMedia( $media, $request = null ) {
-		if ( $request === null ) {
-			wfDeprecated( __METHOD__ . ' with null $request', '1.46' );
-			global $wgRequest;
-			$request = $wgRequest;
-		}
-
-		if ( $request->getBool( 'printable' ) ) {
-			// When browsing with printable=yes, apply "print" media styles
-			// as if they are screen styles (no media, media="").
-			if ( $media === 'print' ) {
-				return '';
-			}
-
-			// https://www.w3.org/TR/css3-mediaqueries/#syntax
-			//
-			// This regex will not attempt to understand a comma-separated media_query_list
-			// Example supported values for $media:
-			//
-			//     'screen', 'only screen', 'screen and (min-width: 982px)' ),
-			//
-			// Example NOT supported value for $media:
-			//
-			//     '3d-glasses, screen, print and resolution > 90dpi'
-			//
-			// If it's a "printable" request, we disable all screen stylesheets.
-			$screenMediaQueryRegex = '/^(?:only\s+)?screen\b/i';
-			if ( preg_match( $screenMediaQueryRegex, $media ) === 1 ) {
-				return null;
-			}
-		}
-
+		wfDeprecated( __METHOD__, '1.47' );
 		return $media;
 	}
 
@@ -5120,14 +4988,30 @@ class OutputPage extends ContextSource {
 	/**
 	 * Helper function to add a Table of Contents to the output.
 	 * @param TOCData $tocData Table of Contents data to add
+	 * @param string|null $marker A marker string previously added to the body
+	 *   HTML, typically Parser::TOC_PLACEHOLDER, whose first occurrence the
+	 *   Table of Contents replaces, so that it can be placed somewhere other
+	 *   than the current end of the body. If the marker is not found, the
+	 *   Table of Contents is prepended to the body. (since 1.47)
 	 * @since 1.44
 	 */
-	public function addTOCPlaceholder( TOCData $tocData ): void {
+	public function addTOCPlaceholder( TOCData $tocData, ?string $marker = null ): void {
 		$pout = new ParserOutput;
 		$pout->setTOCData( $tocData );
 		$pout->setOutputFlag( ParserOutputFlags::SHOW_TOC );
-		$pout->setRawText( Parser::TOC_PLACEHOLDER );
-		$this->addParserOutput( $pout, $this->internalParserOptions( false ) );
+		$pout->setContentHolderText( Parser::TOC_PLACEHOLDER );
+		if ( $marker !== null ) {
+			$text = $this->getParserOutputText( $pout, $this->internalParserOptions( false ), [] );
+			$this->addParserOutputMetadata( $pout );
+			$pos = strpos( $this->mBodytext, $marker );
+			if ( $pos === false ) {
+				$this->prependHTML( $text );
+			} else {
+				$this->mBodytext = substr_replace( $this->mBodytext, $text, $pos, strlen( $marker ) );
+			}
+		} else {
+			$this->addParserOutput( $pout, $this->internalParserOptions( false ) );
+		}
 	}
 
 	/**

@@ -68,7 +68,7 @@ class RefreshLinks extends Maintenance {
 			return;
 		}
 
-		$dbr = $this->getDB( DB_REPLICA, [ 'vslow' ] );
+		$dbr = $this->getAnalyticsReplica();
 		$builder = $dbr->newSelectQueryBuilder()
 			->from( 'page' )
 			->where( self::intervalCond( $dbr, 'page_id', $start, $end ) )
@@ -141,7 +141,7 @@ class RefreshLinks extends Maintenance {
 		$selectFields = in_array( 'page_id', $indexFields )
 			? $indexFields : [ 'page_id', ...$indexFields ];
 		$verbose = $this->hasOption( 'verbose' );
-		$dbr = $this->getDB( DB_REPLICA, [ 'vslow' ] );
+		$dbr = $this->getAnalyticsReplica();
 		do {
 			$batchCond = $dbr->buildComparison( '>', $lastIndexes );
 			$res = ( clone $builder )->select( $selectFields )
@@ -204,7 +204,7 @@ class RefreshLinks extends Maintenance {
 			$rt = $content->getRedirectTarget();
 		}
 
-		$dbw = $maint->getDB( DB_PRIMARY );
+		$dbw = $maint->getPrimaryDB();
 		if ( $rt === null ) {
 			// The page is not a redirect
 			// Delete any redirect table entry for it
@@ -214,7 +214,7 @@ class RefreshLinks extends Maintenance {
 				->caller( __METHOD__ )->execute();
 			$fieldValue = 0;
 		} else {
-			$page->insertRedirectEntry( $rt );
+			$maint->getServiceContainer()->getRedirectStore()->updateRedirectTarget( $page, $rt );
 			$fieldValue = 1;
 		}
 
@@ -231,8 +231,14 @@ class RefreshLinks extends Maintenance {
 	/**
 	 * Run LinksUpdate for all links on a given page_id
 	 * @param int $id The page_id
+	 * @param string|false|null $freshness forces an update if the
+	 *     last update was before the given timestamp, even if the
+	 *     page and its dependencies didn't change since then.  If `null`
+	 *     (the default) uses the current time.  Set to `false` to update
+	 *     only pages which have changed since their last update.
+	 * @see DerivedPageDataUpdater::doSecondaryDataUpdates()
 	 */
-	public static function fixLinksFromArticle( $id ) {
+	public static function fixLinksFromArticle( $id, $freshness = null ) {
 		$services = MediaWikiServices::getInstance();
 		$page = $services->getWikiPageFactory()->newFromID( $id );
 
@@ -248,6 +254,7 @@ class RefreshLinks extends Maintenance {
 			'defer' => DeferredUpdates::POSTSEND,
 			'causeAction' => 'refresh-links-maintenance',
 			'recursive' => false,
+			'freshness' => $freshness ?? wfTimestampNow(),
 		] );
 		DeferredUpdates::doUpdates();
 	}
@@ -268,7 +275,7 @@ class RefreshLinks extends Maintenance {
 	) {
 		$this->waitForReplication();
 		$this->output( "Deleting illegal entries from the links tables...\n" );
-		$dbr = $this->getDB( DB_REPLICA, [ 'vslow' ] );
+		$dbr = $this->getAnalyticsReplica();
 		do {
 			// Find the start of the next chunk. This is based only
 			// on existent page_ids.
@@ -333,8 +340,8 @@ class RefreshLinks extends Maintenance {
 
 		foreach ( $linksTables as $table => $field ) {
 			$domain = $domains[$table] ?? false;
-			$dbw = $this->getServiceContainer()->getConnectionProvider()->getPrimaryDatabase( $domain );
-			$dbr = $this->getServiceContainer()->getConnectionProvider()->getReplicaDatabase( $domain, 'vslow' );
+			$dbw = $this->getPrimaryDB( $domain );
+			$dbr = $this->getAnalyticsReplica( $domain );
 
 			$this->output( "    $table: 0" );
 			$tableStart = $start;

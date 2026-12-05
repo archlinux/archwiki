@@ -72,6 +72,7 @@
 	"checkuser-userinfocard-joined-unknowndate": "{{GENDER:$1|చేరినది}}: 2005 లో గానీ అంతకు ముందు గానీ",
 	"checkuser-userinfocard-active-wikis-label": "క్రియాశీల వికీలు",
 	"checkuser-userinfocard-active-blocks-from-all-wikis": "అన్ని వికీల లోనూ క్రియాశీలంగా ఉన్న నిరోధాలు: $1",
+	"checkuser-userinfocard-active-blocks-from-all-wikis-with-local": "అన్ని వికీల లోనూ క్రియాశీలంగా ఉన్న నిరోధాలు: $1 (ఈ వికీలో $2)",
 	"checkuser-userinfocard-past-blocks": "గత నిరోధాలు: $1",
 	"checkuser-userinfocard-global-edits": "సార్వత్రిక దిద్దుబాట్లు: $1",
 	"checkuser-userinfocard-local-edits": "స్థానిక దిద్దుబాట్లు: $1 (తిరగ్గొట్టినవి: $2)",

@@ -2,6 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"Helix84",
+			"KormiSK",
 			"Kusavica",
 			"Luky001",
 			"Martin Urbanec",
@@ -13,8 +14,7 @@
 			"Teslaton",
 			"Username1233219128",
 			"Vlad5250",
-			"Wizzard",
-			"KormiSK"
+			"Wizzard"
 		]
 	},
 	"userrights": "Používateľské práva",
@@ -82,6 +82,7 @@
 	"right-createpage": "Vytvárať stránky (ktoré nie sú diskusné stránky)",
 	"right-createtalk": "Vytvárať diskusné stránky",
 	"right-createaccount": "Vytvárať nové používateľské kontá",
+	"right-createpreviouslyrenamedaccount": "Vytvárať účty s používateľskými menami, ktoré predtým používali premenované účty",
 	"right-autocreateaccount": "Automatické prihlásenie s externým používateľským kontom",
 	"right-minoredit": "Označovať úpravy ako drobné",
 	"right-move": "Presúvať stránky",
@@ -119,6 +120,7 @@
 	"right-logentryimport": "Importovať záznamy denníka",
 	"right-unblockself": "Odblokovať seba samého",
 	"right-protect": "Meniť nastavenia zamku a upravovať kaskádovito zamknuté stránky",
+	"right-editalluserpages": "Upraviť všetky stránky používateľa",
 	"right-editprotected": "Upravovať chránené stránky ({{int:restriction-level-sysop}})",
 	"right-editsemiprotected": "Upravovať chránené stránky ({{int:restriction-level-autoconfirmed}})",
 	"right-editcontentmodel": "Upravovať model obsahu stránky",
@@ -162,6 +164,7 @@
 	"right-applychangetags": "Pridávanie [[Special:Tags|značiek]] k vlastným úpravám",
 	"right-changetags": "Pridávanie ľubovoľných [[Special:Tags|značiek]] na jednotlivé revízie a záznamy a ich odoberanie",
 	"right-deletechangetags": "Mazanie [[Special:Tags|značiek]] z databázy",
+	"right-logout": "Odhlásiť sa",
 	"grant-generic": "balík práv „$1“",
 	"grant-group-page-interaction": "Interagovať so stránkami",
 	"grant-group-file-interaction": "Interagovať s multimédiami",
@@ -198,6 +201,7 @@
 	"grant-viewdeleted": "Zobrazovať vymazané súbory a stránky",
 	"grant-viewmywatchlist": "Zobrazovať váš zoznam sledovaných stránok",
 	"grant-viewrestrictedlogs": "Prehliadať skryté záznamy",
+	"grant-managesessions": "Spravovať vlastné prihlasovacie relácie",
 	"grantriskgroup-vandalism": "(hodnotenie rizika: vandalizmus)",
 	"grantriskgroup-security": "(hodnotenie rizika: bezpečnosť)",
 	"grantriskgroup-internal": "(hodnotenie rizika: interné)",
@@ -206,6 +210,7 @@
 	"action-createpage": "vytvoriť túto stránku",
 	"action-createtalk": "vytvoriť túto diskusnú stránku",
 	"action-createaccount": "vytvoriť tento používateľský účet",
+	"action-createpreviouslyrenamedaccount": "vytvoriť účet s používateľským menom, ktoré predtým používal premenovaný účet",
 	"action-autocreateaccount": "automaticky vytvoriť tento externý používateľský účet",
 	"action-history": "zobraziť históriu tejto stránky",
 	"action-minoredit": "označiť túto úpravu ako drobnú",
@@ -260,6 +265,7 @@
 	"action-bigdelete": "mazať stránky s veľkou históriou",
 	"action-blockemail": "zablokovať alebo odblokovať používateľovi posielanie e-mailov",
 	"action-bot": "byť považovaný za automatický proces",
+	"action-editalluserpages": "upravovať stránky iných používateľov",
 	"action-editprotected": "upravovať stránky zamknuté ako „{{int:restriction-level-sysop}}“",
 	"action-editsemiprotected": "upravovať stránky zamknuté ako „{{int:restriction-level-autoconfirmed}}“",
 	"action-editinterface": "upravovať správy používateľského rozhrania",
@@ -287,6 +293,7 @@
 	"action-renameuser": "premenovať používateľov",
 	"action-renameuser-global": "premenovať globálnych používateľov",
 	"action-suppressredirect": "nevytvoriť presmerovanie zo starého názvu pri presúvaní stránky",
+	"action-logout": "odhlásiť sa",
 	"listgrouprights": "Práva skupín používateľov",
 	"listgrouprights-summary": "Toto je zoznam skupín používateľov definovaných na tejto wiki a ich prístupových práv.\nMôžete si prečítať [[{{MediaWiki:Listgrouprights-helppage}}|ďalšie informácie]] o jednotlivých právach.",
 	"listgrouprights-key": "* <span class=\"listgrouprights-granted\">Udelené právo</span>\n* <span class=\"listgrouprights-revoked\">Odobrané právo</span>",

@@ -152,9 +152,22 @@ class RenderedRevision implements SlotRenderingProvider {
 	 * @internal
 	 *
 	 * @param ParserOutput $output
+	 * @param ?ParserOptions $options
 	 */
-	public function setRevisionParserOutput( ParserOutput $output ) {
+	public function setRevisionParserOutput(
+		ParserOutput $output, ?ParserOptions $options = null
+	) {
 		$this->revisionOutput = $output;
+
+		if ( $options ) {
+			$this->options = $options;
+		} elseif ( $this->revision->getMainContentModel() === CONTENT_MODEL_WIKITEXT ) {
+			Assert::invariant(
+				$this->getOptions()->getUseParsoid() ===
+					$output->getContentHolder()->isParsoidContent(),
+				'Options do not reflect Parsoid use.'
+			);
+		}
 
 		// If there is only one slot, we assume that the combined output is identical
 		// with the main slot's output. This is intended to prevent a redundant re-parse of
@@ -282,6 +295,27 @@ class RenderedRevision implements SlotRenderingProvider {
 			$this->revision->getId(),
 			$this->revision->getTimestamp()
 		);
+
+		// T358708: Update the cache revision ID on any ParserOutput that was
+		// kept (not pruned) by pruneRevisionSensitiveOutput(). These outputs
+		// were originally rendered with a MutableRevisionRecord that had no
+		// revision ID, so ContentRenderer did not set the cacheRevisionId.
+		// Without this, ParserCache::save() would see a mismatch between the
+		// actual revision ID and the null cacheRevisionId, causing a
+		// high-volume "Inconsistent revision ID" warning.
+		$revId = $this->revision->getId();
+		if ( $revId ) {
+			if ( $this->revisionOutput !== null
+				&& $this->revisionOutput->getCacheRevisionId() === null
+			) {
+				$this->revisionOutput->setCacheRevisionId( $revId );
+			}
+			foreach ( $this->slotsOutput as $output ) {
+				if ( $output->getCacheRevisionId() === null ) {
+					$output->setCacheRevisionId( $revId );
+				}
+			}
+		}
 	}
 
 	/**

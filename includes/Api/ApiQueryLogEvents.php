@@ -139,11 +139,15 @@ class ApiQueryLogEvents extends ApiQueryBase {
 
 		if ( $this->fld_tags ) {
 			$this->addFields( [
-				'ts_tags' => $this->changeTagsStore->makeTagSummarySubquery( 'logging' )
+				'ts_tags' => $this->changeTagsStore->makeTagSummarySubquery( 'logging', $this->getAuthority() )
 			] );
 		}
 
 		if ( $params['tag'] !== null ) {
+			if ( !$this->changeTagsStore->canViewTag( $params['tag'], $this->getAuthority() ) ) {
+				$this->addWhere( '1=0' );
+			}
+
 			$this->addTables( 'change_tag' );
 			$this->addJoinConds( [ 'change_tag' => [ 'JOIN',
 				[ 'log_id=ct_log_id' ] ] ] );
@@ -307,9 +311,8 @@ class ApiQueryLogEvents extends ApiQueryBase {
 
 	private function extractRowInfo( \stdClass $row ): array {
 		$logEntry = DatabaseLogEntry::newFromRow( $row );
-		$vals = [
-			ApiResult::META_TYPE => 'assoc',
-		];
+		$vals = [];
+		ApiResult::setArrayType( $vals, 'assoc' );
 		$anyHidden = false;
 
 		if ( $this->fld_ids ) {
@@ -427,16 +430,7 @@ class ApiQueryLogEvents extends ApiQueryBase {
 		if ( $this->userCanSeeRevDel() ) {
 			return 'private';
 		}
-		if ( $params['prop'] !== null && in_array( 'parsedcomment', $params['prop'] ) ) {
-			// MediaWiki\CommentFormatter\CommentFormatter::formatItems() calls wfMessage() among other things
-			return 'anon-public-user-private';
-		} elseif ( LogEventsList::getExcludeClause( $this->getDB(), 'user', $this->getAuthority() )
-			=== LogEventsList::getExcludeClause( $this->getDB(), 'public' )
-		) { // Output can only contain public data.
-			return 'public';
-		} else {
-			return 'anon-public-user-private';
-		}
+		return 'anon-public-user-private';
 	}
 
 	/** @inheritDoc */

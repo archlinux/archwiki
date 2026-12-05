@@ -218,7 +218,7 @@ class PNGMetadataExtractor {
 					continue;
 				}
 
-				// Theoretically should be case-sensitive, but in practise...
+				// Theoretically should be case-sensitive, but in practice...
 				$keyword = strtolower( $keyword );
 				if ( !isset( self::$textChunks[$keyword] ) ) {
 					// Don't recognize chunk, so skip.
@@ -248,7 +248,7 @@ class PNGMetadataExtractor {
 						wfDebug( __METHOD__ . ": Empty zTXt chunk" );
 						continue;
 					}
-					// Theoretically should be case-sensitive, but in practise...
+					// Theoretically should be case-sensitive, but in practice...
 					$keyword = strtolower( $keyword );
 
 					if ( !isset( self::$textChunks[$keyword] ) ) {

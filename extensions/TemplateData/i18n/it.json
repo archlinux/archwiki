@@ -2,6 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"Beta16",
+			"Candalua",
 			"Fringio",
 			"Gianfranco",
 			"Giuseppe Forte",
@@ -12,8 +13,7 @@
 			"Nivit",
 			"Ruthven",
 			"Sannita",
-			"Valepert",
-			"Candalua"
+			"Valepert"
 		]
 	},
 	"templatedata-desc": "Implementa la memorizzazione dei dati per i parametri dei template (utilizzando JSON)",

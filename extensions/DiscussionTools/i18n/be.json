@@ -102,6 +102,7 @@
 	"discussiontools-pageframe-latestcomment-notopic": "Апошні каментар: $1, ад удзельніка $2",
 	"discussiontools-pagetitle-newtopic": "Пачатак новай тэмы на старонцы $1",
 	"discussiontools-pagetitle-reply": "Адказ на старонцы $1",
+	"discussiontools-permalink-button": "Скапіяваць спасылку",
 	"discussiontools-permalink-comment-copied": "Спасылка на каментарый скапіявана на клавіятуру.",
 	"discussiontools-postedit-confirmation-published": "Ваш каментарый быў апублікаваны.",
 	"discussiontools-postedit-confirmation-topicadded": "Ваша тэма была дададзена",

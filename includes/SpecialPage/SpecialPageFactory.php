@@ -724,6 +724,7 @@ class SpecialPageFactory {
 				'RecentChangeFactory',
 				'ChangesListQueryFactory',
 				'WatchlistLabelStore',
+				'PermissionManager'
 			]
 		],
 		'WatchlistLabels' => [
@@ -745,6 +746,7 @@ class SpecialPageFactory {
 				'ChangeTagsStore',
 				'TempUserConfig',
 				'RecentChangeFactory',
+				'ChangeTagsFormatter',
 			]
 		],
 		'Recentchanges' => [
@@ -757,6 +759,7 @@ class SpecialPageFactory {
 				'TempUserConfig',
 				'RecentChangeFactory',
 				'ChangesListQueryFactory',
+				'ChangeTagsFormatter',
 			]
 		],
 		'Recentchangeslinked' => [
@@ -770,12 +773,14 @@ class SpecialPageFactory {
 				'TempUserConfig',
 				'RecentChangeFactory',
 				'ChangesListQueryFactory',
+				'ChangeTagsFormatter',
 			]
 		],
 		'Tags' => [
 			'class' => SpecialTags::class,
 			'services' => [
 				'ChangeTagsStore',
+				'ChangeTagsFormatter',
 			]
 		],
 
@@ -829,6 +834,8 @@ class SpecialPageFactory {
 				'RepoGroup',
 				'UserOptionsLookup',
 				'NamespaceInfo',
+				'WatchlistManager',
+				'WikiPageFactory',
 			]
 		],
 		'UploadStash' => [
@@ -1013,12 +1020,14 @@ class SpecialPageFactory {
 				'WikiExporterFactory',
 				'TitleFormatter',
 				'LinksMigration',
+				'SearchEngineFactory',
 			]
 		],
 		'Import' => [
 			'class' => SpecialImport::class,
 			'services' => [
 				'WikiImporterFactory',
+				'PermissionManager',
 			]
 		],
 		'Undelete' => [
@@ -1039,6 +1048,7 @@ class SpecialPageFactory {
 				'ArchivedRevisionLookup',
 				'CommentFormatter',
 				'WatchlistManager',
+				'ChangeTagsFormatter',
 			],
 		],
 		'Whatlinkshere' => [
@@ -1062,6 +1072,7 @@ class SpecialPageFactory {
 				'RevisionStore',
 				'CommentFormatter',
 				'ChangeTagsStore',
+				'ChangeTagsFormatter',
 			]
 		],
 		'ExpandTemplates' => [
@@ -1153,8 +1164,9 @@ class SpecialPageFactory {
 				'WatchlistManager',
 				'WatchedItemStore',
 				'RestrictionStore',
-				'TitleFactory',
 				'DeletePageFactory',
+				'RedirectLookup',
+				'TitleFormatter'
 			]
 		],
 		'Mycontributions' => [
@@ -1281,14 +1293,15 @@ class SpecialPageFactory {
 			'class' => SpecialTalkPage::class,
 			'services' => [
 				'TitleParser',
+				'SearchEngineFactory',
 			],
 		],
 	];
 
-	/** @var array Special page name => class name */
+	/** @var array<string,mixed>|null Canonical identifier => {@link ObjectFactory} specification */
 	private $list;
 
-	/** @var array */
+	/** @var array<string,string>|null Case-folded alias => canonical identifier */
 	private $aliases;
 
 	/** @noVarDump */
@@ -1328,10 +1341,11 @@ class SpecialPageFactory {
 	}
 
 	/**
-	 * Returns a list of canonical special page names.
-	 * May be used to iterate over all registered special pages.
+	 * Returns a list of canonical identifiers for all registered special pages.
+	 * Note this is not necessarily identical with the default special page name users see.
+	 * Use {@link self::getLocalNameFor} to get the correctly capitalized default name.
 	 *
-	 * @return string[]
+	 * @return list<string>
 	 */
 	public function getNames(): array {
 		return array_keys( $this->getPageList() );
@@ -1339,6 +1353,8 @@ class SpecialPageFactory {
 
 	/**
 	 * Get the special page list as an array
+	 *
+	 * @return array<string,mixed> Canonical identifier => {@link ObjectFactory} specification
 	 */
 	private function getPageList(): array {
 		if ( !is_array( $this->list ) ) {
@@ -1437,8 +1453,8 @@ class SpecialPageFactory {
 	}
 
 	/**
-	 * Initialise and return the list of special page aliases. Returns an array where
-	 * the key is an alias, and the value is the canonical name of the special page.
+	 * Initialise and return the list of special page aliases. Returns an array that maps all
+	 * case-folded aliases to the canonical identifier of the special page.
 	 * All registered special pages are guaranteed to map to themselves.
 	 * @return array<string,string>
 	 */
@@ -1507,7 +1523,16 @@ class SpecialPageFactory {
 		$caseFoldedAlias = str_replace( ' ', '_', $caseFoldedAlias );
 		$aliases = $this->getAliasList();
 		if ( !isset( $aliases[$caseFoldedAlias] ) ) {
-			return [ null, null ];
+			// T288402: Turkish/Azerbaijani ucfirst maps 'i' to 'İ' (U+0130),
+			// but canonical special page names use ASCII 'I' (U+0049).
+			// When caseFold produces e.g. 'İMPORT' instead of 'IMPORT',
+			// normalize U+0130 to ASCII 'I' and retry the lookup.
+			$fallback = str_replace( "\u{0130}", 'I', $caseFoldedAlias );
+			if ( $fallback !== $caseFoldedAlias && isset( $aliases[$fallback] ) ) {
+				$caseFoldedAlias = $fallback;
+			} else {
+				return [ null, null ];
+			}
 		}
 		$name = $aliases[$caseFoldedAlias];
 		$par = $bits[1] ?? null; // T4087
@@ -1576,19 +1601,12 @@ class SpecialPageFactory {
 	 * that the current user has the required permissions for.
 	 *
 	 * @param User $user User object to check permissions provided
-	 * @param IContextSource|null $context Context object, since 1.45
-	 *     Passing null was deprecated in 1.46.
+	 * @param IContextSource $context Context object, since 1.45,
+	 *     mandatory since 1.47.
 	 * @return array<string,SpecialPage>
 	 */
-	public function getUsablePages( User $user, ?IContextSource $context = null ): array {
+	public function getUsablePages( User $user, IContextSource $context ): array {
 		$pages = [];
-		if ( !$context ) {
-			wfDeprecatedMsg(
-				'Calling SpecialPageFactory::getUsablePages without context was deprecated in 1.46.',
-				'1.46'
-			);
-			$context = RequestContext::getMain();
-		}
 		foreach ( $this->getPageList() as $name => $_ ) {
 			$page = $this->getPage( $name );
 			if ( $page ) { // not null
@@ -1733,7 +1751,7 @@ class SpecialPageFactory {
 	public function capturePath(
 		PageReference $page, IContextSource $context, ?LinkRenderer $linkRenderer = null
 	) {
-		// phpcs:ignore MediaWiki.Usage.DeprecatedGlobalVariables.Deprecated$wgTitle
+		// phpcs:ignore MediaWiki.Usage.DeprecatedGlobalVariables.Deprecated$wgTitle, MediaWiki.Usage.DeprecatedGlobalVariables.Deprecated$wgLang
 		global $wgTitle, $wgOut, $wgRequest, $wgLang;
 		$main = RequestContext::getMain();
 

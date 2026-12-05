@@ -1,0 +1,38 @@
+{
+	"@metadata": {
+		"authors": [
+			"Red Winged Duck",
+			"Renessaince",
+			"Ucukor"
+		]
+	},
+	"codemirror-desc": "Забясьпечвае вылучэньне сынтаксысу ў рэдактары вікітэксту",
+	"codemirror-toggle-label": "Вылучэньне сынтаксысу",
+	"codemirror-toggle-label-short": "Сынтакс",
+	"codemirror-prefs-enable": "Уключыць падсьветку сынтаксу",
+	"codemirror-prefs-title": "Налады падсьветкі сынтаксу",
+	"codemirror-prefs-help": "даведка",
+	"codemirror-prefs-section-lines": "Радкі",
+	"codemirror-prefs-section-characters": "Сымбалі",
+	"codemirror-prefs-section-code-assistance": "Дапамога ў кодзе",
+	"codemirror-prefs-section-other": "Іншае",
+	"codemirror-prefs-codefolding": "Уключыць згортваньне коду",
+	"codemirror-prefs-autocomplete": "Уключыць аўтазапаўненьне",
+	"codemirror-prefs-bracketmatching": "Уключыць супастаўленьне дужак",
+	"codemirror-prefs-closebrackets": "Уключыць аўтазакрыцьцё дужак",
+	"codemirror-prefs-linenumbering": "Паказваць нумары радкоў",
+	"codemirror-prefs-linewrapping": "Пераносіць радкі",
+	"codemirror-prefs-lint": "Правяраць памылкі коду",
+	"codemirror-prefs-activeline": "Падсьвечваць актыўны радок",
+	"codemirror-prefs-specialchars": "Паказваць спэцыяльныя сымбалі",
+	"codemirror-prefs-whitespace": "Падсьвечваць пропусты",
+	"codemirror-keymap-foldref": "Згарнуць усе цэтлікі <ref>",
+	"codemirror-keymap-autocomplete": "Аўтадапаўненьне",
+	"codemirror-keymap-startcompletion": "Паказваць падказкі аўтадапаўненьня",
+	"codemirror-keymap-selectcompletion": "Выбраць падказку аўтадапаўненьня",
+	"codemirror-keymap-other": "Іншае",
+	"codemirror-keymap-preferences": "Налады падсьветкі сынтаксу",
+	"prefs-accessibility": "Даступнасьць",
+	"codemirror-wikilint-remove": "прыбраць",
+	"codemirror-wikilint-whitespace": "уставіць пропуст"
+}

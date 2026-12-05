@@ -46,6 +46,9 @@
 	"minerva-page-actions-overflow": "Повеќе",
 	"minerva-page-actions-language-switcher": "Јазици",
 	"minerva-page-actions-history": "Историја",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 јазик|$1 јазици}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 разговор|$1 разговори}}",
+	"minerva-page-tags-talkpage-generic": "разговори",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue Разговор]",
 	"skinname-minerva": "Минерва Ново",
 	"minerva-skin-desc": "Одѕивно руво за првенствено мобилна употреба.",
@@ -53,7 +56,7 @@
 	"skin-minerva-mobile-option-MinervaShowCategories": "Категории",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Погл. категории на страници",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "За жал, групирањето на исходни ставки по страница е недостапно за мобилен уред. За таа цел, ќе мора да отворите од сметач.",
-	"skin-minerva-night-mode-unavailable": "Страница е достапна само во бојниот изглед „Светол“.",
 	"minerva.css": "/* Тука поставениот CSS се однесува на корисниците на рувото „MinervaNeue“ */",
-	"minerva.js": "/* Сиот тука поставен JavaScript ќе им се вчитува на корисниците што го користат рувото „MinervaNeue“ */"
+	"minerva.js": "/* Сиот тука поставен JavaScript ќе им се вчитува на корисниците што го користат рувото „MinervaNeue“ */",
+	"minimal-minerva-lead-section-read-more": "Прочитајте повеќе"
 }

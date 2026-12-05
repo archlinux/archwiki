@@ -10,12 +10,13 @@ use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInve
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsMessageRenderer;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Signals\SuggestedInvestigationsSignalMatchResult;
 use MediaWiki\Extension\CheckUser\Tests\Integration\SuggestedInvestigations\SuggestedInvestigationsTestTrait;
+use MediaWiki\Tests\Unit\HtmlAssertionHelperTrait;
 use MediaWikiIntegrationTestCase;
 use OOUI\BlankTheme;
 use OOUI\Theme;
+use Wikimedia\Codex\Localization\MediaWikiLocalization;
 use Wikimedia\Codex\Utility\Codex;
-use Wikimedia\Parsoid\Utils\DOMCompat;
-use Wikimedia\Parsoid\Utils\DOMUtils;
+use Wikimedia\Parsoid\Ext\DOMUtils;
 
 /**
  * @group CheckUser
@@ -24,6 +25,7 @@ use Wikimedia\Parsoid\Utils\DOMUtils;
  */
 class SuggestedInvestigationsMessageRendererTest extends MediaWikiIntegrationTestCase {
 	use SuggestedInvestigationsTestTrait;
+	use HtmlAssertionHelperTrait;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -46,7 +48,7 @@ class SuggestedInvestigationsMessageRendererTest extends MediaWikiIntegrationTes
 
 		$renderer = new SuggestedInvestigationsMessageRenderer(
 			$this->getServiceContainer()->getService( 'CheckUserSuggestedInvestigationsCaseLookup' ),
-			new Codex()
+			new Codex( new MediaWikiLocalization( RequestContext::getMain() ) )
 		);
 
 		$result = $renderer->getOpenCasesNotice(
@@ -61,34 +63,21 @@ class SuggestedInvestigationsMessageRendererTest extends MediaWikiIntegrationTes
 	public function testGetUserDismissableWarning(): void {
 		$renderer = new SuggestedInvestigationsMessageRenderer(
 			$this->createMock( SuggestedInvestigationsCaseLookupService::class ),
-			new Codex()
+			new Codex( new MediaWikiLocalization( RequestContext::getMain() ) )
 		);
 
 		$result = $renderer->getUserDismissableWarning( 'Test HTML', 'test-class-abc' );
+		$resultDoc = DOMUtils::parseHTML( $result );
 
-		$this->assertAndGetByElementClass(
-			$result,
+		$this->assertSelectorMatchesOneElementInNode(
+			$resultDoc,
 			'.ext-checkuser-suggestedinvestigations-warning-dismiss'
 		);
-		$actualMessageHtml = $this->assertAndGetByElementClass(
-			$result,
-			'.ext-checkuser-suggestedinvestigations-dismissable-warning.test-class-abc'
+		$actualMessageHtml = $this->assertSelectorMatchesOneElementInNode(
+			$resultDoc,
+			'.ext-checkuser-suggestedinvestigations-dismissable-warning.test-class-abc',
+			true
 		);
 		$this->assertStringContainsString( 'Test HTML', $actualMessageHtml );
-	}
-
-	/**
-	 * Calls DOMCompat::querySelectorAll, expects that it returns one valid Element object and then returns
-	 * that Element objects outer HTML.
-	 */
-	private function assertAndGetByElementClass( string $html, string $selector ): string {
-		$specialPageDocument = DOMUtils::parseHTML( $html );
-		$element = DOMCompat::querySelectorAll( $specialPageDocument, $selector );
-		$this->assertCount(
-			1,
-			$element,
-			"Could not find only one element with CSS selector $selector in $html"
-		);
-		return DOMCompat::getOuterHTML( $element[0] );
 	}
 }

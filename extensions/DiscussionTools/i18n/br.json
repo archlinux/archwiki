@@ -2,11 +2,11 @@
 	"@metadata": {
 		"authors": [
 			"Adriendelucca",
+			"Ar choler",
 			"Fulup",
 			"Huñvreüs",
 			"Woytecr",
-			"Y-M D",
-			"Ar choler"
+			"Y-M D"
 		]
 	},
 	"discussiontools": "Benvegioù kaozeal",
@@ -93,6 +93,7 @@
 	"discussiontools-pageframe-latestcomment-notopic": "Evezhiadenn diwezhañ: $1 gant $2",
 	"discussiontools-pagetitle-newtopic": "O voulc’hañ ur gaozeadenn e $1",
 	"discussiontools-pagetitle-reply": "O respont e $1",
+	"discussiontools-permalink-button": "Eilañ al liamm",
 	"discussiontools-permalink-comment-copied": "Liamm war-du an evezhiadenn eilet er golver.",
 	"discussiontools-postedit-confirmation-published": "Embannet eo bet ho kemmenn.",
 	"discussiontools-postedit-confirmation-topicadded": "Ouzhpennet eo bet ho kaozeadenn.",

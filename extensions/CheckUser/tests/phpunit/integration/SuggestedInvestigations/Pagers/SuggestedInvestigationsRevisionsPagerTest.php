@@ -1,12 +1,14 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\SuggestedInvestigations\Pagers;
 
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Pagers\SuggestedInvestigationsPagerFactory;
+use MediaWiki\Tests\Unit\HtmlAssertionHelperTrait;
 use MediaWiki\User\User;
 use MediaWikiIntegrationTestCase;
-use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Ext\DOMUtils;
 
 /**
@@ -15,6 +17,7 @@ use Wikimedia\Parsoid\Ext\DOMUtils;
  * @group Database
  */
 class SuggestedInvestigationsRevisionsPagerTest extends MediaWikiIntegrationTestCase {
+	use HtmlAssertionHelperTrait;
 
 	private static int $firstRevisionId;
 	private static int $secondRevisionId;
@@ -31,6 +34,7 @@ class SuggestedInvestigationsRevisionsPagerTest extends MediaWikiIntegrationTest
 			$passUserToPager ? static::$editingUser : null
 		);
 		$html = $objectUnderTest->getBody();
+		$htmlDoc = DOMUtils::parseHTML( $html );
 
 		// Assert that the two specified undeleted revisions are shown in the page (the deleted one is expected
 		// to not be shown)
@@ -39,15 +43,17 @@ class SuggestedInvestigationsRevisionsPagerTest extends MediaWikiIntegrationTest
 		$this->assertStringNotContainsString( 'Test page2', $html );
 		$this->assertStringNotContainsString( 'Test page3', $html );
 
-		$firstRevisionRowHtml = $this->assertAndGetByElementSelector(
-			$html,
-			'li[data-mw-revid="' . static::$firstRevisionId . '"]'
+		$firstRevisionRowHtml = $this->assertSelectorMatchesOneElementInNode(
+			$htmlDoc,
+			'li[data-mw-revid="' . static::$firstRevisionId . '"]',
+			true
 		);
 		$this->assertUserCorrectlyAddedToRowHtml( $passUserToPager, $firstRevisionRowHtml );
 
-		$secondRevisionRowHtml = $this->assertAndGetByElementSelector(
-			$html,
-			'li[data-mw-revid="' . static::$secondRevisionId . '"]'
+		$secondRevisionRowHtml = $this->assertSelectorMatchesOneElementInNode(
+			$htmlDoc,
+			'li[data-mw-revid="' . static::$secondRevisionId . '"]',
+			true
 		);
 		$this->assertUserCorrectlyAddedToRowHtml( $passUserToPager, $secondRevisionRowHtml );
 	}
@@ -76,7 +82,7 @@ class SuggestedInvestigationsRevisionsPagerTest extends MediaWikiIntegrationTest
 		$this->assertStringNotContainsString( 'Test page2', $html );
 		$this->assertStringContainsString( 'Test page3', $html );
 
-		$deletedRevisionRowHtml = $this->assertAndGetByElementSelector(
+		$deletedRevisionRowHtml = $this->assertSelectorMatchesOneElement(
 			$html,
 			'li[data-mw-revid="' . static::$deletedRevisionId . '"]'
 		);
@@ -97,21 +103,6 @@ class SuggestedInvestigationsRevisionsPagerTest extends MediaWikiIntegrationTest
 				'If user is not passed to the pager, then the username should be rendered in the row'
 			);
 		}
-	}
-
-	/**
-	 * Calls DOMCompat::querySelectorAll, expects that it returns one valid Element object and then returns
-	 * the HTML inside that Element.
-	 *
-	 * @param string $html The HTML to search through
-	 * @param string $selector The selector that should find one element
-	 * @return string The HTML inside the given class
-	 */
-	private function assertAndGetByElementSelector( string $html, string $selector ): string {
-		$specialPageDocument = DOMUtils::parseHTML( $html );
-		$element = DOMCompat::querySelectorAll( $specialPageDocument, $selector );
-		$this->assertCount( 1, $element, "Could not find only one element matching $selector in $html" );
-		return DOMCompat::getInnerHTML( $element[0] );
 	}
 
 	private function getPagerFactory(): SuggestedInvestigationsPagerFactory {

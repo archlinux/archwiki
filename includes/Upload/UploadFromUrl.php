@@ -29,9 +29,6 @@ class UploadFromUrl extends UploadBase {
 	/** @var string */
 	protected $mUrl;
 
-	/** @var resource|null|false */
-	protected $mTmpHandle;
-
 	/** @var array<string,bool> */
 	protected static $allowedUrls = [];
 
@@ -98,21 +95,15 @@ class UploadFromUrl extends UploadBase {
 					break;
 				}
 			}
-			/* Non-wildcard test
-			if ( $parsedUrl['host'] === $domain ) {
-				$valid = true;
-				break;
-			}
-			*/
 		}
 
 		return $valid;
 	}
 
 	/**
-	 * Provides a caching key for an upload from url set of parameters
+	 * Provides a caching key for an upload-from-URL set of parameters.
 	 * Used to set the status of an async job in UploadFromUrlJob
-	 * and retreive it in frontend clients like ApiUpload. Will return the
+	 * and retrieve it in frontend clients like ApiUpload. Will return the
 	 * empty string if not all parameters are present.
 	 *
 	 * @param array $params
@@ -215,7 +206,7 @@ class UploadFromUrl extends UploadBase {
 
 		$tempPath = $initTempFile ? $this->makeTemporaryFile() : null;
 		$fileSize = $initTempFile ? 0 : null;
-		# File size and removeTempFile will be filled in later
+		// File size and removeTempFile will be filled in later
 		$this->initializePathInfo( $name, $tempPath, $fileSize, false );
 	}
 
@@ -257,10 +248,10 @@ class UploadFromUrl extends UploadBase {
 	}
 
 	/**
-	 * Download the file
+	 * Download the file if allowed
 	 *
 	 * @param array $httpOptions Array of options for MWHttpRequest.
-	 *   This could be used to override the timeout on the http request.
+	 *   This could be used to override the timeout on the HTTP request.
 	 * @return Status
 	 */
 	public function fetchFile( $httpOptions = [] ) {
@@ -272,7 +263,7 @@ class UploadFromUrl extends UploadBase {
 	}
 
 	/**
-	 * verify we can actually download the file
+	 * Verify we can actually download the file
 	 *
 	 * @return Status
 	 */
@@ -294,7 +285,7 @@ class UploadFromUrl extends UploadBase {
 	}
 
 	/**
-	 * Create a new temporary file in the URL subdirectory of wfTempDir().
+	 * Create a new temporary file
 	 *
 	 * @return string Path to the file
 	 */
@@ -307,55 +298,29 @@ class UploadFromUrl extends UploadBase {
 	}
 
 	/**
-	 * Callback: save a chunk of the result of a HTTP request to the temporary file
-	 *
-	 * @param mixed $req
-	 * @param string $buffer
-	 * @return int Number of bytes handled
-	 */
-	public function saveTempFileChunk( $req, $buffer ) {
-		wfDebugLog( 'fileupload', 'Received chunk of ' . strlen( $buffer ) . ' bytes' );
-		$nbytes = fwrite( $this->mTmpHandle, $buffer );
-
-		if ( $nbytes == strlen( $buffer ) ) {
-			$this->mFileSize += $nbytes;
-		} else {
-			// Well... that's not good!
-			wfDebugLog(
-				'fileupload',
-				'Short write ' . $nbytes . '/' . strlen( $buffer ) .
-				' bytes, aborting with ' . $this->mFileSize . ' uploaded so far'
-			);
-			fclose( $this->mTmpHandle );
-			$this->mTmpHandle = false;
-		}
-
-		return $nbytes;
-	}
-
-	/**
-	 * Download the file, save it to the temporary file and update the file
-	 * size and set $mRemoveTempFile to true.
+	 * Download to the temporary file, update the file size, and set
+	 * `$this->mRemoveTempFile` for later cleanup.
 	 *
 	 * @param array $httpOptions Array of options for MWHttpRequest
 	 * @return Status
 	 */
 	protected function reallyFetchFile( $httpOptions = [] ) {
-		$copyUploadProxy = MediaWikiServices::getInstance()->getMainConfig()->get( MainConfigNames::CopyUploadProxy );
+		$copyUploadProxy = MediaWikiServices::getInstance()->getMainConfig()
+			->get( MainConfigNames::CopyUploadProxy );
 		$copyUploadTimeout = MediaWikiServices::getInstance()->getMainConfig()
 			->get( MainConfigNames::CopyUploadTimeout );
 
 		// Note the temporary file should already be created by makeTemporaryFile()
-		$this->mTmpHandle = fopen( $this->mTempPath, 'wb' );
-		if ( !$this->mTmpHandle ) {
+		if ( $this->mTempPath === false || !file_exists( $this->mTempPath ) ) {
 			return Status::newFatal( 'tmp-create-error' );
 		}
-		wfDebugLog( 'fileupload', 'Temporary file created "' . $this->mTempPath . '"' );
 
-		$this->mRemoveTempFile = true;
-		$this->mFileSize = 0;
-
-		$options = $httpOptions + [ 'followRedirects' => false ];
+		$options = $httpOptions + [
+			'followRedirects' => true,
+			// Redirect targets need the same validation as the original URL (T423617).
+			'redirectValidator' => $this->canFetchFileFromUrl( ... ),
+			'sink' => $this->mTempPath,
+		];
 
 		if ( $copyUploadProxy !== false ) {
 			$options['proxy'] = $copyUploadProxy;
@@ -370,56 +335,23 @@ class UploadFromUrl extends UploadBase {
 			'<' . implode( ',', array_keys( array_filter( $options ) ) ) . '>'
 		);
 
-		// Manually follow any redirects up to the limit and reset the output file before each new request to prevent
-		// capturing the redirect response as part of the file.
-		$attemptsLeft = $options['maxRedirects'] ?? 5;
-		$targetUrl = $this->mUrl;
 		$requestFactory = MediaWikiServices::getInstance()->getHttpRequestFactory();
-		while ( $attemptsLeft > 0 ) {
-			$req = $requestFactory->create( $targetUrl, $options, __METHOD__ );
-			$req->setCallback( $this->saveTempFileChunk( ... ) );
-			$status = $req->execute();
-			if ( !$req->isRedirect() ) {
-				break;
-			}
-			$targetUrl = $req->getFinalUrl();
-			$redirectedUrlFetchable = $this->canFetchFileFromUrl( $targetUrl );
-			if ( !$redirectedUrlFetchable->isGood() ) {
-				return $redirectedUrlFetchable;
-			}
-			// Remove redirect response content from file.
-			ftruncate( $this->mTmpHandle, 0 );
-			rewind( $this->mTmpHandle );
-			$attemptsLeft--;
-		}
+		$req = $requestFactory->create( $this->mUrl, $options, __METHOD__ );
+		$status = $req->execute();
 
-		if ( $attemptsLeft == 0 ) {
-			return Status::newFatal( 'upload-too-many-redirects' );
-		}
+		$this->mRemoveTempFile = true;
+		$this->mFileSize = filesize( $this->mTempPath );
 
-		if ( $this->mTmpHandle ) {
-			// File got written ok...
-			fclose( $this->mTmpHandle );
-			$this->mTmpHandle = null;
-		} else {
-			// We encountered a write error during the download...
-			return Status::newFatal( 'tmp-write-error' );
-		}
-
-		// @phan-suppress-next-line PhanPossiblyUndeclaredVariable Always set after loop
 		if ( $status->isOK() ) {
 			wfDebugLog( 'fileupload', 'Download by URL completed successfully.' );
 		} else {
-			// @phan-suppress-next-line PhanPossiblyUndeclaredVariable Always set after loop
 			wfDebugLog( 'fileupload', $status->getWikiText( false, false, 'en' ) );
 			wfDebugLog(
 				'fileupload',
-				// @phan-suppress-next-line PhanPossiblyUndeclaredVariable Always set after loop
 				'Download by URL completed with HTTP status ' . $req->getStatus()
 			);
 		}
 
-		// @phan-suppress-next-line PhanPossiblyUndeclaredVariable Always set after loop
 		return $status;
 	}
 }

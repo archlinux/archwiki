@@ -50,6 +50,7 @@ class UpdateHandler extends EditHandler {
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => true,
 				self::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-update-title' ),
+				self::PARAM_EXAMPLE => 'Wikipedia:Sandbox',
 			],
 		] + parent::getParamSettings();
 	}
@@ -63,19 +64,22 @@ class UpdateHandler extends EditHandler {
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => true,
-				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-source' )
+				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-source' ),
+				Handler::PARAM_EXAMPLE => 'Hello, world!',
 			],
 			'comment' => [
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => true,
-				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-comment' )
+				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-comment' ),
+				Handler::PARAM_EXAMPLE => 'Testing out the REST API',
 			],
 			'content_model' => [
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => false,
-				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-contentmodel' )
+				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-contentmodel' ),
+				Handler::PARAM_EXAMPLE => 'wikitext',
 			],
 			'latest' => [
 				self::PARAM_SOURCE => 'body',
@@ -85,18 +89,24 @@ class UpdateHandler extends EditHandler {
 					[ 'id' => 'integer' ],
 					[ 'timestamp' => 'string' ], // from GET response, will be ignored
 				),
-				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-update-latest' )
+				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-update-latest' ),
+				Handler::PARAM_EXAMPLE => [
+					'id' => 1347490218,
+					'timestamp' => '2026-04-07T01:20:41Z'
+				],
 			],
 		] + $this->getTokenParamDefinition();
+	}
+
+	public function getRequestBodyDescription(): MessageValue|string|null {
+		return new MessageValue( 'rest-requestbody-desc-update-page' );
 	}
 
 	/**
 	 * @inheritDoc
 	 */
 	protected function getActionModuleParameters() {
-		$body = $this->getValidatedBody();
-		'@phan-var array $body';
-
+		$body = $this->getValidatedBodyArray();
 		$title = $this->getTitleParameter();
 		$baseRevId = $body['latest']['id'] ?? 0;
 
@@ -157,7 +167,7 @@ class UpdateHandler extends EditHandler {
 	/**
 	 * @inheritDoc
 	 */
-	protected function throwHttpExceptionForActionModuleError( IApiMessage $msg, $statusCode = 400 ) {
+	protected function throwHttpExceptionForActionModuleError( IApiMessage $msg, $statusCode = 0 ) {
 		$code = $msg->getApiCode();
 
 		// Provide a message instructing the client to provide the base revision ID for updates.
@@ -171,7 +181,7 @@ class UpdateHandler extends EditHandler {
 
 		if ( $code === 'editconflict' ) {
 			$data = $this->getConflictData();
-			throw new LocalizedHttpException( MessageValue::newFromSpecifier( $msg ), 409, $data );
+			throw new LocalizedHttpException( $msg, 409, $data );
 		}
 
 		parent::throwHttpExceptionForActionModuleError( $msg, $statusCode );
@@ -191,8 +201,7 @@ class UpdateHandler extends EditHandler {
 	 * @return array
 	 */
 	private function getConflictData() {
-		$body = $this->getValidatedBody();
-		'@phan-var array $body';
+		$body = $this->getValidatedBodyArray();
 		$baseRevId = $body['latest']['id'] ?? 0;
 		$title = $this->titleParser->parseTitle( $this->getValidatedParams()['title'] );
 

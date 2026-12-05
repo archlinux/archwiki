@@ -119,7 +119,7 @@
 		}
 
 		if ( options.classes ) {
-			// eslint-disable-next-line mediawiki/class-doc
+
 			$notification.addClass( options.classes );
 		}
 
@@ -559,6 +559,7 @@
 		 *
 		 * @memberof mw.notification
 		 * @type {number}
+		 * @default 3
 		 */
 		autoHideLimit: 3
 	};

@@ -9,6 +9,7 @@
 
 namespace MediaWiki\Parser;
 
+use BackedEnum;
 use InvalidArgumentException;
 use LogicException;
 use MediaWiki\Content\Content;
@@ -23,7 +24,6 @@ use MediaWiki\Page\PageIdentity;
 use MediaWiki\Page\PageIdentityValue;
 use MediaWiki\Page\PageRecord;
 use MediaWiki\Revision\MutableRevisionRecord;
-use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Skin\Skin;
 use MediaWiki\StubObject\StubObject;
 use MediaWiki\Title\Title;
@@ -31,7 +31,9 @@ use MediaWiki\User\UserIdentity;
 use MediaWiki\User\UserIdentityValue;
 use MediaWiki\Utils\MWTimestamp;
 use ReflectionClass;
+use UnitEnum;
 use Wikimedia\IPUtils;
+use Wikimedia\Parsoid\Core\LinkTarget as ParsoidLinkTarget;
 use Wikimedia\ScopedCallback;
 use Wikimedia\Timestamp\TimestampFormat as TS;
 
@@ -105,8 +107,6 @@ class ParserOptions {
 	 */
 	private static $initialCacheVaryingOptionsHash = [
 		'dateformat' => true,
-		'thumbsize' => true,
-		'printable' => true,
 		'userlang' => true,
 		'useParsoid' => true,
 		'collapsibleSections' => true,
@@ -128,6 +128,7 @@ class ParserOptions {
 		'allowTOC',
 		'injectTOC',
 		'includeDebugInfo',
+		'collapsibleSections',
 		'enableSectionEditLinks',
 		'wrapperDivClass',
 		'deduplicateStyles',
@@ -617,20 +618,32 @@ class ParserOptions {
 	}
 
 	/**
-	 * Thumb size preferred by the user.
+	 * Get thumbnail size.
+	 *
 	 * @return int
+	 * @deprecated since 1.47; thumbnail resizing is handled client-side
+	 *  (T417514)
 	 */
 	public function getThumbSize() {
-		return $this->getOption( 'thumbsize' );
+		wfDeprecated( __METHOD__, '1.47' );
+		return MediaWikiServices::getInstance()
+			->getUserOptionsLookup()
+			->getDefaultOption( 'thumbsize' );
 	}
 
 	/**
 	 * Thumb size preferred by the user.
+	 *
+	 * This is ignored by the parser.
+	 *
 	 * @param int|null $x New value (null is no change)
 	 * @return int Old value
+	 * @deprecated since 1.47; thumbnail resizing is handled client-side
+	 *  (T417514)
 	 */
 	public function setThumbSize( $x ) {
-		return $this->setOptionLegacy( 'thumbsize', $x );
+		wfDeprecated( __METHOD__, '1.47' );
+		return $this->getThumbSize();
 	}
 
 	/**
@@ -674,20 +687,19 @@ class ParserOptions {
 	}
 
 	/**
-	 * Parsing the printable version of the page?
+	 * @deprecated since 1.47 No longer needed per T259141
 	 * @return bool
 	 */
 	public function getIsPrintable() {
-		return $this->getOption( 'printable' );
+		wfDeprecated( __METHOD__, '1.47' );
+		return false;
 	}
 
 	/**
-	 * Parsing the printable version of the page?
-	 * @param bool|null $x New value (null is no change)
-	 * @return bool Old value
+	 * @deprecated since 1.47 No longer needed per T259141
 	 */
 	public function setIsPrintable( $x ) {
-		return $this->setOptionLegacy( 'printable', $x );
+		wfDeprecated( __METHOD__, '1.47' );
 	}
 
 	/**
@@ -726,6 +738,24 @@ class ParserOptions {
 	 */
 	public function setUseParsoid( bool $value = true ) {
 		$this->setOption( 'useParsoid', $value );
+	}
+
+	/**
+	 * Select the parser configured by $wgUseParsoidLinksUpdate, for a parse
+	 * whose output updates the links tables and other derived page metadata.
+	 * When that setting is null, the useParsoid option is left unchanged.
+	 *
+	 * @see MainConfigSchema::UseParsoidLinksUpdate
+	 * @internal Temporary, for use while $wgUseParsoidLinksUpdate exists
+	 * @since 1.47
+	 */
+	public function setUseParsoidForLinksUpdate(): void {
+		$useParsoidLinksUpdate = MediaWikiServices::getInstance()->getMainConfig()->get(
+			MainConfigNames::UseParsoidLinksUpdate
+		);
+		if ( $useParsoidLinksUpdate !== null ) {
+			$this->setUseParsoid( $useParsoidLinksUpdate );
+		}
 	}
 
 	/**
@@ -982,7 +1012,6 @@ class ParserOptions {
 
 	/**
 	 * Callback to fetch the current revision
-	 * @internal
 	 * @since 1.35
 	 * @return callable
 	 */
@@ -1003,8 +1032,8 @@ class ParserOptions {
 
 	/**
 	 * Callback to fetch a template
-	 * @see Parser::statelessFetchTemplate
-	 * @return callable
+	 * @see Parser::defaultFetchTemplate
+	 * @return callable(ParsoidLinkTarget,Parser|false):array
 	 */
 	public function getTemplateCallback() {
 		return $this->getOption( 'templateCallback' );
@@ -1012,8 +1041,8 @@ class ParserOptions {
 
 	/**
 	 * Set the callback to fetch a template
-	 * @param callable|null $x New value (null is no change)
-	 * @return callable Old value
+	 * @param callable(ParsoidLinkTarget,Parser|false):array|null $x New value (null is no change)
+	 * @return callable(ParsoidLinkTarget,Parser|false):array Old value
 	 */
 	public function setTemplateCallback( $x ) {
 		return $this->setOptionLegacy( 'templateCallback', $x );
@@ -1169,6 +1198,9 @@ class ParserOptions {
 
 	/**
 	 * Get a ParserOptions object for an anonymous user
+	 *
+	 * @todo Move to ParserFactory or create a ParserOptionsFactory
+	 *
 	 * @since 1.27
 	 * @return ParserOptions
 	 */
@@ -1329,11 +1361,10 @@ class ParserOptions {
 				'preSaveTransform' => true,
 				'isPreview' => false,
 				'isSectionPreview' => false,
-				'printable' => false,
 				'allowUnsafeRawHtml' => true,
 				'wrapclass' => 'mw-parser-output',
-				'currentRevisionRecordCallback' => [ Parser::class, 'statelessFetchRevisionRecord' ],
-				'templateCallback' => [ Parser::class, 'statelessFetchTemplate' ],
+				'currentRevisionRecordCallback' => self::getDefaultRevisionCallback(),
+				'templateCallback' => self::getDefaultTemplateCallback(),
 				'speculativeRevIdCallback' => null,
 				'speculativeRevId' => null,
 				'speculativePageIdCallback' => null,
@@ -1349,17 +1380,24 @@ class ParserOptions {
 				'wrapperDivClass' => 'mw-parser-output',
 				'deduplicateStyles' => true,
 				'unwrap' => false,
-				'absoluteURLs' => true,
+				'absoluteURLs' => false,
 				'variant' => null,
 			];
 
 			self::$cacheVaryingOptionsHash = self::$initialCacheVaryingOptionsHash;
 			self::$lazyOptions = self::$initialLazyOptions;
 
-			( new HookRunner( $services->getHookContainer() ) )->onParserOptionsRegister(
+			$hookRunner = new HookRunner( $services->getHookContainer() );
+			$hookRunner->onParserOptionsRegister(
 				self::$defaults,
 				self::$cacheVaryingOptionsHash,
-				self::$lazyOptions
+				self::$lazyOptions,
+			);
+			$hookRunner->onParserOptionsDefaults(
+				self::$defaults,
+				self::$cacheVaryingOptionsHash,
+				self::$lazyOptions,
+				self::$postprocOptions,
 			);
 
 			ksort( self::$cacheVaryingOptionsHash );
@@ -1381,7 +1419,6 @@ class ParserOptions {
 		$expensiveParserFunctionLimit = $mainConfig->get( MainConfigNames::ExpensiveParserFunctionLimit );
 		$enableMagicLinks = $mainConfig->get( MainConfigNames::EnableMagicLinks );
 		$languageConverterFactory = $services->getLanguageConverterFactory();
-		$userOptionsLookup = $services->getUserOptionsLookup();
 		$contentLanguage = $services->getContentLanguage();
 		return self::$defaults + [
 			'interwikiMagic' => $interwikiMagic,
@@ -1408,11 +1445,37 @@ class ParserOptions {
 			'magicISBNLinks' => $enableMagicLinks['ISBN'] ?? false,
 			'magicPMIDLinks' => $enableMagicLinks['PMID'] ?? false,
 			'magicRFCLinks' => $enableMagicLinks['RFC'] ?? false,
-			// FIXME: [[T417514]] this can be removed once we've shown users find
-			// the CSS/JS thumbsize solution meets their needs.
-			'thumbsize' => $userOptionsLookup->getDefaultOption( 'thumbsize' ),
 			'userlang' => $contentLanguage,
 		];
+	}
+
+	/**
+	 * Resolve services necessary for template fetching and return a closure
+	 * which wraps them, to avoid service container access during parse.
+	 *
+	 * @return callable
+	 */
+	private static function getDefaultTemplateCallback() {
+		$services = MediaWikiServices::getInstance();
+		$revisionLookup = $services->getRevisionLookup();
+		$hookRunner = new HookRunner( $services->getHookContainer() );
+		$linkCache = $services->getLinkCache();
+		$shadowPageLoader = $services->getShadowPageLoader();
+		return static fn ( $link, $parser ) => Parser::defaultFetchTemplate(
+			$revisionLookup, $hookRunner, $linkCache, $shadowPageLoader, $link, $parser );
+	}
+
+	/**
+	 * Resolve services necessary for revision fetching and return a closure
+	 * which wraps them, to avoid service container access during parse.
+	 *
+	 * @return callable
+	 */
+	private static function getDefaultRevisionCallback() {
+		$services = MediaWikiServices::getInstance();
+		$revisionLookup = $services->getRevisionLookup();
+		return static fn ( $link, $parser = null )
+			=> Parser::defaultFetchRevisionRecord( $revisionLookup, $link, $parser );
 	}
 
 	/**
@@ -1428,10 +1491,10 @@ class ParserOptions {
 		$this->options = $this->nullifyLazyOption( self::getDefaults() );
 
 		$this->mUser = $user;
-		$services = MediaWikiServices::getInstance();
-		$optionsLookup = $services->getUserOptionsLookup();
-		$this->options['thumbsize'] = $optionsLookup->getOption( $user, 'thumbsize' );
 		$this->options['userlang'] = $lang;
+		$this->options['useParsoid'] = MediaWikiServices::getInstance()->getMainConfig()->get(
+			MainConfigNames::UseParsoidParser
+		);
 	}
 
 	/**
@@ -1575,6 +1638,12 @@ class ParserOptions {
 			return $value->getSkinName();
 		} elseif ( is_array( $value ) ) {
 			return '[' . implode( ',', array_map( $this->optionToString( ... ), $value ) ) . ']';
+		} elseif ( $value instanceof \Closure ) {
+			return (string)new \ReflectionFunction( $value );
+		} elseif ( $value instanceof BackedEnum ) {
+			return $value->value;
+		} elseif ( $value instanceof UnitEnum ) {
+			return $value->name;
 		} else {
 			return (string)$value;
 		}
@@ -1776,8 +1845,7 @@ class ParserOptions {
 						);
 					}
 
-					$revRecord = new MutableRevisionRecord( $page );
-					$revRecord->setContent( SlotRecord::MAIN, $content )
+					$revRecord = MutableRevisionRecord::newFromContent( $page, $content )
 						->setUser( $user )
 						->setTimestamp( MWTimestamp::now( TS::MW ) )
 						->setId( 0 )

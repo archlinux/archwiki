@@ -1,5 +1,6 @@
 <?php
 
+use MediaWiki\Extension\Math\MathConfig;
 use MediaWiki\Extension\Math\MathNativeMML;
 use MediaWiki\Extension\Math\MathWikibaseConnector;
 use Wikimedia\Rdbms\IDatabase;
@@ -23,7 +24,7 @@ class MathNativeMMLTest extends MediaWikiIntegrationTestCase {
 		$lbFactory = $this->createMock( LBFactory::class );
 		$lbFactory->method( 'getReplicaDatabase' )->willReturn( $db );
 		$this->setService( 'DBLoadBalancerFactory', $lbFactory );
-		$this->overrideConfigValue( 'MathValidModes', [ 'native' ] );
+		$this->overrideConfigValue( 'MathValidModes', [ 'native', 'mathjax' ] );
 		$this->clearHooks();
 	}
 
@@ -33,6 +34,21 @@ class MathNativeMMLTest extends MediaWikiIntegrationTestCase {
 		$this->assertTrue( $mml->checkTeX() );
 		$this->assertTrue( $mml->render() );
 		$this->assertStringContainsString( 'sin', $mml->getMathml() );
+	}
+
+	public function testChemType() {
+		$mml = new MathNativeMML( 'H2O', [ 'type' => 'chem' ] );
+		$this->assertSame( 'chem', $mml->getInputType() );
+	}
+
+	public function testUnknownTypeIsTex() {
+		$mml = new MathNativeMML( '\\sin', [ 'type' => 'pmml' ] );
+		$this->assertSame( 'tex', $mml->getInputType() );
+	}
+
+	public function testInlineDisplaystyleIsTheDefault() {
+		$mml = new MathNativeMML( '\\sin' );
+		$this->assertSame( '{\\displaystyle \\sin}', $mml->getTex() );
 	}
 
 	public function testNoLink() {
@@ -109,9 +125,17 @@ class MathNativeMMLTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public function testGetHtmlNoMathJax() {
-		$math = new MathNativeMML( "a+b", [ 'class' => 'mathjax_ignore' ] );
+		$math = new MathNativeMML( "a+b" );
 		$math->render();
-		$out = $math->getHtmlOutput( false );
+		$out = $math->getHtmlOutput();
 		$this->assertStringContainsString( 'mathjax_ignore', $out );
+	}
+
+	public function testGetHtmlMathJax() {
+		$math = new MathNativeMML( "a+b" );
+		$math->setMode( MathConfig::MODE_NATIVE_JAX );
+		$math->render();
+		$out = $math->getHtmlOutput();
+		$this->assertStringNotContainsString( 'mathjax_ignore', $out );
 	}
 }

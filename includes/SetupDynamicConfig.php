@@ -171,6 +171,7 @@ if ( $wgUseSharedUploads ) {
 			'dbName' => $wgSharedUploadDBname,
 			'dbFlags' => ( $wgDebugDumpSql ? DBO_DEBUG : 0 ) | DBO_DEFAULT,
 			'tablePrefix' => $wgSharedUploadDBprefix,
+			'dbSchema' => $wgSharedUploadDBschema,
 			'hasSharedCache' => $wgCacheSharedUploads,
 			'descBaseUrl' => $wgRepositoryBaseUrl,
 			'fetchDescription' => $wgFetchCommonsDescriptions,
@@ -379,24 +380,13 @@ if ( $wgPageLanguageUseDB ) {
 	];
 }
 
-if ( $wgPHPSessionHandling !== 'enable' &&
-	$wgPHPSessionHandling !== 'warn' &&
-	$wgPHPSessionHandling !== 'disable'
-) {
-	$wgPHPSessionHandling = 'warn';
-}
-if ( defined( 'MW_NO_SESSION' ) ) {
-	// If the entry point wants no session, force 'disable' here unless they
-	// specifically set it to the (undocumented) 'warn'.
-	$wgPHPSessionHandling = MW_NO_SESSION === 'warn' ? 'warn' : 'disable';
-}
-
 // Backwards compatibility with old bot passwords storage configs
 if ( !$wgVirtualDomainsMapping ) {
 	$wgVirtualDomainsMapping = [];
 }
 if ( $wgBotPasswordsCluster ) {
 	$wgVirtualDomainsMapping['virtual-botpasswords']['cluster'] = $wgBotPasswordsCluster;
+	$wgVirtualDomainsMapping['virtual-botpasswords']['db'] ??= false;
 }
 
 if ( $wgBotPasswordsDatabase ) {

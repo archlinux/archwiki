@@ -2,6 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"Bencmq",
+			"GuoPC",
 			"Hzy980512",
 			"Impersonator 1",
 			"Lakejason0",
@@ -14,8 +15,7 @@
 			"Yfdyh000",
 			"佛壁灯",
 			"沈澄心",
-			"铁桶",
-			"GuoPC"
+			"铁桶"
 		]
 	},
 	"captcha-edit": "要编辑该页面，请完成下面的任务并在框中输入答案（[[Special:Captcha/help|更多信息]]）：",
@@ -30,6 +30,7 @@
 	"captcha-badlogin": "为保护本wiki免受自动密码破解的破坏，我们恳请您完成下面的任务并在框中输入答案（[[Special:Captcha/help|更多信息]]）：",
 	"captcha-createaccount": "为保护本wiki免受自动账户创建的破坏，我们恳请您完成下面的任务并在框中输入答案（[[Special:Captcha/help|更多信息]]）：",
 	"captcha-createaccount-fail": "验证码错误或丢失。",
+	"captcha-login-required": "还需要进行额外的验证步骤。请再次提交表单。",
 	"captcha-create": "要创建页面，请完成下面的任务并在框中输入答案（[[Special:Captcha/help|更多信息]]）：",
 	"captcha-sendemail": "为保护本wiki免受自动垃圾程序的破坏，我们恳请您完成下面的任务并在框中输入答案（[[Special:Captcha/help|更多信息]]）：",
 	"captcha-sendemail-fail": "验证码错误或丢失。",
@@ -48,5 +49,5 @@
 	"confirmedit-preview-invalid": "无效",
 	"confirmedit-preview-description": "以下表格显示此页面的行列表，以及是否为有效IP地址或IP地址段。如果某一行是有效IP地址或IP地址段，它将被排除在CAPTCHA检查之外，但无效行将被忽略。举一个有效IP地址段的例子：69.208.0.0/16，这是从69.208.0.0至69.208.255.255。更多有关计算IP地址段的[https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Range_blocks#Calculating_the_CIDR_suffix 信息]。",
 	"abusefilter-edit-action-showcaptcha": "需要完成验证码以执行操作",
-	"abusefilter-edit-action-showcaptcha-help": "拥有跳过验证码权限的用户可豁免。"
+	"abusefilter-edit-action-showcaptcha-help": "选中此项会影响除拥有验证码豁免之外的所有用户。"
 }

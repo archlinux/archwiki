@@ -13,11 +13,11 @@ class GenerateDoc extends Maintenance {
 	private array $letterMods;
 	private array $literals;
 	private array $omitElements;
-	private array $sets = [
+	private const SETS = [
 		'big_literals',
 		'box_functions',
 		'color_function',
-		'declh_function',
+		'declaration',
 		'definecolor_function',
 		'fun_ar1',
 		'fun_ar1nb',
@@ -30,19 +30,14 @@ class GenerateDoc extends Maintenance {
 		'latex_function_names',
 		'left_function',
 		'mediawiki_function_names',
-		'mhchem_bond',
-		'mhchem_macro_1p',
-		'mhchem_macro_2p',
-		'mhchem_macro_2pc',
-		'mhchem_macro_2pu',
-		'mhchem_single_macro',
 		'nullary_macro',
 		'nullary_macro_in_mbox',
+		'op_limits',
 		'other_delimiters1',
 		'other_delimiters2',
 		'right_function',
 	];
-	private array $argCounts = [
+	private const ARG_COUNTS = [
 		'big_literals' => 1,
 		'box_functions' => 1,
 		'color_function' => 1,
@@ -55,20 +50,14 @@ class GenerateDoc extends Maintenance {
 		'fun_infix' => 1,
 		'fun_mhchem' => 1,
 		'left_function' => 1,
-		'mhchem_bond' => 1,
-		'mhchem_macro_1p' => 1,
-		'mhchem_macro_2p' => 2,
-		'mhchem_macro_2pu' => 1,
 		'right_function' => 1,
 	];
-	private array $sampleArgs = [
+	private const SAMPLE_ARGS = [
 		'big_literals' => '(',
 		'color_function' => '{red}{red}',
 		'definecolor_function' => '{mycolor}{cmyk}{.4,1,1,0}',
 		'fun_ar2nb' => '{_1^2}{_3^4}\sum',
 		'left_function' => '( \right.',
-		'mhchem_bond' => '{-}',
-		'mhchem_macro_2pc' => '{red}{red}',
 		'right_function' => ')',
 	];
 
@@ -77,12 +66,14 @@ class GenerateDoc extends Maintenance {
 		$this->baseElements = TexUtil::getInstance()->getBaseElements();
 		$this->letterMods = array_keys( $this->baseElements['is_letter_mod'] );
 		$this->literals = array_keys( $this->baseElements['is_literal'] );
-		$this->omitElements = array_merge( array_keys( $this->baseElements['mhchemtexified_required'] ),
-			array_keys( $this->baseElements['intent_required'] ) );
+		// Macros of the TeX that mhchem generates
+		$mhchemMacros = array_diff( array_keys( $this->baseElements['mhchem_required'] ),
+			array_keys( $this->baseElements['fun_mhchem'] ), [ '\\ca' ] );
+		$this->omitElements = array_merge( $mhchemMacros, array_keys( $this->baseElements['intent_required'] ) );
 	}
 
 	private function printSample( string $set, string $elem ): string {
-		$count = $this->argCounts[$set] ?? 0;
+		$count = self::ARG_COUNTS[$set] ?? 0;
 		if ( in_array( $elem, $this->omitElements ) ) {
 			// no output for special mhchem implementation
 			return '';
@@ -100,13 +91,23 @@ class GenerateDoc extends Maintenance {
 		if ( $set === 'mediawiki_function_names' ) {
 			return "\\texttt{{$textString}} is rendered as \$\\operatorname{" . substr( $elem, 1 ) . "} y\$";
 		}
+		if ( in_array( $elem, [ '\\limits', '\\nolimits' ] ) ) {
+			return "\\texttt{{$textString}} is rendered for example as \$\\mathop\\cap{$elem}_a^b\$";
+		}
+		if ( $set === 'op_limits' ) {
+			// The Op atoms with an argument, such as \mathop{X}, are all in fun_ar1nb
+			$op = isset( $this->baseElements['fun_ar1nb'][$elem] ) ? "{$elem}{X}" : $elem;
+			$limits = $this->baseElements['op_limits'][$elem];
+			return "\\texttt{{$textString}} ({$limits}) is rendered as \$\\displaystyle {$op}_a^b\$ "
+				. "in display style and as \${$op}_a^b\$ inline";
+		}
+		if ( $set === 'declaration' ) {
+			return "\\texttt{{$textString}} applied on \$\\frac{x}{X}\$ is rendered as \${{$elem} \\frac{x}{X}}\$";
+		}
 		if ( $set === 'right_function' ) {
 			return "\\texttt{{$textString}} is rendered as \$\\left. \\right)\$";
 		}
 
-		if ( in_array( $elem, [ '\\limits', '\\nolimits' ] ) ) {
-			return "\\texttt{{$textString}} is rendered for example as \$\\mathop\\cap{$elem}_a^b\$";
-		}
 		if ( $elem === '\\pagecolor' ) {
 			return '\\texttt{\\textbackslash pagecolor} is not rendered.';
 		}
@@ -114,10 +115,13 @@ class GenerateDoc extends Maintenance {
 			return '\\texttt{\\textbackslash ca} was never used. \\newline ' .
 				' \\url{https://phabricator.wikimedia.org/T323878}';
 		}
+		if ( $elem === '\\pu' ) {
+			return '\\texttt{\\textbackslash pu} is not part of the \\LaTeX{} package mhchem.';
+		}
 
-		$args = $this->sampleArgs[$set] ?? str_repeat( '{x}', $count );
+		$args = self::SAMPLE_ARGS[$set] ?? str_repeat( '{x}', $count );
 		$argDesc = $count > 1 ? "applied on \${$args}\$ " : '';
-		$rendering = strpos( $set, 'mhchem' ) === 0 ? "\\ce{{$elem}{$args}}" : $elem . $args;
+		$rendering = $elem . $args;
 
 		return "\\texttt{{$textString}} {$argDesc}is rendered as \${$rendering}\$";
 	}
@@ -144,9 +148,9 @@ class GenerateDoc extends Maintenance {
 
 	public function execute() {
 		$this->writeFile( 'commands', implode( "\n",
-			array_map( [ $this, 'printMod' ], $this->letterMods ) ) );
+			array_map( $this->printMod( ... ), $this->letterMods ) ) );
 		$this->writeFile( 'literals', implode( "\n",
-			array_map( [ $this, 'printLiteral' ], $this->literals ) ) );
+			array_map( $this->printLiteral( ... ), $this->literals ) ) );
 		$this->writeFile( 'groups', implode( "\n\n",
 			array_map( function ( $set ) {
 				return "\\section{ Group \\texttt{" .
@@ -155,7 +159,7 @@ class GenerateDoc extends Maintenance {
 				implode( "\n\n",
 					array_map( fn ( $elem ) => $this->printSample( $set, $elem ),
 						array_keys( $this->baseElements[$set] ) ) );
-			}, $this->sets ) ) );
+			}, self::SETS ) ) );
 	}
 }
 // @codeCoverageIgnoreStart

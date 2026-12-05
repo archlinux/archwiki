@@ -9,7 +9,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Пашырае эскізы ў большы памер на ўвесь экран.",
-	"multimediaviewer-optin-pref": "Уключыць <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About «Праглядальнік медыяфайлаў»]</span>",
 	"multimediaviewer-file-page": "Перайсці на старонку адпаведнага файла",
 	"multimediaviewer-repository-local": "Падрабязней",
 	"multimediaviewer-datetime-created": "Створаны: $1",
@@ -19,8 +18,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 і $2",
 	"multimediaviewer-metadata-error": "Не атрымалася загрузіць падрабязнае апісанне выявы (памылка: $1)",
 	"multimediaviewer-thumbnail-error": "Прабачце, файл не можа быць паказаны",
-	"multimediaviewer-thumbnail-error-description": "Здаецца, узнікла нейкая тэхнічная праблема. Вы можаце $1, калі яна будзе паўтарацца. Памылка: $2",
-	"multimediaviewer-thumbnail-error-retry": "паўтарыць",
 	"multimediaviewer-license-cc-pd": "Грамадскі набытак",
 	"multimediaviewer-license-pd": "Грамадскі набытак",
 	"multimediaviewer-license-default": "Прагляд ліцэнзіі",
@@ -100,14 +97,5 @@
 	"multimediaviewer-reuse-warning-noattribution": "Гэты файл не мае атрыбутыўнай інфармацыі.",
 	"multimediaviewer-reuse-warning-generic": "Праверце [$1 яго падрабязнасці] перад яго выкарыстаннем.",
 	"multimediaviewer-attr-plain": "Просты",
-	"multimediaviewer-disable-confirmation-header": "Вы адключылі Праглядальнік медыяфайлаў",
-	"multimediaviewer-disable-confirmation-text": "Наступны раз, калі Вы націсніце на эскіз на $1, то наўпрост пабачыце ўсе звесткі пра файл.",
-	"multimediaviewer-enable-dialog-header": "Уключыць Праглядальнік медыяфайлаў?",
-	"multimediaviewer-enable-text-header": "Прадвызначана, уключыць гэту функцыю медыяпрагляду для ўсіх файлаў.",
-	"multimediaviewer-enable-submit-button": "Уключыць Праглядальнік медыяфайлаў",
-	"multimediaviewer-enable-confirmation-header": "Вы ўключылі Праглядальнік медыяфайлаў для ўсіх файлаў",
-	"multimediaviewer-enable-confirmation-text": "Наступны раз, калі Вы націсніце на эскіз на $1, будзе выкарыстаны Праглядальнік медыяфайлаў.",
-	"multimediaviewer-enable-alert": "Праглядальнік медыяфайлаў цяпер адключаны",
-	"multimediaviewer-disable-info-title": "Вы адключылі Праглядальнік медыяфайлаў",
-	"multimediaviewer-disable-info": "Вы ўсё яшчэ можаце праглядаць асобныя файлы з дапамогай Праглядальніка медыяфайлаў"
+	"multimediaviewer-optin-pref": "Уключыць <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About «Праглядальнік медыяфайлаў»]</span>"
 }

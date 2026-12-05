@@ -452,12 +452,6 @@ class TemplateHandler extends XMLTagBasedHandler {
 			return null;
 		}
 
-		// `resolveTitle()` adds the namespace prefix when it resolves fragments
-		// and relative titles, and a leading colon should resolve to a template
-		// from the main namespace, hence we omit a default when making a title
-		$namespaceId = strspn( $target, ':#/.' ) ?
-			null : $siteConfig->canonicalNamespaceId( 'template' );
-
 		// Resolve a possibly relative link and
 		// normalize the target before template processing.
 		try {
@@ -466,6 +460,14 @@ class TemplateHandler extends XMLTagBasedHandler {
 			// Invalid template target!
 			return null;
 		}
+
+		// `resolveTitle()` adds the namespace prefix when it resolves fragments
+		// and relative titles, and a leading colon should resolve to a template
+		// from the main namespace, hence we omit a default when making a title.
+		// In addition, [[../Foo]] resolves relative to the current title and
+		// hence doesn't belong to the Template: namespace either.
+		$namespaceId = strspn( $target, ':#/' ) > 0 || str_starts_with( $target, "../" ) ?
+			null : $siteConfig->canonicalNamespaceId( 'template' );
 
 		// Entities in transclusions aren't decoded in the PHP parser
 		// So, treat the title as a url-decoded string!
@@ -602,7 +604,7 @@ class TemplateHandler extends XMLTagBasedHandler {
 			return new TemplateExpansionResult( $error, false, $encap );
 		}
 
-		// XXX: notes from brion's mediawiki.parser.environment
+		// XXX: notes from brooke's mediawiki.parser.environment
 		// resolve template name
 		// load template w/ canonical name
 		// load template w/ variant names (language variants)
@@ -863,6 +865,23 @@ class TemplateHandler extends XMLTagBasedHandler {
 			return $this->convertToString( $token, true );
 		}
 
+		if (
+			$env->linting( 'pre-expansion' ) &&
+			( $this->options['inTemplate'] ?? false ) &&
+			( $this->options['extTag'] ?? '' ) === 'pre'
+		) {
+			// T353697: Temporarily lint template expansion in wikitext format
+			// pre extension tags to migrate escape mechanisms
+			$name = PHPUtils::stripPrefix( $env->makeLink(
+				$this->manager->getFrame()->getTitle() ), './'
+			);
+			$lint = [
+				'dsr' => new DomSourceRange( 0, 0, null, null, source: null ),
+				'templateInfo' => [ 'name' => $name ],
+			];
+			$env->recordLint( 'pre-expansion', $lint );
+		}
+
 		if ( isset( $tgt['magicWordType'] ) ) {
 			return $this->processSpecialMagicWord( $state, $tgt );
 		}
@@ -1097,6 +1116,7 @@ class TemplateHandler extends XMLTagBasedHandler {
 		);
 		$res = $this->expandTemplate( $state );
 		$toks = $res->tokens;
+
 		if ( $res->encap ) {
 			$toks = $this->encapTokens( $state, $toks );
 		}

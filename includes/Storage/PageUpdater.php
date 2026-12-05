@@ -67,9 +67,8 @@ class PageUpdater implements PageUpdateCauses {
 	 * @note When adding options here, also add them to PageUpdaterFactory::CONSTRUCTOR_OPTIONS.
 	 * @internal
 	 */
-	public const CONSTRUCTOR_OPTIONS = [
+	public const array CONSTRUCTOR_OPTIONS = [
 		MainConfigNames::ManualRevertSearchRadius,
-		MainConfigNames::UseRCPatrol,
 	];
 
 	/**
@@ -160,10 +159,10 @@ class PageUpdater implements PageUpdateCauses {
 		private readonly RevisionStore $revisionStore,
 		private readonly SlotRoleRegistry $slotRoleRegistry,
 		private readonly IContentHandlerFactory $contentHandlerFactory,
-		private readonly HookContainer $hookContainer,
+		HookContainer $hookContainer,
 		private readonly UserGroupManager $userGroupManager,
 		private readonly TitleFormatter $titleFormatter,
-		private readonly ServiceOptions $serviceOptions,
+		ServiceOptions $serviceOptions,
 		private readonly array $softwareTags,
 		private readonly LoggerInterface $logger,
 		WikiPageFactory $wikiPageFactory,
@@ -181,10 +180,7 @@ class PageUpdater implements PageUpdateCauses {
 			$softwareTags,
 			new ServiceOptions(
 				EditResultBuilder::CONSTRUCTOR_OPTIONS,
-				[
-					MainConfigNames::ManualRevertSearchRadius =>
-						$serviceOptions->get( MainConfigNames::ManualRevertSearchRadius )
-				]
+				$serviceOptions,
 			)
 		);
 	}
@@ -640,6 +636,11 @@ class PageUpdater implements PageUpdateCauses {
 		if ( $isUserJsConfigPage && !$isOwnUserSpace ) {
 			$tags[] = ChangeTags::TAG_EDITED_OTHER_USERS_JS;
 		}
+		// Add tag mw-edited-other-users-css if appropriate.
+		$isUserCssConfigPage = $this->getTitle()->isUserCssConfigPage();
+		if ( $isUserCssConfigPage && !$isOwnUserSpace ) {
+			$tags[] = ChangeTags::TAG_EDITED_OTHER_USERS_CSS;
+		}
 
 		$tags = array_merge( $tags, $editResult->getRevertTags() );
 
@@ -1037,10 +1038,11 @@ class PageUpdater implements PageUpdateCauses {
 	 * Whether saveRevision() did create a revision because the content didn't change: (null-edit).
 	 * Whether the content changed or not is determined by DerivedPageDataUpdater::isChange().
 	 *
-	 * @deprecated since 1.38, use wasRevisionCreated() instead.
+	 * @deprecated since 1.38, hard-deprecated in 1.47, use wasRevisionCreated() instead.
 	 * @return bool
 	 */
 	public function isUnchanged() {
+		wfDeprecated( __METHOD__, '1.38' );
 		return !$this->wasRevisionCreated();
 	}
 

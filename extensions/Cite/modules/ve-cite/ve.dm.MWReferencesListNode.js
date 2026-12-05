@@ -7,9 +7,6 @@
  * @license MIT
  */
 
-const MWDataTransitionHelper = require( './ve.dm.MWDataTransitionHelper.js' );
-const MWReferenceKeyGenerator = require( './ve.dm.MWReferenceKeyGenerator.js' );
-
 /**
  * DataModel MediaWiki references list node.
  *
@@ -64,22 +61,30 @@ ve.dm.MWReferencesListNode.static.matchFunction = function ( domElement ) {
 	function hasTypeof( el, type ) {
 		return ( el.getAttribute( 'typeof' ) || '' ).includes( type );
 	}
-	function isRefList( el ) {
-		return el && el.nodeType === Node.ELEMENT_NODE && hasTypeof( el, 'mw:Extension/references' );
+	function isTypeof( el, type ) {
+		// Is the element or its sole child of this type?
+		if ( !( el && el.nodeType === Node.ELEMENT_NODE ) ) {
+			return;
+		}
+		return hasTypeof( el, type ) ||
+			( el.children.length === 1 && hasTypeof( el.children[ 0 ], type ) );
 	}
-	// If the template generated only a reference list, treat it as a ref list (T52769)
+	function isRefList( el ) {
+		return isTypeof( el, 'mw:Extension/references' );
+	}
+	function isTemplateStyles( el ) {
+		return isTypeof( el, 'mw:Extension/templatestyles' );
+	}
+	// If the template generated only a reference list (or a div-wrapped reflist), treat it as a ref list (T52769)
 	return isRefList( domElement ) ||
-		// A div-wrapped reference list
-		( domElement.children.length === 1 && isRefList( domElement.children[ 0 ] ) ) ||
 		// TemplateStyles, about-grouped to a div-wrapped reference list
 		(
-			hasTypeof( domElement, 'mw:Extension/templatestyles' ) &&
+			isTemplateStyles( domElement ) &&
 			domElement.hasAttribute( 'about' ) &&
 			domElement.nextElementSibling &&
 			domElement.nextElementSibling.getAttribute( 'about' ) === domElement.getAttribute( 'about' ) &&
-			// A div-wrapped reference list
-			domElement.nextElementSibling.children.length === 1 &&
-			isRefList( domElement.nextElementSibling.children[ 0 ] )
+			// A following reference list or div-wrapped reference list
+			isRefList( domElement.nextElementSibling )
 			// TODO: We should probably check there aren't subsequent elements. This
 			// and the above checks would be easier if the matchFunction was passed
 			// all the elements in the about group.
@@ -113,7 +118,7 @@ ve.dm.MWReferencesListNode.static.toDataElement = function ( domElements, conver
 	const mwAttrs = mwData.attrs || {};
 	const refGroup = mwAttrs.group || '';
 	const responsiveAttr = mwAttrs.responsive;
-	const listGroup = 'mwReference/' + refGroup;
+	const listGroup = ve.dm.MWReferenceModel.static.makeListGroup( refGroup );
 	const templateGenerated = type.includes( 'mw:Transclusion' );
 	const isResponsiveDefault = mw.config.get( 'wgCiteResponsiveReferences' );
 
@@ -166,8 +171,6 @@ ve.dm.MWReferencesListNode.static.toDomElements = function ( data, doc, converte
 	}
 
 	const updatedMw = ve.dm.MWReferencesListNode.static.updatedMwForDom( data, doc, converter );
-	const nodeGroup = converter.getInternalList().getNodeGroup( dataElement.attributes.listGroup );
-	const groupHasSubRefs = nodeGroup && nodeGroup.getFirstNodesInIndexOrder().some( ( node ) => node.isSubRef() );
 
 	let domElements = [ doc.createElement( 'div' ) ];
 	if ( !converter.isForParser() ) {
@@ -183,24 +186,11 @@ ve.dm.MWReferencesListNode.static.toDomElements = function ( data, doc, converte
 		// (e.g. updateDebounced)
 		viewNode.destroy();
 	} else if (
-		dataElement.originalDomElementsHash !== undefined &&
-		// don't get originalDamElements when there are changes, needed to update synthetic refs
-		// FIXME with the line below this is obsolete I think
-		!updatedMw &&
-		// for subRefs we need to render a fresh references list for changes in main content
-		!groupHasSubRefs
+		dataElement.originalDomElementsHash !== undefined
 	) {
 		// If there's more than 1 element, preserve entire array, not just first element
 		domElements = ve.copyDomElements(
 			converter.getStore().value( dataElement.originalDomElementsHash ), doc
-		);
-	} else {
-		domElements[ 0 ].appendChild(
-			ve.dm.MWReferencesListNode.static.listToDomElement(
-				nodeGroup,
-				doc,
-				converter
-			)
 		);
 	}
 
@@ -215,7 +205,7 @@ ve.dm.MWReferencesListNode.static.toDomElements = function ( data, doc, converte
 	return domElements;
 };
 
-/***
+/**
  * Prepare mwData for conversion to DOM and check for changes
  *
  * @private
@@ -224,7 +214,7 @@ ve.dm.MWReferencesListNode.static.toDomElements = function ( data, doc, converte
  * @param {Document} doc
  * @param {ve.dm.DomFromModelConverter} converter
  * @return {string|false} updated mwData as string or false if nothing changed
- * */
+ */
 ve.dm.MWReferencesListNode.static.updatedMwForDom = function ( data, doc, converter ) {
 	const attributes = data[ 0 ].attributes;
 	const originalMw = attributes.originalMw;
@@ -284,7 +274,7 @@ ve.dm.MWReferencesListNode.static.updatedMwForDom = function ( data, doc, conver
 	return originalMw && ve.compare( mwData, originalMwData ) ? false : JSON.stringify( mwData );
 };
 
-/***
+/**
  * Check the reflist is the last element in the DM
  *
  * @private
@@ -292,7 +282,7 @@ ve.dm.MWReferencesListNode.static.updatedMwForDom = function ( data, doc, conver
  * @param {Array} documentData
  * @param {Object} data
  * @return {boolean}
- * */
+ */
 ve.dm.MWReferencesListNode.static.isReflistLastElement = function ( documentData, data ) {
 	// TODO: it would be better to do this without needing to fish through
 	// the converter's linear data. Use the DM tree instead?
@@ -305,84 +295,6 @@ ve.dm.MWReferencesListNode.static.isReflistLastElement = function ( documentData
 		nextIndex++;
 	}
 	return !nextElement || nextElement.type === 'internalList';
-};
-
-/***
- * Create references list HTML DOM for Parsoid
- *
- * @static
- * @param {ve.dm.InternalListNodeGroup} nodeGroup
- * @param {HTMLDocument} doc
- * @param {ve.dm.DomFromModelConverter} converter
- * @return {HTMLElement} <ol> element for the references list
- * */
-ve.dm.MWReferencesListNode.static.listToDomElement = function ( nodeGroup, doc, converter ) {
-	const $wrapper = $( '<ol>', doc );
-	$wrapper.append(
-		new MWDataTransitionHelper().buildReflistStructure( nodeGroup )
-			.map( ( refInfo ) => ve.dm.MWReferencesListNode.static.listItemToDomElement(
-				nodeGroup, refInfo, doc, converter
-			) )
-	);
-
-	return $wrapper[ 0 ];
-};
-
-/***
- * Create references list item HTML DOM for Parsoid
- *
- * @private
- * @static
- * @param {ve.dm.InternalListNodeGroup} nodeGroup
- * @param {ve.dm.MWDataTransitionHelper.RefInfo} refInfo
- * @param {HTMLDocument} doc
- * @param {ve.dm.DomFromModelConverter} converter
- * @return {jQuery} <li> element for the references listitem
- * */
-ve.dm.MWReferencesListNode.static.listItemToDomElement = function (
-	nodeGroup,
-	refInfo,
-	doc,
-	converter
-) {
-	const internalItem = converter.getInternalList().getItemNode( refInfo.internalListIndex );
-	const $li = $( '<li>', doc );
-
-	if ( internalItem && internalItem.getLength() ) {
-		// make sure to find the node holding the refListItemId
-		const refListNodes = nodeGroup.getAllReusesByListIndex( refInfo.internalListIndex ) || [];
-		const refListNode = refListNodes.find( ( node ) => node.getAttribute( 'refListItemId' ) );
-		const htmlWrapper = doc.createElement( 'span' );
-		converter.getDomSubtreeFromData(
-			internalItem.getDocument().getFullData( internalItem.getRange(), 'roundTrip' ),
-			htmlWrapper
-		);
-
-		const refListItemId = ( refListNode && refListNode.getAttribute( 'refListItemId' ) ) ||
-			MWReferenceKeyGenerator.makeRefListItemId( refInfo.internalListIndex );
-		$li.append(
-			$( htmlWrapper )
-				.attr( 'typeof', 'mw:Extension/ref' )
-				.attr( 'id', refListItemId )
-		);
-	} else {
-		// TODO: What to do here?
-		$li.append(
-			$( '<span>', doc )
-		).addClass( 've-ce-mwReferencesListNode-missingRef' );
-	}
-
-	if ( refInfo.subrefs && refInfo.subrefs.length ) {
-		$li.append(
-			$( '<ol>', doc ).append(
-				refInfo.subrefs.map( ( subRefInfo ) => ve.dm.MWReferencesListNode.static.listItemToDomElement(
-					nodeGroup, subRefInfo, doc, converter
-				) )
-			)
-		);
-	}
-
-	return $li;
 };
 
 ve.dm.MWReferencesListNode.static.describeChange = function ( key, change ) {

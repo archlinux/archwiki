@@ -2,8 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"Huñvreüs",
-			"Y-M D",
-			"Iriep"
+			"Iriep",
+			"Y-M D"
 		]
 	},
 	"linterrors": "Fazioù HTML",
@@ -117,5 +117,6 @@
 	"linterrors-summary": "<strong>Notenn</strong> : N’eo ket rik ar c’honterioù evit ar rummadoù, diazezet int war brasjedadennoù.",
 	"multi-part-template-block": "Disoc'h n'eo ket eus ur patrom hepken",
 	"pageinfo-linter": "Fazioù HTML",
-	"pageinfo-linter-moreinfo": "Gwelout titouroù munudet ar fazioù lint."
+	"pageinfo-linter-moreinfo": "Gwelout titouroù munudet ar fazioù lint.",
+	"linter-template-errors-pages-link": "pajennoù"
 }

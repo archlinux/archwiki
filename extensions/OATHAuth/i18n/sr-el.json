@@ -67,7 +67,6 @@
 	"oathauth-ui-manage": "Upravljaj",
 	"oathmanage": "Upravljanje dvofaktorskom potvrdom identiteta",
 	"oathauth-enable-generic": "Uključi",
-	"oathauth-disable-generic": "Onemogući",
 	"oathauth-disable-page-title": "Onemogućavanje $1",
 	"oathauth-enable-page-title": "Uključivanje $1",
 	"oathauth-action-exclusive-to-2fa": "Ovu radnju mogu da izvrše samo korisnici koji imaju uključenu dvofaktorsku potvrdu identiteta.",
@@ -85,6 +84,5 @@
 	"oathauth-notifications-recoverycodesleft-help": "Pomoć",
 	"oathauth-notifications-recoverycodesleft-primary": "Proverite svoja podešavanja dvofaktorske autentifikacije",
 	"oathauth-verify-enabled": "$1 je {{GENDER:$1|omogućio|omogućila}} dvofaktorsku autentifikaciju.",
-	"oathauth-verify-disabled": "$1 nije {{GENDER:$1|omogućio|omogućila}} dvofaktorsku autentifikaciju.",
-	"oathauth-prefs-disabledgroups": "Onemogući {{PLURAL:$1|grupu|grupe}}:"
+	"oathauth-verify-disabled": "$1 nije {{GENDER:$1|omogućio|omogućila}} dvofaktorsku autentifikaciju."
 }

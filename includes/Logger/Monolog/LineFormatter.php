@@ -9,12 +9,13 @@ namespace MediaWiki\Logger\Monolog;
 use Error;
 use MediaWiki\Exception\MWExceptionHandler;
 use Monolog\Formatter\LineFormatter as MonologLineFormatter;
+use Monolog\LogRecord;
 use Throwable;
 
 /**
  * Formats incoming records into a one-line string.
  *
- * An 'exeception' in the log record's context will be treated specially.
+ * An 'exception' in the log record's context will be treated specially.
  * It will be output for an '%exception%' placeholder in the format and
  * excluded from '%context%' output if the '%exception%' placeholder is
  * present.
@@ -50,18 +51,23 @@ class LineFormatter extends MonologLineFormatter {
 	/**
 	 * @inheritDoc
 	 */
-	public function format( array $record ): string {
+	public function format( LogRecord $record ): string {
+		// A Monolog 3 LogRecord's context is readonly, so drop keys on a copy
+		// and rebuild the record before delegating; mutating $record->context
+		// in place would silently no-op (T397070).
+		$context = $record->context;
+
 		// Drop the 'private' flag from the context
-		unset( $record['context']['private'] );
+		unset( $context['private'] );
 
 		// Handle throwables specially: pretty format and remove from context
 		// Will be output for a '%exception%' placeholder in format
 		$prettyException = '';
-		if ( isset( $record['context']['exception'] ) &&
+		if ( isset( $context['exception'] ) &&
 			str_contains( $this->format, '%exception%' )
 		) {
-			$e = $record['context']['exception'];
-			unset( $record['context']['exception'] );
+			$e = $context['exception'];
+			unset( $context['exception'] );
 
 			if ( $e instanceof Throwable ) {
 				$prettyException = $this->normalizeException( $e );
@@ -71,6 +77,8 @@ class LineFormatter extends MonologLineFormatter {
 				$prettyException = $this->stringify( $e );
 			}
 		}
+
+		$record = $record->with( context: $context );
 
 		$output = parent::format( $record );
 

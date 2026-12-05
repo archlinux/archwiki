@@ -6,7 +6,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Thoir meud nas motha air dealbhagan air eadar-aghaidh làn-sgrìn.",
-	"multimediaviewer-optin-pref": "Cuir <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About sealladair nam headhanan]</span> an comas",
 	"multimediaviewer-file-page": "Rach gu dhuilleag an fhaidhle seo",
 	"multimediaviewer-repository-local": "Barrachd fiosrachaidh",
 	"multimediaviewer-datetime-created": "Air a chruthachadh: $1",
@@ -17,8 +16,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 agus $2",
 	"multimediaviewer-metadata-error": "Cha deach leinn fiosrachadh an deilbh a luchdadh (mearachd: $1)",
 	"multimediaviewer-thumbnail-error": "Tha sinn duilich ach cha chan urrainn dhuinn am faidhle a shealltainn",
-	"multimediaviewer-thumbnail-error-description": "Tha coltas gu bheil duilgheadas teicnigeach ann. 'S urrainn dhut $1 no $3 ma mhaireas e. Mearachd: $2",
-	"multimediaviewer-thumbnail-error-retry": "feuchainn ris a-rithist",
 	"multimediaviewer-license-cc-by-1.0": "CC BY 1.0",
 	"multimediaviewer-license-cc-sa-1.0": "CC SA 1.0",
 	"multimediaviewer-license-cc-by-sa-1.0": "CC BY-SA 1.0",
@@ -93,12 +90,5 @@
 	"multimediaviewer-download-attribution-cta": "Seall dhomh ciamar",
 	"multimediaviewer-attr-plain": "Lom",
 	"multimediaviewer-attr-html": "HTML",
-	"multimediaviewer-disable-confirmation-header": "Tha thu air sealladair nam meadhanan a chur à comas",
-	"multimediaviewer-disable-confirmation-text": "An ath-thuras a bhriogas tu air dealbhag air $1, chì thu fiosrachadh slàn air an fhaidhle sa bhad.",
-	"multimediaviewer-enable-dialog-header": "A bheil thu airson sealladair nam meadhanan a chur an comas?",
-	"multimediaviewer-enable-text-header": "Cuir am feart seo airson meadhanan a shealltainn an comas airson a h-uile faidhle a ghnàth.",
-	"multimediaviewer-enable-submit-button": "Cuir sealladair nam meadhanan an comas",
-	"multimediaviewer-enable-confirmation-text": "An ath thuras a bhriogas tu air dealbhag air $1, thèid sealladair nam meadhanan a chleachdadh.",
-	"multimediaviewer-disable-info-title": "Tha thu air sealladair nam meadhanan a chur à comas",
-	"multimediaviewer-disable-info": "'S urrainn dhut faidhlichean fa leth a shealltainn ann an sealladair nam meadhanan fhathast."
+	"multimediaviewer-optin-pref": "Cuir <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About sealladair nam headhanan]</span> an comas"
 }

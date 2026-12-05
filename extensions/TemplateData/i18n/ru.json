@@ -3,6 +3,7 @@
 		"authors": [
 			"Amire80",
 			"Cabadeck",
+			"Daisy40",
 			"Eakarpov",
 			"IKhitron",
 			"INS Pirat",
@@ -25,8 +26,7 @@
 			"Striking Blue",
 			"Sunpriat",
 			"UniCollab",
-			"Vonavy",
-			"Daisy40"
+			"Vonavy"
 		]
 	},
 	"templatedata-desc": "Реализация хранилища данных для параметров шаблона (с помощью JSON)",

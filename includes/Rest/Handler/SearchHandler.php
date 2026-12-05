@@ -23,6 +23,7 @@ use MediaWiki\Search\SearchEngineFactory;
 use MediaWiki\Search\SearchResult;
 use MediaWiki\Search\SearchResultThumbnailProvider;
 use MediaWiki\Search\SearchSuggestion;
+use MediaWiki\SpecialPage\SpecialPageFactory;
 use MediaWiki\Title\TitleFormatter;
 use StatusValue;
 use Wikimedia\Message\MessageValue;
@@ -34,14 +35,6 @@ use Wikimedia\ParamValidator\TypeDef\IntegerDef;
  */
 class SearchHandler extends Handler {
 	use RestStatusTrait;
-
-	private SearchEngineFactory $searchEngineFactory;
-	private SearchEngineConfig $searchEngineConfig;
-	private SearchResultThumbnailProvider $searchResultThumbnailProvider;
-	private PermissionManager $permissionManager;
-	private RedirectLookup $redirectLookup;
-	private PageStore $pageStore;
-	private TitleFormatter $titleFormatter;
 
 	/**
 	 * Search page body and titles.
@@ -82,22 +75,15 @@ class SearchHandler extends Handler {
 
 	public function __construct(
 		Config $config,
-		SearchEngineFactory $searchEngineFactory,
-		SearchEngineConfig $searchEngineConfig,
-		SearchResultThumbnailProvider $searchResultThumbnailProvider,
-		PermissionManager $permissionManager,
-		RedirectLookup $redirectLookup,
-		PageStore $pageStore,
-		TitleFormatter $titleFormatter
+		private readonly SearchEngineFactory $searchEngineFactory,
+		private readonly SearchEngineConfig $searchEngineConfig,
+		private readonly SearchResultThumbnailProvider $searchResultThumbnailProvider,
+		private readonly PermissionManager $permissionManager,
+		private readonly RedirectLookup $redirectLookup,
+		private readonly PageStore $pageStore,
+		private readonly TitleFormatter $titleFormatter,
+		private readonly SpecialPageFactory $specialPageFactory,
 	) {
-		$this->searchEngineFactory = $searchEngineFactory;
-		$this->searchEngineConfig = $searchEngineConfig;
-		$this->searchResultThumbnailProvider = $searchResultThumbnailProvider;
-		$this->permissionManager = $permissionManager;
-		$this->redirectLookup = $redirectLookup;
-		$this->pageStore = $pageStore;
-		$this->titleFormatter = $titleFormatter;
-
 		// @todo Avoid injecting the entire config, see T246377
 		$this->completionCacheExpiry = $config->get( MainConfigNames::SearchSuggestCacheExpiry );
 	}
@@ -122,6 +108,8 @@ class SearchHandler extends Handler {
 		$searchEngine = $this->searchEngineFactory->create();
 		$searchEngine->setNamespaces( $this->searchEngineConfig->defaultNamespaces() );
 		$searchEngine->setLimitOffset( $limit, self::OFFSET );
+		// Some engines may return interwiki results by default, disable it explicitly
+		$searchEngine->setFeatureData( 'interwiki', false );
 		return $searchEngine;
 	}
 
@@ -229,7 +217,7 @@ class SearchHandler extends Handler {
 	 * @param SearchResult|SearchSuggestion $result
 	 *
 	 * @phpcs:ignore Generic.Files.LineLength
-	 * @phan-return (false|array{pageIdentity:PageIdentity,suggestion:?SearchSuggestion,result:?SearchResult,redirect:?PageIdentity,anchor:?string}) $pageInfos
+	 * @phan-return (false|array{pageIdentity:PageIdentity,suggestion:?SearchSuggestion,result:?SearchResult,redirect:?PageIdentity,anchor:?string,description:?string}) $pageInfos
 	 * @return bool|array Objects representing a given page:
 	 *   - pageIdentity: PageIdentity of page to return as the match
 	 *   - suggestion: SearchSuggestion or null if $searchResponse is SearchResults
@@ -257,7 +245,8 @@ class SearchHandler extends Handler {
 			'suggestion' => $result instanceof SearchSuggestion ? $result : null,
 			'result' => $result instanceof SearchResult ? $result : null,
 			'redirect' => $redirectSource,
-			'anchor' => $anchor
+			'anchor' => $anchor,
+			'description' => $this->getSpecialPageDescription( $title ),
 		];
 	}
 
@@ -266,7 +255,7 @@ class SearchHandler extends Handler {
 	 * @param array $pageInfos Page Info objects
 	 * @param array $thumbsAndDesc Associative array mapping pageId to array of description and thumbnail
 	 * @phpcs:ignore Generic.Files.LineLength
-	 * @phan-param array<int,array{pageIdentity:PageIdentity,suggestion:SearchSuggestion,result:SearchResult,redirect:?PageIdentity,anchor:?string}> $pageInfos
+	 * @phan-param array<int,array{pageIdentity:PageIdentity,suggestion:SearchSuggestion,result:SearchResult,redirect:?PageIdentity,anchor:?string,description:?string}> $pageInfos
 	 * @phan-param array<int,array{description:array,thumbnail:array}> $thumbsAndDesc
 	 *
 	 * @phpcs:ignore Generic.Files.LineLength
@@ -281,7 +270,8 @@ class SearchHandler extends Handler {
 				'suggestion' => $sugg,
 				'result' => $result,
 				'redirect' => $redirect,
-				'anchor' => $anchor
+				'anchor' => $anchor,
+				'description' => $description,
 			] = $pageInfo;
 			$excerpt = $sugg ? $sugg->getText() : $result->getTextSnippet();
 			$id = ( $page instanceof PageIdentity && $page->canExist() ) ? $page->getId() : 0;
@@ -292,7 +282,7 @@ class SearchHandler extends Handler {
 				'excerpt' => $excerpt ?: null,
 				'matched_title' => $redirect ? $this->titleFormatter->getPrefixedText( $redirect ) : null,
 				'anchor' => $anchor ?: null,
-				'description' => $id > 0 ? $thumbsAndDesc[$id]['description'] : null,
+				'description' => $id > 0 ? $thumbsAndDesc[$id]['description'] : $description,
 				'thumbnail' => $id > 0 ? $thumbsAndDesc[$id]['thumbnail'] : null,
 			];
 		}
@@ -318,6 +308,21 @@ class SearchHandler extends Handler {
 			'duration' => $thumbnail->getDuration(),
 			'url' => $thumbnail->getUrl(),
 		];
+	}
+
+	/**
+	 * Return the page description if this PageIdentity refers to a SpecialPage.
+	 * @param PageIdentity $title
+	 * @return string|null the special page description, null if unknown or not a special page.
+	 */
+	private function getSpecialPageDescription( PageIdentity $title ): ?string {
+		if ( $title->getNamespace() === NS_SPECIAL ) {
+			return $this->specialPageFactory
+				->getPage( $title->getDBkey() )
+				?->getDescription()
+				?->plain();
+		}
+		return null;
 	}
 
 	/**
@@ -420,6 +425,7 @@ class SearchHandler extends Handler {
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => true,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-search-q' ),
+				Handler::PARAM_EXAMPLE => 'jupiter',
 			],
 			'limit' => [
 				self::PARAM_SOURCE => 'query',
@@ -429,11 +435,16 @@ class SearchHandler extends Handler {
 				IntegerDef::PARAM_MIN => 1,
 				IntegerDef::PARAM_MAX => self::MAX_LIMIT,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-search-limit' ),
+				Handler::PARAM_EXAMPLE => 20,
 			],
 		];
 	}
 
 	public function getResponseBodySchemaFileName( string $method ): ?string {
 		return __DIR__ . '/Schema/SearchResults.json';
+	}
+
+	public function getResponseBodyExampleFileName( string $method ): ?string {
+		return __DIR__ . '/Example/SearchResults.json';
 	}
 }

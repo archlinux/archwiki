@@ -3,8 +3,8 @@
 		"authors": [
 			"Fitoschido",
 			"Mguix",
-			"Toniher",
-			"Qllach"
+			"Qllach",
+			"Toniher"
 		]
 	},
 	"rest-prefix-mismatch": "El camí sol·licitat ($1) no es troba dins del camí base ($2) de l'API REST",

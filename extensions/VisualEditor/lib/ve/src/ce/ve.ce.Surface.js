@@ -403,7 +403,7 @@ ve.ce.Surface.prototype.destroy = function () {
 };
 
 /**
- * Get linear model offest from a mouse event
+ * Get linear model offset from a mouse event
  *
  * @param {Event} e
  * @return {number} Linear model offset, or -1 if coordinates are out of bounds
@@ -688,7 +688,7 @@ ve.ce.Surface.prototype.onFocusChange = function () {
 		} else if ( !hasFocus && this.isFocused() ) {
 			this.onDocumentBlur();
 		} else if ( hasFocus && OO.ui.contains( this.$highlights[ 0 ], document.activeElement, true ) ) {
-			// Focus ended up in the higlight, e.g. by click on an already visible highlight.
+			// Focus ended up in the highlight, e.g. by click on an already visible highlight.
 			// Move the cursor back to clipboard handler as we do when focusableNode initially selected.
 			// Without this, arrow key navigation from the focusable node would stop working.
 			this.prepareClipboardHandlerForCopy();
@@ -708,7 +708,7 @@ ve.ce.Surface.prototype.isDeactivated = function () {
 /**
  * Check if the surface is visibly deactivated.
  *
- * Only true if the surface was decativated by the user
+ * Only true if the surface was deactivated by the user
  * in a way that is expected to change the rendering.
  *
  * @return {boolean} Surface is visibly deactivated
@@ -1551,7 +1551,7 @@ ve.ce.Surface.prototype.afterDocumentKeyDown = function ( e ) {
  * with the left/rightarrow keys, the cursor will have to be moved again to produce the cursor
  * movement the user expected. Set the fixupCursor parameter to true to enable this behavior.
  *
- * @param {boolean} fixupCursor If destroying unicorns, fix up left/rightarrow cursor position
+ * @param {boolean} [fixupCursor=false] If destroying unicorns, fix up left/rightarrow cursor position
  * @return {boolean} Whether unicorns have been destroyed
  */
 ve.ce.Surface.prototype.cleanupUnicorns = function ( fixupCursor ) {
@@ -1651,7 +1651,7 @@ ve.ce.Surface.prototype.onDocumentKeyUp = function () {
  * Handle the insertion of a data transfer object
  *
  * @param {DataTransfer} dataTransfer Data transfer
- * @param {boolean} isPaste Handlers being used for paste
+ * @param {boolean} [isPaste=false] Handlers being used for paste
  * @param {ve.dm.SurfaceFragment} [targetFragment] Fragment to insert data items at, defaults to current selection
  * @return {boolean} One more items was handled
  */
@@ -1752,7 +1752,7 @@ ve.ce.Surface.prototype.handleDataTransfer = function ( dataTransfer, isPaste, t
  * Handle the insertion of data transfer items
  *
  * @param {ve.ui.DataTransferItem[]} items Data transfer items
- * @param {boolean} isPaste Handlers being used for paste
+ * @param {boolean} [isPaste=false] Handlers being used for paste
  * @param {ve.dm.SurfaceFragment} [targetFragment] Fragment to insert data items at, defaults to current selection
  * @return {boolean} One more items was handled
  */
@@ -1956,7 +1956,7 @@ ve.ce.Surface.prototype.onDocumentInput = function ( e ) {
 			}
 			// Check a plain space was inserted and replace it with an NBSP.
 			if ( fragment.getText() === ' ' ) {
-				fragment.insertContent( nbspContent ).collapseToEnd().select();
+				fragment.insertContent( nbspContent, true ).collapseToEnd().select();
 			}
 		} );
 	}
@@ -2120,7 +2120,7 @@ ve.ce.Surface.prototype.onModelSelect = function () {
 /**
  * Prepare the clipboard handler for a copy event by selecting some text
  *
- * @param {boolean} force Force a native selection, even on mobile (used for click-to-copy)
+ * @param {boolean} [force=false] Force a native selection, even on mobile (used for click-to-copy)
  */
 ve.ce.Surface.prototype.prepareClipboardHandlerForCopy = function ( force ) {
 	// As FF won't fire a copy event with nothing selected, create a native selection.
@@ -2425,6 +2425,12 @@ ve.ce.Surface.prototype.handleObservedChanges = function ( oldState, newState ) 
 	if ( newState.branchNodeChanged && newState.node ) {
 		this.updateCursorHolders();
 		this.showModelSelection();
+	} else if ( newState.contentChanged && newState.node && !newState.node.root ) {
+		// A tree rebuild (ve.dm.TransactionProcessor#applyLargeReplace) detached the observed
+		// node and replaced the DOM that held the cursor. The render lock stopped
+		// #onModelSelect from showing the selection, because usually the DOM already shows the
+		// change. Show it here, where the model selection is final.
+		this.showModelSelection();
 	}
 	if ( !insertedText ) {
 		// Two likely cases here:
@@ -2483,7 +2489,7 @@ ve.ce.Surface.prototype.createSlug = function ( element ) {
  * Move cursor if it is between annotation nails
  *
  * @param {number} direction Direction of travel, 1=forwards, -1=backwards, 0=unknown
- * @param {boolean} extend Whether the anchor should stay where it is
+ * @param {boolean} [extend=false] Whether the anchor should stay where it is
  *
  * TODO: Improve name
  */
@@ -2863,6 +2869,12 @@ ve.ce.Surface.prototype.findAdjacentUneditableBranchNode = function ( direction 
 				return null;
 			}
 			if ( $( node ).is( '.ve-ce-focusableNode,.ve-ce-tableNode' ) ) {
+				if ( $( node ).is( '.ve-ce-tableCellableNode' ) ) {
+					// A cursor holder goes next to the node, but a table row can
+					// hold only cells. The browser puts the holder in an anonymous
+					// cell, which adds a column and moves the other cells.
+					return null;
+				}
 				if ( activeNode ) {
 					const viewNode = $( node ).data( 'view' );
 					if ( !activeNode.getRange().containsRange( viewNode.getRange() ) ) {
@@ -3153,12 +3165,11 @@ ve.ce.Surface.prototype.getViewportRange = function ( covering, padding = 0 ) {
 	 * @param {number} offset Vertical offset to find
 	 * @param {ve.Range} range Document range
 	 * @param {string} side Side of the viewport align with, 'bottom' or 'top'
-	 * @param {boolean} isStart Find the start of the range, otherwise the end
+	 * @param {boolean} [isStart=false] Find the start of the range, otherwise the end
 	 * @return {number} DM offset
 	 */
 	const binarySearch = ( offset, range, side, isStart ) => {
-		let start = range.start,
-			end = range.end,
+		let { start, end } = range,
 			lastLength = Infinity;
 
 		while ( range.getLength() < lastLength ) {
@@ -3177,7 +3188,7 @@ ve.ce.Surface.prototype.getViewportRange = function ( covering, padding = 0 ) {
 					// Return early, with a range that'll be covering the entire document.
 					return isStart ? start : end;
 				}
-				// Never search outisde the original range
+				// Never search outside the original range
 				mid = Math.max( Math.min( mid, range.end ), range.start );
 			}
 
@@ -3206,7 +3217,7 @@ ve.ce.Surface.prototype.getViewportRange = function ( covering, padding = 0 ) {
 						data.getRelativeContentOffset( midNodeRange.end, 1 ) :
 						data.getRelativeContentOffset( midNodeRange.start, -1 );
 
-					// Never search outisde the original range
+					// Never search outside the original range
 					mid = Math.max( Math.min( mid, range.end ), range.start );
 
 					// Check we didn't end up inside the invisible node again
@@ -3460,7 +3471,7 @@ ve.ce.Surface.prototype.showSelectionState = function ( selection ) {
  * Also the order of .activeAnnotations may not be well defined.
  *
  * @param {boolean|Node} [fromModelOrNode] If `true`, gather annotations from the model,
- *  instead of the cusor focus point. If a Node is passed, gather annotations from that node.
+ *  instead of the cursor focus point. If a Node is passed, gather annotations from that node.
  * @fires ve.dm.Surface#contextChange
  */
 ve.ce.Surface.prototype.updateActiveAnnotations = function ( fromModelOrNode ) {
@@ -3504,7 +3515,7 @@ ve.ce.Surface.prototype.updateActiveAnnotations = function ( fromModelOrNode ) {
  * Update the selection to contain the contents of a node
  *
  * @param {HTMLElement} node
- * @param {string} [collapse] Collaspse to 'start' or 'end'
+ * @param {string} [collapse] Collapse to 'start' or 'end'
  * @return {boolean} Whether the selection changed
  */
 ve.ce.Surface.prototype.selectNodeContents = function ( node, collapse ) {
@@ -3563,7 +3574,7 @@ ve.ce.Surface.prototype.annotationsAtModelSelection = function ( filter, offset 
 
 	// TODO: For annotation boundaries we have to search one place left and right
 	// to find the text inside the annotation. This will give too many results for
-	// adjancent annotations, and will fail for one character annotations. (T221967)
+	// adjacent annotations, and will fail for one character annotations. (T221967)
 	let nodeAndOffset;
 	let annotations = [];
 	if ( offset > documentRange.start ) {
@@ -3697,7 +3708,7 @@ ve.ce.Surface.prototype.getNativeRange = function ( range ) {
  * Append passed highlights to highlight container.
  *
  * @param {jQuery} $highlights Highlights to append
- * @param {boolean} focused Highlights are currently focused
+ * @param {boolean} [focused=false] Highlights are currently focused
  */
 ve.ce.Surface.prototype.appendHighlights = function ( $highlights, focused ) {
 	// Only one item can be blurred-highlighted at a time, so remove the others.

@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 namespace MediaWiki\Extension\OATHAuth\Tests\Integration\Auth;
 
@@ -38,7 +39,7 @@ class SecondaryAuthenticationProviderTest extends MediaWikiIntegrationTestCase {
 	 *   next call, or nothing if there should be no next call.
 	 *   I.e. these steps roughly correspond to user input from submitting the login form.
 	 */
-	public function testAuthentication( array $enabledModules, array $steps ) {
+	public function testAuthentication( array $enabledModules, array $steps, ?string $reauthSecurityLevel = null ) {
 		$session = $this->createNoOpMock( Session::class, [ 'set' ] );
 		$request = $this->createNoOpMock( WebRequest::class, [ 'getSession' ] );
 		$request->method( 'getSession' )->willReturn( $session );
@@ -71,17 +72,37 @@ class SecondaryAuthenticationProviderTest extends MediaWikiIntegrationTestCase {
 			return $this->getFakeModule( $moduleName );
 		} );
 		$this->setService( 'OATHAuth.ModuleRegistry', $moduleRegistry );
-		$this->setService( 'OATHAuth.Logger',
-			$this->createNoOpMock( OATHAuthLogger::class, [ 'logSuccessfulVerification' ] )
+		$logger = $this->createNoOpMock(
+			OATHAuthLogger::class,
+			[ 'logSuccessfulVerification', 'logTwoFactorChallengePresented' ]
 		);
+		$this->setService( 'OATHAuth.Logger', $logger );
 
-		$provider = new SecondaryAuthenticationProvider();
+		$authManager = $this->createNoOpMock( AuthManager::class, [ 'getAuthenticationSessionData' ] );
+		$authManager->method( 'getAuthenticationSessionData' )
+			->willReturnCallback( static fn ( $key ) => $key === 'oathauth-reauth-securitylevel'
+				? $reauthSecurityLevel
+				: null
+			);
+
+		$hookContainer = $this->createNoOpMock( HookContainer::class );
+		$userNameUtils = $this->createNoOpMock( UserNameUtils::class );
+
+		$provider = new SecondaryAuthenticationProvider(
+			$logger,
+			$moduleRegistry,
+			$oathUserRepository,
+			$hookContainer,
+			$userNameUtils,
+		);
 		$provider->init(
 			new NullLogger(),
-			$this->createNoOpMock( AuthManager::class, [ 'getAuthenticationSessionData' ] ),
-			$this->createNoOpMock( HookContainer::class ),
-			new HashConfig(),
-			$this->createNoOpMock( UserNameUtils::class )
+			$authManager,
+			$hookContainer,
+			new HashConfig( [
+				'OATHAuthEnforce2FAForAll' => false,
+			] ),
+			$userNameUtils,
 		);
 		$response = $provider->beginSecondaryAuthentication( $user, [] );
 		foreach ( $steps as $step ) {
@@ -265,6 +286,42 @@ class SecondaryAuthenticationProviderTest extends MediaWikiIntegrationTestCase {
 						$test->assertEquals( AuthenticationResponse::newPass(), $response );
 					},
 				],
+			],
+			'restricted reauth filters recovery codes from switch (T428982)' => [
+				'enabledModules' => [ 'totp', 'recoverycodes' ],
+				'steps' => [
+					static function ( self $test, AuthenticationResponse $response ) {
+						$test->assertUiResponse( $response, message: '2fa-started', moduleName: 'totp',
+							hasSwitchRequest: false );
+					},
+				],
+				'reauthSecurityLevel' => 'edit',
+			],
+			'restricted reauth leaves other switch options intact (T428982)' => [
+				'enabledModules' => [ 'webauthn', 'totp', 'recoverycodes' ],
+				'steps' => [
+					static function ( self $test, AuthenticationResponse $response ) {
+						$test->assertUiResponse( $response, message: '2fa-started', moduleName: 'webauthn',
+							hasSwitchRequest: true );
+						$switchReq = $response->neededRequests[1];
+						$test->assertSame( [ 'webauthn', 'totp' ],
+							array_keys( $switchReq->allowedModules ) );
+					},
+				],
+				'reauthSecurityLevel' => 'edit',
+			],
+			'OATHManage reauth keeps recovery codes available (T428982)' => [
+				'enabledModules' => [ 'totp', 'recoverycodes' ],
+				'steps' => [
+					static function ( self $test, AuthenticationResponse $response ) {
+						$test->assertUiResponse( $response, message: '2fa-started', moduleName: 'totp',
+							hasSwitchRequest: true );
+						$switchReq = $response->neededRequests[1];
+						$test->assertSame( [ 'totp', 'recoverycodes' ],
+							array_keys( $switchReq->allowedModules ) );
+					},
+				],
+				'reauthSecurityLevel' => 'OATHManage',
 			],
 			'three modules, no switch' => [
 				'enabledModules' => [ 'recoverycodes', 'totp', 'webauthn' ],

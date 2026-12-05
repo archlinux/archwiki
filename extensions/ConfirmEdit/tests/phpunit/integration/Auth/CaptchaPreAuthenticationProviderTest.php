@@ -1,17 +1,23 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\Tests\Integration\Auth;
 
+use MediaWiki\Auth\AuthenticationResponse;
 use MediaWiki\Auth\AuthManager;
 use MediaWiki\Auth\UsernameAuthenticationRequest;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\ConfirmEdit\Auth\CaptchaAuthenticationRequest;
 use MediaWiki\Extension\ConfirmEdit\Auth\CaptchaPreAuthenticationProvider;
 use MediaWiki\Extension\ConfirmEdit\Auth\LoginAttemptCounter;
-use MediaWiki\Extension\ConfirmEdit\Hooks;
+use MediaWiki\Extension\ConfirmEdit\Auth\LoginAttemptCounterFactory;
+use MediaWiki\Extension\ConfirmEdit\CaptchaTriggers;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha;
 use MediaWiki\Extension\ConfirmEdit\Store\CaptchaHashStore;
 use MediaWiki\Extension\ConfirmEdit\Store\CaptchaStore;
+use MediaWiki\Extension\ConfirmEdit\Tests\Integration\CaptchaTestHelperTrait;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\Tests\Unit\Auth\AuthenticationProviderTestTrait;
 use MediaWiki\User\User;
@@ -25,6 +31,7 @@ use Wikimedia\TestingAccessWrapper;
  */
 class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase {
 	use AuthenticationProviderTestTrait;
+	use CaptchaTestHelperTrait;
 
 	public function setUp(): void {
 		parent::setUp();
@@ -33,6 +40,9 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 		// checks may cause the tests to fail (such as those from IPReputation).
 		$this->clearHook( 'ConfirmEditTriggersCaptcha' );
 
+		$this->mergeMwGlobalArrayValue( 'wgRateLimits',
+			[ 'badcaptcha' => [ 'user' => [ 1, 1 ] ] ]
+		);
 		$this->overrideConfigValues( [
 			'CaptchaClass' => SimpleCaptcha::class,
 			'CaptchaBadLoginAttempts' => 1,
@@ -44,21 +54,13 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 				'badloginperuser' => true,
 			],
 		] );
-		Hooks::unsetInstanceForTests();
+		self::clearCaptchaFactoryGlobalInstances();
 		CaptchaStore::unsetInstanceForTests();
 	}
 
 	public function tearDown(): void {
 		parent::tearDown();
-		/** @var Hooks $req */
-		$req = TestingAccessWrapper::newFromClass( Hooks::class );
-		// clear the singleton between tests
-		$req->instance = [];
-	}
-
-	public static function tearDownAfterClass(): void {
-		parent::tearDownAfterClass();
-		Hooks::unsetInstanceForTests();
+		self::clearCaptchaFactoryGlobalInstances();
 	}
 
 	/**
@@ -84,7 +86,10 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 		$request = RequestContext::getMain()->getRequest();
 		$request->setCookie( 'UserName', $username );
 
-		$provider = new CaptchaPreAuthenticationProvider();
+		$provider = new CaptchaPreAuthenticationProvider(
+			$this->getServiceContainer()->get( 'ConfirmEditLoginAttemptCounterFactory' ),
+			$this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' )
+		);
 		$this->initProvider( $provider, null, null, $this->getServiceContainer()->getAuthManager() );
 		$reqs = $provider->getAuthenticationRequests( $action, [ 'username' => $username ] );
 		if ( $needsCaptcha ) {
@@ -116,7 +121,10 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 	public function testGetAuthenticationRequests_store() {
 		$this->setTriggers( [ 'createaccount' ] );
 		$captcha = new SimpleCaptcha();
-		$provider = new CaptchaPreAuthenticationProvider();
+		$provider = new CaptchaPreAuthenticationProvider(
+			$this->getServiceContainer()->get( 'ConfirmEditLoginAttemptCounterFactory' ),
+			$this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' )
+		);
 		$this->initProvider( $provider, null, null, $this->getServiceContainer()->getAuthManager() );
 
 		$reqs = $provider->getAuthenticationRequests( AuthManager::ACTION_CREATE,
@@ -136,7 +144,7 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 	 * @dataProvider provideTestForAuthentication
 	 */
 	public function testTestForAuthentication( $req, $isBadLoginTriggered,
-		$isBadLoginPerUserTriggered, $result
+		$isBadLoginPerUserTriggered, $result, $expectedMessageKey = null
 	) {
 		$this->setTemporaryHook( 'PingLimiter', static function ( $user, $action, &$result ) {
 			$result = false;
@@ -151,28 +159,73 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 			->willReturn( $isBadLoginTriggered );
 		$loginAttemptCounter->expects( $this->any() )->method( 'isBadLoginPerUserTriggered' )
 			->willReturn( $isBadLoginPerUserTriggered );
-		$provider = $this->getProvider();
-		$provider->loginAttemptCounter = $loginAttemptCounter;
+		$provider = $this->getProvider( $loginAttemptCounter );
 		$this->initProvider( $provider, null, null, $this->getServiceContainer()->getAuthManager() );
 
 		$status = $provider->testForAuthentication( $req ? [ $req ] : [] );
 
 		$this->assertEquals( $result, $status->isGood() );
+		if ( $expectedMessageKey !== null ) {
+			$this->assertStatusError( $expectedMessageKey, $status );
+		}
 	}
 
 	public static function provideTestForAuthentication() {
 		$fallback = new UsernameAuthenticationRequest();
 		$fallback->username = 'Foo';
 		return [
-			// [ auth request, bad login?, bad login per user?, result ]
+			// [ auth request, bad login?, bad login per user?, result, expected error message key ]
 			'no need to check' => [ $fallback, false, false, true ],
-			'badlogin' => [ $fallback, true, false, false ],
+			'badlogin, no captcha submitted' => [ $fallback, true, false, false, 'captcha-login-required' ],
 			'badloginperuser, no username' => [ null, false, true, true ],
-			'badloginperuser' => [ $fallback, false, true, false ],
-			'non-existent captcha' => [ self::getCaptchaRequest( '123', '4' ), true, true, false ],
-			'wrong captcha' => [ self::getCaptchaRequest( '345', '6' ), true, true, false ],
+			'badloginperuser, no captcha submitted' => [ $fallback, false, true, false, 'captcha-login-required' ],
+			'captcha field present but empty' =>
+				[ self::getCaptchaRequest( '345', '' ), true, true, false, 'captcha-login-required' ],
+			'non-existent captcha' => [ self::getCaptchaRequest( '123', '4' ), true, true, false, 'wrongpassword' ],
+			'wrong captcha' => [ self::getCaptchaRequest( '345', '6' ), true, true, false, 'wrongpassword' ],
 			'correct captcha' => [ self::getCaptchaRequest( '345', '4' ), true, true, true ],
 		];
+	}
+
+	public function testForAccountCreationWhenTurnstileHasError(): void {
+		$this->overrideConfigValue(
+			'CaptchaTriggers',
+			[ CaptchaTriggers::CREATE_ACCOUNT => [ 'trigger' => true, 'class' => 'Turnstile' ] ]
+		);
+
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = $this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' );
+		$captcha = $captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE_ACCOUNT );
+		TestingAccessWrapper::newFromObject( $captcha )->error = 'test-error';
+
+		$provider = $this->getProvider( new LoginAttemptCounter( $captcha ) );
+		$this->initProvider( $provider, null, null, $this->getServiceContainer()->getAuthManager() );
+
+		$user = $this->getTestUser()->getUser();
+		$status = $provider->testForAccountCreation( $user, $user, [] );
+
+		$this->assertStatusError( 'captcha-error', $status );
+		$this->assertSame( [ 'test-error' ], $status->getMessages()[0]->getParams() );
+	}
+
+	public function testForAccountCreationWhenHCaptchaHasInternalError(): void {
+		$this->overrideConfigValue(
+			'CaptchaTriggers',
+			[ CaptchaTriggers::CREATE_ACCOUNT => [ 'trigger' => true, 'class' => 'HCaptcha' ] ]
+		);
+
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = $this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' );
+		$captcha = $captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE_ACCOUNT );
+		TestingAccessWrapper::newFromObject( $captcha )->error = 'sitekey-mismatch';
+
+		$provider = $this->getProvider( new LoginAttemptCounter( $captcha ) );
+		$this->initProvider( $provider, null, null, $this->getServiceContainer()->getAuthManager() );
+
+		$user = $this->getTestUser()->getUser();
+		$status = $provider->testForAccountCreation( $user, $user, [] );
+
+		$this->assertStatusError( 'hcaptcha-internal-error', $status );
 	}
 
 	/**
@@ -186,7 +239,10 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 		$this->setTriggers( $disableTrigger ? [] : [ 'createaccount' ] );
 		CaptchaStore::get()->store( '345', [ 'question' => '2+2', 'answer' => '4' ] );
 		$user = User::newFromName( 'Foo' );
-		$provider = new CaptchaPreAuthenticationProvider();
+		$provider = new CaptchaPreAuthenticationProvider(
+			$this->getServiceContainer()->get( 'ConfirmEditLoginAttemptCounterFactory' ),
+			$this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' )
+		);
 		$this->initProvider( $provider, null, null, $this->getServiceContainer()->getAuthManager() );
 
 		$creator = $creatorIsSysop ? $this->getTestSysop()->getUser() : User::newFromName( 'Bar' );
@@ -206,27 +262,52 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 		];
 	}
 
-	public function testPostAuthentication() {
+	public function testPostAuthentication(): void {
 		$this->setTriggers( [ 'badlogin', 'badloginperuser' ] );
-		$captcha = new SimpleCaptcha();
-		$user = User::newFromName( 'Foo' );
-		$anotherUser = User::newFromName( 'Bar' );
-		$provider = $this->getProvider();
-		$loginAttemptCounter = new LoginAttemptCounter( $captcha );
-		$provider->loginAttemptCounter = $loginAttemptCounter;
+
+		$badLoginCaptcha = new SimpleCaptcha();
+		$badLoginPerUserCaptcha = new SimpleCaptcha();
+		$loginAttemptCaptcha = new SimpleCaptcha();
+
+		$user = $this->getServiceContainer()->getUserFactory()->newFromName( 'Foo' );
+		$anotherUser = $this->getServiceContainer()->getUserFactory()->newFromName( 'Bar' );
+		$loginAttemptCounter = new LoginAttemptCounter( $badLoginCaptcha );
+
+		$mockCaptchaFactory = $this->createMock( CaptchaFactory::class );
+		$mockCaptchaFactory->method( 'getGlobalInstance' )
+			->willReturnMap( [
+				[ CaptchaTriggers::LOGIN_ATTEMPT, $loginAttemptCaptcha ],
+				[ CaptchaTriggers::BAD_LOGIN, $badLoginCaptcha ],
+				[ CaptchaTriggers::BAD_LOGIN_PER_USER, $badLoginPerUserCaptcha ],
+			] );
+
+		$provider = $this->getProvider( $loginAttemptCounter, $mockCaptchaFactory );
 		$this->initProvider( $provider, null, null, $this->getServiceContainer()->getAuthManager() );
 
 		$this->assertFalse( $loginAttemptCounter->isBadLoginTriggered() );
 		$this->assertFalse( $loginAttemptCounter->isBadLoginPerUserTriggered( $user ) );
 
-		$provider->postAuthentication( $user, \MediaWiki\Auth\AuthenticationResponse::newFail(
+		TestingAccessWrapper::newFromObject( $badLoginCaptcha )->setCaptchaSolved( true );
+		TestingAccessWrapper::newFromObject( $loginAttemptCaptcha )->setCaptchaSolved( true );
+		TestingAccessWrapper::newFromObject( $badLoginPerUserCaptcha )->setCaptchaSolved( true );
+
+		$provider->postAuthentication( $user, AuthenticationResponse::newFail(
 			wfMessage( '?' ) ) );
+
+		$reqs = $provider->getAuthenticationRequests( AuthManager::ACTION_LOGIN, [ 'username' => $user->getName() ] );
+		$this->assertNotEmpty(
+			array_filter( $reqs, static fn ( $r ) => $r instanceof CaptchaAuthenticationRequest ),
+			'CAPTCHA must be re-offered after a failed login'
+		);
 
 		$this->assertTrue( $loginAttemptCounter->isBadLoginTriggered() );
 		$this->assertTrue( $loginAttemptCounter->isBadLoginPerUserTriggered( $user ) );
 		$this->assertFalse( $loginAttemptCounter->isBadLoginPerUserTriggered( $anotherUser ) );
+		$this->assertNull( $badLoginCaptcha->isCaptchaSolved() );
+		$this->assertNull( $loginAttemptCaptcha->isCaptchaSolved() );
+		$this->assertNull( $badLoginPerUserCaptcha->isCaptchaSolved() );
 
-		$provider->postAuthentication( $user, \MediaWiki\Auth\AuthenticationResponse::newPass( 'Foo' ) );
+		$provider->postAuthentication( $user, AuthenticationResponse::newPass( 'Foo' ) );
 
 		$this->assertFalse( $loginAttemptCounter->isBadLoginPerUserTriggered( $user ) );
 	}
@@ -234,42 +315,78 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 	public function testPostAuthentication_disabled() {
 		$this->setTriggers( [] );
 		$captcha = new SimpleCaptcha();
-		$loginAttemptCounter = new LoginAttemptCounter( $captcha );
+
+		/** @var LoginAttemptCounterFactory $loginAttemptCounterFactory */
+		$loginAttemptCounterFactory = $this->getServiceContainer()->get( 'ConfirmEditLoginAttemptCounterFactory' );
+		$loginAttemptCounter = $loginAttemptCounterFactory->newLoginAttemptCounter( $captcha );
+
 		$user = User::newFromName( 'Foo' );
-		$provider = $this->getProvider();
-		$provider->loginAttemptCounter = $loginAttemptCounter;
+		$provider = $this->getProvider( $loginAttemptCounter );
 		$this->initProvider( $provider, null, null, $this->getServiceContainer()->getAuthManager() );
 
 		$this->assertFalse( $loginAttemptCounter->isBadLoginTriggered() );
 		$this->assertFalse( $loginAttemptCounter->isBadLoginPerUserTriggered( $user ) );
 
-		$provider->postAuthentication( $user, \MediaWiki\Auth\AuthenticationResponse::newFail(
+		$provider->postAuthentication( $user, AuthenticationResponse::newFail(
 			wfMessage( '?' ) ) );
 
 		$this->assertFalse( $loginAttemptCounter->isBadLoginTriggered() );
 		$this->assertFalse( $loginAttemptCounter->isBadLoginPerUserTriggered( $user ) );
 	}
 
+	/** @dataProvider providePostAccountCreation */
+	public function testPostAccountCreation(
+		callable $authenticationResponseCallback,
+		?bool $isCaptchaSolvedExpectedValue
+	): void {
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = $this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' );
+		$provider = new CaptchaPreAuthenticationProvider(
+			$this->getServiceContainer()->get( 'ConfirmEditLoginAttemptCounterFactory' ),
+			$captchaFactory
+		);
+		$this->initProvider( $provider, null, null, $this->getServiceContainer()->getAuthManager() );
+
+		$captcha = $captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE_ACCOUNT );
+		TestingAccessWrapper::newFromObject( $captcha )->setCaptchaSolved( true );
+		$this->assertTrue( $captcha->isCaptchaSolved() );
+
+		$user = $this->getServiceContainer()->getUserFactory()->newFromName( 'Foo' );
+		$provider->postAccountCreation( $user, $user, $authenticationResponseCallback() );
+
+		$this->assertSame( $isCaptchaSolvedExpectedValue, $captcha->isCaptchaSolved() );
+	}
+
+	public static function providePostAccountCreation(): array {
+		return [
+			'Failed account creation' => [
+				'authenticationResponseCallback' => static fn () => AuthenticationResponse::newFail(
+					wfMessage( '?' )
+				),
+				'isCaptchaSolvedExpectedValue' => null,
+			],
+			'Successful account creation' => [
+				'authenticationResponseCallback' => static fn () => AuthenticationResponse::newPass( 'Foo' ),
+				'isCaptchaSolvedExpectedValue' => true,
+			],
+		];
+	}
+
 	/**
 	 * @dataProvider providePingLimiter
 	 */
-	public function testPingLimiter( array $attempts ) {
-		$this->mergeMwGlobalArrayValue(
-			'wgRateLimits',
-			[
-				'badcaptcha' => [
-					'user' => [ 1, 1 ],
-				],
-			]
+	public function testPingLimiter( array ...$attempts ) {
+		$provider = new CaptchaPreAuthenticationProvider(
+			$this->getServiceContainer()->get( 'ConfirmEditLoginAttemptCounterFactory' ),
+			$this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' )
 		);
-		$provider = new CaptchaPreAuthenticationProvider();
 		$this->initProvider( $provider, null, null, $this->getServiceContainer()->getAuthManager() );
 		/** @var CaptchaPreAuthenticationProvider $providerAccess */
 		$providerAccess = TestingAccessWrapper::newFromObject( $provider );
 
 		$disablePingLimiter = false;
 		$this->setTemporaryHook( 'PingLimiter',
-			static function ( &$user, $action, &$result ) use ( &$disablePingLimiter ) {
+			static function ( $user, $action, &$result ) use ( &$disablePingLimiter ) {
 				if ( $disablePingLimiter ) {
 					$result = false;
 					return false;
@@ -278,33 +395,35 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 			}
 		);
 		foreach ( $attempts as $attempt ) {
-			$disablePingLimiter = !empty( $attempts[3] );
+			[ $authenticationRequest, $userGroup, $expected ] = $attempt;
+			$disablePingLimiter = isset( $attempt[3] );
+			$user = $this->getTestUser( $userGroup )->getUser();
+
 			$captcha = new SimpleCaptcha();
 			CaptchaStore::get()->store( '345', [ 'question' => '7+7', 'answer' => '14' ] );
-			$success = $providerAccess->verifyCaptcha( $captcha, [ $attempts[0] ], $attempts[1] );
-			$this->assertEquals( $attempts[2], $success );
+			$success = $providerAccess->verifyCaptcha( $captcha, [ $authenticationRequest ], $user );
+			$this->assertSame( $expected, $success );
 		}
 	}
 
 	public static function providePingLimiter() {
-		$sysop = User::newFromName( 'UTSysop' );
 		return [
-			// sequence of [ auth request, user, result, disable ping limiter? ]
+			// sequence of [ auth request, user group, result, disable ping limiter? ]
 			'no failure' => [
-				[ self::getCaptchaRequest( '345', '14' ), new User(), true ],
-				[ self::getCaptchaRequest( '345', '14' ), new User(), true ],
+				[ self::getCaptchaRequest( '345', '14' ), 'user', true ],
+				[ self::getCaptchaRequest( '345', '14' ), 'user', true ],
 			],
 			'limited' => [
-				[ self::getCaptchaRequest( '345', '33' ), new User(), false ],
-				[ self::getCaptchaRequest( '345', '14' ), new User(), false ],
+				[ self::getCaptchaRequest( '345', '33' ), 'user', false ],
+				[ self::getCaptchaRequest( '345', '14' ), 'user', false ],
 			],
 			'exempt user' => [
-				[ self::getCaptchaRequest( '345', '33' ), $sysop, false ],
-				[ self::getCaptchaRequest( '345', '14' ), $sysop, true ],
+				[ self::getCaptchaRequest( '345', '33' ), 'sysop', false ],
+				[ self::getCaptchaRequest( '345', '14' ), 'sysop', true ],
 			],
 			'pinglimiter disabled' => [
-				[ self::getCaptchaRequest( '345', '33' ), new User(), false, 'disable' ],
-				[ self::getCaptchaRequest( '345', '14' ), new User(), true, 'disable' ],
+				[ self::getCaptchaRequest( '345', '33' ), 'user', false, 'disable' ],
+				[ self::getCaptchaRequest( '345', '14' ), 'user', true, 'disable' ],
 			],
 		];
 	}
@@ -317,8 +436,10 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 	}
 
 	protected function blockLogin( $username ) {
-		$counter = new LoginAttemptCounter( new SimpleCaptcha() );
-		$counter->increaseBadLoginCounter( $username );
+		/** @var LoginAttemptCounterFactory $loginAttemptCounterFactory */
+		$loginAttemptCounterFactory = $this->getServiceContainer()->get( 'ConfirmEditLoginAttemptCounterFactory' );
+		$loginAttemptCounter = $loginAttemptCounterFactory->newLoginAttemptCounter( new SimpleCaptcha() );
+		$loginAttemptCounter->increaseBadLoginCounter( $username );
 	}
 
 	protected function flagSession() {
@@ -335,14 +456,18 @@ class CaptchaPreAuthenticationProviderTest extends MediaWikiIntegrationTestCase 
 		$this->overrideConfigValue( 'CaptchaTriggers', $captchaTriggers );
 	}
 
-	private function getProvider(): CaptchaPreAuthenticationProvider {
-		return new class() extends CaptchaPreAuthenticationProvider {
-			public ?LoginAttemptCounter $loginAttemptCounter = null;
+	private function getProvider(
+		LoginAttemptCounter $loginAttemptCounter,
+		?CaptchaFactory $captchaFactory = null
+	): CaptchaPreAuthenticationProvider {
+		$mockLoginAttemptCounterFactory = $this->createMock( LoginAttemptCounterFactory::class );
+		$mockLoginAttemptCounterFactory->method( 'newLoginAttemptCounter' )
+			->willReturn( $loginAttemptCounter );
 
-			protected function getLoginAttemptCounter( SimpleCaptcha $captcha ): LoginAttemptCounter {
-				return $this->loginAttemptCounter ?: parent::getLoginAttemptCounter( $captcha );
-			}
-		};
+		return new CaptchaPreAuthenticationProvider(
+			$mockLoginAttemptCounterFactory,
+			$captchaFactory ?? $this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' )
+		);
 	}
 
 }

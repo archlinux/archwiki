@@ -8,8 +8,10 @@ use MediaWiki\Interwiki\ClassicInterwikiLookup;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\ParserOptions;
+use MediaWiki\Parser\ParserOutputLinkTypes;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\Title;
+use MediaWiki\Title\TitleValue;
 use MediaWiki\User\User;
 use MediaWikiIntegrationTestCase;
 use Wikimedia\TestingAccessWrapper;
@@ -56,7 +58,7 @@ class ExtraParserTest extends MediaWikiIntegrationTestCase {
 		$title = Title::makeTitle( NS_MAIN, 'Unit test' );
 		$options = ParserOptions::newFromUser( new User() );
 		$this->assertEquals( "<p>$longLine</p>",
-			$this->parser->parse( $longLine, $title, $options )->getRawText() );
+			$this->parser->parse( $longLine, $title, $options )->getContentHolderText() );
 	}
 
 	/**
@@ -70,7 +72,7 @@ class ExtraParserTest extends MediaWikiIntegrationTestCase {
 
 		RequestContext::getMain()->setTitle( $title );
 
-		$parsed = $this->parser->parse( $text, $title, $options )->getRawText();
+		$parsed = $this->parser->parse( $text, $title, $options )->getContentHolderText();
 		$this->assertStringContainsString( 'apihelp-header', $parsed );
 	}
 
@@ -83,7 +85,7 @@ class ExtraParserTest extends MediaWikiIntegrationTestCase {
 		$parserOutput = $this->parser->parse( "Test\n{{Foo}}\n{{Bar}}", $title, $this->options );
 		$this->assertEquals(
 			"<p>Test\nContent of <i>Template:Foo</i>\nContent of <i>Template:Bar</i>\n</p>",
-			$parserOutput->getRawText()
+			$parserOutput->getContentHolderText()
 		);
 	}
 
@@ -298,7 +300,14 @@ class ExtraParserTest extends MediaWikiIntegrationTestCase {
 		}
 
 		foreach ( $expectedLinks as $func => $expected ) {
-			$output = $this->parser->getOutput()->$func();
+			if ( str_contains( $func, '!' ) ) {
+				[ $trimmed, $ignore ] = explode( '!', $func, 2 );
+				$args = $expected['_args_'] ?? [];
+				unset( $expected['_args_'] );
+				$output = $this->parser->getOutput()->$trimmed( ...$args );
+			} else {
+				$output = $this->parser->getOutput()->$func();
+			}
 			$this->assertEquals( $expected, $output, "$desc ($func)" );
 		}
 	}
@@ -326,13 +335,28 @@ class ExtraParserTest extends MediaWikiIntegrationTestCase {
 			[
 				'Test',
 				[ 'link-title', 'Test' ],
-				[ 'getLinks' => [ 0 => [ 'Test' => 0 ] ] ],
+				[
+					'getLinkList!LOCAL' => [
+						'_args_' => [ ParserOutputLinkTypes::LOCAL ],
+						[
+							'link' => new TitleValue( NS_MAIN, 'Test' ),
+							'pageid' => 0,
+						],
+					],
+				],
 				'Internal link',
 			],
 			[
 				'mw:Test',
 				[ 'link-title', 'mw:Test' ],
-				[ 'getInterwikiLinks' => [ 'mw' => [ 'Test' => 1 ] ] ],
+				[
+					'getLinkList!INTERWIKI' => [
+						'_args_' => [ ParserOutputLinkTypes::INTERWIKI ],
+						[
+							'link' => new TitleValue( NS_MAIN, 'Test', '', 'mw' ),
+						],
+					],
+				],
 				'Internal link (interwiki)',
 			],
 			[

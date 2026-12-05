@@ -183,6 +183,12 @@ use Wikimedia\Message\MessageSpecifier;
  *                             to set this attribute with the same condition manually.
  *                             You can pass both 'disabled' and this attribute to omit extra
  *                             check, but this would function only for not 'disabled' fields.
+ *    'hide-if-nojs', 'disable-if-nojs' -- The 'hide-if' and 'disable-if' options documented above
+ *                             do not affect the initial HTML form rendering, to allow no-JavaScript
+ *                             users a full use of the form (even fields that would be initially
+ *                             hidden or disabled). If you want fields to be conditionally hidden
+ *                             or disabled in the initial HTML, requiring no-JS users to submit
+ *                             the form in order to access them, use these options instead.
  *    'section'             -- A string name for the section of the form to which the field
  *                             belongs. Subsections may be added using the separator '/', e.g.:
  *                               'section' => 'section1/subsection1'
@@ -313,6 +319,8 @@ class HTMLForm extends ContextSource {
 	protected $mSubmitText;
 	/** @var string|null */
 	protected $mSubmitTooltip;
+	/** @var bool Whether a lock icon should be attached to the submit button */
+	protected bool $mSubmitLockIcon = false;
 
 	/** @var string|null */
 	protected $mFormIdentifier;
@@ -624,25 +632,15 @@ class HTMLForm extends ContextSource {
 	 * @param string $fieldname Name of the field
 	 * @param array $descriptor Input Descriptor, as described
 	 * 	in the class documentation
-	 * @param self|null $parent Parent instance of HTMLForm
+	 * @param self $parent Parent instance of HTMLForm
 	 *
-	 * @warning Not passing (or passing null) for $parent is deprecated as of 1.40
 	 * @return HTMLFormField Instance of a subclass of HTMLFormField
 	 */
-	public static function loadInputFromParameters( $fieldname, $descriptor,
-		?self $parent = null
-	) {
+	public static function loadInputFromParameters( $fieldname, $descriptor, self $parent ) {
 		$class = static::getClassFromDescriptor( $fieldname, $descriptor );
 
 		$descriptor['fieldname'] = $fieldname;
-		if ( $parent ) {
-			$descriptor['parent'] = $parent;
-		} else {
-			wfDeprecatedMsg(
-				'Calling HTMLForm::loadInputFromParameters without a parent was deprecated in 1.40',
-				'1.40'
-			);
-		}
+		$descriptor['parent'] = $parent;
 
 		# @todo This will throw a fatal error whenever someone try to use
 		# 'class' to feed a CSS class instead of 'cssclass'. Would be
@@ -1609,6 +1607,25 @@ class HTMLForm extends ContextSource {
 	 */
 	public function setSubmitID( $t ) {
 		$this->mSubmitID = $t;
+
+		return $this;
+	}
+
+	/**
+	 * Attach a "lock" OOUI icon to the submit button. OOUI display mode only.
+	 * Loads the icons-moderation styles module. Guard the call with your own
+	 * reauth-required state.
+	 *
+	 * For a hand-built OOUI button (not through HTMLForm), see
+	 * DataStashTrait::getReauthLockButtonAttribs(). For a standalone icon
+	 * not on a button, see DataStashTrait::getReauthLockOOUIIcon().
+	 *
+	 * @since 1.47
+	 * @return $this for chaining calls
+	 */
+	public function setSubmitLockIcon() {
+		$this->mSubmitLockIcon = true;
+		$this->getOutput()->addModuleStyles( 'oojs-ui.styles.icons-moderation' );
 
 		return $this;
 	}

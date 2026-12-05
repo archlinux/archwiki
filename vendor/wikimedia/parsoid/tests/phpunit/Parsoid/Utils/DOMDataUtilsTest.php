@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 
 namespace Test\Parsoid\Utils;
 
+use Wikimedia\JsonCodec\JsonCodec;
 use Wikimedia\Parsoid\Core\BasePageBundle;
 use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Core\DomPageBundle;
@@ -28,15 +29,16 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 * @covers ::storeInPageBundle
 	 */
 	public function testStoreInPageBundle() {
+		$siteConfig = new MockSiteConfig( [] );
 		$dpb = DomPageBundle::fromHtmlPageBundle( HtmlPageBundle::newEmpty(
 			"<p>Hello, world</p>"
 		) );
-		DOMDataUtils::prepareAndLoadDoc( $dpb->doc );
+		DOMDataUtils::prepareAndLoadDoc( $dpb->doc, siteConfig: $siteConfig );
 		$p = DOMCompat::querySelector( $dpb->doc, 'p' );
 		TestingAccessWrapper::newFromClass( DOMDataUtils::class )->storeInPageBundle( $dpb, $p, (object)[
 			'parsoid' => '{"go":"team"}',
 			'mw' => '{"test":"me"}',
-		], DOMDataUtils::usedIdIndex( new MockSiteConfig( [] ), $p->ownerDocument ) );
+		], DOMDataUtils::usedIdIndex( $siteConfig, $p->ownerDocument ) );
 		$id = DOMCompat::getAttribute( $p, 'id' ) ?? '';
 		$this->assertNotEquals( '', $id );
 		// Use the 'native' getElementById, not DOMCompat::getElementById,
@@ -51,7 +53,10 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 * @covers ::getAttributeObject
 	 */
 	public function testRichAttributeMissing() {
-		$doc = ContentUtils::createAndLoadDocument( "<p>Hello, world</p>" );
+		$siteConfig = new MockSiteConfig( [] );
+		$doc = ContentUtils::createAndLoadDocument(
+			"<p>Hello, world</p>", siteConfig: $siteConfig
+		);
 		$p = DOMCompat::querySelector( $doc, 'p' );
 
 		// Reserved HTML attribute
@@ -69,8 +74,10 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 * @covers ::getAttributeObject
 	 */
 	public function testRichAttributeBackCompat1() {
+		$siteConfig = new MockSiteConfig( [] );
 		$doc = ContentUtils::createAndLoadDocument(
-			"<p foo='flattened!' data-mw='{\"attribs\":[[\"foo\",{\"rich\":{\"bar\":42}}]]}'>Hello, world</p>"
+			"<p foo='flattened!' data-mw='{\"attribs\":[[\"foo\",{\"rich\":{\"bar\":42}}]]}'>Hello, world</p>",
+			siteConfig: $siteConfig
 		);
 		$p = DOMCompat::querySelector( $doc, 'p' );
 
@@ -96,8 +103,10 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 * @covers ::getAttributeObject
 	 */
 	public function testRichAttributeBackCompat2() {
+		$siteConfig = new MockSiteConfig( [] );
 		$doc = ContentUtils::createAndLoadDocument(
-			"<p foo='flattened!' data-mw='{\"attribs\":[[\"foo\",{\"rich\":{\"bar\":42}}],[{\"txt\":\"bar\",\"html\":\"&lt;b>bar&lt;/b>\"},{\"html\":\"xyz\"}]]}'>Hello, world</p>"
+			"<p foo='flattened!' data-mw='{\"attribs\":[[\"foo\",{\"rich\":{\"bar\":42}}],[{\"txt\":\"bar\",\"html\":\"&lt;b>bar&lt;/b>\"},{\"html\":\"xyz\"}]]}'>Hello, world</p>",
+			siteConfig: $siteConfig
 		);
 		$p = DOMCompat::querySelector( $doc, 'p' );
 
@@ -128,8 +137,9 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 * Persistent attributes should not be removed, only set to null
 	 */
 	public function testRemovalOfPersistentDataAttributes() {
+		$siteConfig = new MockSiteConfig( [] );
 		$doc = ContentUtils::createAndLoadDocument(
-			"<p>Hello, world</p>"
+			"<p>Hello, world</p>", siteConfig: $siteConfig
 		);
 		$p = DOMCompat::querySelector( $doc, 'p' );
 		$data = DOMDataUtils::getNodeData( $p );
@@ -149,7 +159,10 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 */
 	public function testRichAttributeObject() {
 		$rd = [];
-		$doc = ContentUtils::createAndLoadDocument( "<p>Hello, world</p>" );
+		$siteConfig = new MockSiteConfig( [] );
+		$doc = ContentUtils::createAndLoadDocument(
+			"<p>Hello, world</p>", siteConfig: $siteConfig
+		);
 		$p = DOMCompat::querySelector( $doc, 'p' );
 
 		$attrNames = [ 'foo', 'data-mw-foo' ];
@@ -185,7 +198,7 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 			'Hello, world</p>',
 			$html
 		);
-		$doc = ContentUtils::createAndLoadDocument( $html );
+		$doc = ContentUtils::createAndLoadDocument( $html, siteConfig: $siteConfig );
 		$p = DOMCompat::querySelector( $doc, 'p' );
 
 		// Values should be preserved!
@@ -203,7 +216,10 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 * @covers ::getAttributeObjectDefault
 	 */
 	public function testRichAttributeObjectNested() {
-		$doc = ContentUtils::createAndLoadDocument( "<p>Hello, world</p>" );
+		$siteConfig = new MockSiteConfig( [] );
+		$doc = ContentUtils::createAndLoadDocument(
+			"<p>Hello, world</p>", siteConfig: $siteConfig
+		);
 		$p = DOMCompat::querySelector( $doc, 'p' );
 		$this->assertNull( DOMDataUtils::getAttributeObject( $p, 'data-mw-foo', SampleRichData::hint() ) );
 
@@ -235,8 +251,6 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 			$html
 		);
 
-		DOMDataUtils::visitAndLoadDataAttribs( $p );
-
 		// Values should be preserved!
 		$rd3 = DOMDataUtils::getAttributeObject( $p, 'data-mw-foo', SampleNestedRichData::class );
 		$this->assertInstanceOf( SampleNestedRichData::class, $rd3 );
@@ -246,8 +260,8 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 		$rd4 = DOMDataUtils::getAttributeObject( $p, 'data-mw-bar', SampleNestedRichData::class );
 		$this->assertInstanceOf( SampleNestedRichData::class, $rd4 );
 		$this->assertInstanceOf( DocumentFragment::class, $rd4->df );
-		$this->assertMatchesRegularExpression(
-			"|Nested and <b data-object-id=\"\d\">bold</b>!|",
+		$this->assertSame(
+			"Nested and <b>bold</b>!",
 			DOMUtils::getFragmentInnerHTML( $rd4->df )
 		);
 		// (although object identity is not)
@@ -264,7 +278,10 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 */
 	public function testRichAttributeDom() {
 		$f = [];
-		$doc = ContentUtils::createAndLoadDocument( "<p>Hello, world</p>" );
+		$siteConfig = new MockSiteConfig( [] );
+		$doc = ContentUtils::createAndLoadDocument(
+			"<p>Hello, world</p>", siteConfig: $siteConfig
+		);
 		$p = DOMCompat::querySelector( $doc, 'p' );
 		$attrNames = [ 'title', 'data-mw-foo' ];
 		foreach ( $attrNames as $attr ) {
@@ -301,7 +318,6 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 		}
 		// Serialize and deserialize (both serializations)
 		foreach ( [ true, false ] as $useFragmentBank ) {
-			$siteConfig = new MockSiteConfig( [] );
 			$options = [
 				'useFragmentBank' => $useFragmentBank,
 				'discardDataParsoid' => true,
@@ -339,17 +355,14 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 				$html,
 				"useFragmentBank=" . ( $useFragmentBank ? "true" : "false" )
 			);
-			$doc = ContentUtils::createAndLoadDocument( $html );
+			$doc = ContentUtils::createAndLoadDocument( $html, siteConfig: $siteConfig );
 			$p = DOMCompat::querySelector( $doc, 'p' );
 			foreach ( $attrNames as $attr ) {
 				// Values should be preserved!
 				$frag5 = DOMDataUtils::getAttributeDom( $p, $attr );
 				$this->assertInstanceOf( DocumentFragment::class, $frag5 );
 				$this->assertNotNull( $frag5->firstChild );
-				$this->assertSame( 1, preg_match(
-					"|This is pretty <b data-object-id=\"\\d+\">bold</b>!|",
-					DOMUtils::getFragmentInnerHTML( $frag5 )
-				) );
+				$this->assertSame( "This is pretty <b>bold</b>!", DOMUtils::getFragmentInnerHTML( $frag5 ) );
 				// (although object identity is not)
 				$this->assertNotSame( $f[$attr], $frag5 );
 				// "Upgrade" of plain string value.
@@ -389,7 +402,6 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 		}
 		// Serialize and deserialize (both serializations)
 		foreach ( [ true, false ] as $useFragmentBank ) {
-			$siteConfig = new MockSiteConfig( [] );
 			$options = [
 				'useFragmentBank' => $useFragmentBank,
 				'discardDataParsoid' => true,
@@ -399,12 +411,12 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 			$this->assertSame(
 				$useFragmentBank ?
 				"<!DOCTYPE html>\n<html><head>" .
+				'<template data-tid="uOo/VU3m"><b>be bold</b></template>' .
 				'<template data-tid="uOo/VU3m-1"><b>be bold</b></template>' .
 				'<template data-tid="uOo/VU3m-2"><b>be bold</b></template>' .
 				'<template data-tid="uOo/VU3m-3"><b>be bold</b></template>' .
 				'<template data-tid="g/SsaX6L-1">This is pretty <b title="be bold" typeof="mw:ExpandedAttrs" data-mw=\'{"attribs":[["title",{"html":{"_t":"uOo/VU3m-2"}}]]}\' data-mw-foo=\'{"_t":"uOo/VU3m-3"}\'>bold</b>!</template>' .
-				'<template data-tid="uOo/VU3m-4"><b>be bold</b></template>' .
-				'<template data-tid="g/SsaX6L-2">This is pretty <b title="be bold" typeof="mw:ExpandedAttrs" data-mw-foo=\'{"_t":"uOo/VU3m-1"}\' data-mw=\'{"attribs":[["title",{"html":{"_t":"uOo/VU3m-4"}}]]}\'>bold</b>!</template>' .
+				'<template data-tid="g/SsaX6L-2">This is pretty <b title="be bold" typeof="mw:ExpandedAttrs" data-mw=\'{"attribs":[["title",{"html":{"_t":"uOo/VU3m"}}]]}\' data-mw-foo=\'{"_t":"uOo/VU3m-1"}\'>bold</b>!</template>' .
 				'</head><body><p ' .
 				'title="This is pretty bold!" ' .
 				'typeof="mw:ExpandedAttrs" ' .
@@ -430,15 +442,15 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 				'"This is pretty &lt;b ' .
 				'typeof=\"mw:ExpandedAttrs\" ' .
 				'title=\"be bold\" ' .
-				'data-mw-foo=&apos;{\"_h\":\"&amp;lt;b>be bold&amp;lt;/b>\"}&apos; ' .
 				'data-mw=&apos;{\"attribs\":[[\"title\",{\"html\":' .
-				'\"&amp;lt;b>be bold&amp;lt;/b>\"}]]}&apos;' .
+				'\"&amp;lt;b>be bold&amp;lt;/b>\"}]]}&apos; ' .
+				'data-mw-foo=&apos;{\"_h\":\"&amp;lt;b>be bold&amp;lt;/b>\"}&apos;' .
 				'>bold&lt;/b>!"}]]}\'>' .
 				'Hello, world</p>' .
 				'</body></html>',
 				$html
 			);
-			$doc = ContentUtils::createAndLoadDocument( $html );
+			$doc = ContentUtils::createAndLoadDocument( $html, siteConfig: $siteConfig );
 			$p = DOMCompat::querySelector( $doc, 'p' );
 			foreach ( $attrNames as $attr ) {
 				$f = DOMDataUtils::getAttributeDOM( $p, $attr );
@@ -446,10 +458,7 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 				foreach ( $attrNames as $attr2 ) {
 					$f2 = DOMDataUtils::getAttributeDOM( $b, $attr2 );
 					$this->assertNotNull( $f2 );
-					$this->assertSame( 1, preg_match(
-						"|<b data-object-id=\"\\d+\">be bold</b>|",
-						DOMUtils::getFragmentInnerHTML( $f2 )
-					) );
+					$this->assertSame( "<b>be bold</b>", DOMUtils::getFragmentInnerHTML( $f2 ) );
 				}
 			}
 		}
@@ -464,7 +473,9 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	public function testRichAttributeDomPageBundle( bool $useFragmentBank ) {
 		$env = new MockEnv( [] );
 		$doc = ContentUtils::createAndLoadDocument(
-			"<p>Hello, world</p>", [ 'serializeNewEmptyDp' => true ]
+			"<p>Hello, world</p>",
+			[ 'serializeNewEmptyDp' => true ],
+			siteConfig: $env->getSiteConfig(),
 		);
 		$p = DOMCompat::querySelector( $doc, 'p' );
 		$dp = DOMDataUtils::getDataParsoid( $p );
@@ -477,7 +488,7 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 
 		// Serialize
 		$html = DomPageBundle::fromLoadedDocument(
-			$doc, siteConfig: new MockSiteConfig( [] ), options: [
+			$doc, siteConfig: $env->getSiteConfig(), options: [
 				'useFragmentBank' => $useFragmentBank,
 			] )->toSingleDocumentHtml();
 		$this->assertSame(
@@ -515,7 +526,7 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 
 		// Reload data parsoid from page bundle
 		$pb = DomPageBundle::fromSingleDocument( DOMUtils::parseHTML( $html ) );
-		$doc = $pb->toDom();
+		$doc = $pb->toDom( siteConfig: $env->getSiteConfig() );
 		$p = DOMCompat::querySelector( $doc, 'p' );
 		$dp = DOMDataUtils::getDataParsoid( $p );
 		$this->assertSame( 'test1', $dp->src );
@@ -535,8 +546,11 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 */
 	public function testCloneDocument() {
 		// Create a document with some data-parsoid and rich attributes
+		$siteConfig = new MockSiteConfig( [] );
 		$doc = ContentUtils::createAndLoadDocument(
-			"<p>Hello, world</p>", [ 'serializeNewEmptyDp' => true ]
+			"<p>Hello, world</p>",
+			[ 'serializeNewEmptyDp' => true ],
+			siteConfig: $siteConfig,
 		);
 
 		$p = DOMCompat::querySelector( $doc, 'p' );
@@ -583,9 +597,11 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 */
 	public function testCloneInlineAttrsDocument() {
 		// Create a document with some data-parsoid and rich attributes
+		$siteConfig = new MockSiteConfig( [] );
 		$doc = ContentUtils::createAndLoadDocument(
 			'<p><span typeof="mw:LanguageVariant" data-mw-variant=\'{"disabled":{"t":"&lt;span typeof=\"mw:Entity\">foo&lt;/span>"}}\'></span></p>',
-			[ 'serializeNewEmptyDp' => true ]
+			[ 'serializeNewEmptyDp' => true ],
+			siteConfig: $siteConfig,
 		);
 
 		// Clone the document before loading anything from $doc.
@@ -627,7 +643,8 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 */
 	public function testCloneInlineAttrsDocumentFragment() {
 		// Create a document with some data-parsoid and rich attributes
-		$doc = ContentUtils::createAndLoadDocument( '' );
+		$siteConfig = new MockSiteConfig( [] );
+		$doc = ContentUtils::createAndLoadDocument( '', siteConfig: $siteConfig );
 		$frag = ContentUtils::createAndLoadDocumentFragment(
 			$doc,
 			'<p><span typeof="mw:LanguageVariant" data-mw-variant=\'{"disabled":{"t":"&lt;span typeof=\"mw:Entity\">foo&lt;/span>"}}\'></span></p>'
@@ -676,9 +693,11 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 			parsoid: [ 'ids' => [ "mwAA" => [ "a" => "b" ], "mwAB" => [ "c" => "d" ], "mwAC" => [ "e" => "f" ] ] ],
 			mw: [ 'ids' => [] ],
 		);
+		$siteConfig = new MockSiteConfig( [] );
 		$doc = ContentUtils::createAndLoadDocument(
 			'<p id="mwAA"><span id="mwAB" typeof="mw:LanguageVariant" data-mw-variant=\'{"disabled":{"t":"&lt;span id=\"mwAC\" typeof=\"mw:Entity\">foo&lt;/span>"}}\'></span></p>',
-			[ 'loadFromPageBundle' => $inPb ]
+			[ 'loadFromPageBundle' => $inPb ],
+			siteConfig: $siteConfig,
 		);
 
 		// Clone the document before loading anything from $doc.
@@ -737,12 +756,15 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 */
 	public function testClonePageBundleAttrsDocumentFragment() {
 		// Create a document with some data-parsoid and rich attributes
+		$siteConfig = new MockSiteConfig( [] );
 		$inPb = new BasePageBundle(
 			counters: [ 'nodedata' => 2, 'annotation' => 0, 'transclusion' => 1 ],
 			parsoid: [ 'ids' => [ "mwAA" => [ "a" => "b" ], "mwAB" => [ "c" => "d" ], "mwAC" => [ "e" => "f" ] ] ],
 			mw: [ 'ids' => [] ],
 		);
-		$doc = ContentUtils::createAndLoadDocument( '', [ 'loadFromPageBundle' => $inPb ] );
+		$doc = ContentUtils::createAndLoadDocument(
+			'', [ 'loadFromPageBundle' => $inPb ], siteConfig: $siteConfig,
+		);
 		$frag = ContentUtils::createAndLoadDocumentFragment(
 			$doc,
 			'<p id="mwAA"><span id="mwAB" typeof="mw:LanguageVariant" data-mw-variant=\'{"disabled":{"t":"&lt;span id=\"mwAC\" typeof=\"mw:Entity\">foo&lt;/span>"}}\'></span></p>',
@@ -801,12 +823,15 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 */
 	public function testFragmentCloningAndDedupeNodeData() {
 		// Create a document with some data-parsoid and rich attributes
+		$siteConfig = new MockSiteConfig( [] );
 		$inPb = new BasePageBundle(
 			counters: [ 'nodedata' => 2, 'annotation' => 0, 'transclusion' => 1 ],
 			parsoid: [ 'ids' => [ "mwAA" => [ "a" => "b" ], "mwAB" => [ "c" => "d" ], "mwAC" => [ "e" => "f" ] ] ],
 			mw: [ 'ids' => [] ],
 		);
-		$doc = ContentUtils::createAndLoadDocument( '', [ 'loadFromPageBundle' => $inPb ] );
+		$doc = ContentUtils::createAndLoadDocument(
+			'', [ 'loadFromPageBundle' => $inPb ], siteConfig: $siteConfig,
+		);
 		$frag = ContentUtils::createAndLoadDocumentFragment(
 			$doc,
 			'<p id="mwAA"><span id="mwAB" typeof="mw:LanguageVariant" data-mw-variant=\'{"disabled":{"t":"&lt;span id=\"mwAC\" typeof=\"mw:Entity\">foo&lt;/span>"}}\'></span></p>',
@@ -842,8 +867,10 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 	 */
 	public function testInlineAttrsToPageBundleDataParsoidLazyLoading(): void {
 		// inline dp -> pagebundle dp
+		$siteConfig = new MockSiteConfig( [] );
 		$doc = ContentUtils::createAndLoadDocument(
-			'<p data-parsoid=\'{"a":"b"}\' data-mw=\'{"c":"d"}\'>Hello, world</p>'
+			'<p data-parsoid=\'{"a":"b"}\' data-mw=\'{"c":"d"}\'>Hello, world</p>',
+			siteConfig: $siteConfig,
 		);
 
 		// Verify laziness
@@ -876,8 +903,6 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 
 	/**
 	 * @covers ::prepareAndLoadDoc
-	 * @covers ::visitAndLoadDataAttribs
-	 * @covers ::loadDataAttribs
 	 * @covers ::visitAndStoreDataAttribs
 	 * @covers ::storeRichAttributes
 	 * @covers ::storeDataAttribs
@@ -890,24 +915,19 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 			parsoid: [ 'ids' => [] ],
 			mw: [ 'ids' => [] ],
 		);
+		$siteConfig = new MockSiteConfig( [] );
 		$doc = ContentUtils::createAndLoadDocument(
 			'<p data-parsoid=\'{"a":"b"}\' data-mw=\'{"c":"d"}\'>Hello, world</p>',
-			[ 'loadFromPageBundle' => $inPb ]
+			[ 'loadFromPageBundle' => $inPb ],
+			siteConfig: $siteConfig,
 		);
 
 		// Verify laziness
 		$bag = DOMDataUtils::getBag( $doc );
 		$reflection = new \ReflectionClass( $bag );
 		$bagData = $reflection->getProperty( 'dataObject' )->getValue( $bag );
-		// Two nodes: <body>, <p>
-		$this->assertCount( 2, $bagData );
-		// Node data loaded to init about id, but data-parsoid & data-mw are not loaded
-		// because the inPb provided counters (NOTE: current lazy loading code doesn't
-		// check that annotation counter has been provided.)
-		$this->assertNull( $bagData[0]->parsoid );
-		$this->assertNull( $bagData[0]->mw );
-		$this->assertNull( $bagData[1]->parsoid );
-		$this->assertNull( $bagData[1]->mw );
+		// Since we have counter information, no dom walk, and hence nothing loaded
+		$this->assertCount( 0, $bagData );
 
 		// pagebundle -> pagebundle
 		$outPb = new DomPageBundle( $doc, counters: $inPb->counters );
@@ -925,8 +945,6 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 
 	/**
 	 * @covers ::prepareAndLoadDoc
-	 * @covers ::visitAndLoadDataAttribs
-	 * @covers ::loadDataAttribs
 	 * @covers ::visitAndStoreDataAttribs
 	 * @covers ::storeRichAttributes
 	 * @covers ::storeDataAttribs
@@ -938,9 +956,11 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 			parsoid: [ 'ids' => [] ],
 			mw: [ 'ids' => [] ],
 		);
+		$siteConfig = new MockSiteConfig( [] );
 		$doc = ContentUtils::createAndLoadDocument(
 			'<p data-parsoid=\'{"a":"b"}\' data-mw=\'{"c":"d"}\'>Hello, world</p>',
-			[ 'loadFromPageBundle' => $inPb ]
+			[ 'loadFromPageBundle' => $inPb ],
+			siteConfig: $siteConfig,
 		);
 		$body = DOMCompat::getBody( $doc );
 		'@phan-var Element $p'; // @var Element $p
@@ -950,21 +970,14 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 		$bag = DOMDataUtils::getBag( $doc );
 		$reflection = new \ReflectionClass( $bag );
 		$bagData = $reflection->getProperty( 'dataObject' )->getValue( $bag );
-		// Two nodes: <body>, <p>
-		$this->assertCount( 2, $bagData );
-		// Node data loaded to init about id, but data-parsoid & data-mw are not loaded
-		// because the inPb provided counters (NOTE: current lazy loading code doesn't
-		// check that annotation counter has been provided.)
-		$this->assertNull( $bagData[0]->parsoid );
-		$this->assertNull( $bagData[0]->mw );
-		$this->assertNull( $bagData[1]->parsoid );
-		$this->assertNull( $bagData[1]->mw );
-		$this->assertSame( '{"a":"b"}', DOMCompat::getAttribute( $p, "data-parsoid" ) );
-		$this->assertSame( '{"c":"d"}', DOMCompat::getAttribute( $p, "data-mw" ) );
+		// Since we have counter information, no dom walk, and hence nothing loaded
+		$this->assertCount( 0, $bagData );
 		// Now load $p's data-mw and assert loaded state
 		DOMDataUtils::getDataMw( $p );
 		$this->assertFalse( $p->hasAttribute( "data-mw" ) );
-		$this->assertSame( DataMw::class, get_class( $bagData[1]->mw ) );
+		$bagData = $reflection->getProperty( 'dataObject' )->getValue( $bag );
+		$this->assertCount( 1, $bagData );
+		$this->assertSame( DataMw::class, get_class( $bagData[0]->mw ) );
 
 		// pagebundle -> inline attributes
 		DOMDataUtils::visitAndStoreDataAttribs( $doc );
@@ -974,8 +987,6 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 
 	/**
 	 * @covers ::prepareAndLoadDoc
-	 * @covers ::visitAndLoadDataAttribs
-	 * @covers ::loadDataAttribs
 	 * @covers ::visitAndStoreDataAttribs
 	 * @covers ::storeRichAttributes
 	 * @covers ::storeDataAttribs
@@ -987,9 +998,11 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 			parsoid: [ 'ids' => [ "mwAA" => [ "a" => "b" ] ] ],
 			mw: [ 'ids' => [] ],
 		);
+		$siteConfig = new MockSiteConfig( [] );
 		$doc = ContentUtils::createAndLoadDocument(
 			'<p id="mwAA" data-mw=\'{"c":"d"}\'>Hello, world</p>',
-			[ 'loadFromPageBundle' => $inPb ]
+			[ 'loadFromPageBundle' => $inPb ],
+			siteConfig: $siteConfig,
 		);
 
 		$body = DOMCompat::getBody( $doc );
@@ -999,25 +1012,147 @@ class DOMDataUtilsTest extends \PHPUnit\Framework\TestCase {
 		$bag = DOMDataUtils::getBag( $doc );
 		$reflection = new \ReflectionClass( $bag );
 		$bagData = $reflection->getProperty( 'dataObject' )->getValue( $bag );
-		// Two nodes: <body>, <p>
-		$this->assertCount( 2, $bagData );
-		// Node data loaded to init about id, but data-parsoid & data-mw are not loaded
-		// because the inPb provided counters (NOTE: current lazy loading code doesn't
-		// check that annotation counter has been provided.)
-		$this->assertNull( $bagData[0]->parsoid );
-		$this->assertNull( $bagData[0]->mw );
-		$this->assertNull( $bagData[1]->mw );
-		// Partial lazy load (i.e. cheap transfer from pagebundle),
-		// but DataParsoid class isn't intialized
-		$this->assertIsArray( $bagData[1]->parsoid );
+		// Since we have counter information, no dom walk, and hence nothing loaded
+		$this->assertCount( 0, $bagData );
 		// Load data-parsoid and assert that it is fully initialized
 		DOMDataUtils::getDataParsoid( $p );
-		$this->assertSame( DataParsoid::class, get_class( $bagData[1]->parsoid ) );
+		$bagData = $reflection->getProperty( 'dataObject' )->getValue( $bag );
+		$this->assertSame( DataParsoid::class, get_class( $bagData[0]->parsoid ) );
 
 		// pagebundle -> inline attributes
 		DOMDataUtils::visitAndStoreDataAttribs( $doc );
 		$out = XHtmlSerializer::serialize( $body, [ 'innerXML' => true ] );
 		// FIXME: id attribute is left behind even if we are serializing to inline attrs format
-		$this->assertSame( '<p id="mwAA" data-mw=\'{"c":"d"}\' data-parsoid=\'{"a":"b"}\'>Hello, world</p>', $out['html'] );
+		$this->assertSame( '<p id="mwAA" data-parsoid=\'{"a":"b"}\' data-mw=\'{"c":"d"}\'>Hello, world</p>', $out['html'] );
+	}
+
+	/**
+	 * @covers ::prepareAndLoadDoc
+	 * @covers ::visitAndStoreDataAttribs
+	 * @covers ::storeRichAttributes
+	 * @covers ::storeDataAttribs
+	 */
+	public function testInlineAttrsOverrideOfPageBundleAttrs(): void {
+		// pagebundle -> pagebundle
+		$inPb = new BasePageBundle(
+			counters: [ 'nodedata' => 2, 'annotation' => 0, 'transclusion' => 1 ],
+			parsoid: [ 'ids' => [ "mwAA" => [ "a" => "b" ], "mwAB" => [ "c" => "d" ], "mwAC" => [ "e" => "f" ] ] ],
+			mw: [ 'ids' => [] ],
+		);
+		// NOTE: <p> has inline data-parsoid that overrides the pagebundle value
+		$origHtml = '<p id="mwAA" data-parsoid=\'{"x":"y"}\'><span id="mwAB" typeof="mw:LanguageVariant" data-mw-variant=\'{"disabled":{"t":"&lt;span id=\"mwAC\" typeof=\"mw:Entity\">foo&lt;/span>"}}\'></span></p>';
+		$siteConfig = new MockSiteConfig( [] );
+		$doc = ContentUtils::createAndLoadDocument(
+			$origHtml,
+			[ 'loadFromPageBundle' => $inPb ],
+			siteConfig: $siteConfig,
+		);
+
+		$body = DOMCompat::getBody( $doc );
+		$p = $body->firstChild;
+
+		// Verify laziness
+		$bag = DOMDataUtils::getBag( $doc );
+		$reflection = new \ReflectionClass( $bag );
+		$bagData = $reflection->getProperty( 'dataObject' )->getValue( $bag );
+		// Since we have counter information, no dom walk, and hence nothing loaded
+		$this->assertCount( 0, $bagData );
+
+		// pagebundle -> inline attributes
+		DOMDataUtils::visitAndStoreDataAttribs( $doc );
+		$out = XHtmlSerializer::serialize( $body, [ 'innerXML' => true ] );
+		$html1 = '<p id="mwAA" data-parsoid=\'{"x":"y"}\'><span id="mwAB" typeof="mw:LanguageVariant" data-parsoid=\'{"c":"d"}\' ' .
+			'data-mw-variant=\'{"disabled":{"t":"&lt;span id=\"mwAC\" typeof=\"mw:Entity\" ' .
+			"data-parsoid=&apos;{" . '\"e\":\"f\"}&apos;>foo&lt;/span>"}}\'></span></p>';
+		$this->assertSame( $html1, $out['html'] );
+
+		// Given laziness, we can call visitAndStore a second time on the same doc
+		// (which still has $inPb attached to it) and transfer the inline attributes
+		// to an output pagebundle.
+		$outPb = new DomPageBundle( $doc, parsoid: [ "ids" => [] ], counters: $inPb->counters );
+		DOMDataUtils::visitAndStoreDataAttribs( $doc, [
+			'idIndex' => [],
+			'storeInPageBundle' => $outPb,
+		] );
+		$this->assertSame( [ "mwAA" => [ "x" => "y" ], "mwAC" => [ "e" => "f" ], "mwAB" => [ "c" => "d" ] ], $outPb->parsoid['ids'] );
+		$out = XHtmlSerializer::serialize( $body, [ 'innerXML' => true ] );
+		$html2 = '<p id="mwAA"><span id="mwAB" typeof="mw:LanguageVariant" data-mw-variant=\'{"disabled":{"t":"&lt;span id=\"mwAC\" typeof=\"mw:Entity\">foo&lt;/span>"}}\'></span></p>';
+		$this->assertSame( $html2, $out['html'] );
+
+		// Call visitAndStore* a third time and transfer the pagebundle attrs
+		// to inline attributes. But, since we've now removed the inline attribute
+		// with the pagebundle store above and $doc is still associated with the
+		// original input pagebundle, there is no overriding involved anymore
+		// and we get the $inPb's data-parsoid in the output below.
+		DOMDataUtils::visitAndStoreDataAttribs( $doc );
+		$out = XHtmlSerializer::serialize( $body, [ 'innerXML' => true ] );
+		$html3 = preg_replace( '/"x":"y"/', '"a":"b"', $html1 );
+		$this->assertSame( $html3, $out['html'] );
+	}
+
+	/**
+	 * @covers ::prepareAndLoadDoc
+	 * @covers ::visitAndStoreDataAttribs
+	 * @covers ::storeRichAttributes
+	 * @covers ::storeDataAttribs
+	 */
+	public function testLazyLoadDataMw(): void {
+		$siteConfig = new MockSiteConfig( [] );
+		$doc = ContentUtils::createAndLoadDocument( '<div></div>', siteConfig: $siteConfig );
+		$divOuter = DOMCompat::querySelector( $doc, 'div' );
+		$df = ContentUtils::createAndLoadDocumentFragment( $doc, '<span></span>' );
+		$spanInner = DOMCompat::querySelector( $df, 'span' );
+		DOMDataUtils::getDataMw( $divOuter )->caption = $df;
+		DOMDataUtils::getDataMw( $spanInner )->src = "text";
+		$spanInner->setAttribute( 'about', DOMDataUtils::getBag( $doc )->newAnnotationId() );
+
+		// Serialize to HTML page bundle.
+		$pb = HtmlPageBundle::fromDomPageBundle(
+			DomPageBundle::fromLoadedDocument( $doc, $siteConfig, [
+				'contentversion' => '999.0.0',
+			] )
+		);
+		$expectedPb = [
+			'html' => <<<HTML
+<!DOCTYPE html>
+<html><head></head><body><div id="mwAQ"></div></body></html>
+HTML
+,
+			'parsoid' => [
+				'ids' => [],
+			],
+			'mw' => [
+				'ids' => [
+					'mwAA' => [ 'src' => 'text' ],
+					'mwAQ' => [ 'caption' => '<span about="mwa0" id="mwAA"></span>' ],
+				]
+			],
+			'counters' => [
+				'nodedata' => 1,
+				'annotation' => 1, /* due to nested about id */
+				'transclusion' => 1,
+			],
+			'contentVersion' => '999.0.0',
+			'headers' => null,
+			'contentmodel' => null,
+		];
+		$this->assertSame( $expectedPb, ( new JsonCodec() )->toJsonArray( $pb, HtmlPageBundle::class ) );
+
+		// Now convert from page bundle to page bundle!
+		$doc2 = DomPageBundle::fromHtmlPageBundle( $pb )->toDom( siteConfig: $siteConfig );
+		$pb2 = HtmlPageBundle::fromDomPageBundle(
+			DomPageBundle::fromLoadedDocument( $doc2, $siteConfig, [
+				'contentversion' => '999.0.0',
+			] )
+		);
+		$pb2->counters['nodedata'] = 1; // XXX round trip loses counters
+		$this->assertSame( $expectedPb, ( new JsonCodec() )->toJsonArray( $pb2, HtmlPageBundle::class ) );
+
+		// Convert from page bundle to inline HTML
+		$html2 = DomPageBundle::fromHtmlPageBundle( $pb )->toInlineAttributeHtml( $siteConfig, [ 'body_only' => true ] );
+		$expectedHtml = <<<HTML
+<div id="mwAQ" data-mw='{"caption":"&lt;span about=\"mwa0\" id=\"mwAA\" data-mw=&apos;{\"src\":\"text\"}&apos;>&lt;/span>"}'></div>
+HTML;
+		$this->assertSame( $expectedHtml, $html2 );
 	}
 }

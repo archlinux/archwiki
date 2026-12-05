@@ -12,8 +12,11 @@
  */
 
 use MediaWiki\Context\RequestContext;
+use MediaWiki\Deferred\DeferredUpdates;
+use MediaWiki\MediaWikiServices;
 use MediaWiki\Output\OutputHandler;
 use MediaWiki\Settings\SettingsBuilder;
+use Wikimedia\Http\HttpHeader;
 use Wikimedia\Http\HttpStatus;
 
 # T17461: Make IE8 turn off content sniffing. Everybody else should ignore this
@@ -72,6 +75,19 @@ if ( !defined( 'MW_SETUP_CALLBACK' ) ) {
 
 require_once __DIR__ . '/Setup.php';
 
+// Optimization: Avoid overhead from DeferredUpdates and Pingback deps when turned off.
+//
+// NOTE: Do not refactor to inject Config or otherwise unconditionally call services.
+//
+// On a plain install of MediaWiki, Pingback is likely the *only* feature involving
+// DeferredUpdates or DB_PRIMARY on a regular page view. To allow for error recovery and fault
+// isolation, let admins turn this off completely. (T269516)
+if ( MW_ENTRY_POINT !== 'cli' && $wgPingback ) {
+	DeferredUpdates::addCallableUpdate( static function () {
+		MediaWikiServices::getInstance()->getPingback()->run();
+	} );
+}
+
 # Multiple DBs or commits might be used; keep the request as transactional as possible
 if ( isset( $_SERVER['REQUEST_METHOD'] ) && $_SERVER['REQUEST_METHOD'] === 'POST' ) {
 	ignore_user_abort( true );
@@ -80,8 +96,8 @@ if ( isset( $_SERVER['REQUEST_METHOD'] ) && $_SERVER['REQUEST_METHOD'] === 'POST
 if ( !defined( 'MW_API' ) && !defined( 'MW_REST_API' ) &&
 	RequestContext::getMain()->getRequest()->getHeader( 'Promise-Non-Write-API-Action' )
 ) {
-	header( 'Cache-Control: no-cache' );
-	header( 'Content-Type: text/html; charset=utf-8' );
+	HttpHeader::send( 'Cache-Control: no-cache' );
+	HttpHeader::send( 'Content-Type: text/html; charset=utf-8' );
 	HttpStatus::header( 400 );
 	$errorHtml = wfMessage( 'nonwrite-api-promise-error' )
 		->useDatabase( false )
@@ -97,7 +113,7 @@ $errorHtml
 </html>
 
 HTML;
-	header( 'Content-Length: ' . strlen( $content ) );
+	HttpHeader::send( 'Content-Length: ' . strlen( $content ) );
 	echo $content;
 	die();
 }

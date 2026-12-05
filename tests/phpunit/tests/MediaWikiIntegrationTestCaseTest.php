@@ -244,22 +244,13 @@ class MediaWikiIntegrationTestCaseTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( $mockService, MediaWikiServices::getInstance()->getDBLoadBalancer() );
 	}
 
-	public function testLoggersAreRestoredOnTearDown_replacingExistingLogger__before() {
+	public function testLoggersAreRestoredOnTearDown_replacingExistingLogger() {
 		$oldLogger = LoggerFactory::getInstance( 'foo' );
 		$logger = new NullLogger();
 		$this->setLogger( 'foo', $logger );
 		$overriddenLogger = LoggerFactory::getInstance( 'foo' );
 		$this->assertSame( $logger, $overriddenLogger );
 		$this->assertNotSame( $oldLogger, $overriddenLogger );
-		return $oldLogger;
-	}
-
-	/**
-	 * @depends testLoggersAreRestoredOnTearDown_replacingExistingLogger__before
-	 */
-	public function testLoggersAreRestoredOnTearDown_replacingExistingLogger__after( LoggerInterface $mockLogger ) {
-		$curLogger = LoggerFactory::getInstance( 'foo' );
-		$this->assertNotSame( $mockLogger, $curLogger );
 	}
 
 	public function testLoggersAreRestoredOnTearDown_replacingNonExistingLogger__before() {
@@ -630,5 +621,28 @@ class MediaWikiIntegrationTestCaseTest extends MediaWikiIntegrationTestCase {
 	public function testInsertPageException() {
 		$this->expectException( InvalidArgumentException::class );
 		$this->insertPage( new stdClass() );
+	}
+
+	public function testFailsWhenBothExpectOutputStringAndExpectOutputRegex(): void {
+		$this->expectException( LogicException::class );
+		$this->expectExceptionMessage( 'Cannot use both ::expectOutputRegex and ::expectOutputString together' );
+		$this->expectOutputString( '' );
+		$this->expectOutputRegex( '/.*/' );
+	}
+
+	public function testFailsWhenBothExpectOutputRegexAndExpectOutputString(): void {
+		$this->expectException( LogicException::class );
+		$this->expectExceptionMessage( 'Cannot use both ::expectOutputRegex and ::expectOutputString together' );
+		$this->expectOutputRegex( '/.*/' );
+		$this->expectOutputString( '' );
+	}
+
+	public function testHasExpectationOnOutputForTrue(): void {
+		$this->expectOutputString( '' );
+		$this->assertTrue( $this->hasExpectationOnOutput() );
+	}
+
+	public function testHasExpectationOnOutputForFalse(): void {
+		$this->assertFalse( $this->hasExpectationOnOutput() );
 	}
 }

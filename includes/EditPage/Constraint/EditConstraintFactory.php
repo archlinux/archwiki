@@ -11,18 +11,18 @@ use MediaWiki\Content\Content;
 use MediaWiki\Context\IContextSource;
 use MediaWiki\EditPage\SpamChecker;
 use MediaWiki\HookContainer\HookContainer;
-use MediaWiki\Language\Language;
 use MediaWiki\Linker\LinkTarget;
-use MediaWiki\Logger\Spi;
 use MediaWiki\Logging\LogFormatterFactory;
 use MediaWiki\MainConfigNames;
+use MediaWiki\Page\PageReference;
 use MediaWiki\Page\RedirectLookup;
 use MediaWiki\Permissions\RateLimiter;
 use MediaWiki\Permissions\RateLimitSubject;
 use MediaWiki\Title\Title;
 use MediaWiki\User\UserFactory;
 use MediaWiki\User\UserIdentity;
-use Wikimedia\Message\MessageValue;
+use Psr\Log\LoggerInterface;
+use Wikimedia\Message\MessageSpecifier;
 use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\ReadOnlyMode;
 
@@ -45,24 +45,17 @@ class EditConstraintFactory {
 	 * Some constraints have dependencies that need to be injected,
 	 * this class serves as a factory for all of the different constraints
 	 * that need dependencies injected.
-	 *
-	 * The checks in EditPage use wfDebugLog and logged to different channels, hence the need
-	 * for multiple loggers retrieved from the Spi. The channels used are:
-	 * - SimpleAntiSpam (in SimpleAntiSpamConstraint)
-	 * - SpamRegex (in SpamRegexConstraint)
-	 *
-	 * TODO can they be combined into the same channel?
 	 */
 	public function __construct(
 		// Multiple
 		private readonly ServiceOptions $options,
-		private readonly Spi $loggerFactory,
 		// EditFilterMergedContentHookConstraint
 		private readonly HookContainer $hookContainer,
 		// ReadOnlyConstraint
 		private readonly ReadOnlyMode $readOnlyMode,
 		// SpamRegexConstraint
 		private readonly SpamChecker $spamRegexChecker,
+		private readonly LoggerInterface $spamRegexLogger,
 		// LinkPurgeRateLimitConstraint
 		private readonly RateLimiter $rateLimiter,
 		// RedirectConstraint
@@ -81,7 +74,6 @@ class EditConstraintFactory {
 		IContextSource $context,
 		string $summary,
 		bool $minorEdit,
-		Language $language,
 		UserIdentity $user
 	): EditFilterMergedContentHookConstraint {
 		return new EditFilterMergedContentHookConstraint(
@@ -91,7 +83,6 @@ class EditConstraintFactory {
 			$context,
 			$summary,
 			$minorEdit,
-			$language,
 			$user
 		);
 	}
@@ -132,48 +123,21 @@ class EditConstraintFactory {
 		);
 	}
 
-	/**
-	 * @param string $input
-	 * @param UserIdentity $user
-	 * @param Title $title
-	 * @return SimpleAntiSpamConstraint
-	 */
-	public function newSimpleAntiSpamConstraint(
-		string $input,
-		UserIdentity $user,
-		Title $title
-	): SimpleAntiSpamConstraint {
-		return new SimpleAntiSpamConstraint(
-			$this->loggerFactory->getLogger( 'SimpleAntiSpam' ),
-			$input,
-			$user,
-			$title
-		);
-	}
-
-	/**
-	 * @param string $summary
-	 * @param ?string $sectionHeading
-	 * @param string $text
-	 * @param string $reqIP
-	 * @param Title $title
-	 * @return SpamRegexConstraint
-	 */
 	public function newSpamRegexConstraint(
 		string $summary,
 		?string $sectionHeading,
 		string $text,
 		string $reqIP,
-		Title $title
+		PageReference $page,
 	): SpamRegexConstraint {
 		return new SpamRegexConstraint(
-			$this->loggerFactory->getLogger( 'SpamRegex' ),
+			$this->spamRegexLogger,
 			$this->spamRegexChecker,
 			$summary,
 			$sectionHeading,
 			$text,
 			$reqIP,
-			$title
+			$page,
 		);
 	}
 
@@ -181,15 +145,15 @@ class EditConstraintFactory {
 		?LinkTarget $allowedProblematicRedirectTarget,
 		Content $newContent,
 		?Content $originalContent,
-		LinkTarget $title,
-		MessageValue $errorMessageWrapper,
+		PageReference $page,
+		MessageSpecifier $errorMessageWrapper,
 		?string $contentFormat,
 	): RedirectConstraint {
 		return new RedirectConstraint(
 			$allowedProblematicRedirectTarget,
 			$newContent,
 			$originalContent,
-			$title,
+			$page,
 			$errorMessageWrapper,
 			$contentFormat,
 			$this->redirectLookup
@@ -200,7 +164,7 @@ class EditConstraintFactory {
 		Title $title,
 		bool $allowRecreation,
 		?string $startTime,
-		?string $submitButtonLabel = null,
+		?MessageSpecifier $submitButtonLabel = null,
 	): AccidentalRecreationConstraint {
 		return new AccidentalRecreationConstraint(
 			$this->connectionProvider,

@@ -5,7 +5,9 @@
 			"BaRaN6161 TURK",
 			"Cobija",
 			"Emperyan",
+			"Gadir",
 			"Grkn gll",
+			"HakanIST",
 			"Hcagri",
 			"Hedda",
 			"Incelemeelemani",
@@ -20,9 +22,7 @@
 			"ToprakM",
 			"Uğurkent",
 			"Violetanka",
-			"Vito Genovese",
-			"Gadir",
-			"HakanIST"
+			"Vito Genovese"
 		]
 	},
 	"minerva-last-modified-date": "Son düzenleme $1, $2 tarihinde yapıldı",
@@ -73,7 +73,6 @@
 	"skin-minerva-mobile-option-MinervaShowCategories": "Kategoriler",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Sayfanın kategorilerini görüntüle",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Maalesef, sonuçları sayfaya göre gruplandırma mobil cihazda mevcut değil. Grup olarak sayfa özelliğini kullanmak istiyorsanız, lütfen masaüstü sitesini ziyaret edin.",
-	"skin-minerva-night-mode-unavailable": "Sayfa yalnızca \"Açık\" renk temasında vardır.",
 	"minerva.css": "/* All CSS here will be loaded for users of the MinervaNeue skin */",
 	"minerva.js": "/* All JavaScript here will be loaded for users of the MinervaNeue skin */"
 }

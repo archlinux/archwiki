@@ -1,8 +1,8 @@
 {
 	"@metadata": {
 		"authors": [
-			"Tacsipacsi",
-			"Dj"
+			"Dj",
+			"Tacsipacsi"
 		]
 	},
 	"captcha-apihelp-param-captchaword": "Válasz a CAPTCHA-ra",

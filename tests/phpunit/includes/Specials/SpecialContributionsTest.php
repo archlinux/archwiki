@@ -4,15 +4,19 @@ namespace MediaWiki\Tests\Specials;
 use MediaWiki\Block\BlockUser;
 use MediaWiki\Block\DatabaseBlockStore;
 use MediaWiki\Block\Restriction\NamespaceRestriction;
+use MediaWiki\Content\TextContent;
+use MediaWiki\Import\WikiRevision;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Permissions\UltimateAuthority;
 use MediaWiki\Request\FauxRequest;
+use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Specials\SpecialContributions;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
+use MediaWiki\Title\Title;
 use MediaWiki\User\User;
-use MediaWiki\User\UserFactory;
 use TestUser;
+use Wikimedia\IPUtils;
 use Wikimedia\Parsoid\Utils\DOMCompat;
 use Wikimedia\Parsoid\Utils\DOMUtils;
 
@@ -86,12 +90,16 @@ class SpecialContributionsTest extends SpecialPageTestBase {
 			'Edit failed for user'
 		);
 
-		$this->disableAutoCreateTempUser();
-		$useModWikiIP = $this->getServiceContainer()->getUserFactory()
-			->newFromName( '1.2.3.xxx', UserFactory::RIGOR_NONE );
-		$useModWikiIPEditStatus = $this->editPage( 'Test1234', 'Test Content', 'test', NS_MAIN, $useModWikiIP );
-		$this->assertStatusGood( $useModWikiIPEditStatus, 'Edit failed for IP in usemod format' );
-		static::$useModWikiIPRevId = $useModWikiIPEditStatus->getNewRevision()->getId();
+		// Import a revision using a usemodwiki IP
+		$importRevision = new WikiRevision();
+		$importTitle = Title::makeTitle( NS_MAIN, 'Test1234' );
+		$importRevision->setTitle( $importTitle );
+		$importRevision->setContent( SlotRecord::MAIN, new TextContent( 'Test usemodwiki IP' ) );
+		$importRevision->setUsername( '1.2.3.xxx' );
+		$importRes = $this->getServiceContainer()->getWikiRevisionOldRevisionImporterNoUpdates()
+			->import( $importRevision );
+		$this->assertTrue( $importRes, 'Failed to import revision with usemodwiki IP' );
+		static::$useModWikiIPRevId = $importTitle->getLatestRevID();
 
 		$blockStatus = $this->getServiceContainer()->getBlockUserFactory()
 			->newBlockUser(
@@ -175,7 +183,7 @@ class SpecialContributionsTest extends SpecialPageTestBase {
 			null,
 			'qqx',
 			// This is necessary because permission checks aren't actually
-			// done on the UlitmateAuthority that is self::$admin. Instead,
+			// done on the UltimateAuthority that is self::$admin. Instead,
 			// they are done on a UserAuthority. See the TODO comment in
 			// User::getThisAsAuthority for more details.
 			$this->getTestUser( [
@@ -527,6 +535,56 @@ class SpecialContributionsTest extends SpecialPageTestBase {
 			$html,
 			'Unblock log incorrectly shown'
 		);
+	}
+
+	/**
+	 * @dataProvider provideSoftBlockRangeNotice
+	 */
+	public function testSoftBlockRangeNotice( string $target, bool $expect ): void {
+		$this->overrideConfigValue(
+			MainConfigNames::SoftBlockRanges,
+			[ '192.0.2.0/25', '2001:db8:1::/64' ],
+		);
+
+		$expectedRange = IPUtils::isIPv4( $target ) ? '192.0.2.0/25' : '2001:db8:1::/64';
+		$needle = "sp-contributions-blocked-config: "
+			. $this->getServiceContainer()
+				->getLinkRendererFactory()
+				->create()
+				->makeKnownLink(
+					$this->newSpecialPage()->getPageTitle( $expectedRange ),
+					$expectedRange
+				);
+
+		[ $html ] = $this->executeSpecialPage( $target );
+		if ( $expect ) {
+			$this->assertStringContainsString(
+				$needle,
+				$html,
+				'System block notice expected to be shown',
+			);
+		} else {
+			$this->assertStringNotContainsString(
+				$needle,
+				$html,
+				'System block notice incorrectly not shown',
+			);
+		}
+	}
+
+	public static function provideSoftBlockRangeNotice() {
+		return [
+			'Blocked IPv4 address' => [ '192.0.2.10', true ],
+			'Blocked IPv4 range subset' => [ '192.0.2.32/27', true ],
+			'Blocked IPv4 range exact' => [ '192.0.2.0/25', true ],
+			'Blocked IPv4 range superset' => [ '192.0.2.0/24', false ],
+			'Unrelated IPv4 address' => [ '192.0.2.255', false ],
+			'Blocked IPv6 address' => [ '2001:db8:1::123', true ],
+			'Blocked IPv6 range subset' => [ '2001:db8:1:0:123::/96', true ],
+			'Blocked IPv6 range exact' => [ '2001:db8:1::/64', true ],
+			'Blocked IPv6 range superset' => [ '2001:db8::/48', false ],
+			'Unrelated IPv6 address' => [ '2001:db8:2::4', false ],
+		];
 	}
 
 	protected function newSpecialPage(): SpecialContributions {

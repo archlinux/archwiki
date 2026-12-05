@@ -9,7 +9,7 @@
 	"oathauth-webauthn-javascript-required": "JavaScript skal være aktiveret i din browser for at bruge en sikkerhedsnøgle.",
 	"oathauth-webauthn-ui-login-prompt": "Brug din sikkerhedsnøgle, eller følg instruktionerne i din browser.",
 	"oathauth-webauthn-ui-add-key": "Tilføj nøgle",
-	"oathauth-webauthn-error-browser-unsupported": "Denne browser understøtter ikke godkendelse med sikkerhedsnøgler, eller den er ikke tilgængelig for dette websted. Prøv venligst med en anden browser. [https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support Læs mere]",
+	"oathauth-webauthn-error-browser-unsupported": "Denne browser understøtter ikke godkendelse med sikkerhedsnøgler, eller den er ikke tilgængelig for dette websted. Prøv venligst med en anden browser. [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support Læs mere]",
 	"oathauth-webauthn-error-browser-unsupported-console": "Denne browser understøtter ikke godkendelse med sikkerhedsnøgler, eller den er ikke tilgængelig for dette websted.",
 	"oathauth-webauthn-error-auth-generic": "Godkendelsesprocessen blev afbrudt. Start godkendelsesprocessen igen.",
 	"oathauth-webauthn-error-reg-generic": "Din nøgle kunne ikke bekræftes. Start venligst registreringsprocessen igen.",
@@ -34,5 +34,9 @@
 	"oathauth-webauthn-credential-label": "Brugerlegitimation",
 	"oathauth-webauthn-credential-help": "Brugerlegitimationsoplysninger baseret på godkendelsesdata",
 	"oathauth-webauthn-add-security-key": "Tilføj en sikkerhedsnøgle",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "Brug sikkerhedsnøgle eller adgangsnøgle"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "Brug sikkerhedsnøgle eller adgangsnøgle",
+	"oathauth-webauthn-login-passkey-button": "Log ind med adgangsnøgle",
+	"oathauth-webauthn-reauth-passkey-button": "Fortsæt med adgangsnøgle",
+	"oathauth-webauthn-reauth-security-key-button": "Fortsæt med sikkerhedsnøglen",
+	"oathauth-webauthn-deprecated-key": "Denne nøgle er ikke sikker og bør ikke bruges. Prøv igen med en anden nøgle."
 }

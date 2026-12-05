@@ -36,10 +36,10 @@ class SiteExporterTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public function testExportSites() {
-		$foo = Site::newForType( Site::TYPE_UNKNOWN );
+		$foo = new Site();
 		$foo->setGlobalId( 'Foo' );
 
-		$acme = Site::newForType( Site::TYPE_UNKNOWN );
+		$acme = new Site();
 		$acme->setGlobalId( 'acme.com' );
 		$acme->setGroup( 'Test' );
 		$acme->addLocalId( Site::ID_INTERWIKI, 'acme' );
@@ -63,7 +63,7 @@ class SiteExporterTest extends MediaWikiIntegrationTestCase {
 		$this->assertStringContainsString( '<path type="link">http://acme.com/</path>', $xml );
 		$this->assertStringContainsString( '</sites>', $xml );
 
-		$xsdFile = __DIR__ . '/../../../../docs/sitelist-1.0.xsd';
+		$xsdFile = __DIR__ . '/../../../../docs/sitelist-1.1.xsd';
 		$xsdData = file_get_contents( $xsdFile );
 
 		$document = new DOMDocument();
@@ -80,6 +80,7 @@ class SiteExporterTest extends MediaWikiIntegrationTestCase {
 				foreach ( $moreSites as $site ) {
 					$sites->setSite( $site );
 				}
+				return true;
 			} );
 
 		$store->method( 'getSites' )
@@ -89,24 +90,24 @@ class SiteExporterTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public static function provideRoundTrip() {
-		$foo = Site::newForType( Site::TYPE_UNKNOWN );
+		$foo = new Site();
 		$foo->setGlobalId( 'Foo' );
 
-		$acme = Site::newForType( Site::TYPE_UNKNOWN );
+		$acme = new Site();
 		$acme->setGlobalId( 'acme.com' );
 		$acme->setGroup( 'Test' );
+		$acme->setLanguageCode( 'en' );
 		$acme->addLocalId( Site::ID_INTERWIKI, 'acme' );
 		$acme->setPath( Site::PATH_LINK, 'http://acme.com/' );
 
-		$dewiki = Site::newForType( Site::TYPE_MEDIAWIKI );
+		$dewiki = new MediaWikiSite();
 		$dewiki->setGlobalId( 'dewiki' );
 		$dewiki->setGroup( 'wikipedia' );
-		$dewiki->setForward( true );
+		$dewiki->setLanguageCode( 'de' );
 		$dewiki->addLocalId( Site::ID_INTERWIKI, 'wikipedia' );
 		$dewiki->addLocalId( Site::ID_EQUIVALENT, 'de' );
 		$dewiki->setPath( Site::PATH_LINK, 'http://de.wikipedia.org/w/' );
 		$dewiki->setPath( MediaWikiSite::PATH_PAGE, 'http://de.wikipedia.org/wiki/' );
-		$dewiki->setSource( 'meta.wikimedia.org' );
 
 		return [
 			'empty' => [
@@ -134,7 +135,7 @@ class SiteExporterTest extends MediaWikiIntegrationTestCase {
 		$actualSites = new SiteList();
 		$store = $this->newSiteStore( $actualSites );
 
-		$importer = new SiteImporter( $store );
+		$importer = new SiteImporter( $store, $this->getServiceContainer()->getSiteSanitizer() );
 		$importer->importFromXML( $xml );
 
 		$this->assertEquals( $sites, $actualSites );

@@ -15,6 +15,7 @@
 			"Hosseinblue",
 			"Huji",
 			"Jeeputer",
+			"LProfo",
 			"Ladsgroup",
 			"LordProfo",
 			"Mahdy Saffar",
@@ -26,8 +27,7 @@
 			"Reza1615",
 			"Sunfyre",
 			"Taha",
-			"ZxxZxxZ",
-			"LProfo"
+			"ZxxZxxZ"
 		]
 	},
 	"preferences": "ترجیحات",
@@ -69,6 +69,7 @@
 	"prefs-user-downloaddata-info": "داده‌های حساب من از این پروژه",
 	"prefs-user-restoreprefs-label": "بازنشانی تنظیمات:",
 	"prefs-user-restoreprefs-info": "برگرداندن تمام تنظیمات پیش‌فرض (در تمامی قسمت‌ها)",
+	"prefs-accountsecurity": "امنیت حساب",
 	"prefs-i18n": "بین‌المللی‌سازی",
 	"yourlanguage": "زبان:",
 	"yourgender": "ترجیح می‌دهید چگونه توصیف شوید؟",
@@ -154,6 +155,10 @@
 	"prefs-files": "پرونده‌ها",
 	"imagemaxsize": "محدودیت ابعاد تصویر برای صفحه‌های توصیف پرونده",
 	"thumbsize": "اندازهٔ بنداگشتی:",
+	"thumbsize-small": "کوچک",
+	"thumbsize-regular": "متداول",
+	"thumbsize-large": "بزرگ",
+	"thumbsize-help": "برخی کاربران ممکن است بندانگشتی‌های کوچک‌تر یا بزرگ‌تر از حد معمول را ترجیح دهند. اندازهٔ متداول برابر با $1 پیکسل است.",
 	"prefs-diffs": "تفاوت‌ها",
 	"tog-diffonly": "محتوای صفحه زیر تفاوت‌ها نمایش داده نشود",
 	"tog-norollbackdiff": "بعد از اجرا کردن یک واگردانی تفاوت نشان داده نشود",

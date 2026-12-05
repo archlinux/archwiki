@@ -37,18 +37,18 @@ use Wikimedia\Message\MessageValue;
  */
 class OpenSearchDescriptionHandler extends Handler {
 
-	private UrlUtils $urlUtils;
-
 	/** @see MainConfigSchema::Favicon */
-	private string $favicon;
+	private readonly string $favicon;
 
 	/** @see MainConfigSchema::OpenSearchTemplates */
-	private array $templates;
+	private readonly array $templates;
 
-	public function __construct( Config $config, UrlUtils $urlUtils ) {
+	public function __construct(
+		Config $config,
+		private readonly UrlUtils $urlUtils,
+	) {
 		$this->favicon = $config->get( MainConfigNames::Favicon );
 		$this->templates = $config->get( MainConfigNames::OpenSearchTemplates );
-		$this->urlUtils = $urlUtils;
 	}
 
 	public function execute(): Response {
@@ -178,6 +178,10 @@ class OpenSearchDescriptionHandler extends Handler {
 		$spec = parent::generateResponseSpec( $method );
 
 		$spec['200']['content']['application/opensearchdescription+xml']['schema']['type'] = 'string';
+		$spec['200']['content']['application/opensearchdescription+xml']['example'] =
+			'<?xml version="1.0" encoding="UTF-8"?>'
+			. '<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">'
+			. '<Description>Example</Description></OpenSearchDescription>';
 
 		return $spec;
 	}
@@ -188,6 +192,7 @@ class OpenSearchDescriptionHandler extends Handler {
 			'ctype' => [
 				self::PARAM_SOURCE => 'query',
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-opensearch-ctype' ),
+				Handler::PARAM_EXAMPLE => 'application/xml',
 			]
 		];
 	}

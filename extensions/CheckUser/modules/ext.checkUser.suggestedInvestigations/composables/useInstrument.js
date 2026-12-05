@@ -4,6 +4,8 @@
  * Additional context for an instrumentation event.
  *
  * @typedef {Object} InteractionData
+ * @property {string} [subType] - Subtype of the action
+ * @property {string} [source] - Source of the action
  * @property {string} [context] - Context of the action
  */
 
@@ -21,14 +23,15 @@
  * @return {LogEvent}
  */
 module.exports = () => {
-	if ( !mw.eventLog ) {
-		// EventLogging is not installed
+	if ( !mw.testKitchen ) {
+		// Test Kitchen is not installed
 		return () => Promise.resolve();
 	}
 
-	const instrument = mw.eventLog.newInstrument(
-		'mediawiki.product_metrics.suggested_investigations_interaction.v2',
-		'/analytics/mediawiki/suggested_investigations/interaction/1.1.4'
+	const instrument = mw.testKitchen.getInstrument(
+		'suggested-investigations-interaction-v2'
+	).setSchema(
+		'/analytics/mediawiki/suggested_investigations/interaction/1.1.7'
 	);
 
 	return ( action, data = {} ) => {
@@ -51,11 +54,26 @@ module.exports = () => {
 			}
 		};
 
+		if ( data.subType ) {
+			// eslint-disable-next-line camelcase
+			interactionData.action_subtype = data.subType;
+		}
+
+		if ( data.source ) {
+			// eslint-disable-next-line camelcase
+			interactionData.action_source = data.source;
+		}
+
 		if ( data.context ) {
 			// eslint-disable-next-line camelcase
 			interactionData.action_context = data.context;
 		}
 
-		instrument.submitInteraction( action, interactionData );
+		if ( data.caseId ) {
+			// eslint-disable-next-line camelcase
+			interactionData.case_id = Number( data.caseId );
+		}
+
+		instrument.send( action, interactionData );
 	};
 };

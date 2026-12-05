@@ -6,15 +6,14 @@
 
 namespace MediaWiki\Tests\Unit\EditPage\Constraint;
 
-use EditConstraintTestTrait;
 use MediaWiki\Content\Content;
 use MediaWiki\Content\ContentHandler;
 use MediaWiki\EditPage\Constraint\RedirectConstraint;
 use MediaWiki\EditPage\IEditObject;
+use MediaWiki\Language\RawMessage;
 use MediaWiki\Page\RedirectLookup;
 use MediaWiki\Title\Title;
 use MediaWikiUnitTestCase;
-use Wikimedia\Message\MessageValue;
 
 /**
  * Tests the RedirectConstraint
@@ -41,7 +40,7 @@ class RedirectConstraintTest extends MediaWikiUnitTestCase {
 	private function createTargetTitle( bool $exists, bool $isRedirect, bool $isValidRedirectTarget = true ): Title {
 		$target = $this->createMock( Title::class );
 		$target->expects( $this->atLeastOnce() )
-			->method( 'equals' )
+			->method( $this->logicalOr( $this->identicalTo( 'equals' ), $this->identicalTo( 'isSamePageAs' ) ) )
 			->willReturnCallback( static fn ( $otherTitle ) => $otherTitle === $target );
 		$target->method( 'isKnown' )->willReturn( $exists );
 		$target->method( 'isRedirect' )->willReturn( $isRedirect );
@@ -62,7 +61,7 @@ class RedirectConstraintTest extends MediaWikiUnitTestCase {
 			$newContent,
 			$originalContent,
 			$title ?? $this->createMock( Title::class ),
-			MessageValue::new( '' ),
+			new RawMessage( '' ),
 			null,
 			$redirectLookup
 		);

@@ -10,6 +10,7 @@ use MediaWiki\Deferred\UserEditCountUpdate;
 use MediaWiki\JobQueue\JobQueueGroup;
 use MediaWiki\WikiMap\WikiMap;
 use Wikimedia\ObjectCache\WANObjectCache;
+use Wikimedia\Rdbms\DBAccessObjectUtils;
 use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\IDBAccessObject;
 use Wikimedia\Rdbms\SelectQueryBuilder;
@@ -35,10 +36,10 @@ class UserEditTracker {
 	private array $userEditCountCache = [];
 
 	public function __construct(
-		private readonly ActorNormalization $actorNormalization,
+		private readonly ActorStoreFactory $actorStoreFactory,
 		private readonly IConnectionProvider $dbProvider,
 		private readonly JobQueueGroup $jobQueueGroup,
-		private readonly WANObjectCache $wanObjectCache,
+		private readonly WANObjectCache $wanCache,
 	) {
 	}
 
@@ -135,11 +136,12 @@ class UserEditTracker {
 			throw new LogicException( __METHOD__ . ' only supports local users' );
 		}
 
+		$actorStore = $this->actorStoreFactory->getActorStore( $user->getWikiId() );
 		$dbr = $this->dbProvider->getReplicaDatabase();
 		$count = (int)$dbr->newSelectQueryBuilder()
 			->select( 'COUNT(*)' )
 			->from( 'revision' )
-			->where( [ 'rev_actor' => $this->actorNormalization->findActorId( $user, $dbr ) ] )
+			->where( [ 'rev_actor' => $actorStore->findActorId( $user, $dbr ) ] )
 			->caller( __METHOD__ )
 			->fetchField();
 
@@ -171,13 +173,35 @@ class UserEditTracker {
 	}
 
 	/**
-	 * Get the user's first edit timestamp. First edit timestamp is fairly immutable and therefore it's cached.
-	 * If you need to obtain uncached data, use $flags different from READ_NORMAL.
+	 * Get the user's first edit timestamp.
+	 *
+	 * First edit timestamp rarely changes and is therefore strongly cached.
+	 * We try to best-effort purge this, but if you need to obtain absolutely
+	 * correct and uncached data from a primary database, use READ_LATEST.
+	 *
+	 * We account for the following:
+	 *
+	 * - Your first ever edit.
+	 *   Purged post-save via UserEditCountUpdate whenever the cached editcount is 0.
+	 *   Given this acts on cached count (for performance reasons), this may purge
+	 *   for the first several edits, which is harmless.
+	 *
+	 * - Your first edit's page is deleted and a different edit is now your first.
+	 *   Purged via DeletePage after any deletion for all impacted users.
+	 *
+	 * - Your first edit after your only edits(s) were deleted.
+	 *   Via UserEditCountUpdate, same as for first ever edit.
+	 *
+	 * We do not account for:
+	 *
+	 * - Importing revisions that attach edits to your account that are older than your
+	 *   oldest edit on this wiki. In practice it will probably be correct within a few minutes,
+	 *   but if the data for this user is in the cache and frequently accessed, it may be stale
+	 *   for upto a month.
 	 *
 	 * @param UserIdentity $user
-	 * @param int $flags bit field, see IDBAccessObject::READ_XXX
-	 * @return string|false Timestamp of first edit, or false for non-existent/anonymous user
-	 *  accounts.
+	 * @param int $flags IDBAccessObject::READ_NORMAL or IDBAccessObject::READ_LATEST
+	 * @return string|false Timestamp of first edit, or false for unknown or unregistered accounts.
 	 */
 	public function getFirstEditTimestamp(
 		UserIdentity $user,
@@ -187,13 +211,13 @@ class UserEditTracker {
 			// User is unregistered, quick to determine, no need to cache
 			return false;
 		}
-		if ( $flags !== IDBAccessObject::READ_NORMAL ) {
+		if ( DBAccessObjectUtils::hasFlags( $flags, IDBAccessObject::READ_LATEST ) ) {
 			return $this->getUserEditTimestamp( $user, self::FIRST_EDIT, $flags );
 		}
 
-		// For users with edits, the first edit timestamp is fairly stable, only deleting their first edit can
-		// alter it, so we can cache it for a long time.
-		$timestamp = $this->wanObjectCache->getWithSetCallback(
+		// For users with edits, the first edit timestamp is very stable,
+		// only deleting their first or only edit would alter it, so cache it for a long time.
+		$timestamp = $this->wanCache->getWithSetCallback(
 			$this->getCacheKey( self::CACHE_FIRST_EDIT, $user ),
 			WANObjectCache::TTL_MONTH,
 			function () use ( $user ) {
@@ -204,13 +228,11 @@ class UserEditTracker {
 				return $timestamp;
 			},
 			[
-				'lockTSE' => 30,
-				'staleTTL' => WANObjectCache::TTL_DAY,
-				// First edit timestamp is very stable; reduce popularity-based preemptive refresh rate
-				// After the initial hour passes (newAge), the timestamp will be refreshed on average every
-				// 10k requests (i.e. once every 6 hours if requests come at 1 req/sec)
-				'newAge' => 3600,
-				'hotTTR' => 21600,
+				'lockTSE' => WANObjectCache::TTL_DAY,
+				// Disable the default 5min pre-emptive popularity refresh, because this this
+				// data is very stable. Users that read a lot of pages are not more likely to
+				// lose their first edit compared to other users. We have purging anyway.
+				'hotTTR' => 0,
 			]
 		);
 		if ( $timestamp === 0 ) {
@@ -249,11 +271,12 @@ class UserEditTracker {
 			$db = $this->dbProvider->getReplicaDatabase( $user->getWikiId() );
 		}
 
+		$actorStore = $this->actorStoreFactory->getActorStore( $user->getWikiId() );
 		$sortOrder = ( $type === self::FIRST_EDIT ) ? SelectQueryBuilder::SORT_ASC : SelectQueryBuilder::SORT_DESC;
 		$time = $db->newSelectQueryBuilder()
 			->select( 'rev_timestamp' )
 			->from( 'revision' )
-			->where( [ 'rev_actor' => $this->actorNormalization->findActorId( $user, $db ) ] )
+			->where( [ 'rev_actor' => $actorStore->findActorId( $user, $db ) ] )
 			->orderBy( 'rev_timestamp', $sortOrder )
 			->caller( __METHOD__ )
 			->fetchField();
@@ -294,34 +317,23 @@ class UserEditTracker {
 	}
 
 	/**
-	 * Invalidates the timestamps of the first edits by users, if they are equal to the timestamps
-	 * passed together with users.
-	 * @param array<array{0:UserIdentity,1:string|false}> $users Array of pairs (UserIdentity, timestamp).
+	 * Invalidate the cached first-edit timestamp.
+	 *
+	 * @param UserIdentity[] $users
 	 */
 	public function invalidateCachedFirstEditTimestamps( array $users ): void {
-		foreach ( $users as [ $user, $timestamp ] ) {
+		foreach ( $users as $user ) {
 			if ( !$user->isRegistered() ) {
 				continue;
 			}
-
-			if ( $timestamp === false ) {
-				// We cache "no first edit" as 0, because false means "don't cache"
-				$timestamp = 0;
-			}
-
-			$key = $this->getCacheKey( self::CACHE_FIRST_EDIT, $user );
-			$cachedTimestamp = $this->wanObjectCache->get( $key );
-
-			if ( $timestamp === $cachedTimestamp ) {
-				$this->wanObjectCache->delete( $key );
-			}
+			$this->wanCache->delete( $this->getCacheKey( self::CACHE_FIRST_EDIT, $user ) );
 		}
 	}
 
 	/**
-	 * Returns the cache key to be used for reading from or updating the cache
-	 * for a given user, identified by its user ID and the ID of the wiki it
-	 * belongs to. This key can be used for WANObjectCache and array-based caches.
+	 * Get the cache key by keygroup and UserIdentity.
+	 *
+	 * This key is used for WANObjectCache and the in-class array cache.
 	 *
 	 * @param string $keygroup Key group component, to separate different things.
 	 * @param UserIdentity $user User to get the cache key for.
@@ -338,9 +350,9 @@ class UserEditTracker {
 	}
 
 	/**
-	 * Returns the cache key to be used for reading from or updating the cache
-	 * for a given user, identified by its user ID and the ID of the wiki it
-	 * belongs to. This key can be used for WANObjectCache and array-based caches.
+	 * Get the cache key by keygroup, user ID, and wiki ID.
+	 *
+	 * This key is used for WANObjectCache and the in-class array cache.
 	 *
 	 * @param string $keygroup Key group component, to separate different things.
 	 * @param int $userId ID of the user to get the cache key for.
@@ -355,6 +367,6 @@ class UserEditTracker {
 		if ( $wikiId === WikiAwareEntity::LOCAL ) {
 			$wikiId = WikiMap::getCurrentWikiId();
 		}
-		return $this->wanObjectCache->makeKey( $keygroup, $userId, $wikiId );
+		return $this->wanCache->makeKey( $keygroup, $userId, $wikiId );
 	}
 }

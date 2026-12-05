@@ -10,7 +10,7 @@
 	"descriptionmsg": "oathauth-desc",
 	"type": "other",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"license-name": "GPL-2.0-or-later AND GPL-3.0-or-later",
 	"attributes": {
@@ -61,6 +61,16 @@
 					"group": "interactive",
 					"section": "alert",
 					"presentation-model": "MediaWiki\\Extension\\OATHAuth\\Notifications\\RecoveryCodesGeneratedForUserPresentationModel"
+				},
+				"oathauth-twofactor-required": {
+					"category": "system",
+					"group": "interactive",
+					"section": "alert",
+					"presentation-model": "MediaWiki\\Extension\\OATHAuth\\Notifications\\TwoFactorRequiredPresentationModel",
+					"canNotifyAgent": true,
+					"user-locators": [
+						"MediaWiki\\Extension\\Notifications\\UserLocator::locateEventAgent"
+					]
 				}
 			}
 		},
@@ -69,16 +79,27 @@
 				"recoverycodes": {
 					"class": "\\MediaWiki\\Extension\\OATHAuth\\Module\\RecoveryCodes",
 					"services": [
-						"OATHAuth.UserRepository"
+						"OATHAuth.UserRepository",
+						"OATHAuth.Logger",
+						"MainConfig"
 					]
 				},
 				"totp": {
 					"class": "\\MediaWiki\\Extension\\OATHAuth\\Module\\TOTP",
 					"services": [
-						"OATHAuth.UserRepository"
+						"OATHAuth.UserRepository",
+						"OATHAuth.ModuleRegistry",
+						"OATHAuth.Logger"
 					]
 				},
-				"webauthn": "MediaWiki\\Extension\\OATHAuth\\Module\\WebAuthn::factory"
+				"webauthn": {
+					"class": "\\MediaWiki\\Extension\\OATHAuth\\Module\\WebAuthn",
+					"services": [
+						"OATHAuth.UserRepository",
+						"OATHAuth.ModuleRegistry",
+						"OATHAuth.Logger"
+					]
+				}
 			}
 		}
 	},
@@ -92,10 +113,19 @@
 	},
 	"AuthManagerAutoConfig": {
 		"primaryauth": {
+			"ReauthPrimaryAuthenticationProvider": {
+				"class": "\\MediaWiki\\Extension\\OATHAuth\\Auth\\ReauthPrimaryAuthenticationProvider",
+				"services": [
+					"OATHAuth.UserRepository",
+					"OATHAuth.ModuleRegistry"
+				],
+				"sort": 40
+			},
 			"PasskeyPrimaryAuthenticationProvider": {
 				"class": "\\MediaWiki\\Extension\\OATHAuth\\Auth\\PasskeyPrimaryAuthenticationProvider",
 				"services": [
 					"OATHAuth.WebAuthnAuthenticator",
+					"OATHAuth.UserRepository",
 					"OATHAuth.Logger",
 					"UserFactory"
 				],
@@ -105,6 +135,13 @@
 		"secondaryauth": {
 			"OATHSecondaryAuthenticationProvider": {
 				"class": "\\MediaWiki\\Extension\\OATHAuth\\Auth\\SecondaryAuthenticationProvider",
+				"services": [
+					"OATHAuth.Logger",
+					"OATHAuth.ModuleRegistry",
+					"OATHAuth.UserRepository",
+					"HookContainer",
+					"UserNameUtils"
+				],
 				"sort": 50
 			}
 		}
@@ -120,9 +157,10 @@
 		"BeforePageDisplay": "main",
 		"GetPreferences": "main",
 		"LoadExtensionSchemaUpdates": "updater",
+		"LocalUserCreated": "main",
 		"ReadPrivateUserRequirementsCondition": "main",
-		"UserEffectiveGroups": "main",
-		"UserGetRights": "main",
+		"SiteNoticeAfter": "main",
+		"UserModifyCreateAccountEmail": "main",
 		"UserRequirementsCondition": "main",
 		"UnitTestsAfterDatabaseSetup": "test",
 		"UnitTestsBeforeDatabaseTeardown": "test"
@@ -134,9 +172,9 @@
 				"OATHAuth.UserRepository",
 				"OATHAuth.ModuleRegistry",
 				"OATHAuth.Logger",
+				"OATHAuth.ExpiringRecoveryCodeGenerator",
 				"PermissionManager",
-				"MainConfig",
-				"UserGroupManager"
+				"MainConfig"
 			]
 		},
 		"updater": {
@@ -168,10 +206,6 @@
 			"value": false,
 			"description": "Prefix for user account shown during enrollment."
 		},
-		"OATHRequiredForGroups": {
-			"value": [],
-			"description": "DEPRECATED: List of user groups that must use two-factor authentication. See https://www.mediawiki.org/wiki/Special:MyLanguage/Manual:$wgRestrictedGroups#Requiring_2FA_for_a_user_group for an example of how to migrate this configuration."
-		},
 		"OATHSecretKey": {
 			"value": false,
 			"description": "A secret key value for encrypting OATH-related data which should be SODIUM_CRYPTO_SECRETBOX_KEYBYTES hexadecimal bytes (64 chars) in length. This variable is currently considered immutable. Do not publicly set this value."
@@ -187,6 +221,10 @@
 		"OATHAdditionalRecoveryCodesValidityDays": {
 			"value": 7,
 			"description": "Number of days for which codes generated on Special:Recover2FAForUser will be valid."
+		},
+		"OATHInitialRecoveryCodesValidityDays": {
+			"value": 30,
+			"description": "Number of days for which initial recovery codes will be valid."
 		},
 		"OATHMaxKeysPerUser": {
 			"value": 25,
@@ -211,6 +249,14 @@
 		"WebAuthnNewCredsDisabled": {
 			"value": false,
 			"description": "If true, new credentials cannot be added, see T354701."
+		},
+		"OATHAuthEnforce2FAForAll": {
+			"value": false,
+			"description": "Enforce 2FA for all users on the wiki."
+		},
+		"OATHAuth2FAForAllWarnings": {
+			"value": false,
+			"description": "Display warnings for users who don't have 2FA set up yet. If OATHAuthEnforce2FAForAll is false, the warnings will say 2FA will be required soon; if it's true, the warnings will say that it's required already."
 		}
 	},
 	"ResourceModules": {
@@ -254,6 +300,11 @@
 				"ext.webauthn.ui.base"
 			]
 		},
+		"ext.webauthn.passwordlessLogin.styles": {
+			"styles": [
+				"webauthn/passwordlessLogin.less"
+			]
+		},
 		"ext.oath.manage": {
 			"class": "MediaWiki\\ResourceLoader\\CodexModule",
 			"localBasePath": "modules/oathmanage",
@@ -284,6 +335,7 @@
 				"oathauth-passkeys-placeholder",
 				"oathauth-passkeys-no2fa",
 				"oathauth-passkeys-add",
+				"oathauth-passkeys-unsupported",
 				"oathauth-passkey-dialog-title",
 				"oathauth-passkey-dialog-text",
 				"oathauth-passkey-dialog-back",
@@ -399,6 +451,16 @@
 		"localBasePath": "modules",
 		"remoteExtPath": "OATHAuth/modules"
 	},
+	"QUnitTestModule": {
+		"localBasePath": "tests/qunit/",
+		"remoteExtPath": "OATHAuth/tests/qunit/",
+		"scripts": [
+			"ext.webauthn.passwordlessLogin.test.js"
+		],
+		"dependencies": [
+			"ext.webauthn.passwordlessLogin"
+		]
+	},
 	"SpecialPages": {
 		"DisableOATHForUser": {
 			"class": "\\MediaWiki\\Extension\\OATHAuth\\Special\\DisableOATHForUser",
@@ -415,22 +477,16 @@
 				"OATHAuth.UserRepository",
 				"OATHAuth.ModuleRegistry",
 				"OATHAuth.Mandatory2FAChecker",
-				"AuthManager",
-				"UserGroupManager"
+				"AuthManager"
 			]
 		},
 		"Recover2FAForUser": {
 			"class": "\\MediaWiki\\Extension\\OATHAuth\\Special\\Recover2FAForUser",
 			"services": [
-				"OATHAuth.UserRepository",
-				"OATHAuth.ModuleRegistry",
-				"OATHAuth.Logger",
-				"UserFactory",
-				"CentralIdLookup",
+				"OATHAuth.ExpiringRecoveryCodeGenerator",
 				"LinkRenderer",
-				"ExtensionRegistry",
-				"Emailer",
-				"UserOptionsLookup"
+				"OATHAuth.UserRepository",
+				"UserFactory"
 			]
 		},
 		"VerifyOATHForUser": {
@@ -498,6 +554,25 @@
 			"user-global": [
 				10,
 				60
+			],
+			"ip-all": [
+				20,
+				60
+			]
+		},
+		"badoath-long": {
+			"&can-bypass": false,
+			"user": [
+				20,
+				600
+			],
+			"user-global": [
+				20,
+				600
+			],
+			"ip-all": [
+				40,
+				600
 			]
 		},
 		"disableoath": {

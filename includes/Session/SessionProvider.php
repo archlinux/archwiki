@@ -31,6 +31,7 @@ use Stringable;
 use Wikimedia\Message\MessageParam;
 use Wikimedia\Message\MessageSpecifier;
 use Wikimedia\Message\MessageValue;
+use Wikimedia\MWCryptHash;
 
 /**
  * A SessionProvider provides SessionInfo and support for Session
@@ -326,6 +327,29 @@ abstract class SessionProvider implements Stringable, SessionProviderInterface {
 	abstract public function canChangeUser();
 
 	/**
+	 * Whether security-sensitive operations that require reauthentication should be allowed when
+	 * canChangeUser() returns false (meaning reauthentication is not supported).
+	 *
+	 * - If canChangeUser() returns true, AuthManager::securitySensitiveOperationStatus() will not
+	 *   consult this method. It will return either SEC_REAUTH or SEC_OK depending on the user's
+	 *   reauthentication state.
+	 * - If canChangeUser() returns false, AuthManager concludes that reauthentication is not possible,
+	 *   and consults this method.
+	 *     - If this method returns true, AuthManager::securitySensitiveOperationStatus() will return SEC_OK.
+	 *     - If this method returns false, AuthManager::securitySensitiveOperationStatus() will return SEC_FAIL.
+	 *
+	 * @note For use by \MediaWiki\Session\SessionBackend only
+	 * @param SessionBackend $session
+	 * @param WebRequest $request The request for the given check
+	 * @return bool
+	 */
+	public function allowSecuritySensitiveOperationIfCannotReauthenticate(
+		SessionBackend $session, WebRequest $request
+	) {
+		return true;
+	}
+
+	/**
 	 * Returns the duration (in seconds) for which users will be remembered when
 	 * Session::setRememberUser() is set. Null means setting the remember flag will
 	 * have no effect (and endpoints should not offer that option).
@@ -474,6 +498,27 @@ abstract class SessionProvider implements Stringable, SessionProviderInterface {
 	 * @return string[]
 	 */
 	public function getVaryCookies() {
+		return [];
+	}
+
+	/**
+	 * Return OpenAPI security scheme definitions provided by this session provider.
+	 *
+	 * Returns an array mapping a scheme suffix to an OpenAPI Security Scheme Object (as an
+	 * associative array). In the aggregated output of
+	 * SessionManager::getAllOpenApiSecuritySchemes(), each final key is the provider's name
+	 * (its string representation, which defaults to the class name, with backslashes replaced
+	 * by hyphens) followed by a hyphen and the suffix.
+	 *
+	 * For example, a provider whose class is MediaWiki\Session\CookieSessionProvider returning
+	 * [ 'Session' => [...] ] will produce the key "MediaWiki-Session-CookieSessionProvider-Session"
+	 * in the aggregated output of SessionManager::getAllOpenApiSecuritySchemes().
+	 *
+	 * @stable to override
+	 * @since 1.47
+	 * @return array<string, array> Mapping of scheme suffix to OpenAPI Security Scheme Object
+	 */
+	public function getOpenApiSecuritySchemes(): array {
 		return [];
 	}
 
@@ -636,7 +681,7 @@ abstract class SessionProvider implements Stringable, SessionProviderInterface {
 			);
 		}
 
-		$hash = \MWCryptHash::hmac( "$this\n$data",
+		$hash = MWCryptHash::hmac( "$this\n$data",
 			$key ?: $this->getConfig()->get( MainConfigNames::SecretKey ), false );
 		if ( strlen( $hash ) < 32 ) {
 			// Should never happen, even md5 is 128 bits

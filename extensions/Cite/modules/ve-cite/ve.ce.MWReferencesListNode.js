@@ -8,7 +8,7 @@
  */
 
 const MWDataTransitionHelper = require( './ve.dm.MWDataTransitionHelper.js' );
-const MWDocumentReferences = require( './ve.dm.MWDocumentReferences.js' );
+const MWGroupReferences = require( './ve.dm.MWGroupReferences.js' );
 const MWReferenceModel = require( './ve.dm.MWReferenceModel.js' );
 
 /**
@@ -187,9 +187,8 @@ ve.ce.MWReferencesListNode.prototype.update = function () {
 	const refGroup = model.getAttribute( 'refGroup' );
 	const listGroup = model.getAttribute( 'listGroup' );
 
-	const docRefs = MWDocumentReferences.static.refsForDoc( model.getDocument() );
-	const groupRefs = docRefs.getGroupRefs( listGroup );
-	const hasModelReferences = !groupRefs.isEmpty();
+	const nodeGroup = model.getDocument().getInternalList().getNodeGroup( listGroup );
+	const hasModelReferences = nodeGroup && !nodeGroup.isEmpty();
 
 	const emptyText = ve.msg(
 		refGroup ? 'cite-ve-referenceslist-isempty' : 'cite-ve-referenceslist-isempty-default',
@@ -234,7 +233,7 @@ ve.ce.MWReferencesListNode.prototype.update = function () {
 		// Get first container, e.g. skipping TemplateStyles
 		const div = originalDomElements.find( ( element ) => element.tagName === 'DIV' );
 		if ( div ) {
-			// eslint-disable-next-line mediawiki/class-doc
+
 			this.$element.addClass( div.getAttribute( 'class' ) );
 			this.$element.attr( 'style', div.getAttribute( 'style' ) );
 		}
@@ -249,7 +248,7 @@ ve.ce.MWReferencesListNode.prototype.update = function () {
 	} else {
 		// Render all at once.
 
-		const nodeGroup = model.getDocument().getInternalList().getNodeGroup( listGroup );
+		const groupRefs = MWGroupReferences.static.makeGroupRefs( nodeGroup );
 		this.$reflist.append(
 			new MWDataTransitionHelper().buildReflistStructure( nodeGroup )
 				.map( ( refInfo ) => this.renderListItem( groupRefs, refGroup, refInfo ) )
@@ -277,7 +276,7 @@ ve.ce.MWReferencesListNode.prototype.renderListItem = function ( groupRefs, refG
 	const hasSubRefs = refInfo.subrefs && refInfo.subrefs.length;
 
 	const $li = $( '<li>' )
-		.css( '--footnote-number', `"${ refInfo.label }."` )
+		.attr( 'data-mw-footnote-number', refInfo.label )
 		.append( this.renderBacklinks( backlinkNodes, refGroup ), ' ' );
 
 	if ( internalItem && internalItem.getLength() ) {
@@ -296,11 +295,12 @@ ve.ce.MWReferencesListNode.prototype.renderListItem = function ( groupRefs, refG
 						'editNode',
 						this.getRoot().getSurface().getSurface()
 					);
+					const listGroup = ve.dm.MWReferenceModel.static.makeListGroup( refGroup );
 					// FIXME: This will currently only work for main refs
 					editNodeAction.execute(
 						MWReferenceModel.static.newFromMainNodeAttributes(
 							this.getModel().getDocument(),
-							'mwReference/' + refGroup,
+							listGroup,
 							null,
 							refInfo.internalListIndex
 						)

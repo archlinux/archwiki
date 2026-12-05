@@ -5,7 +5,7 @@ declare( strict_types = 1 );
 namespace MediaWiki\Extension\Notifications\MediaWikiEventIngress;
 
 use MediaWiki\DomainEvent\DomainEventIngress;
-use MediaWiki\Extension\Notifications\Controller\ModerationController;
+use MediaWiki\Extension\Notifications\Controller\EventController;
 use MediaWiki\Extension\Notifications\DiscussionParser;
 use MediaWiki\Extension\Notifications\Hooks as EchoHooks;
 use MediaWiki\Extension\Notifications\Mapper\EventMapper;
@@ -18,8 +18,11 @@ use MediaWiki\Page\Event\PageLatestRevisionChangedEvent;
 use MediaWiki\Page\Event\PageLatestRevisionChangedListener;
 use MediaWiki\Revision\RevisionStore;
 use MediaWiki\Storage\EditResult;
+use MediaWiki\Title\TitleFactory;
 use MediaWiki\User\UserEditTracker;
+use MediaWiki\User\UserFactory;
 use MediaWiki\User\UserIdentity;
+use MediaWiki\User\UserIdentityUtils;
 
 class PageEventIngress extends DomainEventIngress implements
 	PageDeletedListener,
@@ -30,7 +33,10 @@ class PageEventIngress extends DomainEventIngress implements
 		private readonly RevisionStore $revisionStore,
 		private readonly UserEditTracker $userEditTracker,
 		private readonly EventMapper $eventMapper,
-
+		private readonly UserIdentityUtils $userIdentityUtils,
+		private readonly TitleFactory $titleFactory,
+		private readonly UserFactory $userFactory,
+		private readonly EventController $eventController,
 	) {
 	}
 
@@ -53,6 +59,7 @@ class PageEventIngress extends DomainEventIngress implements
 		DiscussionParser::generateEventsForRevision( $revisionRecord, $isRevert );
 
 		$this->maybeSendThankYouEdit( $event );
+		$this->maybeSendEditedOtherUsersJsNotification( $event );
 
 		$title = $event->getPageRecordAfter();
 		$userIdentity = $event->getAuthor();
@@ -90,11 +97,11 @@ class PageEventIngress extends DomainEventIngress implements
 	 * test for them reaching a congratulatory threshold
 	 */
 	private function maybeSendThankYouEdit( PageLatestRevisionChangedEvent $event ): void {
+		$userIdentity = $event->getAuthor();
 		$revisionRecord = $event->getLatestRevisionAfter();
 		$title = $event->getPageRecordAfter();
-		$userIdentity = $event->getAuthor();
 		$thresholds = [ 1, 10, 100, 1000, 10000, 100000, 1000000, 10000000 ];
-		if ( $userIdentity->isRegistered() ) {
+		if ( $this->userIdentityUtils->isNamed( $userIdentity ) ) {
 			$thresholdCount = $this->getPredictedEditCount( $userIdentity );
 			if ( in_array( $thresholdCount, $thresholds ) ) {
 				$notificationMapper = new NotificationMapper();
@@ -128,9 +135,44 @@ class PageEventIngress extends DomainEventIngress implements
 		}
 	}
 
+	/**
+	 * Notify the owner of a user JS page when another user edits it.
+	 */
+	private function maybeSendEditedOtherUsersJsNotification(
+		PageLatestRevisionChangedEvent $event
+	): void {
+		$title = $this->titleFactory->newFromPageIdentity( $event->getPageRecordAfter() );
+
+		if ( !$title->isUserJsConfigPage() ) {
+			return;
+		}
+
+		$owner = $this->userFactory->newFromName( $title->getRootText() );
+
+		if ( !$owner || !$this->userIdentityUtils->isNamed( $owner ) ) {
+			return;
+		}
+
+		$userIdentity = $event->getAuthor();
+		if ( $owner->getId() === $userIdentity->getId() ) {
+			return;
+		}
+
+		$revisionRecord = $event->getLatestRevisionAfter();
+		Event::create( [
+			'type' => 'edited-other-users-js',
+			'title' => $event->getPageRecordAfter(),
+			'agent' => $userIdentity,
+			'extra' => [
+				'revid' => $revisionRecord->getId(),
+				'owner-user-id' => $owner->getId(),
+			],
+		] );
+	}
+
 	public function handlePageDeletedEvent( PageDeletedEvent $event ): void {
 		$eventIds = $this->eventMapper->fetchIdsByPage( $event->getDeletedPage()->getId() );
-		ModerationController::moderate( $eventIds, true );
+		$this->eventController->toggleHiddenState( $eventIds, true );
 	}
 
 	/**

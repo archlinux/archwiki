@@ -13,10 +13,10 @@ use MediaWiki\HookContainer\HookRunner;
 use MediaWiki\Html\Html;
 use MediaWiki\Language\Language;
 use MediaWiki\Linker\LinkTarget as MWLinkTarget;
+use MediaWiki\MainConfigNames;
 use MediaWiki\Message\Message;
 use MediaWiki\Page\LinkCache;
 use MediaWiki\Page\PageReference;
-use MediaWiki\Parser\Parser;
 use MediaWiki\SpecialPage\SpecialPageFactory;
 use MediaWiki\Title\Title;
 use MediaWiki\Title\TitleFormatter;
@@ -26,7 +26,7 @@ use MediaWiki\User\TempUser\TempUserDetailsLookup;
 use MediaWiki\User\UserIdentity;
 use MediaWiki\User\UserIdentityLookup;
 use MediaWiki\User\UserNameUtils;
-use Wikimedia\Assert\Assert;
+use MediaWiki\Utils\UrlUtils;
 use Wikimedia\HtmlArmor\HtmlArmor;
 use Wikimedia\Parsoid\Core\LinkTarget;
 
@@ -40,7 +40,9 @@ use Wikimedia\Parsoid\Core\LinkTarget;
 class LinkRenderer {
 
 	public const CONSTRUCTOR_OPTIONS = [
-		'renderForComment',
+		MainConfigNames::NoFollowLinks,
+		MainConfigNames::NoFollowNsExceptions,
+		MainConfigNames::NoFollowDomainExceptions,
 	];
 
 	/**
@@ -64,23 +66,15 @@ class LinkRenderer {
 	 */
 	private $comment = false;
 
-	/**
-	 * @var TitleFormatter
-	 */
-	private $titleFormatter;
-
-	/**
-	 * @var LinkCache
-	 */
-	private $linkCache;
+	/** @var bool */
+	private $noFollowLinks;
+	/** @var int[] */
+	private $noFollowNsExceptions;
+	/** @var string[] */
+	private $noFollowDomainExceptions;
 
 	/** @var HookRunner */
 	private $hookRunner;
-
-	/**
-	 * @var SpecialPageFactory
-	 */
-	private $specialPageFactory;
 
 	private UserLinkRenderer $userLinkRenderer;
 
@@ -88,22 +82,24 @@ class LinkRenderer {
 	 * @internal For use by LinkRendererFactory
 	 */
 	public function __construct(
-		TitleFormatter $titleFormatter,
-		LinkCache $linkCache,
-		SpecialPageFactory $specialPageFactory,
+		private TitleFormatter $titleFormatter,
+		private LinkCache $linkCache,
+		private SpecialPageFactory $specialPageFactory,
 		HookContainer $hookContainer,
 		TempUserConfig $tempUserConfig,
 		TempUserDetailsLookup $tempUserDetailsLookup,
 		UserIdentityLookup $userIdentityLookup,
 		UserNameUtils $userNameUtils,
-		ServiceOptions $options
+		private UrlUtils $urlUtils,
+		ServiceOptions $options,
+		bool $renderForComment
 	) {
 		$options->assertRequiredOptions( self::CONSTRUCTOR_OPTIONS );
-		$this->comment = $options->get( 'renderForComment' );
+		$this->noFollowLinks = $options->get( MainConfigNames::NoFollowLinks );
+		$this->noFollowNsExceptions = $options->get( MainConfigNames::NoFollowNsExceptions );
+		$this->noFollowDomainExceptions = $options->get( MainConfigNames::NoFollowDomainExceptions );
+		$this->comment = $renderForComment;
 
-		$this->titleFormatter = $titleFormatter;
-		$this->linkCache = $linkCache;
-		$this->specialPageFactory = $specialPageFactory;
 		$this->hookRunner = new HookRunner( $hookContainer );
 		$this->userLinkRenderer = new UserLinkRenderer(
 			$hookContainer,
@@ -179,9 +175,8 @@ class LinkRenderer {
 	 * @return-taint escaped
 	 */
 	public function makeLink(
-		$target, $text = null, array $extraAttribs = [], array $query = []
+		LinkTarget|PageReference $target, $text = null, array $extraAttribs = [], array $query = []
 	) {
-		Assert::parameterType( [ LinkTarget::class, PageReference::class ], $target, '$target' );
 		if ( $this->castToTitle( $target )->isKnown() ) {
 			return $this->makeKnownLink( $target, $text, $extraAttribs, $query );
 		} else {
@@ -231,10 +226,8 @@ class LinkRenderer {
 	 * @return-taint escaped
 	 */
 	public function makePreloadedLink(
-		$target, $text = null, $classes = [], array $extraAttribs = [], array $query = []
+		LinkTarget|PageReference $target, $text = null, $classes = [], array $extraAttribs = [], array $query = []
 	) {
-		Assert::parameterType( [ LinkTarget::class, PageReference::class ], $target, '$target' );
-
 		// Run begin hook
 		$ret = $this->runBeginHook( $target, $text, $extraAttribs, $query );
 		if ( $ret !== null ) {
@@ -284,9 +277,8 @@ class LinkRenderer {
 	 * @return-taint escaped
 	 */
 	public function makeKnownLink(
-		$target, $text = null, array $extraAttribs = [], array $query = []
+		LinkTarget|PageReference $target, $text = null, array $extraAttribs = [], array $query = []
 	) {
-		Assert::parameterType( [ LinkTarget::class, PageReference::class ], $target, '$target' );
 		if ( $target instanceof LinkTarget ) {
 			$isExternal = $target->isExternal();
 		} else {
@@ -330,9 +322,8 @@ class LinkRenderer {
 	 * @return-taint escaped
 	 */
 	public function makeBrokenLink(
-		$target, $text = null, array $extraAttribs = [], array $query = []
+		LinkTarget|PageReference $target, $text = null, array $extraAttribs = [], array $query = []
 	) {
-		Assert::parameterType( [ LinkTarget::class, PageReference::class ], $target, '$target' );
 		// Run legacy hook
 		$ret = $this->runBeginHook( $target, $text, $extraAttribs, $query );
 		if ( $ret !== null ) {
@@ -395,7 +386,7 @@ class LinkRenderer {
 	 * @return string
 	 */
 	public function makeExternalLink(
-		string $url, $text, $title, $linktype = '', $attribs = []
+		string $url, $text, LinkTarget|PageReference $title, $linktype = '', $attribs = []
 	) {
 		$originalUrl = $url;
 		$attribs['class'] ??= [];
@@ -414,7 +405,7 @@ class LinkRenderer {
 			'@phan-var string $text';
 		}
 
-		$newRel = Parser::getExternalLinkRel( $url, $title );
+		$newRel = $this->getExternalLinkRel( $url, $title );
 		if ( $newRel !== null ) {
 			$attribs['rel'] ??= [];
 			Html::addClass( $attribs['rel'], $newRel );
@@ -429,11 +420,7 @@ class LinkRenderer {
 			return $link;
 		}
 		// Make a valid LinkTarget from the $title
-		$contextTitle = ( $title === null ) ?
-			// Missing context title from the caller.
-			new TitleValue( NS_SPECIAL, 'Badtitle/LinkRenderer' ) :
-			// Cast to LinkTarget
-			( $title instanceof LinkTarget ? $title : TitleValue::newFromPage( $title ) );
+		$contextTitle = $title instanceof LinkTarget ? $title : TitleValue::newFromPage( $title );
 		$this->hookRunner->onLinkerMakeExternalLinkWithContext(
 			$url, $text, $attribs, $linktype, $contextTitle
 		);
@@ -473,7 +460,6 @@ class LinkRenderer {
 		Language $lang, Title $target,
 		bool $forceKnown = false, bool $addLinkTag = false
 	) {
-		$html = '<ul class="redirectText">';
 		if ( $forceKnown ) {
 			$link = $this->makeKnownLink(
 				$target,
@@ -547,7 +533,7 @@ class LinkRenderer {
 	 * @return null|string
 	 * @return-taint escaped
 	 */
-	private function buildAElement( $target, $text, array $attribs, $isKnown ) {
+	private function buildAElement( LinkTarget|PageReference $target, $text, array $attribs, $isKnown ) {
 		$ret = null;
 		if ( !$this->hookRunner->onHtmlPageLinkRendererEnd(
 			// @phan-suppress-next-line PhanTypeMismatchArgument Type mismatch on pass-by-ref args
@@ -563,7 +549,7 @@ class LinkRenderer {
 	 * @param LinkTarget|PageReference $target Page that will be visited when the user clicks on the link.
 	 * @return string
 	 */
-	private function getLinkText( $target ) {
+	private function getLinkText( LinkTarget|PageReference $target ) {
 		$prefixedText = $this->titleFormatter->getPrefixedText( $target );
 		// If the target is just a fragment, with no title, we return the fragment
 		// text.  Otherwise, we return the title text itself.
@@ -580,7 +566,7 @@ class LinkRenderer {
 	 * add `?redirect=no&debug=true`, you would pass `[ 'redirect' => 'no', 'debug' => 'true' ]`
 	 * @return string non-escaped text
 	 */
-	private function getLinkURL( $target, $query = [] ) {
+	private function getLinkURL( LinkTarget|PageReference $target, $query = [] ) {
 		if ( $this->forceArticlePath ) {
 			$realQuery = $query;
 			$query = [];
@@ -603,7 +589,7 @@ class LinkRenderer {
 	 * @param LinkTarget|PageReference $target Page that will be visited when the user clicks on the link.
 	 * @return MWLinkTarget
 	 */
-	public function normalizeTarget( $target ): MWLinkTarget {
+	public function normalizeTarget( LinkTarget|PageReference $target ): MWLinkTarget {
 		$target = $this->castToLinkTarget( $target );
 		if ( $target->getNamespace() === NS_SPECIAL && !$target->isExternal() ) {
 			[ $name, $subpage ] = $this->specialPageFactory->resolveAlias(
@@ -631,11 +617,16 @@ class LinkRenderer {
 	 * @param bool $isDefaultCaption Whether the link text is the default caption for the target.
 	 * @return string CSS class
 	 */
-	public function getLinkClasses( $target, bool $isDefaultCaption = false ) {
-		Assert::parameterType( [ LinkTarget::class, PageReference::class ], $target, '$target' );
-		$target = $this->castToLinkTarget( $target );
+	public function getLinkClasses( LinkTarget|PageReference $target, bool $isDefaultCaption = false ) {
+		if ( $target instanceof LinkTarget ) {
+			$isExternal = $target->isExternal();
+		} else {
+			// $target instanceof PageReference
+			// treat all PageReferences as local for now
+			$isExternal = false;
+		}
 		// Don't call LinkCache if the target is "non-proper"
-		if ( $target->isExternal() || $target->getText() === '' ) {
+		if ( $isExternal || $target->getDBkey() === '' ) {
 			return '';
 		}
 		$classes = $this->userLinkRenderer->getLinkClasses( $target, $isDefaultCaption );
@@ -661,7 +652,7 @@ class LinkRenderer {
 	 * @param LinkTarget|PageReference $target Page that will be visited when the user clicks on the link.
 	 * @return Title
 	 */
-	private function castToTitle( $target ): Title {
+	private function castToTitle( LinkTarget|PageReference $target ): Title {
 		if ( $target instanceof LinkTarget ) {
 			return Title::newFromLinkTarget( $target );
 		}
@@ -673,7 +664,7 @@ class LinkRenderer {
 	 * @param LinkTarget|PageReference $target Page that will be visited when the user clicks on the link.
 	 * @return MWLinkTarget
 	 */
-	private function castToLinkTarget( $target ): MWLinkTarget {
+	private function castToLinkTarget( LinkTarget|PageReference $target ): MWLinkTarget {
 		if ( $target instanceof PageReference ) {
 			return Title::newFromPageReference( $target );
 		}
@@ -741,4 +732,25 @@ class LinkRenderer {
 		}
 		return false;
 	}
+
+	/**
+	 * Get the rel attribute for a particular external link.
+	 *
+	 * @since 1.47
+	 * @param string|false $url Optional URL, to extract the domain from for rel =>
+	 *   nofollow if appropriate
+	 * @param LinkTarget|PageReference|null $title Optional page, for wgNoFollowNsExceptions lookups
+	 * @return string|null Rel attribute for $url
+	 */
+	public function getExternalLinkRel( $url = false, LinkTarget|PageReference|null $title = null ): ?string {
+		if (
+			$this->noFollowLinks
+			&& ( !$title || !in_array( $title->getNamespace(), $this->noFollowNsExceptions ) )
+			&& ( !$url || !$this->urlUtils->matchesDomainList( $url, $this->noFollowDomainExceptions ) )
+		) {
+			return 'nofollow';
+		}
+		return null;
+	}
+
 }

@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /*
  * @license GPL-2.0-or-later
  * @file
@@ -11,7 +12,6 @@ use MediaWiki\Extension\OATHAuth\OATHAuthLogger;
 use MediaWiki\Extension\OATHAuth\OATHAuthServices;
 use MediaWiki\Extension\OATHAuth\OATHUser;
 use MediaWiki\Extension\OATHAuth\OATHUserRepository;
-use MediaWiki\MediaWikiServices;
 use MediaWiki\User\UserIdentityValue;
 use MediaWikiIntegrationTestCase;
 
@@ -21,14 +21,14 @@ use MediaWikiIntegrationTestCase;
 class HookHandlerTest extends MediaWikiIntegrationTestCase {
 
 	protected function createHookHandler(): HookHandler {
-		$services = MediaWikiServices::getInstance();
+		$services = $this->getServiceContainer();
 		return new HookHandler(
 			$services->get( 'OATHAuth.UserRepository' ),
 			$services->get( 'OATHAuth.ModuleRegistry' ),
 			$services->get( 'OATHAuth.Logger' ),
+			$services->get( 'OATHAuth.ExpiringRecoveryCodeGenerator' ),
 			$services->getPermissionManager(),
 			$services->getMainConfig(),
-			$services->getUserGroupManager()
 		);
 	}
 
@@ -93,15 +93,15 @@ class HookHandlerTest extends MediaWikiIntegrationTestCase {
 				->method( 'logImplicitVerification' );
 		}
 
-		$oathServices = OATHAuthServices::getInstance();
-		$mwServices = MediaWikiServices::getInstance();
+		$mwServices = $this->getServiceContainer();
+		$oathServices = OATHAuthServices::getInstance( $mwServices );
 		$hookHandler = new HookHandler(
 			$oathServices->getUserRepository(),
 			$oathServices->getModuleRegistry(),
 			$loggerMock,
+			$oathServices->getExpiringRecoveryCodeGenerator(),
 			$mwServices->getPermissionManager(),
 			$mwServices->getMainConfig(),
-			$mwServices->getUserGroupManager()
 		);
 
 		$hookHandler->onReadPrivateUserRequirementsCondition( $performer, $target, $conditions );

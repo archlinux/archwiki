@@ -144,19 +144,23 @@ class SpecialAbuseFilter extends AbuseFilterSpecialPage {
 	 */
 	public function execute( $subpage ) {
 		$out = $this->getOutput();
-		$request = $this->getRequest();
 
 		$out->addModuleStyles( 'ext.abuseFilter' );
-
 		$this->setHeaders();
 		$this->addHelpLink( 'Extension:AbuseFilter' );
 
 		$this->checkPermissions();
 
-		if ( $request->getVal( 'result' ) === 'success' ) {
+		$session = $this->getContext()->getRequest()->getSession();
+		$successData = $session->get( AbuseFilterViewEdit::EDIT_SUCCESS_SESSION_KEY );
+		if ( $successData !== null ) {
+			// Remove session data for the success message
+			$session->remove( AbuseFilterViewEdit::EDIT_SUCCESS_SESSION_KEY );
+
+			$changedFilter = $successData['changedFilter'];
+			$changeId = $successData['changeId'];
+
 			$out->setSubtitle( $this->msg( 'abusefilter-edit-done-subtitle' ) );
-			$changedFilter = intval( $request->getVal( 'changedfilter' ) );
-			$changeId = intval( $request->getVal( 'changeid' ) );
 			$out->addModuleStyles( 'mediawiki.codex.messagebox.styles' );
 			$out->addHTML( Html::successBox(
 				$this->msg(
@@ -226,8 +230,7 @@ class SpecialAbuseFilter extends AbuseFilterSpecialPage {
 				count( $params ) === 2 && $params[0] === 'revert' &&
 				self::isPositiveInteger( $params[1] )
 			) {
-				$params[1] = (int)$params[1];
-				return [ AbuseFilterViewRevert::class, 'revert', $params ];
+				return [ AbuseFilterViewRevert::class, 'revert', [ 'filter' => (int)$params[1] ] ];
 			}
 
 			if ( $params[0] === 'test' ) {

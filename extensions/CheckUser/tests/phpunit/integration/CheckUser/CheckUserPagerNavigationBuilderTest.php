@@ -1,15 +1,17 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\CheckUser;
 
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\CheckUser\CheckUser\CheckUserPagerNavigationBuilder;
 use MediaWiki\Extension\CheckUser\Services\TokenManager;
 use MediaWiki\Html\FormOptions;
+use MediaWiki\Tests\Unit\HtmlAssertionHelperTrait;
 use MediaWiki\User\UserIdentityValue;
 use MediaWikiIntegrationTestCase;
 use Wikimedia\Parsoid\Core\DOMCompat;
-use Wikimedia\Parsoid\DOM\Element;
 use Wikimedia\Parsoid\Ext\DOMUtils;
 use Wikimedia\TestingAccessWrapper;
 
@@ -18,6 +20,7 @@ use Wikimedia\TestingAccessWrapper;
  * @covers \MediaWiki\Extension\CheckUser\CheckUser\CheckUserPagerNavigationBuilder
  */
 class CheckUserPagerNavigationBuilderTest extends MediaWikiIntegrationTestCase {
+	use HtmlAssertionHelperTrait;
 
 	public function testMakeLink() {
 		$opts = new FormOptions();
@@ -48,11 +51,13 @@ class CheckUserPagerNavigationBuilderTest extends MediaWikiIntegrationTestCase {
 			'prev'
 		);
 
-		$form = $this->assertAndGetByElementClass( $actualLinkHtml, 'mw-checkuser-paging-links-form' );
-		$formHtml = DOMCompat::getInnerHTML( $form );
+		$form = $this->assertSelectorMatchesOneElementInNode(
+			DOMUtils::parseHTML( $actualLinkHtml ),
+			'.mw-checkuser-paging-links-form'
+		);
 
-		$submitButton = $this->assertAndGetByElementClass( $formHtml, 'mw-checkuser-paging-links' );
-		$this->assertSame( 'prev text', $submitButton->getAttribute( 'value' ) );
+		$submitButtonHtml = $this->assertSelectorMatchesOneElementInNode( $form, '.mw-checkuser-paging-links', true );
+		$this->assertStringContainsString( 'prev text', $submitButtonHtml );
 
 		// Expect that the paging links have the temporary accounts hide filter, so that the current value persists
 		// across pages
@@ -63,7 +68,7 @@ class CheckUserPagerNavigationBuilderTest extends MediaWikiIntegrationTestCase {
 		/** @var TokenManager $tokenManager */
 		$tokenManager = $this->getServiceContainer()->get( 'CheckUserTokenManager' );
 
-		$tokenField = $this->assertAndGetByElementClass( $formHtml, 'mw-checkuser-paging-links-token' );
+		$tokenField = DOMCompat::querySelector( $form, '.mw-checkuser-paging-links-token' );
 		$actualToken = $tokenField->getAttribute( 'value' );
 		$this->assertArrayEquals(
 			[
@@ -76,7 +81,7 @@ class CheckUserPagerNavigationBuilderTest extends MediaWikiIntegrationTestCase {
 			'CheckUser JWT token for paging returned unexpected data'
 		);
 
-		$editTokenField = $this->assertAndGetByElementClass( $formHtml, 'mw-checkuser-paging-links-edit-token' );
+		$editTokenField = DOMCompat::querySelector( $form, '.mw-checkuser-paging-links-edit-token' );
 		$this->assertTrue(
 			$context->getCsrfTokenSet()->matchToken( $editTokenField->getAttribute( 'value' ) ),
 			'wpEditToken field had an invalid token specified'
@@ -96,33 +101,20 @@ class CheckUserPagerNavigationBuilderTest extends MediaWikiIntegrationTestCase {
 			UserIdentityValue::newAnonymous( '1.2.3.4' )
 		) );
 
-		$actualLinkHtml = $objectUnderTest->makeLink( null, 'mw-prevlink', 'prev text', 'tooltip', 'prev' );
+		$actualLinkNode = DOMUtils::parseHTML(
+			$objectUnderTest->makeLink( null, 'mw-prevlink', 'prev text', 'tooltip', 'prev' )
+		);
 
 		$pagingForm = DOMCompat::querySelector(
-			DOMUtils::parseHTML( $actualLinkHtml ),
+			$actualLinkNode,
 			'.mw-checkuser-paging-links-form'
 		);
 		$this->assertNull( $pagingForm, 'No paging form should be added if there $query param was null' );
 
 		$pagingLink = DOMCompat::querySelector(
-			DOMUtils::parseHTML( $actualLinkHtml ),
+			$actualLinkNode,
 			'span.mw-prevlink'
 		);
 		$this->assertNotNull( $pagingLink, 'The paging link should be rendered as text instead of a link' );
-	}
-
-	/**
-	 * Calls DOMCompat::querySelectorAll, expects that it returns one valid Element object and then returns
-	 * that Element object
-	 *
-	 * @param string $html The HTML to search through
-	 * @param string $class The CSS class to search for, excluding the "." character
-	 * @return Element The Element object
-	 */
-	private function assertAndGetByElementClass( string $html, string $class ): Element {
-		$specialPageDocument = DOMUtils::parseHTML( $html );
-		$element = DOMCompat::querySelectorAll( $specialPageDocument, '.' . $class );
-		$this->assertCount( 1, $element, "Could not find only one element with CSS class $class in $html" );
-		return $element[0];
 	}
 }

@@ -3,9 +3,9 @@
 		"authors": [
 			"Anakmalaysia",
 			"Aviator",
+			"Hakimi97",
 			"SNN95",
-			"Tofeiku",
-			"Hakimi97"
+			"Tofeiku"
 		]
 	},
 	"minerva-last-modified-date": "Kali terakhir disunting pada $1, $2",
@@ -49,13 +49,16 @@
 	"minerva-page-actions-overflow": "Lagi",
 	"minerva-page-actions-language-switcher": "Bahasa",
 	"minerva-page-actions-history": "Sejarah",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 bahasa}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 perbincangan}}",
+	"minerva-page-tags-talkpage-generic": "perbincangan",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue Perbincangan]",
 	"minerva-skin-desc": "Kulit pertama mudah alih yang responsif",
 	"skin-minerva-issue-learn-more": "Ketahui lebih lanjut",
 	"skin-minerva-mobile-option-MinervaShowCategories": "Kategori",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Lihat kategori halaman",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Malangnya, mengelompokkan hasil mengikut laman tidak tersedia dalam mudah alih. Jika anda ingin menggunakan ciri kelompok mengikut laman, sila kunjungi tapak atas meja.",
-	"skin-minerva-night-mode-unavailable": "Laman hanya tersedia dalam tema warna \"Cerah\".",
 	"minerva.css": "/* Semua CSS di sini akan dimuatkan untuk pengguna kekulit MinervaNeue */",
-	"minerva.js": "/* Semua JavaScript di sini akan dimuatkan untuk pengguna kekulit MinervaNeue */"
+	"minerva.js": "/* Semua JavaScript di sini akan dimuatkan untuk pengguna kekulit MinervaNeue */",
+	"minimal-minerva-lead-section-read-more": "Ketahui lebih lanjut"
 }

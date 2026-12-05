@@ -12,6 +12,7 @@
 	"apierror-oathauth-webauthn-module-missing": "Module WebAuthn lama heli karo.",
 	"apierror-oathauth-webauthn-missing-credential": "Wax xog aqoonsi ah lama bixin.",
 	"apierror-oathauth-webauthn-invalid-credential": "Xogta aqoonsigu waa mid aan ansax ahayn ama qaab dhismeedkeedu khaldan yahay.",
+	"apierror-oathauth-webauthn-new-creds-disabled": "Lama abuuri karo aqoonsiyada WebAuthn ee cusub sababtoo ah adeeguhu wuu naafoobiyay shaqadan.",
 	"apihelp-oathauth-webauthn-paramvalue-func-register": "Diiwaangeli aqoonsi WebAuthn cusub oo loogu talagalay isticmaalaha hadda jira.",
 	"apihelp-oathauth-webauthn-param-credential": "Jawaabta aqoonsiga WebAuthn ee biraawsarka soo diray oo lagu habeeyay JSON.",
 	"apihelp-oathauth-webauthn-param-friendlyname": "Magac saaxiibtinimo oo loogu talagalay aqoonsiga cusub."

@@ -4,11 +4,11 @@
 			"Kwj2772",
 			"McDutchie",
 			"Revi",
-			"Tensama0415",
-			"Ykhwong",
-			"아라",
 			"Suleiman the Magnificent Television",
-			"YeBoy371"
+			"Tensama0415",
+			"YeBoy371",
+			"Ykhwong",
+			"아라"
 		]
 	},
 	"apihelp-query+checkuser-summary": "지정한 사용자 이름이 사용한 IP 주소 또는 지정한 IP 주소를 사용한 사용자 이름을 조회합니다.",
@@ -53,9 +53,24 @@
 	"checkuser-api-useragent-clienthints-called-too-late": "$1 $2 식별자는 클라이언트 힌트 데이터를 기록할 수 없을 만큼 너무 오래되었습니다",
 	"checkuser-api-useragent-clienthints-nonexistent-id": "$1의 $2 ID가 존재하지 않습니다",
 	"checkuser-api-useragent-clienthints-explanation": "{{SITENAME}}은(는) 웹사이트 훼손 및 악용 행위를 방지하기 위해 사용자 에이전트 클라이언트 힌트 데이터를 수집합니다. 자세한 내용은 https://www.mediawiki.org/wiki/Extension:CheckUser/Client_Hints 를 참조하세요.",
-	"apihelp-logout-param-checkuserclienthints": "클라이언트는 ApiLogout에 대한 요청과 함께 제공된 데이터를 힌트합니다. 전적으로 내부용입니다.",
 	"checkuser-ip-auto-reveal-expiry-invalid": "주어진 자동 공개 만료 시간이 잘못되었습니다.",
 	"checkuser-ip-auto-reveal-missing-permission": "IP 자동 공개 기능을 사용하기 위한 권한이 없습니다.",
 	"checkuser-suggestedinvestigations-case-update-case-not-found": "제공된 사안 ID가 존재하지 않습니다",
-	"checkuser-suggestedinvestigations-case-update-feature-not-enabled": "제안된 조사 기능이 활성화되어 있지 않습니다"
+	"checkuser-suggestedinvestigations-case-update-feature-not-enabled": "제안된 조사 기능이 활성화되어 있지 않습니다",
+	"checkuser-suggestedinvestigations-not-enabled": "제안된 조사 기능이 활성화되어 있지 않습니다",
+	"rest-module-checkuser.v0-title": "검사관 API",
+	"rest-module-checkuser.v0-desc": "검사관 도구용 REST API입니다.  **이러한 REST API는 모두 불안정하며 일부는 내부용이므로 CheckUser 확장 프로그램 외부의 코드에서 호출해서는 안 됩니다.** [검사관 확장 기능 설명문서](https://www.mediawiki.org/wiki/Help:Extension:CheckUser#APIs)를 참조하세요.",
+	"checkuser-rest-param-desc-username": "세부 정보를 가져올 사용자 이름",
+	"checkuser-rest-request-desc-userinfo": "UserInfoCard에 대한 정보를 검색하기 위한 요청 본문",
+	"checkuser-rest-property-desc-username": "사용자의 사용자 이름",
+	"checkuser-rest-property-desc-groups": "로컬 사용자 그룹의 형식화된 HTML 목록",
+	"checkuser-rest-property-desc-global-groups": "전역 사용자 그룹의 형식화된 HTML 목록",
+	"checkuser-rest-example-groups": "<strong>그룹</strong>: 관리자",
+	"checkuser-rest-example-global-groups": "<strong>전역 그룹</strong>: 사무장",
+	"checkuser-rest-property-desc-temp-account-name-item": "임시 계정 이름",
+	"checkuser-rest-request-property-desc-token": "CSRF 토큰",
+	"checkuser-rest-request-property-desc-rev-id-item": "판 ID",
+	"checkuser-rest-request-property-desc-log-id-item": "기록 ID",
+	"checkuser-rest-request-property-desc-abuse-log-id-item": "AbuseFilter 기록 ID",
+	"checkuser-rest-property-desc-ip-or-null": "IP 주소 또는 null:"
 }

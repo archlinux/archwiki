@@ -16,7 +16,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Επεκτείνετε τις μικρογραφίες σε μεγαλύτερο μέγεθος σε ένα περιβάλλον εργασίας πλήρους οθόνης.",
-	"multimediaviewer-optin-pref": "Ενεργοποίηση <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
 	"multimediaviewer-file-page": "Μεταβείτε στην αντίστοιχη σελίδα του αρχείου",
 	"multimediaviewer-repository-local": "Περισσότερες λεπτομέρειες",
 	"multimediaviewer-datetime-created": "Δημιουργήθηκε: $1",
@@ -27,8 +26,6 @@
 	"multimediaviewer-metadata-error": "Δεν ήταν δυνατή η φόρτωση λεπτομερειών εικόνας (σφάλμα: $1)",
 	"multimediaviewer-file-not-found-error": "Λυπούμαστε, το αρχείο $1 δεν μπορεί να εμφανιστεί επειδή δεν υπάρχει στην τρέχουσα σελίδα.",
 	"multimediaviewer-thumbnail-error": "Συγνώμη, το αρχείο δεν μπορεί να προβληθεί",
-	"multimediaviewer-thumbnail-error-description": "Φαίνεται να υπάρχει τεχνικό θέμα. Μπορείτε να $1 αν συνεχίζει. Σφάλμα: $2",
-	"multimediaviewer-thumbnail-error-retry": "ξανά προσπάθεια",
 	"multimediaviewer-license-cc-by-4.0": "CC BY 4.0",
 	"multimediaviewer-license-cc-by-sa-4.0": "CC BY-SA 4.0",
 	"multimediaviewer-license-cc-pd": "Κοινό κτήμα",
@@ -110,14 +107,5 @@
 	"multimediaviewer-reuse-warning-noattribution": "Αυτό το αρχείο δεν περιέχει πληροφορίες απόδοσης σε δημιουργό.",
 	"multimediaviewer-reuse-warning-generic": "Ελέγξτε [$1 τις λεπτομέρειές του] πριν το χρησιμοποιήσετε.",
 	"multimediaviewer-attr-plain": "Απλό",
-	"multimediaviewer-disable-confirmation-header": "Έχετε απενεργοποιήσει το Media Viewer",
-	"multimediaviewer-disable-confirmation-text": "Την επόμενη φορά που κάνετε κλικ σε μια μικρογραφία στο $1, θα μπορείτε άμεσα να προβάλετε όλες τις λεπτομέρειες του αρχείου.",
-	"multimediaviewer-enable-dialog-header": "Ενεργοποίηση Media Viewer;",
-	"multimediaviewer-enable-text-header": "Ενεργοποιήστε αυτή τη δυνατότητα προβολής πολυμέσων για όλα τα αρχεία από προεπιλογή.",
-	"multimediaviewer-enable-submit-button": "Ενεργοποίηση Media Viewer",
-	"multimediaviewer-enable-confirmation-header": "Έχετε ενεργοποιημένο το Media Viewer για όλα τα αρχεία",
-	"multimediaviewer-enable-confirmation-text": "Την επόμενη φορά που θα κάνετε κλικ σε μια μικρογραφία στο $1, το Media Viewer θα χρησιμοποιηθεί.",
-	"multimediaviewer-enable-alert": "Ο Media Viewer είναι απενεργοποιημένος τώρα",
-	"multimediaviewer-disable-info-title": "Έχετε απενεργοποιήσει το Media Viewer",
-	"multimediaviewer-disable-info": "Μπορείτε ακόμα να προβάλετε μεμονωμένα αρχεία με το Media Viewer."
+	"multimediaviewer-optin-pref": "Ενεργοποίηση <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>"
 }

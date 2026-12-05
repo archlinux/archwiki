@@ -208,7 +208,7 @@ ve.ce.BranchNode.prototype.onSplice = function ( index, deleteCount, ...modelNod
 		if (
 			isAllAttached || inAttachedRoot || upstreamOfAttachedRoot.includes( model ) ||
 			// HACK: An internal item node was requested directly, e.g. for preview (T228070)
-			// TODO: Come up with a more explict way to skip the UnrenderedNode optimisation.
+			// TODO: Come up with a more explicit way to skip the UnrenderedNode optimisation.
 			model.findParent( ve.dm.InternalItemNode )
 		) {
 			view = ve.ce.nodeFactory.createFromModel( model );
@@ -255,6 +255,12 @@ ve.ce.BranchNode.prototype.onSplice = function ( index, deleteCount, ...modelNod
 	// TODO: restructure to clarify the logic (exactly one of these is a no-op)
 	this.setupBlockSlugs();
 	this.setupInlineSlugs();
+
+	// Content branch views built during a doc-root rebuild (e.g. the large-replace fast path,
+	// T189557) render while detached and don't flag the surface; flag it so selection re-renders.
+	if ( deleteCount && viewNodes.length && this.root instanceof ve.ce.DocumentNode ) {
+		this.root.getSurface().setContentBranchNodeChanged();
+	}
 };
 
 /**
@@ -295,7 +301,7 @@ ve.ce.BranchNode.prototype.removeSlugs = function () {
  *
  * Existing slugs will be removed before new ones are added.
  *
- * @param {boolean} isBlock Set up block slugs, otherwise setup inline slugs
+ * @param {boolean} [isBlock=false] Set up block slugs, otherwise setup inline slugs
  */
 ve.ce.BranchNode.prototype.setupSlugs = function ( isBlock ) {
 	// Source mode optimization

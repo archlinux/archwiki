@@ -43,7 +43,9 @@ use MediaWiki\Skin\Skin;
 use MediaWiki\SpecialPage\Hook\WgQueryPagesHook;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Storage\Hook\RevisionDataUpdatesHook;
+use MediaWiki\Title\MalformedTitleException;
 use MediaWiki\Title\Title;
+use MediaWiki\Title\TitleParser;
 use Wikimedia\Stats\StatsFactory;
 
 class Hooks implements
@@ -60,7 +62,9 @@ class Hooks implements
 	/**
 	 * This should match Parsoid's PageConfig::hasLintableContentModel()
 	 */
-	public const LINTABLE_CONTENT_MODELS = [ CONTENT_MODEL_WIKITEXT, 'proofread-page' ];
+	public const LINTABLE_CONTENT_MODELS = [
+		CONTENT_MODEL_WIKITEXT, 'proofread-page', 'proofread-index'
+	];
 
 	public function __construct(
 		private readonly LinkRenderer $linkRenderer,
@@ -69,6 +73,7 @@ class Hooks implements
 		private readonly WikiPageFactory $wikiPageFactory,
 		private readonly ParserOutputAccess $parserOutputAccess,
 		private readonly CategoryManager $categoryManager,
+		private readonly TitleParser $titleParser,
 		private readonly TotalsLookup $totalsLookup,
 		private readonly Database $database,
 		Config $config
@@ -201,14 +206,28 @@ class Hooks implements
 		string $page, int $revision, array $data
 	): bool {
 		$errors = [];
-		$title = Title::newFromText( $page );
+		// Do not use Title::newFromText(). It gives the shared Title from
+		// its cache, and getLatestRevID() keeps page fields in that Title.
+		// During a save, these fields can be out of date. Then this check
+		// drops the lints, and other code gets the incorrect values from
+		// the cache (T432762). Use a new Title object instead.
+		try {
+			$title = Title::newFromLinkTarget( $this->titleParser->parseTitle( $page ) );
+		} catch ( MalformedTitleException ) {
+			return false;
+		}
 
 		if (
-			!$title || !$title->getArticleID() ||
+			!$title->getArticleID() ||
 			$title->getLatestRevID() != $revision
 		) {
 			return false;
 		}
+
+		if ( !in_array( $title->getContentModel(), self::LINTABLE_CONTENT_MODELS ) ) {
+			return false;
+		}
+
 		$catCounts = [];
 		foreach ( $data as $info ) {
 			if ( $this->categoryManager->isKnownCategory( $info['type'] ) ) {
@@ -280,26 +299,36 @@ class Hooks implements
 			return;
 		}
 
-		if ( $renderedRevision->getOptions()->getUseParsoid() ) {
-			// Parsoid was already used for the canonical parse, nothing to do:
-			// onParserLogLinterData was already called.
-			// This will be the case when parsoid page views are enabled.
-			// Eventually, ParserLogLinterData will probably go away and we'll
-			// have the lint data in the ParserOutput. We'll then just use
-			// that data to create a RecordLintJob.
-			return;
-		}
-
 		if ( !in_array( $title->getContentModel(), self::LINTABLE_CONTENT_MODELS ) ) {
 			return;
 		}
 
-		LintUpdate::updateParserPerformanceStats(
-			$this->statsFactory,
-			$renderedRevision->getSlotParserOutput( SlotRecord::MAIN, [] ),
-			 /* this is legacy output: */
-			false
-		);
+		if ( $renderedRevision->getOptions()->getUseParsoid() ) {
+			// Parsoid was already used for the canonical parse. Usually,
+			// onParserLogLinterData was already called for that parse.
+			// But core can render the revision before the save, for example
+			// for an edit stash or in a MultiContentSave handler, and reuse
+			// that output after the save. Parsoid did not send the lints of
+			// that output, because the revision ID was not known. Only in
+			// that case, add a LintUpdate.
+			// Eventually, ParserLogLinterData will probably go away and we'll
+			// have the lint data in the ParserOutput (T393717). We'll then just
+			// use that data to create a RecordLintJob.
+			$output = $renderedRevision->getSlotParserOutput(
+				SlotRecord::MAIN, [ 'generate-html' => false ]
+			);
+			if ( !LintUpdate::lintsNotLogged( $output ) ) {
+				return;
+			}
+		} else {
+			LintUpdate::updateParserPerformanceStats(
+				$this->statsFactory,
+				$renderedRevision->getSlotParserOutput( SlotRecord::MAIN, [] ),
+				/* this is legacy output: */
+				false
+			);
+		}
+
 		$updates[] = new LintUpdate(
 			$this->statsFactory,
 			$this->wikiPageFactory,

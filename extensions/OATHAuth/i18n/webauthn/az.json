@@ -8,7 +8,7 @@
 	"oathauth-webauthn-javascript-required": "Təhlükəsizlik açarı istifadə etmək üçün brauzerinizdə JavaScript aktiv olmalıdır.",
 	"oathauth-webauthn-ui-login-prompt": "Təhlükəsizlik açarınızdan istifadə edin və ya brauzerinizin təlimatlarına əməl edin.",
 	"oathauth-webauthn-ui-add-key": "Açar əlavə et",
-	"oathauth-webauthn-error-browser-unsupported": "Bu brauzer təhlükəsizlik açarı ilə autentifikasiyanı dəstəkləmir və ya bu veb-sayt üçün əlçatan deyil. Fərqli brauzerlə cəhd edin. [https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support Ətraflı öyrənin]",
+	"oathauth-webauthn-error-browser-unsupported": "Bu brauzer təhlükəsizlik açarı ilə autentifikasiyanı dəstəkləmir və ya bu veb-sayt üçün əlçatan deyil. Fərqli brauzerlə cəhd edin. [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support Ətraflı öyrənin]",
 	"oathauth-webauthn-error-browser-unsupported-console": "Bu brauzer təhlükəsizlik açarı ilə autentifikasiyanı dəstəkləmir və ya bu veb-sayt üçün əlçatan deyil.",
 	"oathauth-webauthn-error-auth-generic": "Doğrulama prosesi dayandı. Zəhmət olmasa, autentifikasiya prosesini yenidən başladın.",
 	"oathauth-webauthn-error-reg-generic": "Açarınızı doğrulamaq mümkün olmadı. Zəhmət olmasa, qeydiyyat prosesini yenidən başladın.",
@@ -33,5 +33,9 @@
 	"oathauth-webauthn-credential-label": "İstifadəçi identifikasiyası",
 	"oathauth-webauthn-credential-help": "Doğrulama məlumatlarına əsaslanan istifadəçi identifikasiyası",
 	"oathauth-webauthn-add-security-key": "Təhlükəsizlik açarı əlavə et",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "Təhlükəsizlik və ya keçid açarından istifadə et"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "Təhlükəsizlik və ya keçid açarından istifadə et",
+	"oathauth-webauthn-login-passkey-button": "Keçid açarı ilə daxil ol",
+	"oathauth-webauthn-reauth-passkey-button": "Keçid açarı ilə davam et",
+	"oathauth-webauthn-reauth-security-key-button": "Təhlükəsizlik açarı ilə davam et",
+	"oathauth-webauthn-deprecated-key": "Bu açar təhlükəsiz deyil və istifadə edilməməlidir. Xahiş edirik, başqa açarla yenidən cəhd edin."
 }

@@ -21,11 +21,24 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "skin",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"attributes": {
 		"DarkMode": {
 			"Disabled": [
+				"vector-2022"
+			]
+		},
+		"UniversalLanguageSelector": {
+			"SkinConfig": {
+				"vector-2022": {
+					"LanguageInHeaderConfig": "VectorLanguageInHeader",
+					"LanguageInMainMenuConfig": "VectorLanguageInMainMenu"
+				}
+			}
+		},
+		"VisualEditor": {
+			"IconSkins": [
 				"vector-2022"
 			]
 		}
@@ -67,7 +80,10 @@
 						"views",
 						"actions",
 						"variants",
-						"associated-pages"
+						"associated-pages",
+						"footer-info",
+						"footer-places",
+						"footer-icons"
 					],
 					"scripts": [
 						"skins.vector.js"
@@ -136,7 +152,10 @@
 						"views",
 						"actions",
 						"variants",
-						"associated-pages"
+						"associated-pages",
+						"footer-info",
+						"footer-places",
+						"footer-icons"
 					],
 					"scripts": [
 						"skins.vector.legacy.js"
@@ -178,7 +197,8 @@
 	},
 	"TestAutoloadNamespaces": {
 		"MediaWiki\\Skins\\Vector\\": "includes/",
-		"MediaWiki\\Skins\\Vector\\Tests\\": "tests/phpunit/"
+		"MediaWiki\\Skins\\Vector\\Tests\\": "tests/phpunit/",
+		"MediaWiki\\Skins\\Vector\\Tests\\Unit\\": "tests/phpunit/unit/"
 	},
 	"DefaultUserOptions": {
 		"vector-limited-width": 1,
@@ -197,18 +217,12 @@
 			]
 		},
 		"VectorHooks": {
-			"class": "MediaWiki\\Skins\\Vector\\Hooks",
-			"services": [
-				"MainConfig",
-				"UserOptionsManager",
-				"Vector.FeatureManagerFactory"
-			]
+			"class": "MediaWiki\\Skins\\Vector\\Hooks"
 		}
 	},
 	"Hooks": {
 		"CentralAuthIsUIReloadRecommended": "VectorCentralAuthHooks",
 		"GetPreferences": "VectorHooks",
-		"LocalUserCreated": "VectorHooks",
 		"SkinPageReadyConfig": "VectorHooks"
 	},
 	"@note": "When modifying skins.vector.styles definition, make sure the installer still works",
@@ -318,12 +332,19 @@
 			"class": "MediaWiki\\ResourceLoader\\OOUIIconPackModule",
 			"useMaskImage": true,
 			"icons": [
+				"eye",
+				"trash",
+				"move",
+				"lock",
+				"unLock",
 				"tray",
 				"bell",
+				"bellOutline",
 				"menu",
 				"heart",
 				"language",
 				"ellipsis",
+				"verticalEllipsis",
 				"userAvatar",
 				"userAdd",
 				"userTemporary",
@@ -426,6 +447,7 @@
 				"resources/skins.vector.js/tables.js",
 				"resources/skins.vector.js/languageButton.js",
 				"resources/skins.vector.js/menuTabs.js",
+				"resources/skins.vector.js/pageToolbar.js",
 				"resources/skins.vector.js/disableNightModeIfGadget.js"
 			],
 			"dependencies": [
@@ -437,8 +459,7 @@
 				"mediawiki.experiments",
 				"skins.vector.icons.js",
 				"mediawiki.util",
-				"mediawiki.jqueryMsg",
-				"web2017-polyfills"
+				"mediawiki.jqueryMsg"
 			],
 			"messages": [
 				"vector-toc-beginning",
@@ -565,18 +586,6 @@
 			},
 			"description": "@var array determines on which pages the font size is configurable."
 		},
-		"VectorNightModeOptions": {
-			"value": {
-				"exclude": {
-					"mainpage": false,
-					"pagetitles": [],
-					"namespaces": [],
-					"querystring": {}
-				},
-				"include": []
-			},
-			"description": "@var array determines which pages are compatible with night mode"
-		},
 		"VectorTypeahead": {
 			"value": {
 				"apiUrl": null,
@@ -613,14 +622,6 @@
 		"VectorResponsive": {
 			"value": false,
 			"description": "@var boolean turn Vector-2022 into a responsive skin by applying a view port and disabling the min-width"
-		},
-		"VectorDefaultSkinVersionForExistingAccounts": {
-			"value": "1",
-			"description": "@var string:['2'|'1'] The version ('2' for latest, '1' for legacy) of the Vector skin to use when an existing user has not specified a preference. This configuration is not used for new accounts (see VectorDefaultSkinVersionForNewAccounts) and is impermanent. In the future, this field may contains versions such as \"beta\" which when specified and the BetaFeatures extension is installed, and the user is enrolled, the latest version is used otherwise legacy. The value is _not_ persisted."
-		},
-		"VectorDefaultSkinVersionForNewAccounts": {
-			"value": null,
-			"description": "@var string|null The version ('2' for latest, '1' for legacy) of the Vector skin to **set** for newly created user accounts. **The value is persisted as a user preference.** This configuration is not used for preexisting accounts (see VectorDefaultSkinVersionForExistingAccounts) and only ever executed once at new account creation time. If it is null, no user preference will be set."
 		},
 		"VectorLanguageInMainMenu": {
 			"value": {
@@ -660,10 +661,6 @@
 				}
 			},
 			"description": "An associative array of A/B test configs keyed by parameters noted in mediawiki.experiments.js. There must be an `unsampled` bucket that represents a population excluded from the experiment. Additionally, the treatment bucket(s) must include a case-insensitive `treatment` substring in their name (e.g. `treatment`, `stickyHeaderTreatment`, `sticky-header-treatment`)"
-		},
-		"VectorPromoteAddTopic": {
-			"value": true,
-			"description": "@var boolean Temporary feature flag that promotes the 'Add topic' link in the views menu, to a button in the page title bar."
 		},
 		"VectorTableOfContentsCollapseAtCount": {
 			"value": 28,

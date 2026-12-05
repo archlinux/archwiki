@@ -64,7 +64,6 @@ class MediaHandlerFactory {
 	 */
 	public function getHandler(
 		string $mimeType,
-		// phpcs:ignore MediaWiki.Usage.NullableType.ExplicitNullableTypes -- false positive
 		Language|string|null $lang = null
 	): ?MediaHandler {
 		$class = $this->registry[$mimeType] ?? null;
@@ -87,6 +86,7 @@ class MediaHandlerFactory {
 			$handler->setLanguage( $lang );
 		}
 
+		$handler->emitSubclassDeprecations();
 		return $handler;
 	}
 }

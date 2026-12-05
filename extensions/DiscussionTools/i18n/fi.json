@@ -3,6 +3,7 @@
 		"authors": [
 			"01miki10",
 			"FinlandMan",
+			"Jack Phoenix",
 			"Kyykaarme",
 			"MITO",
 			"Majavah",
@@ -12,8 +13,7 @@
 			"Pyscowicz",
 			"Samoasambia",
 			"Stryn",
-			"Taavi",
-			"Jack Phoenix"
+			"Taavi"
 		]
 	},
 	"discussiontools": "Keskustelutyökalut",
@@ -100,6 +100,7 @@
 	"discussiontools-pageframe-latestcomment-notopic": "Viimeisin kommentti: $1 käyttäjältä $2",
 	"discussiontools-pagetitle-newtopic": "Aloitetaan uusi aihe sivulla $1",
 	"discussiontools-pagetitle-reply": "Vastataan sivulla $1",
+	"discussiontools-permalink-button": "Kopioi linkki",
 	"discussiontools-permalink-comment-copied": "Linkki kommenttiin kopioitu leikepöydälle.",
 	"discussiontools-postedit-confirmation-published": "Kommenttisi julkaistiin.",
 	"discussiontools-postedit-confirmation-topicadded": "Aiheesi lisättiin.",

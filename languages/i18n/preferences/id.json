@@ -1,9 +1,11 @@
 {
 	"@metadata": {
 		"authors": [
+			"AF1011",
 			"Agam Riyandana",
 			"Akmaie Ajam",
 			"ArdWar",
+			"Argo Carpathians",
 			"Arifin.wijaya",
 			"Bagas Chrisara",
 			"Bayahiu",
@@ -28,8 +30,6 @@
 			"Stevannus rua",
 			"Sumbukompor",
 			"Veracious",
-			"Argo Carpathians",
-			"AF1011",
 			"Exploraz"
 		]
 	},
@@ -72,6 +72,7 @@
 	"prefs-user-downloaddata-info": "Data akun saya dari proyek ini",
 	"prefs-user-restoreprefs-label": "Atur ulang pengaturan",
 	"prefs-user-restoreprefs-info": "Kembalikan semua preferensi bawaan (di semua bagian):",
+	"prefs-accountsecurity": "Keamanan akun",
 	"prefs-i18n": "Internasionalisasi",
 	"yourlanguage": "Bahasa:",
 	"yourgender": "Bagaimana Anda ingin digambarkan?",
@@ -131,8 +132,8 @@
 	"prefs-custom-js": "JavaScript pribadi",
 	"prefs-custom-cssjs-safemode": "CSS/JavaScript kustom saat ini tidak tersedia karena mode aman telah diaktifkan. Silakan [[#mw-input-wpforcesafemode|nonaktifkan mode aman]] untuk menggunakan CSS/JavaScript kustom.",
 	"prefs-skin-prefs": "Preferensi kulit",
-	"prefs-skin-responsive": "Nyalakan mode tanggap",
-	"prefs-help-skin-responsive": "Adaptasi tata letak dengan ukuran layar pada ponsel.",
+	"prefs-skin-responsive": "Utamakan situs seluler jika tersedia",
+	"prefs-help-skin-responsive": "Sesuaikan tata letak dengan ukuran layar pada ponsel jika tersedia.",
 	"prefs-dateformat": "Format tanggal",
 	"datedefault": "Tak ada preferensi",
 	"prefs-timeoffset": "Jarak waktu",
@@ -157,6 +158,10 @@
 	"prefs-files": "Berkas",
 	"imagemaxsize": "Batas ukuran gambar untuk halaman deskripsi berkas:",
 	"thumbsize": "Ukuran miniatur:",
+	"thumbsize-small": "Kecil",
+	"thumbsize-regular": "Normal",
+	"thumbsize-large": "Besar",
+	"thumbsize-help": "Beberapa pengguna mungkin lebih menyukai gambar yang lebih kecil atau lebih besar dari ukuran normal. Ukuran standar adalah $1 piksel.",
 	"prefs-diffs": "Beda",
 	"tog-diffonly": "Jangan tampilkan isi halaman di bawah perbedaan suntingan",
 	"tog-norollbackdiff": "Jangan tampilkan perbedaan setelah melakukan pengembalian",

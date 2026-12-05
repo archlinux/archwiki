@@ -13,7 +13,7 @@ use MediaWiki\Skins\Vector\Components\VectorComponentButton;
 use MediaWiki\Skins\Vector\Components\VectorComponentDropdown;
 use MediaWiki\Skins\Vector\Components\VectorComponentLanguageDropdown;
 use MediaWiki\Skins\Vector\Components\VectorComponentMainMenu;
-use MediaWiki\Skins\Vector\Components\VectorComponentPageTools;
+use MediaWiki\Skins\Vector\Components\VectorComponentPageToolbar;
 use MediaWiki\Skins\Vector\Components\VectorComponentPinnableContainer;
 use MediaWiki\Skins\Vector\Components\VectorComponentSearchBox;
 use MediaWiki\Skins\Vector\Components\VectorComponentStickyHeader;
@@ -52,25 +52,18 @@ class SkinVector22 extends SkinMustache {
 	 */
 	protected function runOnSkinTemplateNavigationHooks( SkinTemplate $skin, &$content_navigation ) {
 		parent::runOnSkinTemplateNavigationHooks( $skin, $content_navigation );
-		// For now: disable most icons on view menu.
-		foreach ( $content_navigation['views'] as $key => $view ) {
-			if ( !in_array( $key, [ 'bookmark', 'watch', 'unwatch', 'wikilove' ] ) ) {
-				$content_navigation['views'][ $key ]['icon'] = null;
-			}
-		}
 		$userPage = $content_navigation['user-page']['userpage'] ?? null;
 		if ( $userPage ) {
 			if ( isset( $userPage['class'] ) ) {
-				$userPage['class'] .= ' user-links-collapsible-item';
+				$userPage['class'] .= ' vector-menu-item--collapsible';
 			} else {
-				$userPage['class'] = ' user-links-collapsible-item';
+				$userPage['class'] = ' vector-menu-item--collapsible';
 			}
 
 			$content_navigation['user-menu'] = [
 				'user-page' => $userPage,
 			] + $content_navigation['user-menu'];
 		}
-		Hooks::onSkinTemplateNavigation( $skin, $content_navigation );
 	}
 
 	/**
@@ -122,26 +115,19 @@ class SkinVector22 extends SkinMustache {
 	}
 
 	/**
-	 * Remove the add topic button from data-views if present
+	 * Check if the add topic button is present.
 	 *
 	 * @param array &$parentData Template data
-	 * @return bool An add topic button was removed
+	 * @return bool The add topic button is present
 	 */
-	private function removeAddTopicButton( array &$parentData ): bool {
-		$views = $parentData['data-portlets']['data-views']['array-items'];
-		$hasAddTopicButton = false;
-		$html = '';
-		foreach ( $views as $i => $view ) {
-			if ( $view['id'] === 'ca-addsection' ) {
-				array_splice( $views, $i, 1 );
-				$hasAddTopicButton = true;
-				continue;
-			}
-			$html .= $view['html-item'];
-		}
-		$parentData['data-portlets']['data-views']['array-items'] = $views;
-		$parentData['data-portlets']['data-views']['html-items'] = $html;
-		return $hasAddTopicButton;
+	private function hasAddTopicButton( array &$parentData ): bool {
+		return in_array(
+			'ca-addsection',
+			array_column(
+				$parentData['data-portlets']['data-views']['array-items'], 'id'
+			),
+			true
+		);
 	}
 
 	private function getFeatureManager(): FeatureManager {
@@ -235,27 +221,6 @@ class SkinVector22 extends SkinMustache {
 	}
 
 	/**
-	 * Merges the `view-overflow` menu into the `action` menu.
-	 * This ensures that the previous state of the menu e.g. emptyPortlet class
-	 * is preserved.
-	 *
-	 * @param array $data
-	 * @return array
-	 */
-	private function mergeViewOverflowIntoActions( array $data ): array {
-		$portlets = $data['data-portlets'];
-		$actions = $portlets['data-actions'];
-		$overflow = $portlets['data-views-overflow'];
-		// if the views overflow menu is not empty, then signal that the more menu despite
-		// being initially empty now has collapsible items.
-		if ( !$overflow['is-empty'] ) {
-			$data['data-portlets']['data-actions']['class'] .= ' vector-has-collapsible-items';
-		}
-		$data['data-portlets']['data-actions']['html-items'] = $overflow['html-items'] . $actions['html-items'];
-		return $data;
-	}
-
-	/**
 	 * @inheritDoc
 	 */
 	public function getHtmlElementAttributes() {
@@ -266,30 +231,6 @@ class SkinVector22 extends SkinMustache {
 		$original['class'] = trim( implode( ' ', [ $original['class'] ?? '', self::STICKY_HEADER_ENABLED_CLASS ] ) );
 
 		return $original;
-	}
-
-	/**
-	 * Pulls the page tools menu out of $sidebar into $pageToolsMenu
-	 *
-	 * @param array &$sidebar
-	 * @param array &$pageToolsMenu
-	 */
-	private static function extractPageToolsFromSidebar( array &$sidebar, array &$pageToolsMenu ) {
-		$restPortlets = $sidebar[ 'array-portlets-rest' ] ?? [];
-		$toolboxMenuIndex = array_search(
-			VectorComponentPageTools::TOOLBOX_ID,
-			array_column(
-				$restPortlets,
-				'id'
-			)
-		);
-
-		if ( $toolboxMenuIndex !== false ) {
-			// Splice removes the toolbox menu from the $restPortlets array
-			// and current returns the first value of array_splice, i.e. the $toolbox menu data.
-			$pageToolsMenu = array_splice( $restPortlets, $toolboxMenuIndex );
-			$sidebar['array-portlets-rest'] = $restPortlets;
-		}
 	}
 
 	/**
@@ -327,7 +268,6 @@ class SkinVector22 extends SkinMustache {
 
 	public function getTemplateData(): array {
 		$parentData = parent::getTemplateData();
-		$parentData = $this->mergeViewOverflowIntoActions( $parentData );
 		$portlets = $parentData['data-portlets'];
 
 		$langData = $portlets['data-languages'] ?? null;
@@ -335,11 +275,8 @@ class SkinVector22 extends SkinMustache {
 		$featureManager = $this->getFeatureManager();
 
 		$sidebar = $parentData[ 'data-portlets-sidebar' ];
-		$pageToolsMenu = [];
-		self::extractPageToolsFromSidebar( $sidebar, $pageToolsMenu );
 
-		$hasAddTopicButton = $config->get( 'VectorPromoteAddTopic' ) &&
-			$this->removeAddTopicButton( $parentData );
+		$hasAddTopicButton = $this->hasAddTopicButton( $parentData );
 
 		$langButtonClass = $langData['class'] ?? '';
 		$ulsLabels = $this->getULSLabels();
@@ -466,15 +403,12 @@ class SkinVector22 extends SkinMustache {
 					'title' => $this->msg( 'vector-main-menu-tooltip' )->text(),
 				] )
 			),
-			'data-page-tools' => new VectorComponentPageTools(
-				array_merge( [ $portlets['data-actions'] ?? [] ], $pageToolsMenu ),
+			'data-page-toolbar' => new VectorComponentPageToolbar(
 				$localizer,
-				$featureManager
-			),
-			'data-page-tools-dropdown' => new VectorComponentDropdown(
-				VectorComponentPageTools::ID . '-dropdown',
-				$this->msg( 'toolbox' )->text(),
-				VectorComponentPageTools::ID . '-dropdown',
+				$featureManager,
+				$portlets,
+				$sidebar,
+				$hasAddTopicButton
 			),
 			'data-appearance' => new VectorComponentAppearance( $localizer, $featureManager ),
 			'data-appearance-dropdown' => new VectorComponentDropdown(
@@ -522,6 +456,13 @@ class SkinVector22 extends SkinMustache {
 			if ( $component ) {
 				$parentData[$key] = $component->getTemplateData();
 			}
+		}
+
+		// Add noprint to footer-icons so they are hidden in print view.
+		// The legacy SkinComponentFooter set this via className; portlet
+		// data does not carry it.
+		if ( isset( $parentData['data-portlets']['data-footer-icons'] ) ) {
+			$parentData['data-portlets']['data-footer-icons']['class'] .= ' noprint';
 		}
 
 		return array_merge( $parentData, [

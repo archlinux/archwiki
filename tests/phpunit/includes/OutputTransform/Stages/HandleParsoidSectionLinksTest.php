@@ -9,7 +9,6 @@ use MediaWiki\OutputTransform\OutputTransformStage;
 use MediaWiki\OutputTransform\Stages\HandleParsoidSectionLinks;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
-use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
 use MediaWiki\Skin\Skin;
 use MediaWiki\Tests\OutputTransform\OutputTransformStageTestBase;
 use Psr\Log\NullLogger;
@@ -28,7 +27,15 @@ class HandleParsoidSectionLinksTest extends OutputTransformStageTestBase {
 	}
 
 	public static function provideShouldRun(): iterable {
-		yield [ PageBundleParserOutputConverter::parserOutputFromPageBundle( new HtmlPageBundle( '' ) ), ParserOptions::newFromAnon(), [] ];
+		yield [
+			self::getStubPageBundleParserOutputConverter()
+				->parserOutputFromPageBundle(
+					new HtmlPageBundle( '' ),
+					isParsoidContent: true,
+				),
+			ParserOptions::newFromAnon(),
+			[],
+		];
 	}
 
 	public static function provideShouldNotRun(): iterable {
@@ -39,10 +46,11 @@ class HandleParsoidSectionLinksTest extends OutputTransformStageTestBase {
 		?string $rawText = null,
 		?ParserOptions $parserOptions = null,
 		?TOCData $toc = null,
-		string ...$flags
-	) {
-		$po = PageBundleParserOutputConverter::parserOutputFromPageBundle(
-			new HtmlPageBundle( $rawText ?? '' )
+		?string $fragment = null,
+		string ...$flags,
+	): ParserOutput {
+		$po = self::getStubPageBundleParserOutputConverter()->parserOutputFromPageBundle(
+			new HtmlPageBundle( $rawText ?? '' ), isParsoidContent: true
 		);
 		if ( $parserOptions !== null ) {
 			$po->setFromParserOptions( $parserOptions );
@@ -53,6 +61,7 @@ class HandleParsoidSectionLinksTest extends OutputTransformStageTestBase {
 		foreach ( $flags as $f ) {
 			$po->setOutputFlag( $f );
 		}
+		$po->getContentHolder()->addFragment( 'my fragment', $fragment );
 		return $po;
 	}
 
@@ -107,26 +116,26 @@ class HandleParsoidSectionLinksTest extends OutputTransformStageTestBase {
 		$expected = '<section id="a" aria-labelledby="foo"><div class="mw-heading mw-heading-1"><h2 id="foo">Foo</h2></div>Bar</section>';
 		$pOpts = ParserOptions::newFromAnon();
 		yield 'Standard Parsoid output: no links' => [
-			self::newParserOutput( $input, $pOpts, $toc ),
+			self::newParserOutput( $input, $pOpts, $toc, $input ),
 			$pOpts, [ 'enableSectionEditLinks' => false ] + $options,
-			self::newParserOutput( $expected, $pOpts, $toc )
+			self::newParserOutput( $expected, $pOpts, $toc, $input )
 		];
 
 		$expected = '<section id="a" aria-labelledby="foo"><div class="mw-heading mw-heading-1"><h2 id="foo">Foo</h2>!<a id="c">edit</a>!</div>Bar</section>';
 		yield 'Standard Parsoid output: with links' => [
-			self::newParserOutput( $input, $pOpts, $toc ),
+			self::newParserOutput( $input, $pOpts, $toc, $input ),
 			$pOpts, $options,
-			self::newParserOutput( $expected, $pOpts, $toc )
+			self::newParserOutput( $expected, $pOpts, $toc, $input )
 		];
 
 		// Test collapsible section wrapper (T359001)
 		$pOpts = ParserOptions::newFromAnon();
 		$pOpts->setCollapsibleSections();
-		$expected = '<section id="a" aria-labelledby="foo"><div class="mw-heading mw-heading-1"><h2 id="foo">Foo</h2>!<a id="c">edit</a>!</div><div>Bar</div></section>';
+		$expected = '<section id="a" aria-labelledby="foo"><div class="mw-heading mw-heading-1"><h2 id="foo">Foo</h2>!<a id="c">edit</a>!</div><div class="mw-collapsible-content">Bar</div></section>';
 		yield 'Standard Parsoid output: collapsible with links' => [
-			self::newParserOutput( $input, $pOpts, $toc ),
+			self::newParserOutput( $input, $pOpts, $toc, $input ),
 			$pOpts, $options,
-			self::newParserOutput( $expected, $pOpts, $toc )
+			self::newParserOutput( $expected, $pOpts, $toc, $input, 'collapsible-sections' )
 		];
 
 		// Test that an existing heading <div> wrapper is reused (T357826)
@@ -134,19 +143,19 @@ class HandleParsoidSectionLinksTest extends OutputTransformStageTestBase {
 		$expected = '<section id="a" aria-labelledby="foo"><div class="mw-heading mw-heading2" id="b">prefix<h2 id="foo">Foo</h2>!<a id="c">edit</a>!suffix</div>Bar</section>';
 		$pOpts = ParserOptions::newFromAnon();
 		yield 'Output with existing div: with links' => [
-			self::newParserOutput( $input, $pOpts, $toc ),
+			self::newParserOutput( $input, $pOpts, $toc, $input ),
 			$pOpts, $options,
-			self::newParserOutput( $expected, $pOpts, $toc )
+			self::newParserOutput( $expected, $pOpts, $toc, $input )
 		];
 
 		// Reused <div> plus collapsible sections
-		$expected = '<section id="a" aria-labelledby="foo"><div class="mw-heading mw-heading2" id="b">prefix<h2 id="foo">Foo</h2>!<a id="c">edit</a>!suffix</div><div>Bar</div></section>';
+		$expected = '<section id="a" aria-labelledby="foo"><div class="mw-heading mw-heading2" id="b">prefix<h2 id="foo">Foo</h2>!<a id="c">edit</a>!suffix</div><div class="mw-collapsible-content">Bar</div></section>';
 		$pOpts = ParserOptions::newFromAnon();
 		$pOpts->setCollapsibleSections();
 		yield 'Output with existing div: collapsible with links' => [
-			self::newParserOutput( $input, $pOpts, $toc ),
+			self::newParserOutput( $input, $pOpts, $toc, $input ),
 			$pOpts, $options,
-			self::newParserOutput( $expected, $pOpts, $toc )
+			self::newParserOutput( $expected, $pOpts, $toc, $input, 'collapsible-sections' )
 		];
 
 		// Empty string isn't a valid id
@@ -154,19 +163,20 @@ class HandleParsoidSectionLinksTest extends OutputTransformStageTestBase {
 		$expected = '<section id="a"><h2 id="">Foo</h2>Bar</section>';
 		$pOpts = ParserOptions::newFromAnon();
 		yield 'Heading with empty id is skipped' => [
-			self::newParserOutput( $input, $pOpts, $toc ),
+			self::newParserOutput( $input, $pOpts, $toc, $input ),
 			$pOpts, $options,
-			self::newParserOutput( $expected, $pOpts, $toc )
+			self::newParserOutput( $expected, $pOpts, $toc, $input )
 		];
 
-		// T353489: Wrappers aren't added to headings with attributes
+		// T353489/T68637: Wrappers aren't added to HTML-syntax headings
 		$input = '<section id="a"><h2 id="foo" data-parsoid=\'{"stx": "html"}\'>F</h2>Oo<h2 id="bar" class="b" data-parsoid=\'{"stx": "html"}\'>B</h2>Ar<h2 id="baz" data-parsoid=\'{"stx": "html", "reusedId": true}\'>B</h2>Az</section>';
-		$expected = '<section id="a" aria-labelledby="foo"><div class="mw-heading mw-heading-1"><h2 id="foo">F</h2>!<a id="c">edit</a>!</div>Oo<h2 id="bar" class="b mw-html-heading">B</h2>Ar<h2 id="baz" class="mw-html-heading">B</h2>Az</section>';
+		$fragment = '<section id="fa"><h2 id="ffoo" data-parsoid=\'{"stx": "html"}\'>F</h2>Oo<h2 id="fbar" class="b" data-parsoid=\'{"stx": "html"}\'>B</h2>Ar<h2 id="fbaz" data-parsoid=\'{"stx": "html", "reusedId": true}\'>B</h2>Az</section>';
+		$expected = '<section id="a"><h2 id="foo" data-parsoid=\'{"stx": "html"}\' class="mw-html-heading">F</h2>Oo<h2 id="bar" class="b mw-html-heading" data-parsoid=\'{"stx": "html"}\'>B</h2>Ar<h2 id="baz" class="mw-html-heading" data-parsoid=\'{"stx": "html", "reusedId": true}\'>B</h2>Az</section>';
 		$pOpts = ParserOptions::newFromAnon();
-		yield 'Heading with attributes is skipped' => [
-			self::newParserOutput( $input, $pOpts, $toc ),
+		yield 'HTML syntax headings are skipped' => [
+			self::newParserOutput( $input, $pOpts, $toc, $fragment ),
 			$pOpts, $options,
-			self::newParserOutput( $expected, $pOpts, $toc )
+			self::newParserOutput( $expected, $pOpts, $toc, $fragment )
 		];
 	}
 }

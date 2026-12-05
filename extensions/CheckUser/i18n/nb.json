@@ -383,6 +383,7 @@
 	"checkuser-userinfocard-joined-unknowndate": "Registrerte {{GENDER:$1|seg}}: i eller før 2005",
 	"checkuser-userinfocard-active-wikis-label": "Aktive wikier",
 	"checkuser-userinfocard-active-blocks-from-all-wikis": "Aktive blokkeringer på alle wikier: $1",
+	"checkuser-userinfocard-active-blocks-from-all-wikis-with-local": "Aktive blokkeringer fra alle wikier: $1 ($2 på denne wikien)",
 	"checkuser-userinfocard-past-blocks": "Tidligere blokkeringer: $1",
 	"checkuser-userinfocard-global-edits": "Redigeringer globalt: $1",
 	"checkuser-userinfocard-local-edits": "Redigeringer lokalt: $1 ($2 tilbakestilt)",
@@ -435,15 +436,11 @@
 	"checkuser-suggestedinvestigations-private-data-warning": "Denne informasjonen er kun for brukere med IP-kontrollørtilgang. Ikke del antall saker eller informasjon om typen signaler med brukere som ikke har IP-kontrollørtilgang.",
 	"checkuser-suggestedinvestigations-filter-too-many-results-filtered-in-php": "Filtrene du har tatt i bruk er for brede. Avgrens søket for å få bedre resultater.",
 	"checkuser-suggestedinvestigations-filter-button": "Filtrer",
-	"checkuser-suggestedinvestigations-filter-dialog-title": "Filtre",
 	"checkuser-suggestedinvestigations-filter-dialog-close-button": "Lukk",
 	"checkuser-suggestedinvestigations-filter-dialog-show-results-button": "Vis resultater",
 	"checkuser-suggestedinvestigations-filter-dialog-signal-filter-header": "Risikosignaler",
 	"checkuser-suggestedinvestigations-filter-dialog-status-filter-header": "Status",
 	"checkuser-suggestedinvestigations-filter-dialog-account-activity-header": "Kontoaktivitet",
-	"checkuser-suggestedinvestigations-filter-dialog-show-cases-with-no-user-edits": "Vis saker der ingen kontoer har redigeringer",
-	"checkuser-suggestedinvestigations-filter-dialog-show-cases-with-no-user-edits-globally": "Vis saker der ingen kontoer har redigeringer globalt",
-	"checkuser-suggestedinvestigations-filter-dialog-hide-cases-with-no-blocked-users": "Skjul saker der ingen kontoer er blokkert",
 	"checkuser-suggestedinvestigations-filter-dialog-last-updated-header": "Vis saker sist oppdatert",
 	"checkuser-suggestedinvestigations-filter-dialog-last-updated-today": "I dag",
 	"checkuser-suggestedinvestigations-filter-dialog-last-updated-last3days": "De siste 3 dagene",
@@ -510,5 +507,8 @@
 	"checkuser-related-tas-specialblock-contribs-link": "[{{fullurl:Special:Contributions/$1|showRelatedTemporaryAccounts=1}} Vis alle bidrag fra disse kontoene]",
 	"checkuser-related-tas-specialblock-accounts-list-error": "En feil oppsto under forsøk på å identifisere midlertidige kontoer som har brukt IP-adresser tilknyttet $1. {{GENDER:$2|Du}} kan fortsette med blokkeringen på $1, eller prøve å søke for å identifisere tilknyttede kontoer på nytt.",
 	"checkuser-related-tas-specialblock-confirm": "Dette vil gjelde blokkeringen av {{PLURAL:$1|én konto|$1 kontoer}}. Ved å fortsette å blokkere {{PLURAL:$1|denne kontoen|disse kontoene}} bekrefter du at du har undersøkt {{PLURAL:$1|den|dem}}.",
-	"checkuser-related-tas-specialblock-limit-exceeded-error": "Det er for mange tilknyttede midlertidige kontoer til å legge dem til i denne blokkeringen. Vi tillater kun blokkering av opptil {{PLURAL:$1|én konto|$1 kontoer}} av gangen."
+	"checkuser-related-tas-specialblock-limit-exceeded-error": "Det er for mange tilknyttede midlertidige kontoer til å legge dem til i denne blokkeringen. Vi tillater kun blokkering av opptil {{PLURAL:$1|én konto|$1 kontoer}} av gangen.",
+	"rangecalculator": "Kalkulator for IP-intervaller",
+	"rangecalculator-summary": "Dette verktøyet lar deg regne ut intervallet for ei liste over IP-adresser. Verktøyet regner ut ett felles intervall, så man kan ikke blande IPv4- og IPv6-adresser.",
+	"checkuser-suggestedinvestigations-queue-view-all-filter-dialog-title": "Filtre"
 }

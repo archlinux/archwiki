@@ -27,6 +27,7 @@ use Wikimedia\Parsoid\Html2Wt\SerializerState;
 use Wikimedia\Parsoid\NodeData\DataMwError;
 use Wikimedia\Parsoid\Tokens\KV;
 use Wikimedia\Parsoid\Utils\ContentUtils;
+use Wikimedia\Parsoid\Utils\DiffDOMUtils;
 use Wikimedia\Parsoid\Utils\DOMDataUtils;
 use Wikimedia\Parsoid\Utils\DOMUtils;
 use Wikimedia\Parsoid\Utils\PipelineUtils;
@@ -349,7 +350,7 @@ class ParsoidExtensionAPI {
 	 */
 	public function getContentDOM( $contentIdOrElement ): DocumentFragment {
 		if ( $contentIdOrElement instanceof Element ) {
-			return DOMDataUtils::getDataParsoid( $contentIdOrElement )->html;
+			return WTUtils::getDOMFragmentContents( $contentIdOrElement );
 		}
 		// Back-compat for old code which passes a string ID.
 		$bag = DOMDataUtils::getBag( $this->getTopLevelDoc() );
@@ -380,8 +381,7 @@ class ParsoidExtensionAPI {
 	 * Remove the DOMFragment referenced from this node.
 	 */
 	public function clearContentId( Element $node ): void {
-		$dp = DOMDataUtils::getDataParsoid( $node );
-		unset( $dp->html );
+		WTUtils::getDOMFragmentContents( $node, clearAfter: true );
 	}
 
 	/**
@@ -433,7 +433,7 @@ class ParsoidExtensionAPI {
 					// Full pipeline for processing content
 					'pipelineType' => 'wikitext-to-fragment',
 					'pipelineOpts' => [
-						'expandTemplates' => true,
+						'expandTemplates' => $parseOpts['expandTemplates'] ?? true,
 						'extTag' => $parseOpts['extTag'] ?? null,
 						'extTagOpts' => $parseOpts['extTagOpts'] ?? null,
 						'inTemplate' => $this->inTemplate(),
@@ -754,14 +754,17 @@ class ParsoidExtensionAPI {
 
 	/**
 	 * Serialize DOM element to string (inner/outer HTML is controlled by flag).
-	 * If $releaseDom is set to true, the DOM will not be "prepared and loaded"
-	 * and is not safe to use after this call. This is primarily a performance optimization.
+	 * Callers should be aware that this call mutates the DOM in a couple ways:
+	 * (a) It drops any dom-diff markers (only used in html2wt transformations)
+	 * (b) It drops data-parsoid.tmp data from $node (used in wt2html transformations)
+	 * So, this method is not safe to be used as a debugging aid since it has
+	 * side effects on the DOM.
 	 *
 	 * @param Node $node
 	 * @param bool $innerHTML if true, inner HTML of the element will be returned
 	 *    This flag defaults to false
 	 * @param bool $releaseDom if true, the DOM will not be in canonical form after this call
-	 *    This flag defaults to false
+	 *    This flag defaults to false. This is now a dead argument and no longer used.
 	 * @return string
 	 */
 	public function domToHtml(
@@ -772,11 +775,7 @@ class ParsoidExtensionAPI {
 		// none should exist anyways.
 		// FIXME: This roundtrip discards data-parsoid.tmp data from $node.
 		// Maybe it meant to set keepTmp, but that flag is currently broken.
-		$html = ContentUtils::ppToXML( $node, [ 'innerXML' => $innerHTML, 'fragment' => true ] );
-		if ( !$releaseDom ) {
-			DOMDataUtils::visitAndLoadDataAttribs( $node );
-		}
-		return $html;
+		return ContentUtils::ppToXML( $node, [ 'innerXML' => $innerHTML, 'fragment' => true ] );
 	}
 
 	/**
@@ -1138,6 +1137,37 @@ class ParsoidExtensionAPI {
 			$this->env->getPageConfig(),
 			$this->env->getMetadata(),
 			$key
+		);
+	}
+
+	/**
+	 * The #tag parserfunction is used for eager expansion of extension tag
+	 * content.  Nowikis are used to escape arguments to the parserfunction
+	 * from that expansion.  This method removes the escapes and returns the
+	 * protected content.
+	 *
+	 * Similar to the call to unstripNoWiki in CoreParserFunctions::tagObj
+	 */
+	public function removeNowikiEscapesFromContent( string $content ): string {
+		return preg_replace_callback(
+			'/' . preg_quote( PipelineUtils::PARSOID_FRAGMENT_PREFIX, '/' ) . '\d+}}/s',
+			function ( $matches ) {
+				$pFragment = $this->env->getPFragment( $matches[0] );
+				$fragment = DOMUtils::parseHTMLToFragment(
+					$this->getTopLevelDoc(),
+					$pFragment->asHtmlString( $this )
+				);
+				if (
+					DiffDOMUtils::hasNChildren( $fragment, 1 ) &&
+					DOMUtils::nodeName( $fragment->firstChild ) === 'span' &&
+					DOMUtils::hasTypeOf( $fragment->firstChild, 'mw:Nowiki' )
+				) {
+					return $fragment->textContent;
+				} else {
+					return $matches[0];
+				}
+			},
+			$content
 		);
 	}
 }

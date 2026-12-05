@@ -6,7 +6,7 @@ use Exception;
 use InvalidArgumentException;
 use MediaWiki\Extension\Notifications\Bundleable;
 use MediaWiki\Extension\Notifications\Controller\NotificationController;
-use MediaWiki\Extension\Notifications\DbFactory;
+use MediaWiki\Extension\Notifications\DbDomains;
 use MediaWiki\Extension\Notifications\Hooks\HookRunner;
 use MediaWiki\Extension\Notifications\Mapper\EventMapper;
 use MediaWiki\Extension\Notifications\Mapper\TargetPageMapper;
@@ -20,6 +20,7 @@ use MediaWiki\Title\Title;
 use MediaWiki\User\ActorStore;
 use MediaWiki\User\User;
 use MediaWiki\User\UserIdentity;
+use MediaWiki\User\UserRigorOptions;
 use stdClass;
 use Wikimedia\IPUtils;
 use Wikimedia\NonSerializable\NonSerializableTrait;
@@ -89,12 +90,7 @@ class Event extends AbstractEntity implements Bundleable {
 	 */
 	protected $bundledEvents;
 
-	/**
-	 * Deletion flag
-	 *
-	 * @var int
-	 */
-	protected $deleted = 0;
+	protected int $deleted = 0;
 
 	/** For use in tests */
 	public static bool $alwaysInsert = false;
@@ -153,7 +149,7 @@ class Event extends AbstractEntity implements Bundleable {
 		$services = MediaWikiServices::getInstance();
 		// Do not create event and notifications if write access is locked
 		if ( $services->getReadOnlyMode()->isReadOnly()
-			|| DbFactory::newFromDefault()->getEchoDb( DB_PRIMARY )->isReadOnly()
+			|| $services->getConnectionProvider()->getPrimaryDatabase( DbDomains::VIRTUAL_DOMAIN )->isReadOnly()
 		) {
 			return false;
 		}
@@ -258,7 +254,7 @@ class Event extends AbstractEntity implements Bundleable {
 		if ( isset( $data['event_page_id'] ) ) {
 			$obj->pageId = $data['event_page_id'];
 		}
-		$obj->deleted = $data['event_deleted'];
+		$obj->deleted = (int)$data['event_deleted'];
 
 		if ( $data['event_agent_id'] ?? 0 ) {
 			$obj->agent = User::newFromId( $data['event_agent_id'] );
@@ -309,15 +305,10 @@ class Event extends AbstractEntity implements Bundleable {
 		}
 
 		$services = MediaWikiServices::getInstance();
-		$hookRunner = new HookRunner( $services->getHookContainer() );
-		$hookRunner->onEventInsertComplete( $this );
-
 		$stats = $services->getStatsFactory()->withComponent( 'Echo' );
 		$type = $this->getType();
-		// TODO remove copyToStatsdAt once new dashboards are created, T359347
 		$stats->getCounter( 'event_all' )
 			->setLabel( 'event_type', $type )
-			->copyToStatsdAt( [ 'echo.event.all', "echo.event.$type" ] )
 			->increment();
 	}
 
@@ -397,10 +388,12 @@ class Event extends AbstractEntity implements Bundleable {
 		);
 
 		$this->pageId = $row->event_page_id;
-		$this->deleted = $row->event_deleted;
+		$this->deleted = (int)$row->event_deleted;
+
+		$userFactory = MediaWikiServices::getInstance()->getUserFactory();
 
 		if ( $row->event_agent_id ) {
-			$this->agent = User::newFromId( (int)$row->event_agent_id );
+			$this->agent = $userFactory->newFromId( (int)$row->event_agent_id );
 		} elseif ( $row->event_agent_ip ) {
 			// Due to an oversight, non-existing users could be inserted as IPs.
 			// This wouldn't cause problems if there wasn't the limit of 39 bytes for
@@ -411,9 +404,9 @@ class Event extends AbstractEntity implements Bundleable {
 			if ( IPUtils::isValid( $row->event_agent_ip )
 				|| strlen( $row->event_agent_ip ) < 39
 			) {
-				$this->agent = User::newFromName( $row->event_agent_ip, false );
+				$this->agent = $userFactory->newFromName( $row->event_agent_ip, UserRigorOptions::RIGOR_NONE );
 			} else {
-				$this->agent = User::newFromName( ActorStore::UNKNOWN_USER_NAME, false );
+				$this->agent = $userFactory->newFromName( ActorStore::UNKNOWN_USER_NAME );
 			}
 		}
 
@@ -802,10 +795,7 @@ class Event extends AbstractEntity implements Bundleable {
 		$this->bundleHash = $hash;
 	}
 
-	/**
-	 * @return bool
-	 */
-	public function isDeleted() {
+	public function isDeleted(): bool {
 		return $this->deleted === 1;
 	}
 

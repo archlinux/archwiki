@@ -1,5 +1,6 @@
-$( () => {
+function initEditorIntegrations() {
 	const useSecureEnclave = require( './secureEnclave.js' );
+	const RiskScoreCollector = require( './RiskScoreCollector.js' );
 	const initMobileFrontend = require( './mobileFrontend/initMobileFrontend.js' );
 	const visualEditorInitPluginsCallback = require( './ve/initPlugins.js' );
 	const config = require( './config.json' );
@@ -13,7 +14,21 @@ $( () => {
 	// MobileFrontend is known but the user is using another UI (such as the
 	// source editor for Desktop or the VisualEditor); if that's the case, this
 	// initializes the support for the Desktop editor instead.
+	//
+	// If the module has been loaded just for collecting a risk score, this
+	// calls the method for doing so without calling the methods to initialize
+	// support for the editing interfaces.
 	if ( config.HCaptchaEnterprise && config.HCaptchaSecureEnclave ) {
+		const blockedIpEditingScoreCollectionSiteKey = mw.config.get(
+			'wgHCaptchaBlockedIpEditingScoreCollectionSiteKey'
+		);
+		if ( blockedIpEditingScoreCollectionSiteKey ) {
+			RiskScoreCollector.collectRiskScoreForBlockedUser(
+				window,
+				blockedIpEditingScoreCollectionSiteKey
+			);
+		}
+
 		const mobileFEState = mw.loader.getState( 'mobile.editor.overlay' );
 		const isMobileFEActive = [ 'loading', 'loaded', 'ready', 'executing' ].includes( mobileFEState );
 		const isMobileHCaptchaAbuseFilterEnabled = mw.config.get( 'wgConfirmEditMobileHCaptchaAbuseFilterEnabled' );
@@ -37,27 +52,23 @@ $( () => {
 				editConfig.HCaptchaSiteKey = editSiteKey;
 			}
 
-			initMobileFrontend( 'mobilefrontend-editor', editConfig, window );
-		} else {
-			// Perform initialization for other scenarios, such as the Desktop
-			// editor or the account creation page.
-			useSecureEnclave( window );
+			initMobileFrontend( 'mobilefrontendeditor', editConfig, window );
 		}
+
+		// Perform initialization for all interfaces other than VisualEditor and MobileFrontend
+		// This is run even if the user is in mobile mode, because a user may be using the
+		// Vector skin in mobile mode.
+		useSecureEnclave( window );
 	}
 
-	// If VisualEditor is available, then register the hCaptcha plugins.
+	// Register the hCaptcha VisualEditor plugins that handle showing hCaptcha
+	// for both a save error and before the first save attempt in VisualEditor.
+	// This is skipped if the VisualEditor is not installed (when the state
+	// is 'missing') or if it's errored out.
 	//
-	// The VisualEditor scripts are loaded if they are one of loaded, loading,
-	// ready, or registered (the exact state depending on when this code is run).
-	// If it is 'missing' then we should not need to respond to any VisualEditor
-	// edit on this page.
-	//
-	// Note that, contrary to what happens with the MobileFrontend, this also
-	// runs if the state is just "registered" since this just adds a VE module
-	// that may end up not being used. However, the code above is exclusive: it
-	// either loads the MobileFrontend or the Desktop support, and failing to
-	// call useSecureEnclave() when the MobileFrontend is present but unused
-	// would disable hCaptcha support for the source editor in Desktop.
+	// These should always be registered as the VisualEditor plugin code will
+	// handle when to show the CAPTCHA (and will avoid loading the hCaptcha SDK
+	// in cases where it is not needed)
 	const visualEditorModuleState = mw.loader.getState( 'ext.visualEditor.targetLoader' );
 	if ( !visualEditorModuleState || visualEditorModuleState === 'missing' || visualEditorModuleState === 'error' ) {
 		return;
@@ -66,4 +77,20 @@ $( () => {
 	mw.loader.using( 'ext.visualEditor.targetLoader' ).then( () => {
 		mw.libs.ve.targetLoader.addPlugin( visualEditorInitPluginsCallback );
 	} );
+}
+
+$( () => {
+	initEditorIntegrations();
 } );
+
+/**
+ * Utils used to render and execute hCaptcha in the
+ * {@link mw.libs.confirmEdit.CaptchaWidget} class.
+ * Not for use elsewhere and methods provided by this module may break without notice.
+ *
+ * @internal
+ */
+module.exports = {
+	utils: require( './utils.js' ),
+	initEditorIntegrations: initEditorIntegrations
+};

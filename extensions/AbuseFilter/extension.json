@@ -12,7 +12,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "antispam",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"AvailableRights": [
 		"abusefilter-modify",
@@ -77,6 +77,9 @@
 		},
 		"editprotected": {
 			"abusefilter-bypass-blocked-external-domains": true
+		},
+		"access-protected-vars": {
+			"abusefilter-access-protected-vars": true
 		}
 	},
 	"SpecialPages": {
@@ -199,7 +202,7 @@
 				"services": [
 					"AbuseFilterVariableGeneratorFactory",
 					"AbuseFilterFilterRunnerFactory",
-					"StatsdDataFactory",
+					"StatsFactory",
 					"UserFactory"
 				],
 				"sort": 5
@@ -309,6 +312,8 @@
 			"messages": [
 				"abusefilter-edit-syntaxok",
 				"abusefilter-edit-syntaxerr",
+				"abusefilter-test-loadfilter-notfound",
+				"abusefilter-test-loadfilter-restricted",
 				"abusefilter-http-error",
 				"abusefilter-edit-throttle-placeholder",
 				"abusefilter-edit-tag-placeholder",
@@ -323,6 +328,31 @@
 				"jquery.spinner",
 				"oojs-ui-core",
 				"oojs-ui-widgets"
+			]
+		},
+		"ext.abuseFilter.conditionBuilder": {
+			"class": "MediaWiki\\ResourceLoader\\CodexModule",
+			"localBasePath": "modules/ext.abuseFilter.conditionBuilder",
+			"remoteExtPath": "AbuseFilter/modules/ext.abuseFilter.conditionBuilder",
+			"packageFiles": [
+				"init.js",
+				"components/ConditionBuilder.vue"
+			],
+			"codexComponents": [
+				"CdxField",
+				"CdxLookup"
+			],
+			"codexScriptOnly": true,
+			"dependencies": [
+				"ext.abuseFilter.edit"
+			]
+		},
+		"ext.abuseFilter.conditionBuilder.styles": {
+			"class": "MediaWiki\\ResourceLoader\\CodexModule",
+			"codexStyleOnly": true,
+			"codexComponents": [
+				"CdxField",
+				"CdxLookup"
 			]
 		},
 		"ext.abuseFilter.tools": {
@@ -386,7 +416,9 @@
 				"BlockedDomain": {
 					"store": {
 						"type": "wikipage",
-						"args": [ "MediaWiki:BlockedExternalDomains.json" ]
+						"args": [
+							"MediaWiki:BlockedExternalDomains.json"
+						]
 					},
 					"validator": {
 						"type": "noop"
@@ -444,7 +476,11 @@
 			"factory": "MediaWiki\\Extension\\AbuseFilter\\Hooks\\Handlers\\SchemaChangesHandler::newFromGlobalState"
 		},
 		"EditPermission": {
-			"class": "MediaWiki\\Extension\\AbuseFilter\\Hooks\\Handlers\\EditPermissionHandler"
+			"class": "MediaWiki\\Extension\\AbuseFilter\\Hooks\\Handlers\\EditPermissionHandler",
+			"services": [
+				"MainConfig",
+				"PermissionManager"
+			]
 		},
 		"RecentChangeSave": {
 			"class": "MediaWiki\\Extension\\AbuseFilter\\Hooks\\Handlers\\RecentChangeSaveHandler",
@@ -455,7 +491,7 @@
 		"FilteredActions": {
 			"class": "MediaWiki\\Extension\\AbuseFilter\\Hooks\\Handlers\\FilteredActionsHandler",
 			"services": [
-				"StatsdDataFactory",
+				"StatsFactory",
 				"AbuseFilterFilterRunnerFactory",
 				"AbuseFilterVariableGeneratorFactory",
 				"AbuseFilterEditRevUpdater",
@@ -474,7 +510,10 @@
 			]
 		},
 		"ConfirmEdit": {
-			"class": "MediaWiki\\Extension\\AbuseFilter\\Hooks\\Handlers\\ConfirmEditHandler"
+			"class": "MediaWiki\\Extension\\AbuseFilter\\Hooks\\Handlers\\ConfirmEditHandler",
+			"optional_services": [
+				"ConfirmEditCaptchaFactory"
+			]
 		},
 		"UserMerge": {
 			"class": "MediaWiki\\Extension\\AbuseFilter\\Hooks\\Handlers\\UserMergeHandler"
@@ -668,6 +707,10 @@
 			"value": false,
 			"description": "Temporary config value to disable Special:BlockedExternalDomains"
 		},
+		"AbuseFilterGlobalBlockedExternalDomainsDB": {
+			"value": null,
+			"description": "Database domain of a central wiki (e.g. metawiki) whose MediaWiki:BlockedExternalDomains.json is used as a global list of blocked external domains, in addition to the local list. Null to disable. Requires $wgAbuseFilterEnableBlockedExternalDomain."
+		},
 		"AbuseFilterProtectedVariables": {
 			"value": [
 				"user_unnamed_ip"
@@ -675,11 +718,11 @@
 			"description": "Array of variables that are be considered protected (limited access) and require the abusefilter-access-protected-vars right to use/view. To access this list, use the AbuseFilterProtectedVariablesLookup service which will also include protected variables provided by other extensions."
 		},
 		"AbuseFilterUseCodeEditor": {
-			"value": true,
+			"value": false,
 			"description": "Set to true to enable the CodeEditor extension integration"
 		},
 		"AbuseFilterUseCodeMirror": {
-			"value": false,
+			"value": true,
 			"description": "Set to true to enable the CodeMirror extension integration"
 		}
 	},

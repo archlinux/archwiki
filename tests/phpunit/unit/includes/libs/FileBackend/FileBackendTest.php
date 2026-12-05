@@ -13,7 +13,6 @@ use Wikimedia\FileBackend\FileBackend;
 use Wikimedia\FileBackend\FSFile\TempFSFileFactory;
 use Wikimedia\LockManager\LockManager;
 use Wikimedia\LockManager\ScopedLock;
-use Wikimedia\ScopedCallback;
 use Wikimedia\TestingAccessWrapper;
 
 /**
@@ -263,9 +262,6 @@ class FileBackendTest extends MediaWikiUnitTestCase {
 				[ 'inexact' => true ]
 			],
 			'headerFunc set' => [ 'headerFunc', 'myHeaderFunc', [ 'headerFunc' => 'myHeaderFunc' ] ],
-
-			'profiler default value' => [ 'profiler', null ],
-			'profiler not callable' => [ 'profiler', null, [ 'profiler' => '!' ] ],
 
 			'logger default value' => [ 'logger', new NullLogger, [ 'inexact' => true ] ],
 			'logger set' => [ 'logger', 'abcd', [ 'logger' => 'abcd' ] ],
@@ -588,7 +584,7 @@ class FileBackendTest extends MediaWikiUnitTestCase {
 
 		$mockLm = $this->getMockBuilder( LockManager::class )
 			->disableOriginalConstructor()
-			->onlyMethods( [ 'do' . ucfirst( $method ) . 'ByType', 'doLock', 'doUnlock' ] )
+			->onlyMethods( [ 'doLockByType', 'doUnlockByType' ] )
 			->getMock();
 		// XXX PHPUnit can't override final methods (T231419)
 		//$mockLm->expects( $this->once() )->method( $method )
@@ -630,7 +626,7 @@ class FileBackendTest extends MediaWikiUnitTestCase {
 	): void {
 		$mockLm = $this->getMockBuilder( LockManager::class )
 			->disableOriginalConstructor()
-			->onlyMethods( [ 'doLockByType', 'doUnlockByType', 'doLock', 'doUnlock' ] )
+			->onlyMethods( [ 'doLockByType', 'doUnlockByType' ] )
 			->getMock();
 		$mockLm->expects( $this->once() )->method( 'doLockByType' )
 			->with( $expectedPathsByType )
@@ -832,25 +828,15 @@ class FileBackendTest extends MediaWikiUnitTestCase {
 	/**
 	 * @dataProvider provideExtensionFromPath
 	 */
-	public function testExtensionFromPath( array $args, string $expected ): void {
-		$this->assertSame( $expected, FileBackend::extensionFromPath( ...$args ) );
+	public function testExtensionFromPath( string $path, string $expected ): void {
+		$this->assertSame( $expected, FileBackend::extensionFromPath( $path ) );
 	}
 
-	public static function provideExtensionFromPath(): array {
-		$paths = [
-			'mwstore://backend/container/path.Txt' => 'Txt',
-			'mwstore://backend/container/path.svg.pNG' => 'pNG',
-			'mwstore://backend/container/path' => '',
-			'mwstore://backend/container/path.' => '',
-		];
-		$ret = [];
-		foreach ( $paths as $path => $expected ) {
-			$ret[$path] = [ [ $path ], strtolower( $expected ) ];
-			$ret["$path (lowercase)"] = [ [ $path, 'lowercase' ], strtolower( $expected ) ];
-			$ret["$path (uppercase)"] = [ [ $path, 'uppercase' ], strtoupper( $expected ) ];
-			$ret["$path (rawcase)"] = [ [ $path, 'rawcase' ], $expected ];
-		}
-		return $ret;
+	public static function provideExtensionFromPath(): iterable {
+		yield [ 'mwstore://backend/container/path.Txt', 'txt' ];
+		yield [ 'mwstore://backend/container/path.svg.pNG', 'png' ];
+		yield [ 'mwstore://backend/container/path', '' ];
+		yield [ 'mwstore://backend/container/path.', '' ];
 	}
 
 	/**
@@ -1024,19 +1010,5 @@ class FileBackendTest extends MediaWikiUnitTestCase {
 			}
 		] );
 		$this->assertSame( $expectedSv, $backend->doOperations( [] ) );
-	}
-
-	public function testScopedProfileSection(): void {
-		$scopedCallback = new ScopedCallback( null );
-		$backend = $this->newMockFileBackend( [ 'profiler' =>
-			#[\NoDiscard]
-			function ( string $section ) use ( $scopedCallback ): ScopedCallback {
-				$this->assertSame( 'mysection', $section );
-				return $scopedCallback;
-			}
-		] );
-		// See comment in testConstruct_properties about use of TestingAccessWrapper.
-		$this->assertSame( $scopedCallback,
-			TestingAccessWrapper::newFromObject( $backend )->scopedProfileSection( 'mysection' ) );
 	}
 }

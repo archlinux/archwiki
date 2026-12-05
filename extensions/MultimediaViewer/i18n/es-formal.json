@@ -7,7 +7,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Expande las miniaturas a un tamaño mayor en modo de pantalla completa.",
-	"multimediaviewer-optin-pref": "Habilita nueva experiencia de visualización multimedia",
 	"multimediaviewer-file-page": "Ir a la página del archivo",
 	"multimediaviewer-repository-local": "Aprende más",
 	"multimediaviewer-datetime-created": "Creado en $1",
@@ -48,5 +47,6 @@
 	"multimediaviewer-description-page-button-text": "Más detalles",
 	"multimediaviewer-description-page-popup-text": "Más detalles en $1",
 	"multimediaviewer-commons-subtitle": "El repositorio multimedia libre",
-	"multimediaviewer-view-expanded": "Vista expandida"
+	"multimediaviewer-view-expanded": "Vista expandida",
+	"multimediaviewer-optin-pref": "Habilita nueva experiencia de visualización multimedia"
 }

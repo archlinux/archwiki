@@ -12,6 +12,7 @@ use MediaWiki\Linker\LinkRenderer;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Media\MediaTransformOutput;
 use MediaWiki\Media\ThumbnailImage;
+use MediaWiki\Message\Message;
 use MediaWiki\Parser\Sanitizer;
 use MediaWiki\Search\Entity\SearchResultThumbnail;
 use MediaWiki\Search\SearchResult;
@@ -178,6 +179,13 @@ class FullSearchResultWidget implements SearchResultWidget {
 		// clone to prevent hook from changing the title stored inside $result
 		$title = clone $result->getTitle();
 		$query = [];
+		if ( $title->isRedirect() ) {
+			// If the search engine is returning a redirect, send them directly to the redirect. If
+			// instead the engine wants to send the user via redirect to the destination page then
+			// $result->getTitle() must be the final destination, and $result->getRedirectTarget()
+			// must hold the redirect.
+			$query['redirect'] = 'no';
+		}
 
 		$attributes = [ 'data-serp-pos' => $position ];
 		$this->hookRunner->onShowSearchHitTitle( $title, $snippet, $result,
@@ -372,7 +380,6 @@ class FullSearchResultWidget implements SearchResultWidget {
 		if ( $thumb ) {
 			if ( $title->getNamespace() === NS_FILE ) {
 				// don't use a custom link, just use traditional thumbnail HTML
-				// @phan-suppress-next-line SecurityCheck-DoubleEscaped
 				return $thumb->toHtml( [
 					'desc-link' => true,
 					'loading' => 'lazy',
@@ -381,7 +388,6 @@ class FullSearchResultWidget implements SearchResultWidget {
 			}
 
 			// thumbnails for non-file results should link to the relevant title
-			// @phan-suppress-next-line SecurityCheck-DoubleEscaped
 			return $thumb->toHtml( [
 				'desc-link' => true,
 				'custom-title-link' => $title,
@@ -463,7 +469,10 @@ class FullSearchResultWidget implements SearchResultWidget {
 	 */
 	protected function buildMeta( $desc, $date ) {
 		if ( $desc && $date ) {
-			$meta = "{$desc} - {$date}";
+			$meta = $this->specialPage->msg( 'search-result-meta-separator',
+				Message::rawParam( $desc ),
+				Message::rawParam( $date )
+			)->escaped();
 		} elseif ( $desc ) {
 			$meta = $desc;
 		} elseif ( $date ) {

@@ -17,8 +17,8 @@ use MediaWiki\Extension\AbuseFilter\Variables\UnsetVariableException;
 use MediaWiki\Extension\AbuseFilter\Variables\VariablesBlobStore;
 use MediaWiki\Html\Html;
 use MediaWiki\HTMLForm\HTMLForm;
-use MediaWiki\Linker\Linker;
 use MediaWiki\Linker\LinkRenderer;
+use MediaWiki\MainConfigNames;
 use MediaWiki\Message\Message;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\TitleValue;
@@ -27,22 +27,13 @@ use UnexpectedValueException;
 use Wikimedia\IPUtils;
 use Wikimedia\Rdbms\LBFactory;
 use Wikimedia\Rdbms\SelectQueryBuilder;
+use Wikimedia\Timestamp\TimestampFormat as TS;
 
 class AbuseFilterViewRevert extends AbuseFilterView {
-	/** @var int */
-	private $filter;
 	/**
-	 * @var string|null The start time of the lookup period
+	 * The ID of the filter to revert actions for.
 	 */
-	private $periodStart;
-	/**
-	 * @var string|null The end time of the lookup period
-	 */
-	private $periodEnd;
-	/**
-	 * @var string|null The reason provided for the revert
-	 */
-	private $reason;
+	private readonly int $filter;
 
 	public function __construct(
 		private readonly LBFactory $lbFactory,
@@ -58,7 +49,9 @@ class AbuseFilterViewRevert extends AbuseFilterView {
 		array $params
 	) {
 		parent::__construct( $afPermManager, $context, $linkRenderer, $basePageName, $params );
+
 		$this->specsFormatter->setMessageLocalizer( $this->getContext() );
+		$this->filter = $this->mParams['filter'];
 	}
 
 	/**
@@ -75,7 +68,6 @@ class AbuseFilterViewRevert extends AbuseFilterView {
 			throw new UserBlockedError( $block );
 		}
 
-		$this->loadParameters();
 		$filter = $this->filter;
 
 		$out = $this->getOutput();
@@ -102,8 +94,8 @@ class AbuseFilterViewRevert extends AbuseFilterView {
 		$out->addWikiMsg( 'abusefilter-revert-intro', Message::numParam( $filter ) );
 
 		// First, the search form. Limit dates to avoid huge queries
-		$RCMaxAge = $this->getConfig()->get( 'RCMaxAge' );
-		$min = wfTimestamp( TS_ISO_8601, time() - $RCMaxAge );
+		$RCMaxAge = $this->getConfig()->get( MainConfigNames::RCMaxAge );
+		$min = wfTimestamp( TS::ISO_8601, time() - $RCMaxAge );
 		$max = wfTimestampNow();
 		$filterLink = $this->linkRenderer->makeLink(
 			$this->getTitle( $filter ),
@@ -168,13 +160,12 @@ class AbuseFilterViewRevert extends AbuseFilterView {
 				$displayActions[] = $this->specsFormatter->getActionDisplay( $action );
 			}
 
-			/** @var ActionSpecifier $spec */
 			$spec = $result['spec'];
 			$msg = $this->msg( 'abusefilter-revert-preview-item' )
 				->params(
 					$lang->userTimeAndDate( $result['timestamp'], $user )
 				)->rawParams(
-					Linker::userLink( $spec->getUser()->getId(), $spec->getUser()->getName() )
+					$this->linkRenderer->makeUserLink( $spec->getUser(), $this->getContext() )
 				)->params(
 					$spec->getAction()
 				)->rawParams(
@@ -198,9 +189,11 @@ class AbuseFilterViewRevert extends AbuseFilterView {
 		$confirmForm = [
 			'PeriodStart' => [
 				'type' => 'hidden',
+				'default' => $formData['PeriodStart'],
 			],
 			'PeriodEnd' => [
 				'type' => 'hidden',
+				'default' => $formData['PeriodEnd'],
 			],
 			'Reason' => [
 				'type' => 'text',
@@ -222,11 +215,17 @@ class AbuseFilterViewRevert extends AbuseFilterView {
 	}
 
 	/**
-	 * @return array[]
+	 * @phpcs:ignore Generic.Files.LineLength
+	 * @return array{id:string,actions:string[],vars:\MediaWiki\Extension\AbuseFilter\Variables\VariableHolder,spec:ActionSpecifier,timestamp:string}[]
 	 */
-	public function doLookup() {
-		$periodStart = $this->periodStart;
-		$periodEnd = $this->periodEnd;
+	private function doLookup(): array {
+		$request = $this->getRequest();
+
+		/** @var int|null */
+		$periodStart = strtotime( $request->getText( 'wpPeriodStart' ) ) ?: null;
+		/** @var int|null */
+		$periodEnd = strtotime( $request->getText( 'wpPeriodEnd' ) ) ?: null;
+
 		$filter = $this->filter;
 		$dbr = $this->lbFactory->getReplicaDatabase();
 
@@ -304,22 +303,7 @@ class AbuseFilterViewRevert extends AbuseFilterView {
 		return $results;
 	}
 
-	/**
-	 * Loads parameters from request
-	 */
-	public function loadParameters() {
-		$request = $this->getRequest();
-
-		$this->filter = (int)$this->mParams[1];
-		$this->periodStart = strtotime( $request->getText( 'wpPeriodStart' ) ) ?: null;
-		$this->periodEnd = strtotime( $request->getText( 'wpPeriodEnd' ) ) ?: null;
-		$this->reason = $request->getVal( 'wpReason' );
-	}
-
-	/**
-	 * @return bool
-	 */
-	public function attemptRevert() {
+	private function attemptRevert(): bool {
 		$filter = $this->filter;
 		$token = $this->getRequest()->getVal( 'wpEditToken' );
 		if ( !$this->getCsrfTokenSet()->matchToken( $token, "abusefilter-revert-$filter" ) ) {
@@ -347,7 +331,7 @@ class AbuseFilterViewRevert extends AbuseFilterView {
 	/**
 	 * Helper method for typing
 	 * @param string $action
-	 * @param array $result
+	 * @param array $result See `::doLookup()`
 	 * @return ReversibleConsequence
 	 */
 	private function getConsequence( string $action, array $result ): ReversibleConsequence {
@@ -372,15 +356,22 @@ class AbuseFilterViewRevert extends AbuseFilterView {
 
 	/**
 	 * @param string $action
-	 * @param array $result
+	 * @param array $result See `::doLookup()`
 	 * @return bool
 	 */
-	public function revertAction( string $action, array $result ): bool {
-		$message = $this->msg(
-			'abusefilter-revert-reason', $this->filter, $this->reason
-		)->inContentLanguage()->text();
+	private function revertAction( string $action, array $result ): bool {
+		$summary = $this->msg( 'abusefilter-revert-reason' )
+			->numParams( $this->filter )
+			->inContentLanguage()
+			->text();
+
+		$reason = trim( $this->getRequest()->getText( 'wpReason' ) );
+		if ( $reason !== '' ) {
+			$summary .= $this->msg( 'colon-separator' )->inContentLanguage()->text();
+			$summary .= $reason;
+		}
 
 		$consequence = $this->getConsequence( $action, $result );
-		return $consequence->revert( $this->getAuthority(), $message );
+		return $consequence->revert( $this->getAuthority(), $summary );
 	}
 }

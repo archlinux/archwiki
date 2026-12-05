@@ -776,30 +776,6 @@ class ExtensionProcessorTest extends MediaWikiUnitTestCase {
 		];
 	}
 
-	public static function provideExtractRestModuleFiles() {
-		$dir = dirname( self::getExtensionPath() );
-		return [
-			[
-				[ 'RestModuleFiles' => [ 'FooBar.json' ] ],
-				[ 'wgRestAPIAdditionalRouteFiles' => [ $dir . '/FooBar.json' ] ]
-			],
-			[
-				[
-					'RestModuleFiles' => [
-						'FooBar.json',
-						'Xyzzy.json',
-					],
-				],
-				[
-					'wgRestAPIAdditionalRouteFiles' => [
-						$dir . '/FooBar.json',
-						$dir . '/Xyzzy.json',
-					],
-				],
-			],
-		];
-	}
-
 	public static function provideExtractMessagesDirs() {
 		$dir = dirname( self::getExtensionPath() );
 		return [
@@ -816,7 +792,6 @@ class ExtensionProcessorTest extends MediaWikiUnitTestCase {
 
 	/**
 	 * @dataProvider provideExtractExtensionMessagesFiles
-	 * @dataProvider provideExtractRestModuleFiles
 	 * @dataProvider provideExtractMessagesDirs
 	 */
 	public function testExtractFilesAndDirs( $input, $expected ) {
@@ -1276,7 +1251,7 @@ class ExtensionProcessorTest extends MediaWikiUnitTestCase {
 		$schemaFileHash = md5_file( "$IP/docs/extension.schema.v1.json", false );
 
 		$this->assertSame(
-			'de2fd4d39168df97aec1f3f0575ca0fc',
+			'b4986223bfc79824b9aa77dcf982e53e',
 			$schemaFileHash,
 			"Manifest_version 1 is frozen and should not be changed or given new features" );
 	}

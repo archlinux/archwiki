@@ -11,8 +11,10 @@ use MediaWiki\Exception\ErrorPageError;
 use MediaWiki\Exception\MWExceptionHandler;
 use MediaWiki\Logger\LoggerFactory;
 use Throwable;
+use Wikimedia\Http\HttpHeader;
 use Wikimedia\Rdbms\IDatabase;
 use Wikimedia\ScopedCallback;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 /**
  * Defer callable updates to run later in the PHP process
@@ -182,7 +184,7 @@ class DeferredUpdates {
 
 		$updateException = null;
 
-		$startTime = microtime( true );
+		$startTime = ConvertibleTimestamp::hrtime();
 		try {
 			self::attemptUpdate( $update );
 		} catch ( Throwable $updateException ) {
@@ -196,7 +198,7 @@ class DeferredUpdates {
 			);
 			self::getScopeStack()->onRunUpdateFailed( $update );
 		} finally {
-			$walltime = microtime( true ) - $startTime;
+			$walltime = ( ConvertibleTimestamp::hrtime() - $startTime ) / 1e9;
 			$logger->debug( "DeferredUpdates::run: ended $type #{updateId}, processing time: {walltime}", [
 				'updateId' => $updateId,
 				'walltime' => $walltime,
@@ -307,7 +309,7 @@ class DeferredUpdates {
 		// callers should check permissions *before* enqueueing updates. If the main transaction
 		// round actions succeed but some deferred updates fail due to permissions errors then
 		// there is a risk that some secondary data was not properly updated.
-		if ( $guiError && $stage === self::PRESEND && !headers_sent() ) {
+		if ( $guiError && $stage === self::PRESEND && !HttpHeader::headersSent() ) {
 			throw $guiError;
 		}
 	}

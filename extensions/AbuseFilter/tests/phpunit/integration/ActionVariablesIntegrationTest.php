@@ -26,14 +26,13 @@ use MediaWiki\Extension\AbuseFilter\Watcher\EmergencyWatcher;
 use MediaWiki\Extension\AbuseFilter\Watcher\UpdateHitCountWatcher;
 use MediaWiki\Json\FormatJson;
 use MediaWiki\MainConfigNames;
-use MediaWiki\MediaWikiServices;
 use MediaWiki\RecentChanges\RecentChange;
 use MediaWiki\Tests\Api\ApiTestCase;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\User\UserIdentity;
 use MediaWiki\User\UserIdentityValue;
 use MediaWiki\Utils\MWTimestamp;
-use Wikimedia\Stats\NullStatsdDataFactory;
+use Wikimedia\Stats\StatsFactory;
 
 /**
  * @group Database
@@ -122,7 +121,7 @@ class ActionVariablesIntegrationTest extends ApiTestCase {
 				$this->assertDoesNotMatchRegularExpression( "/<!--\s*NewPP limit/", $actual );
 				$this->assertDoesNotMatchRegularExpression( "/<!--\s*Transclusion/", $actual );
 				foreach ( $value as $needle ) {
-					$this->assertStringContainsString( $needle, $actual, 'Checking new_html' );
+					$this->assertMatchesRegularExpression( $needle, $actual, 'Checking new_html' );
 				}
 			} else {
 				$this->assertSame( $value, $actual, $var );
@@ -204,7 +203,7 @@ class ActionVariablesIntegrationTest extends ApiTestCase {
 				'new_wikitext' => $new,
 				'new_content_model' => 'wikitext',
 				'summary' => $summary,
-				'new_html' => [ 'Test</a>' ],
+				'new_html' => [ '#Test</a>#' ],
 				'new_pst' => '[https://a.com Test] foo',
 				'new_text' => 'Test foo',
 				'edit_diff' => "@@ -1,3 +1,1 @@\n-'''Random'''.\n-Some ''special'' chars: àèìòù 名探偵コナン.\n-[[Help:PST|PST]] test, [//www.b.com link]\n+[https://a.com Test] foo\n",
@@ -237,7 +236,7 @@ class ActionVariablesIntegrationTest extends ApiTestCase {
 				'new_wikitext' => $new,
 				'new_content_model' => 'wikitext',
 				'summary' => $summary,
-				'new_html' => [ "<p>This edit will be pretty small\n</p>" ],
+				'new_html' => [ "#<p[^>]*>This edit will be pretty small\s*</p>#" ],
 				'new_pst' => $new,
 				'new_text' => $new,
 				'edit_diff' => "@@ -1,1 +1,1 @@\n-$old\n+$new\n",
@@ -319,16 +318,17 @@ class ActionVariablesIntegrationTest extends ApiTestCase {
 			$this->assertStatusGood( $status );
 		}
 
+		$services = $this->getServiceContainer();
 		$handler = new FilteredActionsHandler(
-			new NullStatsdDataFactory(),
-			AbuseFilterServices::getFilterRunnerFactory(),
-			AbuseFilterServices::getVariableGeneratorFactory(),
-			AbuseFilterServices::getEditRevUpdater(),
-			AbuseFilterServices::getBlockedDomainFilter(),
-			MediaWikiServices::getInstance()->getPermissionManager(),
-			MediaWikiServices::getInstance()->getTitleFactory(),
-			MediaWikiServices::getInstance()->getUserFactory(),
-			MediaWikiServices::getInstance()->getTempUserConfig()
+			StatsFactory::newNull(),
+			AbuseFilterServices::getFilterRunnerFactory( $services ),
+			AbuseFilterServices::getVariableGeneratorFactory( $services ),
+			AbuseFilterServices::getEditRevUpdater( $services ),
+			AbuseFilterServices::getBlockedDomainFilter( $services ),
+			$services->getPermissionManager(),
+			$services->getTitleFactory(),
+			$services->getUserFactory(),
+			$services->getTempUserConfig()
 		);
 		$this->setTemporaryHook(
 			'EditFilterMergedContent',
@@ -346,7 +346,7 @@ class ActionVariablesIntegrationTest extends ApiTestCase {
 		}
 		$this->assertNotNull( $ex, 'Exception should be thrown' );
 		$this->assertNotNull( $varHolder, 'Variables should be set' );
-		$export = AbuseFilterServices::getVariablesManager()->dumpAllVars(
+		$export = AbuseFilterServices::getVariablesManager( $services )->dumpAllVars(
 			$varHolder,
 			array_keys( $expected )
 		);

@@ -74,6 +74,28 @@ table.mw-abusefilter-list-scrollable {
 	display: none;
 }
 
+// Hidden from the start so the dropdown never shows before the picker replaces it.
+.client-js .mw-abusefilter-condition-builder-fallback {
+	display: none;
+}
+
+.mw-abusefilter-condition-builder {
+	width: 90%; /* Same as mw-abusefilter-editor */
+
+	// Drop the top margin so the picker sits exactly where the placeholder input was.
+	.cdx-field {
+		margin-top: 0;
+	}
+
+	// The placeholder input is disabled only to block typing before the
+	// picker loads; keep the enabled look.
+	.cdx-text-input__input:disabled {
+		background-color: @background-color-base;
+		border-color: @border-color-interactive;
+		-webkit-text-fill-color: @color-placeholder;
+	}
+}
+
 #mw-abusefilter-throttle-parameters,
 #mw-abusefilter-warn-parameters,
 #mw-abusefilter-disallow-parameters,
@@ -114,6 +136,13 @@ tr.mw-abusefilter-list-throttled td {
 	color: @color-error;
 }
 
+.mw-abusefilter-list-matched-zerolength::after {
+	content: '';
+	border-inline-end: 3px dotted @border-color-destructive;
+	padding-inline-end: 2px;
+	margin-inline-end: 2px;
+}
+
 .mw-abusefilter-examine-match,
 .mw-abusefilter-syntaxresult-ok,
 li.mw-abusefilter-changeslist-match {
@@ -135,7 +164,7 @@ li.mw-abusefilter-changeslist-nomatch {
 
 #mw-abusefilter-editing-main .oo-ui-fieldLayout.oo-ui-labelElement.oo-ui-fieldLayout-align-left > .oo-ui-fieldLayout-body > .oo-ui-fieldLayout-field,
 #mw-abusefilter-editing-main .oo-ui-fieldLayout.oo-ui-labelElement.oo-ui-fieldLayout-align-right > .oo-ui-fieldLayout-body > .oo-ui-fieldLayout-field {
-	width: 80%;
+	width: 85%;
 }
 
 div.mw-abusefilter-editor {

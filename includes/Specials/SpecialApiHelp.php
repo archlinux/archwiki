@@ -42,6 +42,7 @@ class SpecialApiHelp extends UnlistedSpecialPage {
 		$options = [
 			'action' => 'help',
 			'nolead' => true,
+			'toc' => false,
 			'submodules' => $request->getCheck( 'submodules' ),
 			'recursivesubmodules' => $request->getCheck( 'recursivesubmodules' ),
 			'title' => $request->getVal( 'title', $this->getPageTitle( '$1' )->getPrefixedText() ),
@@ -90,11 +91,16 @@ class SpecialApiHelp extends UnlistedSpecialPage {
 		ApiHelp::getHelp( $this->getContext(), $module, $options );
 	}
 
-	/** @inheritDoc */
+	/**
+	 * @codeCoverageIgnore Merely declarative
+	 * @inheritDoc
+	 */
 	public function isIncludable() {
 		return true;
 	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( SpecialApiHelp::class, 'SpecialApiHelp' );
+// @codeCoverageIgnoreEnd

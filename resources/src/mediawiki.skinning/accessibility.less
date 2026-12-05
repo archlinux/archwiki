@@ -10,7 +10,8 @@
  * elements like `button`s and we don't feature `fixed` anywhere in deployed
  * skins or extensions.
  */
-/* stylelint-disable declaration-no-important, time-min-milliseconds, plugin/no-unsupported-browser-features */
+/* stylelint-disable declaration-no-important, time-min-milliseconds,
+plugin/no-unsupported-browser-features */
 @media ( prefers-reduced-motion: reduce ) {
 	*,
 	::before,
@@ -23,4 +24,26 @@
 		// Do not set this to non-zero value, as it results in infinite motion on iOS. See T308979.
 		transition-duration: 0ms !important;
 	}
+}
+
+.mw-parser-output .mw-default-size img[ width="@{image-size-standard}" ],
+.mw-parser-output .mw-default-size img.mw-file-upright {
+	height: auto;
+	@calc-user: ~'var( --image-size-user ) * var( --mw-file-upright, 1 )';
+	width: ~'calc( @{calc-user} )';
+
+	@supports ( width: round( 1.5px, 1px ) ) {
+		width: ~'round( @{calc-user}, 10px )';
+	}
+}
+
+/* Underline preference */
+/* stylelint-disable-next-line selector-class-pattern */
+html.skin-underline-clientpref-always a {
+	text-decoration: underline;
+}
+
+/* stylelint-disable-next-line selector-class-pattern */
+html.skin-underline-clientpref-never a {
+	text-decoration: none;
 }

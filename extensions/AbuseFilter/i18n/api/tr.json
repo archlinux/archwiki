@@ -2,8 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"BaRaN6161 TURK",
-			"MuratTheTurkish",
-			"HakanIST"
+			"HakanIST",
+			"MuratTheTurkish"
 		]
 	},
 	"apihelp-abusefiltercheckmatch-summary": "Bir AbuseFilter'ın bir değişkenler kümesiyle mi, bir düzenleme ile mi yoksa günlüğe kaydedilen bir AbuseFilter olayıyla eşleştiğini kontrol edin.",

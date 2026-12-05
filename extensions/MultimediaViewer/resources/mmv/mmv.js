@@ -18,14 +18,10 @@
 const { Config } = require( 'mmv.bootstrap' );
 const {
 	HtmlUtils,
-	Api,
-	GuessedThumbnailInfo,
-	ImageProvider,
+	notifyTitleNotFound,
 	ImageInfo,
-	ThumbnailInfo,
 	ImageModel,
 	License,
-	Thumbnail,
 	ThumbnailWidth,
 	ThumbnailWidthCalculator
 } = require( 'mmv.common' );
@@ -38,7 +34,6 @@ const UiElement = require( './ui/mmv.ui.js' );
 const MetadataPanel = require( './ui/mmv.ui.metadataPanel.js' );
 const MetadataPanelScroller = require( './ui/mmv.ui.metadataPanelScroller.js' );
 const Permission = require( './ui/mmv.ui.permission.js' );
-const ProgressBar = require( './ui/mmv.ui.progressBar.js' );
 const StripeButtons = require( './ui/mmv.ui.stripeButtons.js' );
 const TruncatableTextField = require( './ui/mmv.ui.truncatableTextField.js' );
 const LightboxInterface = require( './mmv.lightboxinterface.js' );
@@ -52,37 +47,15 @@ const router = require( 'mediawiki.router' );
  */
 class MultimediaViewer {
 	constructor() {
-		const apiCacheMaxAge = 86400; // one day (24 hours * 60 min * 60 sec)
-		const apiCacheFiveMinutes = 300; // 5 min * 60 sec
 		const api = new mw.Api();
-
-		/**
-		 * @type {ImageProvider}
-		 * @private
-		 */
-		this.imageProvider = new ImageProvider();
 
 		/**
 		 * @type {ImageInfo}
 		 * @private
 		 */
 		this.imageInfoProvider = new ImageInfo( api, {
-			language: Config.language(),
-			maxage: apiCacheFiveMinutes
+			language: Config.language()
 		} );
-
-		/**
-		 * @type {ThumbnailInfo}
-		 * @private
-		 */
-		this.thumbnailInfoProvider = new ThumbnailInfo( api,
-			{ maxage: apiCacheMaxAge } );
-
-		/**
-		 * @type {ThumbnailInfo}
-		 * @private
-		 */
-		this.guessedThumbnailInfoProvider = new GuessedThumbnailInfo();
 
 		/**
 		 * Image index on page.
@@ -116,14 +89,6 @@ class MultimediaViewer {
 		 * @type {ViewLogger}
 		 */
 		this.viewLogger = new ViewLogger( window );
-
-		/**
-		 * Stores whether the real image was loaded and displayed already.
-		 * This is reset when paging, so it is not necessarily accurate.
-		 *
-		 * @property {boolean}
-		 */
-		this.realThumbnailShown = false;
 	}
 
 	/**
@@ -141,36 +106,16 @@ class MultimediaViewer {
 	 */
 	resize() {
 		const image = this.thumbs[ this.currentIndex ];
-		const ext = this.thumbs[ this.currentIndex ].filePageTitle.getExtension().toLowerCase();
-
-		this.preloadThumbnails();
 
 		if ( image ) {
-			const imageWidths = this.ui.canvas.getCurrentImageWidths();
-
-			this.fetchThumbnail(
-				image, imageWidths.real
-			).then( ( thumbnail, image2 ) => {
-				// eslint-disable-next-line mediawiki/class-doc
-				image2.className = ext;
-				this.setImage( thumbnail, image2, imageWidths );
-			}, ( error ) => {
-				this.ui.canvas.showError( error );
+			const imageInfoPromise = this.fetchImageInfo( image );
+			imageInfoPromise.then( ( imageInfo ) => {
+				this.displayRealThumbnail( imageInfo );
 			} );
 		}
 
-		this.ui.updateControls( this.currentIndex, this.thumbs.length );
-	}
-
-	/**
-	 * Loads and sets the specified image. It also updates the controls.
-	 *
-	 * @param {Thumbnail} thumbnail thumbnail information
-	 * @param {HTMLImageElement} imageElement
-	 * @param {ThumbnailWidth} imageWidths
-	 */
-	setImage( thumbnail, imageElement, imageWidths ) {
-		this.ui.canvas.setImageAndMaxDimensions( thumbnail, imageElement, imageWidths );
+		// This is done again later by displayRealThumbnail(), but do it now as well
+		// to ensure icon positioning responds quickly when resizing.
 		this.ui.updateControls( this.currentIndex, this.thumbs.length );
 	}
 
@@ -201,53 +146,56 @@ class MultimediaViewer {
 		// know what size it should be. We still assign it to allow for
 		// size calculations in getCurrentImageWidths, which needs to know
 		// the aspect ratio
-		// eslint-disable-next-line mediawiki/class-doc
-		$initialImage.hide()
+		$initialImage
 			.removeAttr( 'style' )
 			.removeClass()
+			// Add file extension as class to display checkerboard pattern for transparent images
 			.addClass( `mw-mmv-placeholder-image ${ image.filePageTitle.getExtension().toLowerCase() }` );
 
-		this.ui.canvas.set( image, $initialImage );
+		const avoidBlowup = +$initialImage.attr( 'width' ) < 100 || +$initialImage.attr( 'height' ) < 100;
+		if ( avoidBlowup ) {
+			// avoid blowup of very small preview thumbnails
+			$initialImage.hide();
+		}
 
 		this.preloadImagesMetadata();
-		this.preloadThumbnails();
-		const imageWidths = this.ui.canvas.getCurrentImageWidths();
+		this.ui.canvas.set( image, $initialImage );
 
-		const imagePromise = this.fetchThumbnail( image, imageWidths.real );
+		const imageInfoPromise = this.fetchImageInfo( image );
 
-		if ( imagePromise.state() === 'pending' ) {
-			this.displayPlaceholderThumbnail( image, $initialImage, imageWidths );
+		this.displayPlaceholderThumbnail( image, $initialImage );
+
+		if ( this.currentIndex !== image.index ) {
+			return;
 		}
-		this.resetThumbnailStates();
-		this.setupProgressBar( image, imagePromise, imageWidths.real );
 
-		const metadataPromise = this.fetchSizeIndependentLightboxInfo( image.filePageTitle );
+		$.when( imageInfoPromise, pluginsPromise ).then( ( imageInfo ) => {
+			$( document ).trigger( $.Event( 'mmv-metadata', { viewer: this, image, imageInfo } ) );
+		} );
 
-		imagePromise.then(
-			// done
-			( thumbnail, imageElement ) => {
-				if ( this.currentIndex !== image.index ) {
-					return;
-				}
-
-				// eslint-disable-next-line mediawiki/class-doc
-				imageElement.className = `mw-mmv-final-image ${ image.filePageTitle.getExtension().toLowerCase() }`;
-				imageElement.alt = image.alt;
-
-				$.when( metadataPromise, pluginsPromise ).then( ( imageInfo ) => {
-					$( document ).trigger( $.Event( 'mmv-metadata', { viewer: this, image, imageInfo } ) );
-				} );
-
-				this.displayRealThumbnail( thumbnail, imageElement, imageWidths );
-			},
-			// fail
-			( error ) => {
-				this.ui.canvas.showError( error );
-				return $.Deferred().reject( error );
+		const initialImageLoaded = new Promise( ( resolve ) => {
+			if ( $initialImage.prop( 'complete' ) || avoidBlowup ) {
+				resolve();
+			} else {
+				$initialImage.one( 'load', resolve );
 			}
-		);
+		} );
+		// Swapping the HTMLImageElement.src after the small image has loaded ensures that
+		// the larger image one is only being displayed once it has been loaded.
+		$.when( imageInfoPromise, initialImageLoaded ).then( ( imageInfo ) => {
+			if ( this.currentIndex !== image.index ) {
+				return;
+			}
+			this.displayRealThumbnail( imageInfo );
+			$initialImage.removeClass( 'mw-mmv-placeholder-image' );
+			if ( avoidBlowup ) {
+				$initialImage.show();
+			}
+			this.viewLogger.attach( imageInfo.url );
 
-		metadataPromise.then(
+		} );
+
+		imageInfoPromise.then(
 			// done
 			( imageInfo ) => {
 				if ( this.currentIndex !== image.index ) {
@@ -264,22 +212,22 @@ class MultimediaViewer {
 				if ( this.currentIndex === image.index ) {
 					// Set title to caption or file name if caption is not available;
 					// see setTitle() in mmv.ui.metadataPanel for extended caption fallback
-					this.ui.panel.showError( image.caption ?
-						HtmlUtils.htmlToTextWithTags( image.caption ) :
-						image.filePageTitle.getNameText(), error );
+					this.ui.panel.showError(
+						image.caption ?
+							HtmlUtils.htmlToTextWithTags( image.caption ) :
+							image.filePageTitle.getNameText(),
+						error
+					);
 				}
 
 				return $.Deferred().reject( error );
 			}
 		);
+	}
 
-		$.when( imagePromise, metadataPromise ).then( () => {
-			if ( this.currentIndex !== image.index ) {
-				return;
-			}
-
-			this.ui.panel.scroller.animateMetadataOnce();
-		} );
+	displayRealThumbnail( imageInfo ) {
+		this.ui.canvas.setImageAndMaxDimensions( imageInfo );
+		this.ui.updateControls( this.currentIndex, this.thumbs.length );
 	}
 
 	/**
@@ -314,30 +262,7 @@ class MultimediaViewer {
 	 */
 	onTitleNotFound( title ) {
 		this.close();
-		const text = mw.msg( 'multimediaviewer-file-not-found-error', title.getMainText() );
-		const $link = $( '<a>' ).text( mw.msg( 'multimediaviewer-file-page' ) ).prop( 'href', title.getUrl() );
-		const $message = $( '<div>' ).text( text ).append( $( '<br>' ) ).append( $link );
-		mw.notify( $message );
-	}
-
-	/**
-	 * Resets the cross-request states needed to handle the thumbnail logic.
-	 */
-	resetThumbnailStates() {
-		this.realThumbnailShown = false;
-	}
-
-	/**
-	 * Display the real, full-resolution, thumbnail that was fetched with fetchThumbnail
-	 *
-	 * @param {Thumbnail} thumbnail
-	 * @param {HTMLImageElement} imageElement
-	 * @param {ThumbnailWidth} imageWidths
-	 */
-	displayRealThumbnail( thumbnail, imageElement, imageWidths ) {
-		this.realThumbnailShown = true;
-		this.setImage( thumbnail, imageElement, imageWidths );
-		this.viewLogger.attach( thumbnail.url );
+		notifyTitleNotFound( title );
 	}
 
 	/**
@@ -345,18 +270,10 @@ class MultimediaViewer {
 	 *
 	 * @param {LightboxImage} image
 	 * @param {jQuery} $initialImage The thumbnail from the page
-	 * @param {ThumbnailWidth} imageWidths
 	 * @param {boolean} [recursion=false] for internal use, never set this when calling from outside
 	 */
-	displayPlaceholderThumbnail( image, $initialImage, imageWidths, recursion ) {
+	displayPlaceholderThumbnail( image, $initialImage, recursion ) {
 		const size = { width: image.originalWidth, height: image.originalHeight };
-
-		// If the actual image has already been displayed, there's no point showing the thumbnail.
-		// This can happen if the API request to get the original image size needed to show the
-		// placeholder thumbnail takes longer then loading the actual thumbnail.
-		if ( this.realThumbnailShown ) {
-			return;
-		}
 
 		// Width/height of the original image are added to the HTML by MediaViewer via a PHP hook,
 		// and can be missing in exotic circumstances, e. g. when the extension has only been
@@ -368,104 +285,16 @@ class MultimediaViewer {
 				// business, so we make a sense check
 				throw new Error( 'MediaViewer internal error: displayPlaceholderThumbnail recursion' );
 			}
-			this.imageInfoProvider.get( image.filePageTitle ).then( ( imageInfo ) => {
+			this.fetchImageInfo( image ).then( ( imageInfo ) => {
 				// Make sure the user has not navigated away while we were waiting for the size
 				if ( this.currentIndex === image.index ) {
 					image.originalWidth = imageInfo.width;
 					image.originalHeight = imageInfo.height;
-					this.displayPlaceholderThumbnail( image, $initialImage, imageWidths, true );
+					this.displayPlaceholderThumbnail( image, $initialImage, true );
 				}
 			} );
 		} else {
-			this.ui.canvas.maybeDisplayPlaceholder( size, $initialImage, imageWidths );
-		}
-	}
-
-	/**
-	 * Displays a progress bar for the image loading, if necessary, and sets up handling of
-	 * all the related callbacks.
-	 *
-	 * @param {LightboxImage} image
-	 * @param {jQuery.Promise.<Thumbnail, HTMLImageElement>} imagePromise
-	 * @param {number} imageWidth needed for caching progress (FIXME)
-	 */
-	setupProgressBar( image, imagePromise, imageWidth ) {
-		const progressBar = this.ui.panel.progressBar;
-		const key = `${ image.filePageTitle.getPrefixedDb() }|${ imageWidth }`;
-
-		if ( !this.progressCache[ key ] ) {
-			// Animate progress bar to 5 to give a sense that something is happening, and make sure
-			// the progress bar is noticeable, even if we're sitting at 0% stuck waiting for
-			// server-side processing, such as thumbnail (re)generation
-			progressBar.jumpTo( 0 );
-			progressBar.animateTo( 5 );
-			this.progressCache[ key ] = 5;
-		} else {
-			progressBar.jumpTo( this.progressCache[ key ] );
-		}
-
-		// FIXME would be nice to have a "filtered" promise which does not fire when the image is not visible
-		imagePromise.then(
-			// done
-			( thumbnail, imageElement ) => {
-				this.progressCache[ key ] = 100;
-				if ( this.currentIndex === image.index ) {
-					// Fallback in case the browser doesn't have fancy progress updates
-					progressBar.animateTo( 100 );
-
-					// Hide progress bar, we're done
-					// TODO not really needed, but testcase depends on it
-					progressBar.hide();
-				}
-
-				return $.Deferred().resolve( thumbnail, imageElement );
-			},
-			// fail
-			( error ) => {
-				this.progressCache[ key ] = 100;
-
-				if ( this.currentIndex === image.index ) {
-					// Hide progress bar on error
-					progressBar.hide();
-				}
-
-				return $.Deferred().reject( error );
-			},
-			// progress
-			( progress ) => {
-				// We pretend progress is always at least 5%, so progress events below 5% should be ignored
-				// 100 will be handled by the done handler, do not mix two animations
-				if ( progress >= 5 && progress < 100 ) {
-					this.progressCache[ key ] = progress;
-
-					// Touch the UI only if the user is looking at this image
-					if ( this.currentIndex === image.index ) {
-						progressBar.animateTo( progress );
-					}
-				}
-
-				return progress;
-			}
-		);
-	}
-
-	/**
-	 * A helper function to fill up the preload queues.
-	 * taskFactory(lightboxImage) should return a preload task for the given lightboximage.
-	 *
-	 * @private
-	 * @param {function(LightboxImage)} taskFactory
-	 * @return {void}
-	 */
-	pushLightboxImagesIntoQueue( taskFactory ) {
-		const current = this.currentIndex;
-		if ( current < this.thumbs.length ) {
-			taskFactory( this.thumbs[ current ] )();
-		}
-
-		const next = this.currentIndex + 1;
-		if ( next < this.thumbs.length ) {
-			taskFactory( this.thumbs[ next ] )();
+			this.ui.canvas.maybeDisplayPlaceholder( size, $initialImage );
 		}
 	}
 
@@ -473,25 +302,11 @@ class MultimediaViewer {
 	 * Preload metadata for current and next image.
 	 */
 	preloadImagesMetadata() {
-		this.pushLightboxImagesIntoQueue( ( lightboxImage ) => () => {
-			this.fetchSizeIndependentLightboxInfo( lightboxImage.filePageTitle );
-		} );
-	}
-
-	/**
-	 * Preload thumbnail for current and next image.
-	 */
-	preloadThumbnails() {
-		this.pushLightboxImagesIntoQueue( ( lightboxImage ) => () => {
-			// viewer.ui.canvas.getLightboxImageWidths needs the viewer to be open
-			// because it needs to read the size of visible elements
-			if ( !this.isOpen ) {
-				return;
-			}
-
-			const imageWidths = this.ui.canvas.getLightboxImageWidths( lightboxImage );
-
-			return this.fetchThumbnail( lightboxImage, imageWidths.real );
+		const current = this.currentIndex;
+		const next = this.currentIndex + 1;
+		[ current, next ].filter( ( i ) => i < this.thumbs.length ).forEach( ( i ) => {
+			const lightboxImage = this.thumbs[ i ];
+			this.fetchImageInfo( lightboxImage );
 		} );
 	}
 
@@ -499,69 +314,18 @@ class MultimediaViewer {
 	 * Loads all the size-independent information needed by the lightbox (image metadata, repo
 	 * information).
 	 *
-	 * @param {mw.Title} fileTitle Title of the file page for the image.
-	 * @return {jQuery.Promise.<ImageModel>}
+	 * @param {LightboxImage} image
+	 * @return {Promise<ImageModel>}
 	 */
-	fetchSizeIndependentLightboxInfo( fileTitle ) {
-		return this.imageInfoProvider.get( fileTitle );
-	}
-
-	/**
-	 * Loads size-dependent components of a lightbox - the thumbnail model and the image itself.
-	 *
-	 * @param {LightboxImage} image This must have
-	 *  - mw.Title `filePageTitle`
-	 *  - string `src`
-	 *  - number `originalWidth` (might be missing/NaN)
-	 *  - number `originalHeight` (might be missing/NaN)
-	 * @param {number} width The width of the requested thumbnail
-	 * @return {jQuery.Promise.<Thumbnail, HTMLImageElement>} A promise resolving to
-	 *  a thumbnail model and an <img> element. It might or might not have progress events which
-	 *  return a single number.
-	 */
-	fetchThumbnail( image, width ) {
-		const fileTitle = image.filePageTitle;
-		const sampleUrl = image.src;
-		const originalWidth = image.originalWidth;
-		const originalHeight = image.originalHeight;
-
-		let guessing = false;
-		const combinedDeferred = $.Deferred();
-		let thumbnailPromise;
-		let imagePromise;
-
-		if ( fileTitle.getExtension().toLowerCase() !== 'svg' && originalWidth && width > originalWidth ) {
-			// Do not request images larger than the original image
-			width = originalWidth;
-		}
-
-		if ( originalWidth && originalHeight && config.useThumbnailGuessing ) {
-			guessing = true;
-			thumbnailPromise = this.guessedThumbnailInfoProvider.get(
-				fileTitle, sampleUrl, width, originalWidth, originalHeight
-			).then( null, () => this.thumbnailInfoProvider.get( fileTitle, sampleUrl, width ) );
-		} else {
-			thumbnailPromise = this.thumbnailInfoProvider.get( fileTitle, sampleUrl, width );
-		}
-
-		imagePromise = thumbnailPromise.then( ( thumbnail ) => this.imageProvider.get( thumbnail.url ) );
-
-		if ( guessing ) {
-			// If we guessed wrong, need to retry with real URL on failure.
-			// As a side effect this introduces an extra (harmless) retry of a failed thumbnailInfoProvider.get call
-			// because thumbnailInfoProvider.get is already called above when guessedThumbnailInfoProvider.get fails.
-			imagePromise = imagePromise
-				.then( null, () => this.thumbnailInfoProvider.get( fileTitle, sampleUrl, width )
-					.then( ( thumbnail ) => this.imageProvider.get( thumbnail.url ) ) );
-		}
-
-		// In jQuery<3, $.when used to also relay notify, but that is no longer
-		// the case - but we still want to pass it along...
-		$.when( thumbnailPromise, imagePromise ).then( combinedDeferred.resolve, combinedDeferred.reject );
-		imagePromise.then( null, null, ( arg, progress ) => {
-			combinedDeferred.notify( progress );
-		} );
-		return combinedDeferred;
+	fetchImageInfo( image ) {
+		// Pass the handler-specific parameter (multilingual SVG `lang`, PDF `page`) so the
+		// API renders the thumbnail URLs as the same variant.
+		const urlParam = image.getUrlParam();
+		const p = this.imageInfoProvider.get( image.filePageTitle, urlParam ? urlParam.urlParam : undefined );
+		// Silence the "uncaught in promise" console warning for now
+		// TODO: Callers should handle this
+		p.catch( () => {} );
+		return p;
 	}
 
 	/**
@@ -687,13 +451,6 @@ class MultimediaViewer {
 	 */
 
 	/**
-	 * Used by components to request a thumbnail URL for the current thumbnail, with a given size.
-	 *
-	 * @event MultimediaViewer#mmv-request-thumbnail
-	 * @param {number} size
-	 */
-
-	/**
 	 * Registers all event handlers
 	 */
 	setupEventHandlers() {
@@ -708,14 +465,8 @@ class MultimediaViewer {
 			this.close();
 		} ).on( 'mmv-resize-end.mmvp', () => {
 			this.resize();
-		} ).on( 'mmv-request-thumbnail.mmvp', ( e, size ) => {
-			if ( this.currentImage && this.currentImage.filePageTitle ) {
-				return this.thumbnailInfoProvider.get( this.currentImage.filePageTitle, this.currentImage.src, size );
-			} else {
-				return $.Deferred().reject();
-			}
 		} ).on( 'mmv-viewfile.mmvp', () => {
-			this.imageInfoProvider.get( this.currentImage.filePageTitle ).then( ( imageInfo ) => {
+			this.fetchImageInfo( this.currentImage ).then( ( imageInfo ) => {
 				document.location = imageInfo.url;
 			} );
 		} );
@@ -745,36 +496,21 @@ class MultimediaViewer {
 	}
 }
 
-/**
- * Image loading progress. Keyed by image (database) name + '|' + thumbnail width in pixels,
- * value is a number between 0-100.
- *
- * @private
- * @property {Object.<string, number>}
- */
-MultimediaViewer.prototype.progressCache = {};
-
 module.exports = {
-	Api,
 	Canvas,
 	CanvasButtons,
 	Description,
 	Dialog,
-	GuessedThumbnailInfo,
 	HtmlUtils,
 	ImageInfo,
 	ImageModel,
-	ImageProvider,
 	License,
 	LightboxInterface,
 	MetadataPanel,
 	MetadataPanelScroller,
 	MultimediaViewer,
 	Permission,
-	ProgressBar,
 	StripeButtons,
-	Thumbnail,
-	ThumbnailInfo,
 	ThumbnailWidth,
 	ThumbnailWidthCalculator,
 	TruncatableTextField,

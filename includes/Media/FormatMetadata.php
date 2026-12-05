@@ -636,15 +636,19 @@ class FormatMetadata extends ContextSource {
 					case 'Urgency':
 						// 1-8 with 1 being highest, 5 normal
 						// 0 is reserved, and 9 is 'user-defined'.
-						$urgency = '';
-						if ( $val === 0 || $val === 9 ) {
+						$ival = (int)$val;
+						if ( (string)$ival !== (string)$val ) {
+							$urgency = '';
+						} elseif ( $ival < 1 ) {
 							$urgency = 'other';
-						} elseif ( $val < 5 && $val > 1 ) {
+						} elseif ( $ival < 5 ) {
 							$urgency = 'high';
-						} elseif ( $val === 5 ) {
+						} elseif ( $ival === 5 ) {
 							$urgency = 'normal';
-						} elseif ( $val <= 8 && $val > 5 ) {
+						} elseif ( $ival < 9 ) {
 							$urgency = 'low';
+						} else {
+							$urgency = 'other';
 						}
 
 						if ( $urgency !== '' ) {
@@ -932,7 +936,7 @@ class FormatMetadata extends ContextSource {
 
 	/** Helper function for creating lists of translations.
 	 *
-	 * @param string $value Value (this is not escaped)
+	 * @param string $value Pre-formatted wikitext value
 	 * @param string $lang Lang code of item or false
 	 * @param bool $default If it is default value.
 	 * @param bool $noHtml If to avoid html (for back-compat)
@@ -945,9 +949,9 @@ class FormatMetadata extends ContextSource {
 		}
 
 		if ( $noHtml ) {
-			$wrappedValue = $this->literal( $value );
+			$wrappedValue = $value;
 		} else {
-			$wrappedValue = '<span class="mw-metadata-lang-value">' . $this->literal( $value ) . '</span>';
+			$wrappedValue = '<span class="mw-metadata-lang-value">' . $value . '</span>';
 		}
 
 		if ( $lang === false ) {
@@ -1002,8 +1006,8 @@ class FormatMetadata extends ContextSource {
 		}
 		// T266707: historically this has used htmlspecialchars to protect
 		// the string contents, but it should probably be changed to use
-		// wfEscapeWikitext() instead -- however, "we still want to auto-link
-		// urls" so wfEscapeWikitext isn't *quite* right...
+		// wfEscapeWikiText() instead -- however, "we still want to auto-link
+		// urls" so wfEscapeWikiText isn't *quite* right...
 		return htmlspecialchars( $val );
 	}
 
@@ -1055,7 +1059,7 @@ class FormatMetadata extends ContextSource {
 		}
 		$num ??= '';
 		if ( preg_match( '/^(-?\d+)\/(\d+)$/', $num, $m ) ) {
-			if ( $m[2] !== 0 ) {
+			if ( (int)$m[2] !== 0 ) {
 				$newNum = (int)$m[1] / (int)$m[2];
 				if ( $round !== false ) {
 					$newNum = round( $newNum, $round );

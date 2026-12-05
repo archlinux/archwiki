@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\Services;
 
 use CentralAuthTestUser;
@@ -8,9 +10,12 @@ use GrowthExperiments\UserImpact\UserImpact;
 use MediaWiki\Config\ServiceOptions;
 use MediaWiki\Config\SiteConfiguration;
 use MediaWiki\Context\RequestContext;
+use MediaWiki\Extension\AbuseFilter\AbuseFilterServices;
+use MediaWiki\Extension\AbuseFilter\AbuseLogLookup;
 use MediaWiki\Extension\CentralAuth\User\CentralAuthUser;
 use MediaWiki\Extension\CheckUser\GlobalContributions\CheckUserGlobalContributionsLookup;
 use MediaWiki\Extension\CheckUser\Logging\TemporaryAccountLogger;
+use MediaWiki\Extension\CheckUser\Services\CheckUserInsert;
 use MediaWiki\Extension\CheckUser\Services\CheckUserTemporaryAccountsByIPLookup;
 use MediaWiki\Extension\CheckUser\Services\CheckUserUserInfoCardService;
 use MediaWiki\Extension\CheckUser\Services\UserInfoCardBlockStatusCache;
@@ -26,8 +31,9 @@ use MediaWiki\MainConfigNames;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
-use MediaWiki\Title\Title;
 use MediaWiki\User\User;
+use MediaWiki\User\UserGroupManager;
+use MediaWiki\WikiMap\WikiMap;
 use MediaWikiIntegrationTestCase;
 use PHPUnit\Framework\MockObject\MockObject;
 use Wikimedia\Timestamp\ConvertibleTimestamp;
@@ -54,8 +60,6 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 		parent::setUp();
 		// The CheckUserGlobalContributionsLookup used in CheckuserUserInfoCardService requires CentralAuth
 		$this->markTestSkippedIfExtensionNotLoaded( 'CentralAuth' );
-
-		$this->markTestSkippedIfExtensionNotLoaded( 'GrowthExperiments' );
 
 		$this->enableAutoCreateTempUser( [
 			[ 'genPattern' => '~check-user-test-$1' ],
@@ -131,8 +135,20 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 		array $overrides = []
 	): CheckUserUserInfoCardService {
 		$services = $this->getServiceContainer();
+		if ( array_key_exists( 'AbuseLogLookup', $overrides ) ) {
+			$abuseLogLookup = $overrides['AbuseLogLookup'];
+		} elseif ( $services->getExtensionRegistry()->isLoaded( 'Abuse Filter' ) ) {
+			$abuseLogLookup = AbuseFilterServices::getAbuseLogLookup( $services );
+		} else {
+			$abuseLogLookup = null;
+		}
+		if ( $services->getExtensionRegistry()->isLoaded( 'GrowthExperiments' ) ) {
+			$userImpactLookup = $services->getService( 'GrowthExperimentsUserImpactLookup' );
+		} else {
+			$userImpactLookup = null;
+		}
 		return new CheckUserUserInfoCardService(
-			$services->getService( 'GrowthExperimentsUserImpactLookup' ),
+			$userImpactLookup,
 			$services->getExtensionRegistry(),
 			$services->getUserRegistrationLookup(),
 			$services->getUserGroupManager(),
@@ -156,7 +172,9 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 			),
 			$services->getCentralIdLookup(),
 			$overrides[ 'UserInfoCardBlockStatusCache' ] ??
-				$services->get( 'CheckUserUserInfoCardBlockStatusCache' )
+				$services->get( 'CheckUserUserInfoCardBlockStatusCache' ),
+			$abuseLogLookup,
+			$services->getActorNormalization()
 		);
 	}
 
@@ -307,6 +325,7 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 
 	public static function userImpactDataPointsAreIncludedDataProvider(): array {
 		$defaultExpectedKeys = [
+			'activeBlocksOnLocalWiki',
 			'activeLocalBlocksAllWikis',
 			'activeWikis',
 			'canAccessTemporaryAccountIpAddresses',
@@ -414,7 +433,7 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( [], $userImpact );
 	}
 
-	public function testLoadingWithoutGrowthExperiments() {
+	public function testLoadingWithoutExtensions() {
 		$services = $this->getServiceContainer();
 		$infoCardService = new CheckUserUserInfoCardService(
 			null,
@@ -437,7 +456,9 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 				$services->getMainConfig()
 			),
 			$services->getCentralIdLookup(),
-			$services->get( 'CheckUserUserInfoCardBlockStatusCache' )
+			$services->get( 'CheckUserUserInfoCardBlockStatusCache' ),
+			null,
+			$services->getActorNormalization()
 		);
 		$targetUser = $this->getTestUser()->getUser();
 		$userInfo = $infoCardService->getUserInfo(
@@ -452,7 +473,9 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 			'pastBlocksOnLocalWiki' => 0,
 		], $userInfo );
 		$this->assertArrayContains( [ 'activeLocalBlocksAllWikis' => 0 ], $userInfo );
+		$this->assertArrayContains( [ 'activeBlocksOnLocalWiki' => 0 ], $userInfo );
 		$this->assertArrayNotHasKey( 'thanksGiven', $userInfo );
+		$this->assertArrayNotHasKey( 'abuseFilterHitCount', $userInfo );
 	}
 
 	public function testGetUserInfoHasLocalBlockGlobalBlockOrLockWhenBlocked(): void {
@@ -479,6 +502,44 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 		] )->getUserInfo( $this->mockRegisteredUltimateAuthority(), $targetUser );
 
 		$this->assertFalse( $userInfo['hasLocalBlockGlobalBlockOrLock'] );
+	}
+
+	public function testGetActiveBlocksOnLocalWikiWhenBlocked(): void {
+		// activeBlocksOnLocalWiki reads $blocks[0], relying on CentralAuthUser keying the
+		// local wiki under WikiAwareEntity::LOCAL (false, cast to 0). Exercise the non-zero
+		// path so the count drops to 0 — and the test fails — if that keying ever changes.
+		$localWikiId = WikiMap::getCurrentWikiId();
+		$conf = new SiteConfiguration();
+		$conf->suffixes = [ $localWikiId ];
+		$conf->settings = [
+			'wgServer' => [ $localWikiId => 'https://test.example.org' ],
+			'wgCanonicalServer' => [ $localWikiId => 'https://test.example.org' ],
+			'wgArticlePath' => [ $localWikiId => '/wiki/$1' ],
+		];
+		$this->setMwGlobals( 'wgConf', $conf );
+
+		$testUser = $this->getMutableTestUser();
+		$user = $testUser->getUser();
+		CentralAuthTestUser::newFromTestUser( $testUser )->save( $this->getDb() );
+
+		$this->assertStatusGood(
+			$this->getServiceContainer()->getBlockUserFactory()
+				->newBlockUser(
+					$user,
+					$this->getTestSysop()->getUser(),
+					'infinity',
+					'test block'
+				)->placeBlock()
+		);
+
+		$userInfo = $this->getObjectUnderTest( [
+			'CheckUserGlobalContributionsLookup' => $this->mockContributionsLookup(),
+		] )->getUserInfo(
+			$this->mockRegisteredUltimateAuthority(),
+			$user
+		);
+		$this->assertSame( 1, $userInfo['activeBlocksOnLocalWiki'] );
+		$this->assertSame( 1, $userInfo['activeLocalBlocksAllWikis'] );
 	}
 
 	public function testCheckUserChecksDataPoint() {
@@ -550,6 +611,55 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 		);
 	}
 
+	public function testHasCheckUserDataDataPoint() {
+		// CheckUserUserInfoCardService has dependencies provided by the GrowthExperiments extension.
+		$this->markTestSkippedIfExtensionNotLoaded( 'GrowthExperiments' );
+		$cuUserAuthority = $this->getTestUser( [ 'checkuser' ] )->getAuthority();
+		$user = $this->getMutableTestUser()->getUser();
+
+		$this->assertFalse(
+			$this->getObjectUnderTest()->getUserInfo( $cuUserAuthority, $user )['hasCheckUserData'],
+			'The user has no rows in the CheckUser tables'
+		);
+
+		/** @var CheckUserInsert $checkUserInsert */
+		$checkUserInsert = $this->getServiceContainer()->get( 'CheckUserInsert' );
+		$checkUserInsert->insertIntoCuChangesTable( [ 'cuc_type' => RC_EDIT ], __METHOD__, $user );
+
+		$this->assertTrue(
+			$this->getObjectUnderTest()->getUserInfo( $cuUserAuthority, $user )['hasCheckUserData']
+		);
+
+		// Users without the checkuser right must not see this data point.
+		$this->assertArrayNotHasKey(
+			'hasCheckUserData',
+			$this->getObjectUnderTest()->getUserInfo(
+				$this->getTestUser()->getAuthority(),
+				$user
+			)
+		);
+	}
+
+	public function testHasCheckUserDataDataPointForPrivateEventOnly() {
+		// CheckUserUserInfoCardService has dependencies provided by the GrowthExperiments extension.
+		$this->markTestSkippedIfExtensionNotLoaded( 'GrowthExperiments' );
+		$cuUserAuthority = $this->getTestUser( [ 'checkuser' ] )->getAuthority();
+		$user = $this->getMutableTestUser()->getUser();
+
+		/** @var CheckUserInsert $checkUserInsert */
+		$checkUserInsert = $this->getServiceContainer()->get( 'CheckUserInsert' );
+		$checkUserInsert->insertIntoCuPrivateEventTable(
+			[ 'cupe_log_action' => 'login-success' ],
+			__METHOD__,
+			$user
+		);
+
+		// A login is recorded in cu_private_event, even if the user made no public edits.
+		$this->assertTrue(
+			$this->getObjectUnderTest()->getUserInfo( $cuUserAuthority, $user )['hasCheckUserData']
+		);
+	}
+
 	/** @dataProvider provideSuggestedInvestigationsCaseCount */
 	public function testSuggestedInvestigationsCaseCount(
 		bool $featureEnabled,
@@ -607,6 +717,62 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 				'expectKeyPresent' => false,
 			],
 		];
+	}
+
+	/** @dataProvider provideAbuseFilterHitCount */
+	public function testAbuseFilterHitCount( bool $isTemp, bool $isAutoconfirmed, bool $expectCount ): void {
+		$this->markTestSkippedIfExtensionNotLoaded( 'Abuse Filter' );
+
+		$user = $isTemp ? self::$tempUser1 : self::$testUser;
+
+		$userGroupManager = $this->createMock( UserGroupManager::class );
+		$userGroupManager->method( 'getUserEffectiveGroups' )
+			->willReturn( $isAutoconfirmed ? [ 'autoconfirmed' ] : [] );
+		$this->setService( 'UserGroupManager', $userGroupManager );
+
+		$abuseLogLookup = $this->createMock( AbuseLogLookup::class );
+		$abuseLogLookup->expects( $expectCount ? $this->once() : $this->never() )
+			->method( 'getHitCountsForUsers' )
+			->with( $this->anything(), [ $user ] )
+			->willReturn( [ $user->getName() => 5 ] );
+
+		$result = $this->getObjectUnderTest( [ 'AbuseLogLookup' => $abuseLogLookup ] )
+			->getUserInfo( $this->mockRegisteredUltimateAuthority(), $user );
+
+		if ( $expectCount ) {
+			$this->assertSame( 5, $result['abuseFilterHitCount'] );
+		} else {
+			$this->assertArrayNotHasKey( 'abuseFilterHitCount', $result );
+		}
+	}
+
+	public static function provideAbuseFilterHitCount(): array {
+		return [
+			'Non-autoconfirmed named user' => [
+				'isTemp' => false,
+				'isAutoconfirmed' => false,
+				'expectCount' => true,
+			],
+			'Temporary user' => [
+				'isTemp' => true,
+				'isAutoconfirmed' => false,
+				'expectCount' => true,
+			],
+			'Autoconfirmed named user' => [
+				'isTemp' => false,
+				'isAutoconfirmed' => true,
+				'expectCount' => false,
+			],
+		];
+	}
+
+	public function testAbuseFilterHitCountIsZeroWhenAuthorityCannotViewAbuseLog() {
+		$this->markTestSkippedIfExtensionNotLoaded( 'Abuse Filter' );
+		$user = $this->getMutableTestUser()->getUser();
+
+		$result = $this->getObjectUnderTest()
+			->getUserInfo( $this->mockRegisteredAuthorityWithPermissions( [] ), $user );
+		$this->assertArrayNotHasKey( 'abuseFilterHitCount', $result );
 	}
 
 	/** @dataProvider provideBlockLogDelete */
@@ -831,7 +997,7 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 		bool $expected
 	) {
 		// T399252
-		$this->clearHook( 'TitleIsAlwaysKnown' );
+		$this->clearHook( 'LinkTargetIsAlwaysKnownBatch' );
 
 		// CheckUserUserInfoCardService has dependencies provided by the GrowthExperiments extension.
 		$this->markTestSkippedIfExtensionNotLoaded( 'GrowthExperiments' );
@@ -841,8 +1007,14 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 		// (T396304).
 		if ( $knownViaHook ) {
 			$this->setTemporaryHook(
-				'TitleIsAlwaysKnown',
-				static fn ( Title $title, ?bool &$isKnown ) => $isKnown = $title->equals( $user->getUserPage() ),
+				'LinkTargetIsAlwaysKnownBatch',
+				static function ( array $links, array &$isAlwaysKnown ) use ( $user ) {
+					foreach ( $links as $i => $link ) {
+						if ( $link->isSameLinkAs( $user->getUserPage() ) ) {
+							$isAlwaysKnown[$i] = true;
+						}
+					}
+				}
 			);
 		}
 

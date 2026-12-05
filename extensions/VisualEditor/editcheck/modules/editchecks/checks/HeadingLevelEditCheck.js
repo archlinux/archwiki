@@ -33,8 +33,7 @@ mw.editcheck.HeadingLevelEditCheck.static.description = ve.deferJQueryMsg( 'edit
 mw.editcheck.HeadingLevelEditCheck.static.choices = [
 	{
 		action: 'fix',
-		label: OO.ui.deferMsg( 'editcheck-headinglevel-action-adjust' ),
-		icon: 'edit'
+		label: OO.ui.deferMsg( 'editcheck-headinglevel-action-adjust' )
 	},
 	{
 		action: 'dismiss',
@@ -59,11 +58,12 @@ mw.editcheck.HeadingLevelEditCheck.prototype.onDocumentChange = function ( surfa
 				// the paragraph with a mwHeading, so it's outside the node's
 				// range, and the modification will be two ranges replacing
 				// the opening/closing tags.
-				const range = heading.getOuterRange();
-				if ( !this.isDismissedRange( range ) && modified.some( ( modifiedRange ) => modifiedRange.touchesRange( range ) ) ) {
+				const outerRange = heading.getOuterRange();
+				const range = heading.getRange();
+				if ( !this.isDismissedRange( range ) && modified.some( ( modifiedRange ) => modifiedRange.touchesRange( outerRange ) ) ) {
 					actions.push( new mw.editcheck.EditCheckAction( {
 						// But the better range for display is the content range:
-						fragments: [ surfaceModel.getLinearFragment( heading.getRange() ) ],
+						fragments: [ surfaceModel.getLinearFragment( range ) ],
 						check: this
 					} ) );
 				}
@@ -90,6 +90,7 @@ mw.editcheck.HeadingLevelEditCheck.prototype.act = function ( choice, action, su
 			}
 		} );
 		action.select( surface, true );
+		action.complete();
 		return;
 	}
 	// Parent method

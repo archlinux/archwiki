@@ -5,6 +5,7 @@
 			"Bowleerin",
 			"Cookai1205",
 			"Cwlin0416",
+			"Jdlrobson",
 			"Kly",
 			"LNDDYL",
 			"Liuxinyu970226",
@@ -18,8 +19,7 @@
 			"Xiplus",
 			"一個正常人",
 			"列维劳德",
-			"捍粵者",
-			"Jdlrobson"
+			"捍粵者"
 		]
 	},
 	"minerva-last-modified-date": "最後編輯於 $1 $2",
@@ -63,13 +63,16 @@
 	"minerva-page-actions-overflow": "更多",
 	"minerva-page-actions-language-switcher": "語言",
 	"minerva-page-actions-history": "歷史",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 種語言}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 則討論}}",
+	"minerva-page-tags-talkpage-generic": "討論",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue 討論]",
 	"minerva-skin-desc": "回應式的行動版優先外觀",
 	"skin-minerva-issue-learn-more": "了解更多",
 	"skin-minerva-mobile-option-MinervaShowCategories": "分類",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "檢視頁面分類",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "很不幸地，依照頁面的分組結果在移動裝置上不可用。若您想要使用依照頁面功能的群組，請訪問適用於桌上型電腦的網站。",
-	"skin-minerva-night-mode-unavailable": "頁面僅能使用「淺色」色彩主題。",
 	"minerva.css": "/* 此處所有的 CSS 都會在使用者使用 MinervaNeue 外觀時載入 */",
-	"minerva.js": "/* 此處所有的 JavaScript 都會在使用者使用 MinervaNeue 外觀時載入 */"
+	"minerva.js": "/* 此處所有的 JavaScript 都會在使用者使用 MinervaNeue 外觀時載入 */",
+	"minimal-minerva-lead-section-read-more": "閱讀更多"
 }

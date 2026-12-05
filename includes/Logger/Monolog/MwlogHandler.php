@@ -7,7 +7,8 @@
 namespace MediaWiki\Logger\Monolog;
 
 use Monolog\Handler\SyslogUdpHandler;
-use Monolog\Logger;
+use Monolog\Level;
+use Monolog\LogRecord;
 
 /**
  * Write logs to syslog with the channel appended to the application name.
@@ -47,8 +48,8 @@ class MwlogHandler extends SyslogUdpHandler {
 	 * @param string $host Syslog host
 	 * @param int $port Syslog port
 	 * @param int $facility Syslog message facility
-	 * @param int $level The minimum logging level at which this handler
-	 *   will be triggered
+	 * @param int|string|Level $level The minimum logging level at which this
+	 *   handler will be triggered
 	 * @param bool $bubble Whether the messages that are handled can bubble up
 	 *   the stack or not
 	 */
@@ -57,7 +58,7 @@ class MwlogHandler extends SyslogUdpHandler {
 		$host,
 		$port = 514,
 		$facility = LOG_USER,
-		$level = Logger::DEBUG,
+		$level = Level::Debug,
 		$bubble = true
 	) {
 		parent::__construct( $host, $port, $facility, $level, $bubble );
@@ -88,11 +89,11 @@ class MwlogHandler extends SyslogUdpHandler {
 		return preg_split( '/$\R?^/m', (string)$message, -1, PREG_SPLIT_NO_EMPTY );
 	}
 
-	protected function write( array $record ): void {
-		$lines = $this->splitMessageIntoLines( $record['formatted'] );
+	protected function write( LogRecord $record ): void {
+		$lines = $this->splitMessageIntoLines( $record->formatted );
 		$header = $this->syslogHeader(
-			$this->logLevels[$record['level']],
-			$this->appprefix . $record['channel'] );
+			$this->toSyslogPriority( $record->level ),
+			$this->appprefix . $record->channel );
 
 		foreach ( $lines as $line ) {
 			$this->socket->write( $line, $header );

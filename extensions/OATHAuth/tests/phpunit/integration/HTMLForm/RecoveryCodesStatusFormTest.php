@@ -25,6 +25,7 @@ class RecoveryCodesStatusFormTest extends MediaWikiIntegrationTestCase {
 
 		$key = RecoveryCodeKeys::newFromArray( [
 			'recoverycodekeys' => [ 'ABCD1234EFGH5678' ],
+			'version' => RecoveryCodeKeys::VERSION,
 			'format' => 'unencrypted',
 		] );
 

@@ -10,7 +10,6 @@ namespace MediaWiki\Specials;
 
 use Closure;
 use MediaWiki\Config\Config;
-use MediaWiki\Context\RequestContext;
 use MediaWiki\HookContainer\HookRunner;
 use MediaWiki\Html\Html;
 use MediaWiki\Html\TocGeneratorTrait;
@@ -78,7 +77,7 @@ class SpecialVersion extends SpecialPage {
 	 */
 	public function execute( $par ) {
 		$config = $this->getConfig();
-		$credits = self::getCredits( ExtensionRegistry::getInstance(), $config );
+		$credits = self::getCredits( MediaWikiServices::getInstance()->getExtensionRegistry(), $config );
 
 		$this->setHeaders();
 		$this->outputHeader();
@@ -105,6 +104,9 @@ class SpecialVersion extends SpecialPage {
 		} else {
 			$extName = 'MediaWiki';
 		}
+
+		// The subpage names software that isn't installed
+		$extNotFound = $extNode === null && $extName !== 'MediaWiki';
 
 		// Now figure out what to do
 		switch ( strtolower( $parts[0] ) ) {
@@ -138,7 +140,11 @@ class SpecialVersion extends SpecialPage {
 				}
 
 				$out->setPageTitleMsg( $this->msg( 'version-credits-title' )->plaintextParams( $extName ) );
-				$out->addWikiTextAsInterface( $wikiText );
+				if ( $extNotFound ) {
+					$out->addHTML( $this->msg( 'version-ext-not-found' )->plaintextParams( $extName )->parseAsBlock() );
+				} else {
+					$out->addWikiTextAsInterface( $wikiText );
+				}
 				break;
 
 			case 'license':
@@ -147,9 +153,13 @@ class SpecialVersion extends SpecialPage {
 				$licenseFound = false;
 
 				if ( $extName === 'MediaWiki' ) {
-					$out->addWikiTextAsInterface(
-						file_get_contents( MW_INSTALL_PATH . '/COPYING' )
+					$license = file_get_contents( MW_INSTALL_PATH . '/COPYING' );
+					$license = str_replace(
+						'CREDITS file',
+						'[[Special:Version/Credits|CREDITS file]]',
+						$license
 					);
+					$out->addWikiTextAsInterface( $license );
 					$licenseFound = true;
 				} elseif ( ( $extNode !== null ) && isset( $extNode['path'] ) ) {
 					$files = ExtensionInfo::getLicenseFileNames( dirname( $extNode['path'] ) );
@@ -169,13 +179,38 @@ class SpecialVersion extends SpecialPage {
 						}
 					}
 				}
-				if ( !$licenseFound ) {
+				if ( $extNotFound ) {
+					$out->addHTML( $this->msg( 'version-ext-not-found' )->plaintextParams( $extName )->parseAsBlock() );
+				} elseif ( !$licenseFound ) {
 					$out->addWikiTextAsInterface( '{{int:version-license-not-found}}' );
 				}
 				break;
 
 			default:
 				$out->addModuleStyles( 'mediawiki.special' );
+
+				// The API only serves the SBOM to named users
+				if ( $this->getUser()->isNamed() ) {
+					$out->addModuleStyles( 'mediawiki.htmlform.codex.styles' );
+					$out->addModules( 'mediawiki.misc-authed-ooui' );
+					$out->setIndicators( [ 'mw-version-sbom' => Html::element(
+						'a',
+						[
+							'id' => 'mw-version-sbom-download',
+							'class' => 'cdx-button cdx-button--fake-button cdx-button--fake-button--enabled',
+							'href' => $this->getConfig()->get( MainConfigNames::ScriptPath ) . '/api.php?' .
+								http_build_query( [
+									'action' => 'query',
+									'meta' => 'siteinfo',
+									'siprop' => 'sbom',
+									'format' => 'json',
+									'formatversion' => '2',
+								] ),
+							'download' => 'sbom.cdx.json',
+						],
+						$this->msg( 'version-download-sbom' )->text()
+					) ] );
+				}
 
 				$out->addHTML( $this->getMediaWikiCredits() );
 
@@ -190,7 +225,6 @@ class SpecialVersion extends SpecialPage {
 					$this->getParserFunctionHooks(),
 					$this->getParsoidModules(),
 					$this->getHooks(),
-					$this->IPInfo(),
 				];
 
 				// Insert TOC first
@@ -265,8 +299,15 @@ class SpecialVersion extends SpecialPage {
 			$othersLink, $translatorsLink
 		];
 
-		return wfMessage( 'version-poweredby-credits', MWTimestamp::getLocalInstance()->format( 'Y' ),
-			Message::listParam( $authorList ) )->plain();
+		return Html::rawElement(
+			'div',
+			[ 'id' => 'mw-version-poweredby-credits' ],
+			wfMessage(
+				'version-poweredby-credits',
+				MWTimestamp::getLocalInstance()->format( 'Y' ),
+				Message::listParam( $authorList )
+			)->plain()
+		);
 	}
 
 	/**
@@ -280,7 +321,7 @@ class SpecialVersion extends SpecialPage {
 		// Put the software in an array of form 'name' => 'version'. All messages should
 		// be loaded here, so feel free to use wfMessage in the 'name'. Wikitext
 		// can be used both in the name and value.
-		$versionLink = self::getVersionLinkedGit( $this->getLanguage() ) ?: MW_VERSION;
+		$versionLink = $this->getVersionLinkedGit() ?: MW_VERSION;
 		$software = [
 			'[https://www.mediawiki.org/ MediaWiki]' => $versionLink,
 			'[https://php.net/ PHP]' => PHP_VERSION . " (" . PHP_SAPI . ")",
@@ -338,7 +379,7 @@ class SpecialVersion extends SpecialPage {
 	/**
 	 * Return a string of the MediaWiki version with Git revision if available.
 	 *
-	 * @param string $flags If set to 'nodb', the language-specific parantheses are not used.
+	 * @param string $flags If set to 'nodb', the language-specific parentheses are not used.
 	 * @param Language|string|null $lang Language in which to render the version; ignored if
 	 *   $flags is set to 'nodb'.
 	 * @return string A version string, as wikitext. This should be parsed
@@ -364,27 +405,9 @@ class SpecialVersion extends SpecialPage {
 		return $version;
 	}
 
-	/**
-	 * Return a wikitext-formatted string of the MediaWiki version with a link to
-	 * the Git SHA1 of head if available.
-	 * The fallback is just MW_VERSION.
-	 *
-	 * @deprecated since 1.46
-	 * @return string
-	 */
-	public static function getVersionLinked() {
-		wfDeprecated( __METHOD__, '1.46' );
-		$lang = RequestContext::getMain()->getLanguage();
-		return self::getVersionLinkedGit( $lang ) ?: MW_VERSION;
-	}
-
-	/**
-	 * @return string
-	 */
-	private static function getMWVersionLinked() {
+	private function getMWVersionLinked(): string {
 		$versionUrl = "";
-		$hookRunner = new HookRunner( MediaWikiServices::getInstance()->getHookContainer() );
-		if ( $hookRunner->onSpecialVersionVersionUrl( MW_VERSION, $versionUrl ) ) {
+		if ( $this->getHookRunner()->onSpecialVersionVersionUrl( MW_VERSION, $versionUrl ) ) {
 			$versionParts = [];
 			preg_match( "/^(\d+\.\d+)/", MW_VERSION, $versionParts );
 			$versionUrl = "https://www.mediawiki.org/wiki/MediaWiki_{$versionParts[1]}";
@@ -398,8 +421,7 @@ class SpecialVersion extends SpecialPage {
 	 * @return bool|string MW version and Git HEAD (SHA1 stripped to the first 7 chars)
 	 *   with link and date, or false on failure
 	 */
-	private static function getVersionLinkedGit( Language $lang ) {
-		// TODO make function non-static and replace param with $this->getLanguage() after dropping getVersionLinked
+	private function getVersionLinkedGit(): bool|string {
 		$gitInfo = new GitInfo( MW_INSTALL_PATH );
 		$headSHA1 = $gitInfo->getHeadSHA1();
 		if ( !$headSHA1 ) {
@@ -416,10 +438,10 @@ class SpecialVersion extends SpecialPage {
 		$gitHeadCommitDate = $gitInfo->getHeadCommitDate();
 		if ( $gitHeadCommitDate ) {
 			$shortSHA1 .= Html::element( 'br' );
-			$shortSHA1 .= $lang->timeanddate( (string)$gitHeadCommitDate, true );
+			$shortSHA1 .= $this->getLanguage()->timeanddate( (string)$gitHeadCommitDate, true );
 		}
 
-		return self::getMWVersionLinked() . " $shortSHA1";
+		return $this->getMWVersionLinked() . " $shortSHA1";
 	}
 
 	/**
@@ -436,6 +458,7 @@ class SpecialVersion extends SpecialPage {
 			self::$extensionTypes = [
 				'specialpage' => wfMessage( 'version-specialpages' )->text(),
 				'editor' => wfMessage( 'version-editors' )->text(),
+				'wikifamily' => wfMessage( 'version-wikifamily' )->text(),
 				'parserhook' => wfMessage( 'version-parserhooks' )->text(),
 				'variable' => wfMessage( 'version-variables' )->text(),
 				'media' => wfMessage( 'version-mediahandlers' )->text(),
@@ -455,6 +478,7 @@ class SpecialVersion extends SpecialPage {
 	/**
 	 * Returns the internationalized name for an extension type.
 	 *
+	 * @deprecated since 1.47
 	 * @since 1.17
 	 *
 	 * @param string $type
@@ -462,6 +486,7 @@ class SpecialVersion extends SpecialPage {
 	 * @return string
 	 */
 	public static function getExtensionTypeName( $type ) {
+		wfDeprecated( __METHOD__, '1.47' );
 		$types = self::getExtensionTypes();
 
 		return $types[$type] ?? $types['other'];
@@ -676,7 +701,6 @@ class SpecialVersion extends SpecialPage {
 					)
 				)
 				. Html::element( 'td', [ 'dir' => 'auto' ], $info['version'] )
-				// @phan-suppress-next-line SecurityCheck-DoubleEscaped See FIXME in listToText
 				. Html::element( 'td', [ 'dir' => 'auto' ], $this->listToText( $info['licenses'] ) )
 				. Html::element( 'td', [ 'lang' => 'en', 'dir' => 'ltr' ], $info['description'] )
 				. Html::rawElement( 'td', [], $authors )
@@ -762,7 +786,6 @@ class SpecialVersion extends SpecialPage {
 				. Html::element( 'td', [ 'dir' => 'auto' ], $info['version'] )
 				. Html::element( 'td', [ 'dir' => 'auto' ], $info['license'] )
 				. Html::element( 'td', [ 'dir' => 'auto' ], $info['authors'] ?? '—' )
-				// @phan-suppress-next-line SecurityCheck-DoubleEscaped See FIXME in listToText
 				. Html::element( 'td', [ 'dir' => 'auto' ], $this->listToText( $info['source'] ) )
 				. Html::closeElement( 'tr' );
 		}
@@ -810,7 +833,11 @@ class SpecialVersion extends SpecialPage {
 			);
 		} );
 
-		$out .= $this->listToText( $tags );
+		$out .= Html::rawElement(
+			'div',
+			[ 'id' => 'mw-version-parser-extensiontags-list' ],
+			$this->listToText( $tags )
+		);
 
 		return $out;
 	}
@@ -871,7 +898,11 @@ class SpecialVersion extends SpecialPage {
 		};
 		array_walk( $funcHooks, $formatHooks );
 
-		$out .= $this->getLanguage()->listToText( $funcHooks );
+		$out .= Html::rawElement(
+			'div',
+			[ 'id' => 'mw-version-parser-function-hooks-list' ],
+			$this->getLanguage()->listToText( $funcHooks )
+		);
 
 		# Get a list of parser functions from Parsoid as well.
 		$parsoidHooks = [];
@@ -946,7 +977,11 @@ class SpecialVersion extends SpecialPage {
 			$modules
 		);
 
-		$out .= $this->getLanguage()->listToText( $moduleNames );
+		$out .= Html::rawElement(
+			'div',
+			[ 'id' => 'mw-version-parsoid-modules-list' ],
+			$this->getLanguage()->listToText( $moduleNames )
+		);
 
 		return $out;
 	}
@@ -1030,7 +1065,7 @@ class SpecialVersion extends SpecialPage {
 				[ 'class' => 'mw-version-ext-name' ]
 			);
 		} else {
-			$extensionNameLink = htmlspecialchars( $extensionName );
+			$extensionNameLink = Html::element( 'span', [ 'class' => 'mw-version-ext-name' ], $extensionName );
 		}
 
 		// ... and the version information
@@ -1043,7 +1078,7 @@ class SpecialVersion extends SpecialPage {
 		$vcsDate = null;
 
 		if ( isset( $extension['version'] ) ) {
-			$canonicalVersion = $out->parseInlineAsInterface( $extension['version'] );
+			$canonicalVersion = htmlspecialchars( $extension['version'] );
 		}
 
 		if ( isset( $extension['path'] ) ) {
@@ -1118,7 +1153,7 @@ class SpecialVersion extends SpecialPage {
 		if ( isset( $extension['name'] ) ) {
 			$licenseName = null;
 			if ( isset( $extension['license-name'] ) ) {
-				$licenseName = new HtmlArmor( $out->parseInlineAsInterface( $extension['license-name'] ) );
+				$licenseName = $extension['license-name'];
 			} elseif ( $extensionPath !== null && ExtensionInfo::getLicenseFileNames( $extensionPath ) ) {
 				$licenseName = $this->msg( 'version-ext-license' )->text();
 			}
@@ -1192,7 +1227,15 @@ class SpecialVersion extends SpecialPage {
 		$hookContainer = MediaWikiServices::getInstance()->getHookContainer();
 		$hookNames = $hookContainer->getHookNames();
 
-		if ( !$hookNames ) {
+		$hookNamesToHandlers = array_filter( array_combine(
+			$hookNames,
+			array_map(
+				static fn ( $name ) => $hookContainer->getHandlerDescriptions( $name ),
+				$hookNames
+			)
+		) );
+
+		if ( !$hookNamesToHandlers ) {
 			return '';
 		}
 
@@ -1211,12 +1254,9 @@ class SpecialVersion extends SpecialPage {
 		$ret[] = Html::element( 'th', [], $this->msg( 'version-hook-subscribedby' )->text() );
 		$ret[] = Html::closeElement( 'tr' );
 
-		foreach ( $hookNames as $name ) {
-			$handlers = $hookContainer->getHandlerDescriptions( $name );
-
+		foreach ( $hookNamesToHandlers as $name => $handlers ) {
 			$ret[] = Html::openElement( 'tr' );
 			$ret[] = Html::element( 'td', [], $name );
-			// @phan-suppress-next-line SecurityCheck-DoubleEscaped See FIXME in listToText
 			$ret[] = Html::element( 'td', [], $this->listToText( $handlers ) );
 			$ret[] = Html::closeElement( 'tr' );
 		}
@@ -1276,17 +1316,6 @@ class SpecialVersion extends SpecialPage {
 		return Html::rawElement( 'thead', [],
 			Html::rawElement( 'tr', [], $out )
 		);
-	}
-
-	/**
-	 * Get information about client's IP address.
-	 *
-	 * @return string HTML fragment
-	 */
-	private function IPInfo() {
-		$ip = str_replace( '--', ' - ', htmlspecialchars( $this->getRequest()->getIP() ) );
-
-		return "<!-- visited from $ip -->\n<span style='display:none'>visited from $ip</span>";
 	}
 
 	/**
@@ -1422,16 +1451,6 @@ class SpecialVersion extends SpecialPage {
 	}
 
 	/**
-	 * @deprecated since 1.41 Use GitInfo::repo() for MW_INSTALL_PATH, or new GitInfo otherwise.
-	 * @param string $dir Directory of the git checkout
-	 * @return string|false Sha1 of commit HEAD points to
-	 */
-	public static function getGitHeadSha1( $dir ) {
-		wfDeprecated( __METHOD__, '1.41' );
-		return ( new GitInfo( $dir ) )->getHeadSHA1();
-	}
-
-	/**
 	 * Get the list of entry points and their URLs
 	 * @return string HTML
 	 */
@@ -1503,14 +1522,19 @@ class SpecialVersion extends SpecialPage {
 		return $out;
 	}
 
-	/** @inheritDoc */
+	/**
+	 * @codeCoverageIgnore Merely declarative
+	 * @inheritDoc
+	 */
 	protected function getGroupName() {
 		return 'wiki';
 	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialVersion::class, 'SpecialVersion' );
+// @codeCoverageIgnoreEnd

@@ -6,7 +6,13 @@
 			"Volvox"
 		]
 	},
-	"multimediaviewer-optin-pref": "De <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span> aktivéieren",
+	"multimediaviewer-carousel-label-article": "Artikel",
+	"multimediaviewer-carousel-dialog-close-button-label": "Zoumaachen",
+	"multimediaviewer-carousel-dialog-view-button-label": "Detailer weisen",
+	"multimediaviewer-carousel-dialog-scroll-error": "Dat Bild konnt am Artikel net fonnt ginn.",
+	"multimediaviewer-carousel-hide": "Verstoppen",
+	"multimediaviewer-carousel-image-count": "$1 {{PLURAL:$1|Bild|Biller}}",
+	"multimediaviewer-carousel-show": "Weisen",
 	"multimediaviewer-repository-local": "Méi Detailer",
 	"multimediaviewer-datetime-created": "Ugeluecht: $1",
 	"multimediaviewer-datetime-uploaded": "Eropgelueden: $1",
@@ -15,8 +21,7 @@
 	"multimediaviewer-multiple-authors-combine": "$1 a(n) $2",
 	"multimediaviewer-metadata-error": "Detailer vum Bild konten net geluede ginn (Feeler: $1)",
 	"multimediaviewer-thumbnail-error": "Leider kann de Fichier net gewise ginn",
-	"multimediaviewer-thumbnail-error-description": "Et schéngt en technesche Problem ze ginn. Dir kënnt $1, fir ze kucken, ob e weider besteet. Feeler: $2",
-	"multimediaviewer-thumbnail-error-retry": "nach eng Kéier probéieren",
+	"multimediaviewer-thumbnail-error-refresh-button": "Nei lueden",
 	"multimediaviewer-license-cc-by-4.0": "CC BY 4.0",
 	"multimediaviewer-license-cc-by-sa-4.0": "CC BY-SA 4.0",
 	"multimediaviewer-license-cc-pd": "Domaine public",
@@ -83,10 +88,8 @@
 	"multimediaviewer-reuse-warning-nonfree": "Dëse Fichier huet keng fräi Lizenz.",
 	"multimediaviewer-reuse-warning-noattribution": "Dëse Fichier huet keng Informatiounen iwwer den Auteur.",
 	"multimediaviewer-attr-plain": "Kloertext",
-	"multimediaviewer-disable-confirmation-header": "Dir hutt de Media Viewer ausgeschalt",
-	"multimediaviewer-enable-dialog-header": "Media Viewer aschalten?",
-	"multimediaviewer-enable-submit-button": "Media Viewer aktivéieren",
-	"multimediaviewer-enable-confirmation-header": "Dir hutt de Media Viewer fir all Fichieren ageschalt.",
-	"multimediaviewer-enable-alert": "De Media Viewer ass elo ausgeschalt",
-	"multimediaviewer-disable-info-title": "Dir hutt de MediaViewer ausgeschalt"
+	"multimediaviewer-optin-pref": "De <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span> aktivéieren",
+	"multimediaviewer-enable-image-carousel-pref": "Billerkarussell op der mobiller Websäit aktivéieren",
+	"multimediaviewer-beta-feature-name": "Billerkarussell",
+	"multimediaviewer-beta-feature-description": "Op mobillen Apparater ginn uewen op der Säit d'Biller aus dem Artikel affichéiert."
 }

@@ -5,7 +5,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Vis større storleikar av miniatyrbilete i eit fullskjermgrensesnitt.",
-	"multimediaviewer-optin-pref": "Slå på <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About medieframsynaren]</span>",
 	"multimediaviewer-file-page": "Gå til den tilhøyrande filsida",
 	"multimediaviewer-repository-local": "Fleire detaljar",
 	"multimediaviewer-datetime-created": "Oppretta: $1",
@@ -14,7 +13,6 @@
 	"multimediaviewer-multiple-authors": "og {{PLURAL:$1|éin forfattar til|$1 andre forfattarar}}",
 	"multimediaviewer-metadata-error": "Kunne ikkje lasta biletdetaljar (feil: $1)",
 	"multimediaviewer-thumbnail-error": "Feil: kunne ikkje lasta miniatyrbiletdata. $1",
-	"multimediaviewer-thumbnail-error-description": "Det ser ut til å vera eit teknisk problem. Du kan $1 om det varer ved. Feil: $2",
 	"multimediaviewer-license-cc-pd": "Offentleg eigedom",
 	"multimediaviewer-license-pd": "Offentleg eigedom",
 	"multimediaviewer-license-default": "Sjå lisens",
@@ -63,14 +61,5 @@
 	"multimediaviewer-download-optional-attribution-cta-header": "Du kan godskriva opphavspersonen",
 	"multimediaviewer-download-attribution-cta": "Vis meg korleis",
 	"multimediaviewer-attr-plain": "Enkel",
-	"multimediaviewer-disable-confirmation-header": "Du har slege av medieframsynaren",
-	"multimediaviewer-disable-confirmation-text": "Du vert sendt rett til alle fildetaljane neste gongen du klikkar på ei miniatyrbilete på $1.",
-	"multimediaviewer-enable-dialog-header": "Slå på medieframsynaren?",
-	"multimediaviewer-enable-text-header": "Slå på denne medieframsyningsfunksjonen for alle filer som standard.",
-	"multimediaviewer-enable-submit-button": "Slå på medieframsynaren",
-	"multimediaviewer-enable-confirmation-header": "Du har slege på medieframsynaren for alle filer",
-	"multimediaviewer-enable-confirmation-text": "Medieframsynaren vert nytta neste gongen du klikkar på ei miniatyrbilete på $1.",
-	"multimediaviewer-enable-alert": "Medieframsynaren er no slegen av",
-	"multimediaviewer-disable-info-title": "Du har slege av medieframsynaren",
-	"multimediaviewer-disable-info": "Du kan framleis sjå einskildfiler med medieframsynaren."
+	"multimediaviewer-optin-pref": "Slå på <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About medieframsynaren]</span>"
 }

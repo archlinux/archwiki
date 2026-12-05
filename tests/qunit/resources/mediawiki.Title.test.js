@@ -158,6 +158,19 @@
 		} );
 	} );
 
+	QUnit.test( 'NFC normalization', ( assert ) => {
+		assert.strictEqual(
+			mw.Title.newFromText( 'a\u0301' ).getMain(),
+			'\u00C1',
+			'NFD input at the start should be normalized and capitalized to NFC'
+		);
+		assert.strictEqual(
+			mw.Title.newFromText( 'page_a\u0301' ).getMain(),
+			'Page_\u00E1',
+			'NFD input in the middle should be normalized to NFC'
+		);
+	} );
+
 	QUnit.test( 'makeTitle', ( assert ) => {
 		const NS_MAIN = 0,
 			NS_TALK = 1,
@@ -370,7 +383,7 @@
 		assert.strictEqual( mw.Title.phpCharToUpper( '\uD801\uDC38' ), '\uD801\uDC10', 'U+10438 (DESERET SMALL LETTER H) 𐐸 -> U+10410 (DESERET CAPITAL LETTER H) 𐐐' );
 	} );
 
-	QUnit.test( 'Case-sensivity', ( assert ) => {
+	QUnit.test( 'Case-sensitivity', ( assert ) => {
 		// Default config
 		mw.config.set( 'wgCaseSensitiveNamespaces', [] );
 
@@ -426,7 +439,7 @@
 		// Empty registry, checks default to null
 
 		let title = new mw.Title( 'Some random page', 4 );
-		assert.strictEqual( title.exists(), null, 'Return null with empty existance registry' );
+		assert.strictEqual( title.exists(), null, 'Return null with empty existence registry' );
 
 		// Basic registry, checks default to boolean
 		mw.Title.exist.set( [ 'Does_exist', 'User_talk:NeilK', 'Wikipedia:Sandbox_rules' ], true );

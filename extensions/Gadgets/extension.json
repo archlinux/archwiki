@@ -10,7 +10,7 @@
 	"descriptionmsg": "gadgets-desc",
 	"license-name": "GPL-2.0-or-later",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"type": "other",
 	"ContentHandlers": {
@@ -90,6 +90,7 @@
 		}
 	},
 	"Hooks": {
+		"ApiParseMakeOutputPage": "GadgetHooks",
 		"BeforePageDisplay": "GadgetHooks",
 		"CodeEditorGetPageLanguage": "GadgetCodeEditorHooks",
 		"CodeMirrorGetMode": "GadgetCodeMirrorHooks",
@@ -124,11 +125,11 @@
 			"description": "When set to `definition`, gadgets are managed via MediaWiki:Gadgets-definition. When set to `json`, they're managed via JSON subpages of MediaWiki:Gadgets/. It can also be set to `json+definition` to allow both, enabling migration from one to the other."
 		},
 		"GadgetsDefinitionsUseCodeEditor": {
-			"value": true,
+			"value": false,
 			"description": "Use CodeEditor for editing JSON gadget definition pages."
 		},
 		"GadgetsDefinitionsUseCodeMirror": {
-			"value": false,
+			"value": true,
 			"description": "Use CodeMirror for editing JSON gadget definition pages."
 		}
 	},

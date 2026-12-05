@@ -13,6 +13,7 @@ class ServiceNames {
 	public const string AbuseFilterHookRunner = 'AbuseFilterHookRunner';
 	public const string AbuseLogConditionFactory = 'AbuseLogConditionFactory';
 	public const string AbuseLoggerFactory = 'AbuseFilterAbuseLoggerFactory';
+	public const string AbuseLogLookup = 'AbuseFilterAbuseLogLookup';
 	public const string BlockAutopromoteStore = 'AbuseFilterBlockAutopromoteStore';
 	public const string BlockedDomainFilter = 'AbuseFilterBlockedDomainFilter';
 	public const string BlockedDomainStorage = 'AbuseFilterBlockedDomainStorage';
@@ -37,6 +38,7 @@ class ServiceNames {
 	public const string FilterRunnerFactory = 'AbuseFilterFilterRunnerFactory';
 	public const string FilterStore = 'AbuseFilterFilterStore';
 	public const string FilterUser = 'AbuseFilterFilterUser';
+	public const string GlobalBlockedDomainLookup = 'AbuseFilterGlobalBlockedDomainLookup';
 	public const string FilterValidator = 'AbuseFilterFilterValidator';
 	public const string KeywordsManager = 'AbuseFilterKeywordsManager';
 	public const string LazyVariableComputer = 'AbuseFilterLazyVariableComputer';

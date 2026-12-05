@@ -1,14 +1,14 @@
 {
 	"@metadata": {
 		"authors": [
+			"Hide on Rosé",
 			"Ioe2015",
 			"Minh Nguyen",
 			"NguyenHung",
 			"Nguyên Lê",
 			"Nvdtn19",
-			"Vinhtantran",
-			"Hide on Rosé",
-			"Veritas Sapientiae"
+			"Veritas Sapientiae",
+			"Vinhtantran"
 		]
 	},
 	"captcha-edit": "Để sửa đổi trang này, xin hãy giải phép toán dưới đây và gõ câu trả lời vào ô ([[Special:Captcha/help|thông tin thêm]]):",
@@ -23,6 +23,7 @@
 	"captcha-badlogin": "Để tránh vụ tự động bẻ mật khẩu của người dùng wiki, xin bạn vui lòng giải phép toán ở dưới và nhập kết quả vào ô ([[Special:Captcha/help|thông tin thêm]]):",
 	"captcha-createaccount": "Để tránh vụ tự động mở tài khoản trong wiki, xin bạn vui lòng hoàn thành tác vụ ở dưới và nhập kết quả vào ô ([[Special:Captcha/help|thông tin thêm]]):",
 	"captcha-createaccount-fail": "CAPTCHA bị thiếu hoặc không chính xác.",
+	"captcha-login-required": "Cần thực hiện thêm một bước xác minh nữa. Vui lòng gửi lại biểu mẫu.",
 	"captcha-create": "Để tạo mới trang, xin hãy giải phép toán ở dưới và gõ\ncâu trả lời vào ô ([[Special:Captcha/help|thông tin thêm]]):",
 	"captcha-sendemail": "Để xác nhận rằng bạn không phải là tay spam, xin bạn vui lòng giải phép toán ở dưới và nhập kết quả vào ô ([[Special:Captcha/help|thông tin thêm]]):",
 	"captcha-sendemail-fail": "CAPTCHA bị thiếu hoặc không chính xác.",
@@ -40,5 +41,6 @@
 	"confirmedit-preview-valid": "hợp lệ",
 	"confirmedit-preview-invalid": "không hợp lệ",
 	"confirmedit-preview-description": "Bảng dưới đây liệt kê các dòng trên trang này và cho biết đó có phải là địa chỉ IP hoặc dải địa chỉ IP hợp lệ hay không. Nếu là địa chỉ hoặc dải địa chỉ IP hợp lệ, dòng đó sẽ được miễn kiểm tra CAPTCHA, còn các dòng không hợp lệ sẽ bị bỏ qua. Ví dụ về một dải địa chỉ IP hợp lệ: 69.208.0.0/16, bao gồm từ 69.208.0.0 đến 69.208.255.255. [https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Range_blocks#Calculating_the_CIDR_suffix Thông tin thêm] về cách tính dải địa chỉ IP.",
-	"abusefilter-edit-action-showcaptcha": "Yêu cầu người dùng xác minh CAPTCHA để thực hiện tác vụ"
+	"abusefilter-edit-action-showcaptcha": "Yêu cầu người dùng xác minh CAPTCHA để thực hiện tác vụ",
+	"abusefilter-edit-action-showcaptcha-help": "Chọn mục này sẽ ảnh hưởng đến cả những người vốn được miễn điền CAPTCHA."
 }

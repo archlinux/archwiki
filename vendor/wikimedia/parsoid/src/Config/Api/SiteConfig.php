@@ -4,12 +4,9 @@ declare( strict_types = 1 );
 
 namespace Wikimedia\Parsoid\Config\Api;
 
-use Liuggio\StatsdClient\Factory\StatsdDataFactoryInterface;
 use Wikimedia\Bcp47Code\Bcp47Code;
 use Wikimedia\Parsoid\Config\SiteConfig as ISiteConfig;
-use Wikimedia\Parsoid\Config\StubMetadataCollector;
-use Wikimedia\Parsoid\Core\ContentMetadataCollector;
-use Wikimedia\Parsoid\DOM\Document;
+use Wikimedia\Parsoid\Core\LinkTarget;
 use Wikimedia\Parsoid\Mocks\MockMetrics;
 use Wikimedia\Parsoid\Utils\ConfigUtils;
 use Wikimedia\Parsoid\Utils\PHPUtils;
@@ -108,6 +105,9 @@ class SiteConfig extends ISiteConfig {
 	/** If set, generate Parsoid v3 parser function output for all parser functions */
 	private bool $v3pf;
 
+	/** @var ?MockMetrics */
+	private $metrics;
+
 	/** @var string[] Base parameters for a siteinfo query */
 	public const SITE_CONFIG_QUERY_PARAMS = [
 		'action' => 'query',
@@ -143,6 +143,7 @@ class SiteConfig extends ISiteConfig {
 		}
 
 		$this->v3pf = $opts['v3pf'] ?? false;
+		$this->metrics ??= new MockMetrics();
 	}
 
 	protected function reset(): void {
@@ -566,35 +567,6 @@ class SiteConfig extends ISiteConfig {
 		return $this->siteData['server'];
 	}
 
-	/**
-	 * @inheritDoc
-	 */
-	public function exportMetadataToHeadBcp47(
-		Document $document,
-		ContentMetadataCollector $metadata,
-		string $defaultTitle,
-		Bcp47Code $lang
-	): void {
-		'@phan-var StubMetadataCollector $metadata'; // @var StubMetadataCollector $metadata
-		$moduleLoadURI = $this->server() . $this->scriptpath() . '/load.php';
-		// Parsoid/JS always made this protocol-relative, so match
-		// that (for now at least)
-		$moduleLoadURI = preg_replace( '#^https?://#', '//', $moduleLoadURI );
-		// Look for a displaytitle.
-		$displayTitle = $metadata->getPageProperty( 'displaytitle' ) ??
-			// Use the default title, properly escaped
-			Utils::escapeHtml( $defaultTitle );
-		$this->exportMetadataHelper(
-			$document,
-			$moduleLoadURI,
-			$metadata->getModules(),
-			$metadata->getModuleStyles(),
-			$metadata->getJsConfigVars(),
-			$displayTitle,
-			$lang
-		);
-	}
-
 	public function redirectRegexp(): string {
 		$this->loadSiteData();
 		return $this->savedRedirectRegexp;
@@ -817,14 +789,7 @@ class SiteConfig extends ISiteConfig {
 		return $this->protocols;
 	}
 
-	/** @var ?MockMetrics */
-	private $metrics;
-
-	/** @inheritDoc */
-	public function metrics(): ?StatsdDataFactoryInterface {
-		if ( $this->metrics === null ) {
-			$this->metrics = new MockMetrics();
-		}
+	public function getMockMetrics(): MockMetrics {
 		return $this->metrics;
 	}
 
@@ -889,5 +854,12 @@ class SiteConfig extends ISiteConfig {
 	public function getExternalLinkTarget() {
 		$this->loadSiteData();
 		return $this->siteData['externallinktarget'] ?? false;
+	}
+
+	/** @inheritDoc */
+	public function getUploadUrl( LinkTarget $fileName ): string {
+		$specialUploadName = $this->getSpecialPageAliases( 'Upload' )[0] ?? 'Upload';
+		$encodedFileName = str_replace( [ '%3A', '%2A' ], [ ':', '*' ], urlencode( $fileName->getDBkey() ) );
+		return "./Special:$specialUploadName?wpDestFile={$encodedFileName}";
 	}
 }

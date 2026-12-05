@@ -7,7 +7,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Разгарнуць мініятуры большага памеру ў поўнаэкранным інтэрфэйсе",
-	"multimediaviewer-optin-pref": "Уключыць <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About мэдыяпраглядальнік]</span>",
 	"multimediaviewer-file-page": "Перайсьці на старонку адпаведнага файлу",
 	"multimediaviewer-repository-local": "Падрабязьней",
 	"multimediaviewer-datetime-created": "Створаны: $1",
@@ -16,7 +15,6 @@
 	"multimediaviewer-credit-fallback": "Паказаць інфармацыю пра аўтара",
 	"multimediaviewer-multiple-authors": "{{PLURAL:$1|яшчэ адзін аўтар|$1 іншыя аўтары|$1 іншых аўтараў}}",
 	"multimediaviewer-multiple-authors-combine": "$1 і $2",
-	"multimediaviewer-thumbnail-error-retry": "паўтарыць",
 	"multimediaviewer-license-cc-pd": "Грамадзкі набытак",
 	"multimediaviewer-permission-link": "паказаць умовы",
 	"multimediaviewer-geolocation": "Месцазнаходжаньне: $1",
@@ -39,11 +37,5 @@
 	"multimediaviewer-close-popup-text": "Закрыць гэты інструмэнт (Esc)",
 	"multimediaviewer-fullscreen-popup-text": "Паказаць на ўвесь экран",
 	"multimediaviewer-copy-button": "Капіяваць",
-	"multimediaviewer-disable-confirmation-header": "Вы адключылі мэдыяпраглядальнік",
-	"multimediaviewer-disable-confirmation-text": "Наступны раз, калі вы націсьніце на мініятуру на сайце $1, вы наўпрост пабачыце ўсе зьвесткі пра файл.",
-	"multimediaviewer-enable-text-header": "Перадвызначана ўключыць гэтую функцыю мэдыяпрагляду для ўсіх файлаў.",
-	"multimediaviewer-enable-submit-button": "Уключыць мэдыяпраглядальнік",
-	"multimediaviewer-enable-confirmation-header": "Вы ўключылі мэдыяпраглядальнік для ўсіх файлаў",
-	"multimediaviewer-enable-confirmation-text": "Наступны раз, калі вы націсьніце на мініятуру на сайце $1, будзе выкарыстаны мэдыяпраглядальнік.",
-	"multimediaviewer-enable-alert": "Мэдыяпраглядальнік цяпер адключаны"
+	"multimediaviewer-optin-pref": "Уключыць <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About мэдыяпраглядальнік]</span>"
 }

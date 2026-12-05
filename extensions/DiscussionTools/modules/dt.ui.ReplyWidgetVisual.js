@@ -98,6 +98,15 @@ ReplyWidgetVisual.prototype.setup = function ( data, suppressNotifications ) {
 	if ( this.storage.get( 'saveable' ) ) {
 		htmlOrDoc = this.storage.get( 've-dochtml' );
 		target.recovered = true;
+
+		// Old-format (pre-cyrb64) sessions are migrated on restore rather than
+		// discarded (see ve.init.mw.Target#initAutosave). TEMPORARY (T433034).
+		let docState;
+		try {
+			docState = JSON.parse( this.storage.get( 've-docstate' ) );
+		} catch ( e ) {}
+		target.hashMigration = !docState ||
+			docState.formatVersion !== mw.libs.ve.autosaveDocStateVersion;
 	} else {
 		htmlOrDoc = data.value;
 	}
@@ -114,8 +123,15 @@ ReplyWidgetVisual.prototype.setup = function ( data, suppressNotifications ) {
 			focus: [ 'emit', 'bodyFocus' ]
 		} );
 
+		// Don't announce a draft the VisualEditor takeover is about to cover. mw.hook
+		// replays past fires, so this is set synchronously if VE is already activating.
+		let veActivating = false;
+		mw.hook( 've.activationStart' ).add( () => {
+			veActivating = true;
+		} );
+
 		target.initAutosave( {
-			suppressNotifications: suppressNotifications,
+			suppressNotification: suppressNotifications || veActivating,
 			storage: this.storage
 		} );
 		this.afterSetup();

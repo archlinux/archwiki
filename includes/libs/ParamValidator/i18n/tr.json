@@ -2,8 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"BaRaN6161 TURK",
-			"SaldırganSincap",
-			"HakanIST"
+			"HakanIST",
+			"SaldırganSincap"
 		]
 	},
 	"paramvalidator-badbool": "\"$1\" boole parametresi için geçersiz \"$2\" değeri. True için $3 veya false için $5 iletin.",

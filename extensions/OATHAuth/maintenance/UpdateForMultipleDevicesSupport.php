@@ -1,4 +1,6 @@
 <?php
+declare( strict_types=1 );
+
 /**
  * @license GPL-2.0-or-later
  *
@@ -21,6 +23,8 @@ require_once "$IP/maintenance/Maintenance.php";
 // @codeCoverageIgnoreEnd
 
 /**
+ * @codeCoverageIgnore
+ *
  * @author Taavi Väänänen <hi@taavi.wtf>
  */
 class UpdateForMultipleDevicesSupport extends LoggedUpdateMaintenance {

@@ -2,8 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"Beta16",
-			"Nemo ter",
-			"Bultro"
+			"Bultro",
+			"Nemo ter"
 		]
 	},
 	"apihelp-categorytree-summary": "Modulo interno per l'estensione CategoryTree.",

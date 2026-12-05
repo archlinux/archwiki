@@ -13,15 +13,22 @@ mw.editcheck.TextMatchEditCheck = function MWTextMatchEditCheck() {
 	// Parent constructor
 	mw.editcheck.TextMatchEditCheck.super.apply( this, arguments );
 
-	this.lang = mw.config.get( 'wgContentLanguage' );
+	let lang = mw.config.get( 'wgContentLanguage' );
+	if ( this.constructor.static.languageFallbacks[ lang ] ) {
+		lang = this.constructor.static.languageFallbacks[ lang ];
+	}
+	try {
+		lang = Intl.getCanonicalLocales( lang )[ 0 ];
+	} catch ( e ) {
+		mw.log.error( `TextMatchEditCheck falling back from invalid language '${ lang }'`, e );
+		lang = navigator.language;
+	}
+	this.lang = lang;
 	this.sensitivity = 'accent'; // TODO figure out how to determine this on an editcheck level
 	this.collator = new Intl.Collator( this.lang, { sensitivity: this.sensitivity } );
 
 	// Initialize lookup maps
-	this.matchItems = [];
-	this.matchItemsById = new Map();
-	this.matchItemsSensitiveByTerm = {};
-	this.matchItemsInsensitiveByTerm = {};
+	this.matchRules = [];
 
 };
 
@@ -35,17 +42,18 @@ mw.editcheck.TextMatchEditCheck.static.name = 'textMatch';
 
 // Only show replacement preview if found text and replacement
 // are below a certain length, to avoid UI issues with long text.
-const replaceTextLengthLimit = 25;
+const replaceTextLengthLimit = 100;
 
 /**
- * The configs of TextMatchEditCheck take priority over individual matchItem configs.
+ * The configs of TextMatchEditCheck take priority over individual matchRule configs.
  * So we make TextMatch’s defaults nonrestrictive,
- * and let the finer limitations be handled by individual matchItems.
+ * and let the finer limitations be handled by individual matchRules.
  */
 mw.editcheck.TextMatchEditCheck.static.defaultConfig = ve.extendObject( {}, mw.editcheck.TextMatchEditCheck.super.static.defaultConfig, {
-	showAsCheck: false,
-	maximumEditcount: null,
-	minimumEditcount: null
+	showAsCheck: true,
+	showAsSuggestion: true,
+	maximumEditCount: false,
+	minimumEditCount: false
 } );
 
 mw.editcheck.TextMatchEditCheck.static.choices = [
@@ -67,59 +75,68 @@ mw.editcheck.TextMatchEditCheck.static.choices = [
 ];
 
 /**
- * Object into which default matchItem configs can be placed
+ * Map of known languages that might be in wgContentLanguage but aren't valid for Intl.Collator
+ *
+ * @type {Object}
+ */
+mw.editcheck.TextMatchEditCheck.static.languageFallbacks = {
+	'map-bms': 'jv-x-bms'
+};
+
+/**
+ * Object into which default matchRule configs can be placed
  *
  * This is largely a place for scripts to interact with the check
  *
  * @type {Object}
  */
-mw.editcheck.TextMatchEditCheck.static.matchItems = {};
+mw.editcheck.TextMatchEditCheck.static.matchRules = {};
 
 /**
- * Promise which holds the loading and processing of matchItems
+ * Promise which holds the loading and processing of matchRules
  *
  * @type {Promise<Object>}
  */
-mw.editcheck.TextMatchEditCheck.static.matchItemsPromise = null;
+mw.editcheck.TextMatchEditCheck.static.matchRulesPromise = null;
 
 /**
- * Cache containing fully processed matchItems will all imports,
+ * Cache containing fully processed matchRules will all imports,
  * as well as any TextFinders created for them
  *
  * @type {Object}
  */
 mw.editcheck.TextMatchEditCheck.static.matchCache = {
-	matchItems: null,
+	rawMatchRules: null,
 	memoizedFinders: {}
 };
 
 /**
- * Fetch corresponding MW file for any matchItems with the "import" property
- * and leave all other matchItems unchanged
+ * Fetch corresponding MW file for any matchRules with the "import" property
+ * and leave all other matchRules unchanged
  *
- * @param {Object} rawMatchItems map of matchItem IDs to raw config objects
- * @return {Promise<Object>} Promise which resolves to map of processed matchItems
+ * @param {Object|Array} rawMatchRules Map of matchRule IDs to raw config objects, or array (deprecated)
+ * @return {Promise<Object>} Promise which resolves to map of processed matchRules
  */
-mw.editcheck.TextMatchEditCheck.static.processMatchItems = function ( rawMatchItems ) {
+mw.editcheck.TextMatchEditCheck.static.processMatchRules = function ( rawMatchRules ) {
 	const processed = {};
 	const pageMap = {};
 	const filenames = [];
 
-	Object.entries( rawMatchItems ).forEach( ( [ id, item ] ) => {
-		if ( item.import ) {
-			const filename = item.import;
-			if ( !filename.startsWith( 'MediaWiki:' ) ) {
-				mw.log.warn( `Skipped import for matchItem id:${ id } (${ filename } must be in mediawiki namespace.)` );
+	Object.entries( rawMatchRules ).forEach( ( [ id, rule ] ) => {
+		if ( rule.import ) {
+			const importTitle = mw.Title.newFromText( rule.import );
+			if ( !importTitle || importTitle.getNamespaceId() !== mw.config.get( 'wgNamespaceIds' ).mediawiki ) {
+				mw.log.warn( `Skipped import for matchRule id:${ id } (${ rule.import } must be in mediawiki namespace.)` );
 				return;
 			}
-			if ( !filename.endsWith( '.json' ) ) {
-				mw.log.warn( `Skipped import for matchItem id:${ id } (${ filename } must be a json file.)` );
+			if ( !importTitle.getMainText().match( /^Editcheck-config-.+\.json$/ ) ) {
+				mw.log.warn( `Skipped import for matchRule id:${ id } (${ rule.import } must be of the form Editcheck-config-<name>.json)` );
 				return;
 			}
-			filenames.push( item.import );
-			pageMap[ id ] = item.import;
+			filenames.push( rule.import );
+			pageMap[ id ] = rule.import;
 		} else {
-			processed[ id ] = item;
+			processed[ id ] = rule;
 		}
 	} );
 	if ( filenames.length === 0 ) {
@@ -145,84 +162,87 @@ mw.editcheck.TextMatchEditCheck.static.processMatchItems = function ( rawMatchIt
 };
 
 /**
- * Ensure matchItems and any imported configs are loaded exactly once per edit session
+ * Ensure matchRules and any imported configs are loaded exactly once per edit session
  *
- * @return {Promise<Object>} Promise which resolves to processed matchItems
+ * @return {Promise<Object>} Promise which resolves to processed matchRules
  */
-mw.editcheck.TextMatchEditCheck.static.ensureMatchItemsLoaded = function () {
+mw.editcheck.TextMatchEditCheck.static.ensureMatchRulesLoaded = function () {
 	// If we've already started loading config, then every caller waits on same promise.
-	if ( this.matchItemsPromise ) {
-		return this.matchItemsPromise;
+	if ( this.matchRulesPromise ) {
+		return this.matchRulesPromise;
 	}
-	const rawMatchItems = Object.assign(
+	// Resolve any '+matchRules' from the site config
+	const textMatchConfig = mw.editcheck.mergeConfigs( mw.editcheck.config.textMatch );
+	const rawMatchRules = Object.assign(
 		{},
-		mw.editcheck.TextMatchEditCheck.static.matchItems || {},
-		ve.getProp( mw.editcheck.config, 'textMatch', 'matchItems' ) || {}
+		mw.editcheck.TextMatchEditCheck.static.matchRules || {},
+		// In T424678 we renamed matchItems to matchRules, but allow 'matchItems' for backwards compatibility temporarily
+		textMatchConfig.matchRules || textMatchConfig.matchItems || {}
 	);
 
 	// Begin async processing and cache promise
-	this.matchItemsPromise = this.processMatchItems( rawMatchItems )
+	this.matchRulesPromise = this.processMatchRules( rawMatchRules )
 		.then( ( processed ) => {
 			const cache = {
-				matchItems: processed,
+				rawMatchRules: processed,
 				memoizedFinders: {}
 			};
-			// Reset the cache when we get new matchItems
+			// Reset the cache when we get new matchRules
 			this.matchCache = cache;
 			return cache;
 		} )
 		.catch( ( err ) => {
-			mw.log.error( 'Failed to process matchItems', err );
-			this.matchItemsPromise = null;
+			mw.log.error( 'Failed to process matchRules', err );
+			this.matchRulesPromise = null;
 		} );
-	return this.matchItemsPromise;
+	return this.matchRulesPromise;
+};
+
+/**
+ * Create a prompt for a replacement dialog, if within length limits
+ *
+ * @param {string} foundText
+ * @param {string} replacement
+ * @return {string} prompt text
+ */
+mw.editcheck.TextMatchEditCheck.static.createReplacementPrompt = function ( foundText, replacement ) {
+	if (
+		replacement &&
+		foundText.length <= replaceTextLengthLimit &&
+		replacement.length <= replaceTextLengthLimit
+	) {
+		return ve.msg( 'editcheck-textmatch-replace', foundText, replacement );
+	}
+	return undefined;
 };
 
 /* Methods */
 
 /**
- * Create a matchItem instance for each matchItem and populate lookup maps
+ * Create a matchRule instance for each matchRule
+ * NOTE: rawMatchRules should never be anything but this.constructor.static.matchCache.rawMatchRules
  *
- * NOTE: rawMatchItems should never be anything but this.constructor.static.matchCache.matchItems
- *
- * @param {Object} rawMatchItems all matchitem objects from config
+ * @param {Object} rawMatchRules all matchRule objects from config
  */
-mw.editcheck.TextMatchEditCheck.prototype.buildMatchItemMaps = function ( rawMatchItems ) {
-	// Create matchItem instances
-	Object.entries( rawMatchItems ).forEach( ( [ id, item ] ) => {
-		const textMatchItem = new mw.editcheck.TextMatchItem( item, id, this.collator );
-		this.matchItems.push( textMatchItem );
-		this.matchItemsById.set( id, textMatchItem );
-	} );
-
-	this.matchItems.forEach( ( matchItem ) => {
-		if ( !matchItem.expand && matchItem.config.minOccurrences ) {
-			mw.log.warn( 'MatchItem \'' + matchItem.title + '\' sets minOccurrences but is missing expand value.' );
-		}
-		const targetMap = matchItem.isCaseSensitive() ?
-			this.matchItemsSensitiveByTerm :
-			this.matchItemsInsensitiveByTerm;
-
-		Object.keys( matchItem.query ).forEach( ( key ) => {
-			if ( !targetMap[ key ] ) {
-				targetMap[ key ] = [];
+mw.editcheck.TextMatchEditCheck.prototype.instantiateMatchRules = function ( rawMatchRules ) {
+	// Create matchRule instances
+	Object.entries( rawMatchRules ).forEach( ( [ id, rule ] ) => {
+		try {
+			const isValidMode = this.constructor.static.choices.some(
+				( choice ) => choice.modes.includes( rule.mode )
+			);
+			rule.mode = isValidMode ? rule.mode : '';
+			if ( !rule.expand ) {
+				if ( ve.getProp( rule, 'config', 'minOccurrences' ) || rule.minOccurrences ) {
+					mw.log.warn( 'MatchRule \'' + rule.title + '\' sets minOccurrences but is missing expand value.' );
+				}
 			}
-			targetMap[ key ].push( matchItem );
-		} );
+			const textMatchRule = new mw.editcheck.TextMatchRule( rule, id, this.collator, this.config.defaultRuleConfig );
+			this.matchRules.push( textMatchRule );
+		} catch ( e ) {
+			mw.log.error( `TextMatchEditCheck failed to instantiate rule '${ id }'`, e );
+		}
 	} );
-};
-
-/**
- * Given a term, find all the equivalent keys that exist in case-insensitive matchItem queries
- *
- * @param {string} term Term to find keys for
- * @return {string[]} Array of keys that match
- */
-mw.editcheck.TextMatchEditCheck.prototype.getMatchingKeys = function ( term ) {
-	const matches = Object.keys( this.matchItemsInsensitiveByTerm ).filter(
-		( key ) => this.collator.compare( key, term ) === 0
-	);
-	return matches;
 };
 
 /**
@@ -231,167 +251,182 @@ mw.editcheck.TextMatchEditCheck.prototype.getMatchingKeys = function ( term ) {
  * @return {Promise<mw.editcheck.TextMatchEditCheckAction[]>}
  */
 mw.editcheck.TextMatchEditCheck.prototype.handleListener = function ( surfaceModel, listener ) {
-	// wait here until matchitems are guaraunteed to exist!
-	return this.constructor.static.ensureMatchItemsLoaded()
+	// wait here until matchRules are guaraunteed to exist!
+	return this.constructor.static.ensureMatchRulesLoaded()
 		.then( () => {
-			if ( !this.matchItems.length ) {
-				this.buildMatchItemMaps(
-					this.constructor.static.matchCache.matchItems
-				);
+			if ( !this.matchRules.length ) {
+				this.instantiateMatchRules( this.constructor.static.matchCache.rawMatchRules );
 			}
 			const finders = this.constructor.static.matchCache.memoizedFinders;
 			const actions = [];
-			const fragmentCountsByItem = new Map();
 			const document = surfaceModel.getDocument();
 			const modified = this.getModifiedContentRanges( document );
-			const matchConfigs = [ ];
 
-			// Only create matchConfig for a search strategy if that search strategy contains any terms
-			if ( Object.keys( this.matchItemsSensitiveByTerm ).length ) {
-				matchConfigs.push( {
-					caseSensitive: true,
-					terms: Object.keys( this.matchItemsSensitiveByTerm ),
-					lookup: ( term ) => this.matchItemsSensitiveByTerm[ term ] || [ ]
-				} );
-			}
-			if ( Object.keys( this.matchItemsInsensitiveByTerm ).length ) {
-				matchConfigs.push( {
-					caseSensitive: false,
-					terms: Object.keys( this.matchItemsInsensitiveByTerm ),
-					lookup: ( term ) => {
-						const keys = this.getMatchingKeys( term );
-						return keys
-							.map( ( key ) => this.matchItemsInsensitiveByTerm[ key ] || [] )
-							.reduce( ( acc, arr ) => acc.concat( arr ), [] );
-					}
-				} );
-			}
+			for ( const matchRule of this.matchRules ) {
+				try {
+					const terms = Object.keys( matchRule.query );
 
-			for ( const { caseSensitive, terms, lookup } of matchConfigs ) {
-				if ( !finders[ caseSensitive ] ) {
-					const textFinder = new ve.dm.SetTextFinder( new Set( terms ),
-						{
-							caseSensitiveString: caseSensitive,
-							wholeWord: true
-						} );
-					finders[ caseSensitive ] = new ve.dm.MemoizedTextFinder( textFinder );
-				}
-				const ranges = document.findText(
-					finders[ caseSensitive ],
-					{
-						caseSensitiveString: caseSensitive,
-						wholeWord: true
-					}
-				);
-
-				for ( const range of ranges ) {
-					if ( !modified.some( ( modRange ) => range.touchesRange( modRange ) ) ) {
-						continue;
-					}
-					if ( !this.isRangeValid( range, surfaceModel.documentModel ) ) {
-						continue;
-					}
-					const term = surfaceModel.getLinearFragment( range ).getText();
-
-					const relevantMatchItems = lookup( term );
-					if ( !relevantMatchItems ) {
-						continue;
-					}
-					for ( const matchItem of relevantMatchItems ) {
-						const name = this.getTagNameByMatchItem( matchItem, term );
-						if ( this.isDismissedRange( range, name ) ) {
-							continue;
+					// Check if action can be created for this range
+					const isUsableRange = ( range, tagName ) => {
+						if ( !modified.some( ( modRange ) => range.touchesRange( modRange ) ) ) {
+							return false;
 						}
-						if ( matchItem.listener && matchItem.listener !== listener ) {
-							continue;
+						if ( !this.isRangeValid( range, surfaceModel.documentModel ) ) {
+							return false;
 						}
-						if ( matchItem.inNode && !matchItem.isRangeInNode( range, surfaceModel ) ) {
-							continue;
+						if ( this.isDismissedRange( range, tagName ) ) {
+							return false;
+						}
+						if ( matchRule.listener && matchRule.listener !== listener ) {
+							return false;
+						}
+						if ( matchRule.inNode && !matchRule.isRangeInNode( range, surfaceModel ) ) {
+							return false;
 						}
 						// Above we checked for the overall textmatch config, but now
 						// we need to know if this rule is more-specific:
 						if ( !(
-							this.constructor.static.doesConfigMatch( matchItem.config, surfaceModel.documentModel, this.includeSuggestions ) &&
-							this.isRangeValid( range, surfaceModel.documentModel, matchItem.config )
+							this.constructor.static.doesConfigMatch( matchRule.config, surfaceModel.documentModel, this.includeSuggestions ) &&
+							this.isRangeValid( range, surfaceModel.documentModel, matchRule.config )
 						) ) {
+							return false;
+						}
+						return true;
+					};
+
+					// Replacements with regular expressions work a bit differently,
+					// since we need access to the original pattern to perform the replacement.
+					// So we'll need to search by individual query, instead of grouping all the query terms into a set.
+					if ( matchRule.isRegExp && matchRule.mode === 'replace' ) {
+						Object.entries( matchRule.query ).forEach( ( [ pattern, replacer ] ) => {
+							const regex = new RegExp( pattern, 'g' + ( matchRule.isCaseSensitive() ? '' : 'i' ) );
+							const finder = new ve.dm.RegExpTextFinder( regex, { wholeWord: true } );
+							const regexRanges = document.findText( finder );
+							for ( const range of regexRanges ) {
+								const tagName = this.constructor.static.name + matchRule.getSubTag( pattern );
+								if ( !isUsableRange( range, tagName ) ) {
+									continue;
+								}
+								const term = surfaceModel.getLinearFragment( range ).getText();
+								// Regex replacements require special handling because the matched range may contain
+								// inline objects that getText() skips but that occupy positions in the linear data
+								// Note: the reason we call this here instead of act() is to display the replacement correctly in the action dialog
+								const replacementConfig = this.getRegexReplacementData( range, regex, replacer, matchRule.preserveCase, surfaceModel );
+								// if no valid replacement was generated, do nothing
+								if ( replacementConfig.replacement === undefined ) {
+									continue;
+								}
+								const fragment = matchRule.getExpandedFragment( surfaceModel.getLinearFragment( range ) );
+								actions.push( this.buildAction( matchRule, fragment, term, tagName, replacementConfig ) );
+							}
+						} );
+						continue;
+					}
+
+					// Create or retrieve the TextFinder for this match rule
+					if ( !finders[ matchRule.id ] ) {
+
+						let finder = null;
+						if ( matchRule.isRegExp ) {
+							const re = new RegExp( terms.join( '|' ), 'g' + ( matchRule.isCaseSensitive() ? '' : 'i' ) );
+							finder = new ve.dm.RegExpTextFinder( re,
+								{
+									wholeWord: true
+								}
+							);
+						} else {
+							finder = new ve.dm.SetTextFinder( new Set( terms ),
+								{
+									caseSensitiveString: matchRule.isCaseSensitive(),
+									wholeWord: true
+								} );
+						}
+						finders[ matchRule.id ] = new ve.dm.MemoizedTextFinder( finder );
+					}
+
+					// Find all ranges that match this rule's search terms
+					const ranges = document.findText( finders[ matchRule.id ] );
+					const fragMap = new Map();
+
+					for ( const range of ranges ) {
+						const term = surfaceModel.getLinearFragment( range ).getText();
+						const tagName = this.constructor.static.name + matchRule.getSubTag( term );
+						if ( !isUsableRange( range, tagName ) ) {
 							continue;
 						}
 
-						let fragment = surfaceModel.getLinearFragment( range );
-						fragment = matchItem.getExpandedFragment( fragment );
-						const id = matchItem.id;
-						if ( !fragmentCountsByItem.has( id ) ) {
-							fragmentCountsByItem.set( id, new Map() );
-						}
-						const fragRange = fragment.getSelection().getRange();
-						const key = `${ fragRange.start }-${ fragRange.end }`;
-						const fragMap = fragmentCountsByItem.get( id );
-						// The term is only relevant to the action if the matchItem has no expansion rules.
-						const entry = fragMap.get( key ) || { fragment, count: 0, term: matchItem.expand ? ' ' : term };
-						entry.count++;
-						fragMap.set( key, entry );
-					}
-				}
-			}
-
-			// Once we finish all the searches, we do another pass through the matched fragments
-			// so that we can handle matchItems with a min occurrences constraint.
-			for ( const [ id, fragMap ] of fragmentCountsByItem.entries() ) {
-				const matchItem = this.matchItemsById.get( id );
-				const min = matchItem.config.minOccurrences || 1;
-				for ( const { fragment, count, term } of fragMap.values() ) {
-					if ( count >= min ) {
-						const isValidMode = this.constructor.static.choices.some(
-							( choice ) => choice.modes.includes( matchItem.mode )
-						);
-						const mode = isValidMode ? matchItem.mode : '';
-						let prompt;
-						if ( mode === 'replace' ) {
-							const foundText = fragment.getText();
-							const replacement = matchItem.getReplacement( foundText );
-							if (
-								replacement &&
-								foundText.length <= replaceTextLengthLimit &&
-								replacement.length <= replaceTextLengthLimit
-							) {
-								prompt = ve.msg( 'editcheck-textmatch-replace', foundText, replacement );
+						const fragment = matchRule.getExpandedFragment( surfaceModel.getLinearFragment( range ) );
+						const min = matchRule.minOccurrences;
+						// If this match rule requires a certain number of occurrences, start keeping track of those
+						if ( min ) {
+							const fragRange = fragment.getSelection().getRange();
+							const key = `${ fragRange.start }-${ fragRange.end }`;
+							const count = ( fragMap.get( key ) || 0 ) + 1;
+							fragMap.set( key, count );
+							// Use strict equality so that we can keep adding to the occurrences
+							// in this fragment while only creating an action once
+							if ( count !== min ) {
+								continue;
 							}
 						}
-						actions.push(
-							new mw.editcheck.TextMatchEditCheckAction( {
-								fragments: [ fragment ],
-								title: matchItem.title,
-								message: matchItem.message,
-								prompt,
-								check: this,
-								mode,
-								matchItem,
-								term
-							} )
-						);
+						let replacement = matchRule.getReplacement( term );
+						if ( matchRule.mode === 'replace' ) {
+							if ( replacement !== null && matchRule.preserveCase ) {
+								replacement = mw.editcheck.applyCase( replacement, term, this.lang );
+							}
+						}
+						actions.push( this.buildAction( matchRule, fragment, term, tagName, { replacement } ) );
 					}
+				} catch ( e ) {
+					// Probably a regexp creation issue
+					mw.log.error( `TextMatchEditCheck failed to apply rule '${ matchRule.id }'`, e );
 				}
 			}
 			return actions;
 		} );
 };
 
-mw.editcheck.TextMatchEditCheck.prototype.onDocumentChange = function ( surfaceModel ) {
-	return this.handleListener( surfaceModel, 'onDocumentChange' );
+/**
+ * Build a TextMatchEditCheckAction
+ *
+ * @param {mw.editcheck.TextMatchEditCheck} matchRule
+ * @param {ve.dm.LinearFragment} fragment Fragment that the match covers, after optional expansion
+ * @param {string} term Individual term that triggered the match, before optional expansion
+ * @param {string} tagName Unique tag name for this matchRule+term pair
+ * @param {Object} [replacementConfig] Configuration for the replacement
+ * @param {string} [replacementConfig.replacement] Word or phrase to use as the replacement
+ * @param {ve.dm.LinearFragment|undefined} [replacementConfig.replacementFragment] Optional fragment that the narrowed replacement covers
+ * @param {function(): (string|undefined)|undefined} [replacementConfig.defaultPrompt] Optional special prompt to display
+ *
+ * @return {mw.editcheck.TextMatchEditCheckAction}
+ */
+mw.editcheck.TextMatchEditCheck.prototype.buildAction = function ( matchRule, fragment, term, tagName, replacementConfig ) {
+	const { replacement, replacementFragment, defaultPrompt } = replacementConfig || {};
+	let prompt = defaultPrompt;
+	if ( !prompt ) {
+		const foundText = fragment.getText();
+		if ( matchRule.mode === 'replace' ) {
+			prompt = this.constructor.static.createReplacementPrompt( foundText, replacement );
+		}
+	}
+	return new mw.editcheck.TextMatchEditCheckAction( {
+		fragments: [ fragment ],
+		prompt,
+		term,
+		replacement,
+		title: matchRule.title,
+		message: matchRule.message,
+		check: this,
+		ruleConfig: matchRule.config,
+		mode: matchRule.mode,
+		matchRuleId: matchRule.id,
+		tagName,
+		replacementFragment
+	} );
 };
 
-/**
- * Get a unique tag name for a given matchItem-term pair.
- * Builds the tag name from:
- * - the name of this editcheck
- * - and the unique subtag of this matchitem-term pair
- *
- * @param {Object} matchItem
- * @param {string} term
- * @return {string} A tag name in the format 'textMatch-{subtag}'
- */
-mw.editcheck.TextMatchEditCheck.prototype.getTagNameByMatchItem = function ( matchItem, term ) {
-	return this.constructor.static.name + matchItem.getSubTag( term );
+mw.editcheck.TextMatchEditCheck.prototype.onDocumentChange = function ( surfaceModel ) {
+	return this.handleListener( surfaceModel, 'onDocumentChange' );
 };
 
 // For now it doesn't make sense to run a TextMatchEditCheck in review mode
@@ -402,29 +437,116 @@ mw.editcheck.TextMatchEditCheck.prototype.act = function ( choice, action, surfa
 	switch ( choice ) {
 		case 'delete':
 			action.fragments[ 0 ].removeContent();
+			action.complete();
 			action.select( surface, true );
 			return;
 		case 'accept': {
-			const fragment = action.fragments[ 0 ];
-			const oldWord = fragment.getText();
-			const matchItem = action.matchItem;
-			if ( !matchItem ) {
-				ve.log( `mw.editcheck.TextMatchEditCheck.prototype.act(): did not find matchItem for ${ oldWord }` );
-				return;
-			}
-			const newWord = matchItem.getReplacement( oldWord );
-			// TODO match case of old word
-			if ( !newWord ) {
-				ve.log( `mw.editcheck.TextMatchEditCheck.prototype.act(): did not find replacement for ${ oldWord }` );
-				return;
-			}
-			fragment.insertContent( newWord, true );
+			const replacementFragment = action.replacementFragment || action.fragments[ 0 ];
+			replacementFragment.insertContent( action.replacement, true );
+			action.complete();
 			action.select( surface, true );
 			return;
 		}
 	}
 	// Parent method
 	return mw.editcheck.TextMatchEditCheck.super.prototype.act.apply( this, arguments );
+};
+
+/**
+ * Compute the replacement string, target fragment, and prompt for a regex match that contains objects
+ *
+ * We need special handling when the matched range contains inline objects like templates that getText() omits
+ * but that occupy positions in the linear data. To handle this, we narrow the replacement to only the portion
+ * that actually changed by chopping the parts that the term and the replacement have in common.
+ *
+ * For ex, "foo bar baz" -> "foo qux baz" would become "bar" -> "qux" only.
+ *
+ * @param {ve.Range} range Range of the match
+ * @param {RegExp} regex Compiled regex used to find the match
+ * @param {string|Function} replacer Replacement string from the matchRule
+ * @param {boolean} preserveCase If the replacement should match the case of the found term
+ * @param {ve.dm.SurfaceModel} surfaceModel
+ * @return {{ replacement: string, replacementFragment: ve.dm.SurfaceFragment, defaultPrompt: function(): (string|undefined) }|{}}
+ * (the narrowed string to insert, the narrowed fragment to insert it into, and the string to display in the prompt)
+ */
+mw.editcheck.TextMatchEditCheck.prototype.getRegexReplacementData = function ( range, regex, replacer, preserveCase, surfaceModel ) {
+	const fragment = surfaceModel.getLinearFragment( range );
+	const termWithElements = fragment.getText( '\uFFFC' );
+	// Now we can apply the substitution to the placeholder-substituted string
+	const rawReplacement = termWithElements.replace( regex, replacer );
+	const fullReplacement = preserveCase ?
+		mw.editcheck.applyCase( rawReplacement, termWithElements, this.lang ) :
+		rawReplacement;
+	if ( fullReplacement === termWithElements ) {
+		// No real change can be suggested
+		return {};
+	}
+	// Find the range where the replacement differs from the term
+	let prefix = 0, suffix = 0;
+	while ( prefix < termWithElements.length && termWithElements[ prefix ] === fullReplacement[ prefix ] ) {
+		prefix++;
+	}
+	while (
+		suffix < termWithElements.length - prefix &&
+		suffix < fullReplacement.length - prefix &&
+		termWithElements[ termWithElements.length - suffix - 1 ] === fullReplacement[ fullReplacement.length - suffix - 1 ]
+	) {
+		suffix++;
+	}
+
+	const doc = surfaceModel.getDocument();
+	// Get human-readable labels for the prompt, lazily; actions are built a lot and then
+	// discarded, and the node-lookups here are the expensive part of this.
+	// Any elements in the prompt will be represented as their template name or node type
+	const defaultPrompt = () => {
+		// The fragment translates with the document, so the offsets must be read now.
+		// The content must not have changed, or the placeholder positions in
+		// termWithElements will no longer line up with it.
+		if ( fragment.getText( '\uFFFC' ) !== termWithElements ) {
+			return undefined;
+		}
+		const currentRange = fragment.getSelection().getRange();
+		const elementLabels = [];
+		for ( let i = 0; i < termWithElements.length; i++ ) {
+			if ( termWithElements[ i ] === '\uFFFC' ) {
+				const offset = currentRange.start + i;
+				let label = '';
+				// Discard the closing tag, as we only need the open tag for grabbing template name(s)
+				if ( doc.data.isOpenElementData( offset ) ) {
+					try {
+						const node = doc.getDocumentNode().getNodeFromOffset( offset + 1 );
+						label = node instanceof ve.dm.MWTransclusionNode ? node.getWikitext( true ) : `<${ node.getType() }>`;
+					} catch ( e ) {
+						mw.log.warn( 'TextMatch edit check: Failed to get label for inline element', e );
+					}
+				}
+				elementLabels.push( label );
+			}
+		}
+		let j = 0;
+		const termForPrompt = termWithElements.replace( /\uFFFC/g, () => elementLabels[ j++ ] || '' );
+		j = 0;
+		const replacementForPrompt = fullReplacement.replace( /\uFFFC/g, () => elementLabels[ j++ ] || '' );
+		return this.constructor.static.createReplacementPrompt( termForPrompt, replacementForPrompt );
+	};
+	const newRange = new ve.Range( range.start + prefix, range.end - suffix );
+	if (
+		!doc.data.isContentOffset( newRange.start ) ||
+		!doc.data.isContentOffset( newRange.end )
+	) {
+		// A boundary landed inside an inline node
+		return {};
+	}
+	const replacement = fullReplacement.slice( prefix, fullReplacement.length - suffix );
+	if ( replacement.includes( '\uFFFC' ) ) {
+		// The replacement still references objects we can't reproduce as text
+		return {};
+	}
+	return {
+		replacement,
+		replacementFragment: surfaceModel.getLinearFragment( newRange ),
+		defaultPrompt
+	};
 };
 
 /* Registration */
@@ -434,24 +556,31 @@ mw.editcheck.editCheckFactory.register( mw.editcheck.TextMatchEditCheck );
 /**
  * TextMatchEditCheckAction
  *
- * Subclass of EditCheckAction to include information
- * about the matchItem associated with this action
+ * Subclass of EditCheckAction to include information about the matchRule associated with this action
  *
  * @class
  * @extends mw.editcheck.EditCheckAction
  *
  * @constructor
  * @param {Object} config Configuration options
- * @param {Object} config.matchItem The associated matchItem for this action
+ * @param {string} config.matchRuleId ID of the matchRule that triggered the match
  * @param {string} config.term Term that prompted the action
+ * @param {string} config.message Message for the action dialog
+ * @param {string} config.replacement Word or phrase to use as the replacement, if action allows
+ * @param {string} config.tagName Unique tag name for this matchRule+term pair
+ * @param {ve.dm.SurfaceFragment} [config.replacementFragment] Fragment to insert content into
  */
 mw.editcheck.TextMatchEditCheckAction = function MWTextMatchEditCheckAction( config ) {
 	mw.editcheck.TextMatchEditCheckAction.super.call( this, config );
-	this.matchItem = config.matchItem;
+	this.matchRuleId = config.matchRuleId;
 	this.term = config.term;
-	const msgkey = `editcheck-textmatch-${ config.matchItem.id }-description`;
+	const msgkey = `editcheck-textmatch-${ config.matchRuleId }-description`;
 	ve.init.platform.addMessages( { [ msgkey ]: config.message } );
 	this.message = ve.deferJQueryMsg( msgkey );
+	this.replacement = config.replacement;
+	this.tagName = config.tagName;
+	this.replacementFragment = config.replacementFragment;
+	this.ruleConfig = config.ruleConfig;
 };
 
 /* Inheritance */
@@ -480,7 +609,7 @@ mw.editcheck.TextMatchEditCheckAction.prototype.equals = function ( other, ...ar
 	if ( !this.constructor.super.prototype.equals.call( this, other, ...args ) ) {
 		return false;
 	}
-	return this.matchItem.id === other.matchItem.id;
+	return this.matchRuleId === other.matchRuleId;
 };
 
 /**
@@ -489,10 +618,7 @@ mw.editcheck.TextMatchEditCheckAction.prototype.equals = function ( other, ...ar
  * @return {string} unique tag
  */
 mw.editcheck.TextMatchEditCheckAction.prototype.getTagName = function () {
-	if ( !this.matchItem ) {
-		return this.check.getName();
-	}
-	return this.check.getTagNameByMatchItem( this.matchItem, this.term );
+	return this.tagName ? this.tagName : this.check.getName();
 };
 
 /**
@@ -501,53 +627,99 @@ mw.editcheck.TextMatchEditCheckAction.prototype.getTagName = function () {
  * @return {string} Check type name
  */
 mw.editcheck.TextMatchEditCheckAction.prototype.getName = function () {
-	return this.check.getName() + '-' + this.matchItem.id;
+	return this.check.getName() + '-' + this.matchRuleId;
 };
 
 /**
- * TextMatchItem
+ * @inheritdoc
+ */
+mw.editcheck.TextMatchEditCheckAction.prototype.getRuleId = function () {
+	return this.matchRuleId;
+};
+
+/**
+ * @inheritdoc
+ */
+mw.editcheck.TextMatchEditCheckAction.prototype.getConfigAnchor = function () {
+	// Keep the same as the row name in SpecialEditChecks::getMatchRuleChecks
+	return `${ this.check.getName() } (${ this.matchRuleId })`;
+};
+
+mw.editcheck.TextMatchEditCheckAction.prototype.isExperimental = function () {
+	return this.constructor.super.prototype.isExperimental.apply( this, arguments ) ||
+		( !this.suggestion && !this.ruleConfig.showAsCheck ) ||
+		( this.suggestion && !this.ruleConfig.showAsSuggestion );
+};
+
+/**
+ * TextMatchRule
  *
- * Class to represent a single matchItem for TextMatchEditCheck
+ * Class to represent a single matchRule for TextMatchEditCheck
  *
  * @class
  *
  * @constructor
- * @param {Object} item Match item
- * @param {string} item.title Title of the match item, used in the action prompt
- * @param {string} item.message Message to show in the action description
- * @param {Object.<string,string>|string[]|string} item.query Terms to match, string, array or object mapping terms to their replacements.
- * @param {string} [item.mode] 'info', 'replace', or 'delete', to determine the type of action to show for this matchItem.
- * @param {Object} [item.config] Configuration options.
- * @param {string} [item.expand] Expansions mode 'sentence', 'paragraph', 'word', 'siblings', or 'parent'
- * @param {string} [item.inNode] Node type that a match must be inside of
- * @param {string} [item.listener] Listener that this matchItem applies to, if not all
- * @param {string} id ID of matchitem in config
+ * @param {Object} rule Match rule
+ * @param {string} rule.title Title of the match rule, used in the action prompt
+ * @param {string} rule.message Message to show in the action description
+ * @param {Object.<string,string>|string[]|string} rule.query Terms to match, string, array or object mapping terms to their replacements.
+ * @param {string} [rule.mode] 'info', 'replace', or 'delete', to determine the type of action to show for this matchRule.
+ * @param {Object} [rule.config] Configuration options.
+ * @param {string} [rule.expand] Expansions mode 'sentence', 'paragraph', 'word', 'siblings', or 'parent'
+ * @param {string} [rule.inNode] Node type that a match must be inside of
+ * @param {string} [rule.listener] Listener that this matchRule applies to, if not all
+ * @param {boolean} [rule.preserveCase] If the replacement should match the case of the found term
+ * @param {boolean} [rule.isRegExp] If the query should be treated as a regular expression
+ * @param {boolean} [rule.caseSensitive] If search should be case sensitive
+ * @param {boolean} [rule.minOccurrences] Number of query instances that need to be found before it's declared a match
+ * @param {string} id ID of matchRule in config
  * @param {Intl.Collator} collator Collator to use for comparisons
+ * @param {Object} [defaultRuleConfig] Config shared by all rules, which rule.config extends
  */
-mw.editcheck.TextMatchItem = function MWTextMatchItem( item, id, collator ) {
-	this.title = item.title;
-	this.mode = item.mode || '';
-	this.message = item.message;
-	this.config = ve.extendObject( {}, this.constructor.static.defaultConfig, item.config );
-	this.expand = item.expand;
-	this.inNode = item.inNode || null;
-	this.listener = item.listener || null;
+mw.editcheck.TextMatchRule = function MWTextMatchRule( rule, id, collator, defaultRuleConfig ) {
+	this.title = rule.title;
+	this.mode = rule.mode || '';
+	this.message = rule.message;
+	this.config = mw.editcheck.mergeConfigs( this.constructor.static.defaultConfig, defaultRuleConfig, rule.config );
+	this.expand = rule.expand;
+	this.inNode = rule.inNode || null;
+	this.listener = rule.listener || null;
+	// In T426004 we moved to defining caseSensitive and minOccurrences at the top-level of the matchItem config,
+	// but we'll support the previous way for backwards compatibility with any existing on-wiki configs
+	if ( rule.config ) {
+		if ( rule.config.caseSensitive ) {
+			rule.caseSensitive = rule.config.caseSensitive;
+		}
+		if ( rule.config.minOccurrences ) {
+			rule.minOccurrences = rule.config.minOccurrences;
+		}
+	}
+	this.caseSensitive = rule.caseSensitive;
+	this.minOccurrences = rule.minOccurrences;
+	// preserveCase defaults to true when caseSensitive is false or not set
+	this.preserveCase = ( rule.preserveCase !== null && rule.preserveCase !== undefined ) ? rule.preserveCase : !this.caseSensitive;
+	this.isRegExp = rule.isRegExp;
+
+	// If the selection is meant to be expanded, then only one action should be created per expanded fragment range
+	if ( this.expand && !this.minOccurrences ) {
+		this.minOccurrences = 1;
+	}
 
 	this.id = id;
 	this.collator = collator;
 
 	// Normalize queries to allow support for both objects and arrays
-	this.query = this.normalizeQuery( item.query );
+	this.query = this.normalizeQuery( rule.query );
 };
 
 /* Inheritance */
 
-OO.initClass( mw.editcheck.TextMatchItem );
+OO.initClass( mw.editcheck.TextMatchRule );
 
 /* Static properties */
 
-mw.editcheck.TextMatchItem.static.defaultConfig = {
-	showAsCheck: true,
+mw.editcheck.TextMatchRule.static.defaultConfig = {
+	showAsCheck: false,
 	showAsSuggestion: true
 };
 
@@ -560,7 +732,7 @@ mw.editcheck.TextMatchItem.static.defaultConfig = {
  * @param {Object.<string,string>|string[]|string} query
  * @return {Object.<string,string>} Dictionary of each term and its replacement
  */
-mw.editcheck.TextMatchItem.prototype.normalizeQuery = function ( query ) {
+mw.editcheck.TextMatchRule.prototype.normalizeQuery = function ( query ) {
 	if ( typeof query === 'string' ) {
 		query = [ query ];
 	}
@@ -575,10 +747,10 @@ mw.editcheck.TextMatchItem.prototype.normalizeQuery = function ( query ) {
 };
 
 /**
- * @return {boolean} if this matchItem is configured to be case sensitive
+ * @return {boolean} if this matchRule is configured to be case sensitive
  */
-mw.editcheck.TextMatchItem.prototype.isCaseSensitive = function () {
-	return this.config && this.config.caseSensitive;
+mw.editcheck.TextMatchRule.prototype.isCaseSensitive = function () {
+	return this.caseSensitive;
 };
 
 /**
@@ -588,7 +760,7 @@ mw.editcheck.TextMatchItem.prototype.isCaseSensitive = function () {
  * @param {ve.dm.Surface} surfaceModel
  * @return {boolean}
  */
-mw.editcheck.TextMatchItem.prototype.isRangeInNode = function ( range, surfaceModel ) {
+mw.editcheck.TextMatchRule.prototype.isRangeInNode = function ( range, surfaceModel ) {
 	if ( !this.inNode ) {
 		return true;
 	}
@@ -599,12 +771,12 @@ mw.editcheck.TextMatchItem.prototype.isRangeInNode = function ( range, surfaceMo
 
 /**
  * Return the corresponding replacement word,
- * as defined for the given word in this matchItem's query
+ * as defined for the given word in this matchRule's query
  *
  * @param {string} term to get replacement for
  * @return {string} replacement term
  */
-mw.editcheck.TextMatchItem.prototype.getReplacement = function ( term ) {
+mw.editcheck.TextMatchRule.prototype.getReplacement = function ( term ) {
 	if ( this.isCaseSensitive() ) {
 		return this.query[ term ];
 	}
@@ -615,12 +787,12 @@ mw.editcheck.TextMatchItem.prototype.getReplacement = function ( term ) {
 };
 
 /**
- * Expand a fragment given the match item's config
+ * Expand a fragment given the match rule's config
  *
  * @param {ve.dm.SurfaceFragment} fragment
  * @return {ve.dm.SurfaceFragment} Expanded fragment
  */
-mw.editcheck.TextMatchItem.prototype.getExpandedFragment = function ( fragment ) {
+mw.editcheck.TextMatchRule.prototype.getExpandedFragment = function ( fragment ) {
 	switch ( this.expand ) {
 		case 'sentence':
 			// TODO: implement once unicodejs support is added
@@ -640,23 +812,23 @@ mw.editcheck.TextMatchItem.prototype.getExpandedFragment = function ( fragment )
 };
 
 /**
- * Get a unique subtag for this matchitem-term pair.
+ * Get a unique subtag for this matchRule-term pair.
  * Builds the subtag from:
- * - the index of the matchItem when created
- * - and, optionally, the index of the term in the list of keys from the matchItem's query
+ * - the index of the matchRule when created
+ * - and, optionally, the index of the term in the list of keys from the matchRule's query
  *
  * @param {string} term
  * @return {string} A subtag in the format '-{matchIndex}-{termIndex}'
  */
-mw.editcheck.TextMatchItem.prototype.getSubTag = function ( term ) {
+mw.editcheck.TextMatchRule.prototype.getSubTag = function ( term ) {
 	const queries = Object.keys( this.query );
 	let termIndex;
 	if ( this.expand ) {
 		// This operates under the assumption that, if the expand property is set,
-		// there can only be one action from this matchitem for any given fragment.
+		// there can only be one action from this matchRule for any given fragment.
 		return `-${ this.id }`;
 	}
-	if ( this.caseSensitive ) {
+	if ( this.isCaseSensitive() ) {
 		termIndex = queries.indexOf( term );
 	} else {
 		termIndex = queries.findIndex( ( q ) => this.collator.compare( q, term ) === 0 );

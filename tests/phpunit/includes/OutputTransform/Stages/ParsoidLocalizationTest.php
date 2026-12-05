@@ -7,7 +7,6 @@ use MediaWiki\Config\ServiceOptions;
 use MediaWiki\MainConfigNames;
 use MediaWiki\OutputTransform\Stages\ParsoidLocalization;
 use MediaWiki\Parser\ParserOptions;
-use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
 use MediaWiki\Title\Title;
 use MediaWikiIntegrationTestCase;
 use Psr\Log\NullLogger;
@@ -15,10 +14,10 @@ use Wikimedia\Bcp47Code\Bcp47CodeValue;
 use Wikimedia\Message\MessageValue;
 use Wikimedia\Message\ParamType;
 use Wikimedia\Message\ScalarParam;
+use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Core\HtmlPageBundle;
 use Wikimedia\Parsoid\ParserTests\TestUtils;
 use Wikimedia\Parsoid\Utils\ContentUtils;
-use Wikimedia\Parsoid\Utils\DOMCompat;
 use Wikimedia\Parsoid\Utils\WTUtils;
 
 /**
@@ -38,7 +37,6 @@ class ParsoidLocalizationTest extends MediaWikiIntegrationTestCase {
 		return new ParsoidLocalization(
 			new ServiceOptions( [] ),
 			new NullLogger(),
-			$this->getServiceContainer()->getTitleFactory(),
 			$this->getServiceContainer()->getLanguageFactory(),
 		);
 	}
@@ -52,14 +50,21 @@ class ParsoidLocalizationTest extends MediaWikiIntegrationTestCase {
 	) {
 		$this->setUserLang( $userlang );
 		$loc = $this->createStage();
-		$po = PageBundleParserOutputConverter::parserOutputFromPageBundle( new HtmlPageBundle( $input ) );
+		$po = $this->getServiceContainer()->getPageBundleParserOutputConverter()
+			->parserOutputFromPageBundle( new HtmlPageBundle( $input ), isParsoidContent: true );
 		$po->setLanguage( new Bcp47CodeValue( $pagelang ) );
 		$po->setTitle( Title::newFromText( 'Test page' ) );
 		$popts = ParserOptions::newFromAnon();
+		$popts->setUserLang( $userlang );
 		$opts = [];
+
+		$po->getContentHolder()->addFragment( 'My Fragment', $input );
+
 		$transf = $loc->transform( $po, $popts, $opts );
 		$res = $transf->getContentHolderText();
+		$resFragment = $transf->getContentHolder()->getAsHtmlString( 'My Fragment' );
 		self::assertEquals( $expected, TestUtils::stripParsoidIds( $res ), $message );
+		self::assertEquals( $expected, TestUtils::stripParsoidIds( $resFragment ), $message );
 	}
 
 	/**
@@ -68,16 +73,22 @@ class ParsoidLocalizationTest extends MediaWikiIntegrationTestCase {
 	public function testTransformGeneratedSpans( string $key, array $params, string $expected, string $message, ?string $lang = null ) {
 		// one of the messages we use resolves a link
 		$this->overrideConfigValue( MainConfigNames::ArticlePath, '/wiki/$1' );
+		$siteConfig = $this->getServiceContainer()->getParsoidSiteConfig();
 		$loc = $this->createStage();
-		$doc = ContentUtils::createAndLoadDocument( '<p>' );
+		$doc = ContentUtils::createAndLoadDocument(
+			'<p>', siteConfig: $siteConfig,
+		);
 		$p = DOMCompat::querySelector( $doc, 'p' );
 		$p->appendChild(
 			$lang === null ?
 				WTUtils::createInterfaceI18nFragment( $doc, $key, $params ) :
 				WTUtils::createPageContentI18nFragment( $doc, $key, $params )
 		);
-		$po = PageBundleParserOutputConverter::parserOutputFromPageBundle(
-			new HtmlPageBundle( ContentUtils::ppToXML( $doc ) ) );
+		$po = $this->getServiceContainer()->getPageBundleParserOutputConverter()
+			->parserOutputFromPageBundle(
+				new HtmlPageBundle( ContentUtils::ppToXML( $doc ) ),
+				isParsoidContent: true,
+			);
 		$po->setLanguage( new Bcp47CodeValue( $lang ?? 'en' ) );
 		$po->setTitle( Title::newFromText( 'Test page' ) );
 		$popts = ParserOptions::newFromAnon();
@@ -92,12 +103,18 @@ class ParsoidLocalizationTest extends MediaWikiIntegrationTestCase {
 	 */
 	public function testTransformGeneratedAttrs( string $key, array $params, string $expected, string $message, string $lang = 'fr' ) {
 		$loc = $this->createStage();
-		$doc = ContentUtils::createAndLoadDocument( '<a>' );
+		$siteConfig = $this->getServiceContainer()->getParsoidSiteConfig();
+		$doc = ContentUtils::createAndLoadDocument(
+			'<a>', siteConfig: $siteConfig,
+		);
 		$a = DOMCompat::querySelector( $doc, 'a' );
 		WTUtils::addInterfaceI18nAttribute( $a, 'title', $key, $params );
 
-		$po = PageBundleParserOutputConverter::parserOutputFromPageBundle(
-			new HtmlPageBundle( ContentUtils::ppToXML( $doc ) ) );
+		$po = $this->getServiceContainer()->getPageBundleParserOutputConverter()
+			->parserOutputFromPageBundle(
+				new HtmlPageBundle( ContentUtils::ppToXML( $doc ) ),
+				isParsoidContent: true,
+			);
 		$po->setLanguage( new Bcp47CodeValue( $lang ) );
 		$po->setTitle( Title::newFromText( 'Test page' ) );
 		$popts = ParserOptions::newFromAnon();

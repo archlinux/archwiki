@@ -3,12 +3,20 @@
 		"authors": [
 			"Christian List",
 			"Saederup92",
-			"Weblars",
-			"Steenth"
+			"Steenth",
+			"Weblars"
 		]
 	},
 	"multimediaviewer-desc": "Udvid miniaturebilleder i en større størrelse på en fuld skærm.",
-	"multimediaviewer-optin-pref": "Aktiver <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
+	"multimediaviewer-carousel-label": "Billeder i $1, $2 {{PLURAL:$2|emne|emner}}",
+	"multimediaviewer-carousel-label-article": "artikel",
+	"multimediaviewer-carousel-dialog-close-button-label": "Luk",
+	"multimediaviewer-carousel-dialog-scroll-button-label": "Rul til billedet",
+	"multimediaviewer-carousel-dialog-view-button-label": "Se detaljer",
+	"multimediaviewer-carousel-dialog-scroll-error": "Kunne ikke finde det billede i artiklen.",
+	"multimediaviewer-carousel-hide": "Skjule",
+	"multimediaviewer-carousel-image-count": "$1 {{PLURAL:$1|billede|billeder}}",
+	"multimediaviewer-carousel-show": "Vis",
 	"multimediaviewer-file-page": "Gå til tilsvarende filside",
 	"multimediaviewer-repository-local": "Flere detaljer",
 	"multimediaviewer-datetime-created": "Oprettet: $1",
@@ -19,8 +27,7 @@
 	"multimediaviewer-metadata-error": "Kan ikke indlæse billeddetaljer (fejl: $1)",
 	"multimediaviewer-file-not-found-error": "Beklager, filen $1 kan ikke vises, da den ikke findes på den aktuelle side.",
 	"multimediaviewer-thumbnail-error": "Beklager, filen kan ikke vises",
-	"multimediaviewer-thumbnail-error-description": "Der ser ud til at være et teknisk problem. Du kan få $1 hvis det fortsætter. Fejl: $2",
-	"multimediaviewer-thumbnail-error-retry": "prøv igen",
+	"multimediaviewer-thumbnail-error-refresh-button": "Opdatér",
 	"multimediaviewer-license-cc-pd": "Offentlig ejendom",
 	"multimediaviewer-license-pd": "Public Domain",
 	"multimediaviewer-license-default": "Se licens",
@@ -103,7 +110,10 @@
 	"multimediaviewer-reuse-warning-noattribution": "Denne fil har ingen attributionsoplysninger.",
 	"multimediaviewer-reuse-warning-generic": "Tjek [$1 dens detaljer] før du bruger den.",
 	"multimediaviewer-attr-plain": "Enkel tekst",
-	"multimediaviewer-enable-dialog-header": "Aktiver Media Viewer?",
-	"multimediaviewer-enable-submit-button": "Aktiver Media Viewer",
-	"multimediaviewer-loading": "Indlæser mediefremviser."
+	"multimediaviewer-optin-pref": "Aktiver <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
+	"multimediaviewer-enable-image-carousel-pref": "Aktivér billedkarrusel på mobilwebstedet",
+	"multimediaviewer-loading": "Indlæser mediefremviser.",
+	"multimediaviewer-beta-feature-name": "Billedkarrusel",
+	"multimediaviewer-beta-feature-description": "Vis billeder af artikler øverst på siden på mobile enheder.",
+	"multimediaviewer-dialog-label": "Mediefremviser"
 }

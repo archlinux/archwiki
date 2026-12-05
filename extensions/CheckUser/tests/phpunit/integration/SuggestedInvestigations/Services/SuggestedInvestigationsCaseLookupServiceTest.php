@@ -1,4 +1,7 @@
 <?php
+
+declare( strict_types=1 );
+
 /**
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,6 +24,7 @@
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\SuggestedInvestigations\Services;
 
 use InvalidArgumentException;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\CaseNotFoundException;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Model\CaseStatus;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsCaseLookupService;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsCaseManagerService;
@@ -30,6 +34,8 @@ use MediaWiki\User\UserIdentityValue;
 use MediaWikiIntegrationTestCase;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
+use Wikimedia\LockManager\ILockManager;
+use Wikimedia\ScopedCallback;
 
 /**
  * @covers \MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsCaseLookupService
@@ -211,7 +217,7 @@ class SuggestedInvestigationsCaseLookupServiceTest extends MediaWikiIntegrationT
 			->where( [ 'sic_id' => self::$openCase ] )
 			->caller( __METHOD__ )
 			->fetchField();
-		$openCaseUrlIdentifier = dechex( $openCaseUrlIdentifierAsInteger );
+		$openCaseUrlIdentifier = dechex( (int)$openCaseUrlIdentifierAsInteger );
 
 		$service = $this->createService();
 		$this->assertSame( self::$openCase, $service->getCaseIdForUrlIdentifier( $openCaseUrlIdentifier ) );
@@ -333,6 +339,95 @@ class SuggestedInvestigationsCaseLookupServiceTest extends MediaWikiIntegrationT
 		$this->expectException( RuntimeException::class );
 		$this->expectExceptionMessage( 'Suggested Investigations is not enabled' );
 		$service->getUserIdsWithCases( [ 1 ] );
+	}
+
+	public function testGetUsersInCase(): void {
+		/** @var SuggestedInvestigationsCaseManagerService $caseManager */
+		$caseManager = $this->getServiceContainer()->getService( 'CheckUserSuggestedInvestigationsCaseManager' );
+
+		$user1 = $this->getTestUser()->getUser();
+		$user2 = $this->getTestUser( [ 'user' ] )->getUser();
+
+		$case = $caseManager->createCase(
+			[ $user1, $user2 ],
+			[
+				SuggestedInvestigationsSignalMatchResult::newPositiveResult( 'Lorem', 'ipsum', false ),
+			]
+		);
+		$caseManager->setCaseStatus( $case, CaseStatus::Resolved, 'Test reason' );
+		$service = $this->createService();
+		$users = $service->getUsersInCase( $case );
+
+		// Map back into user ids for the assertion
+		$userIds = array_map(
+			static function ( $user ) {
+				return $user->getId();
+			},
+			$users
+		);
+		$this->assertSame( [ $user1->getId(), $user2->getId() ], $userIds );
+	}
+
+	public function testAssertCasesExist(): void {
+		$this->expectNotToPerformAssertions();
+		$service = $this->createService();
+		$service->assertCasesExist( [ self::$openCase, self::$closedCase ] );
+	}
+
+	public function testAssertCasesExistException(): void {
+		$this->expectException( CaseNotFoundException::class );
+		$this->expectExceptionMessage( 'Case IDs do not exist: 100' );
+
+		$service = $this->createService();
+		$service->assertCasesExist( [ self::$openCase, 100 ] );
+	}
+
+	public function testLockForSignal(): void {
+		$locks = [];
+
+		$lockManager = $this->createMock( ILockManager::class );
+		$lockManager->method( 'scopedLock' )
+			->willReturnCallback( static function ( $lockKey ) use ( &$locks ) {
+				if ( isset( $locks[$lockKey] ) ) {
+					return null;
+				}
+				$locks[$lockKey] = true;
+				return new ScopedCallback( static function () {
+				} );
+			} );
+		$this->setService( 'LockManager', $lockManager );
+
+		$service = $this->createService();
+
+		$signal1 = SuggestedInvestigationsSignalMatchResult::newPositiveResult(
+			'signal-1',
+			'value',
+			true,
+			equivalentNamesForMerging: [ 'signal-2' ]
+		);
+		$signal2 = SuggestedInvestigationsSignalMatchResult::newPositiveResult(
+			'signal-2',
+			'value',
+			true,
+			equivalentNamesForMerging: [ 'signal-1' ]
+		);
+		$signal3 = SuggestedInvestigationsSignalMatchResult::newPositiveResult(
+			'signal-3',
+			'value',
+			true
+		);
+
+		$lock1 = $service->getScopedLockForSignal( $signal1, 0 );
+		$this->assertNotNull( $lock1 );
+
+		$lock1Again = $service->getScopedLockForSignal( $signal1, 0 );
+		$this->assertNull( $lock1Again );
+
+		$lock2 = $service->getScopedLockForSignal( $signal2, 0 );
+		$this->assertNull( $lock2 );
+
+		$lock3 = $service->getScopedLockForSignal( $signal3, 0 );
+		$this->assertNotNull( $lock3 );
 	}
 
 	public function addDBDataOnce(): void {

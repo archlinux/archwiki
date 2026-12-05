@@ -2,6 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"129femtoseconds",
+			"Amayus",
 			"Dragoniez",
 			"Foomin10",
 			"Kokage si",
@@ -13,6 +14,7 @@
 			"Ryoya3",
 			"Shirayuki",
 			"Siglite3",
+			"Ska101~translate",
 			"Suyama",
 			"Tensama0415",
 			"Waki285",
@@ -20,9 +22,7 @@
 			"X200b",
 			"Yusuke1109",
 			"ネイ",
-			"春春眠眠",
-			"Ska101~translate",
-			"Amayus"
+			"春春眠眠"
 		]
 	},
 	"oathauth-desc": "HMACに基づいたワンタイムパスワードまたはWebAuthnプロトコルを利用した認証機能を提供する",
@@ -52,6 +52,7 @@
 	"oathauth-recoverycodes-temporary-intro": "{{PLURAL:$1|このコードは}}、アカウントへのアクセス復旧に関するサポートを依頼した際に生成され、メールで送信されました。 {{PLURAL:$1|}}有効期限が短く、失効前に手動で削除することもできます。",
 	"oathauth-recoverycodes-temporary-remove-label": "一時的な{{PLURAL:$1|コード}}を除去",
 	"oathauth-recoverycodes-temporary-remove-header": "一時復旧{{PLURAL:$1|コード}}を除去",
+	"oathauth-recoverycodes-initial-intro": "{{PLURAL:$1|このコード|これらのコード}}は{{SITENAME}}で二要素認証を要求する一環としてあなた用に生成されメールで送信されました。{{PLURAL:$1|これ|これら}}は他の二要素認証手段を有効化したときに自動的に除去されます。",
 	"oathauth-failedtovalidateoath": "認証アプリケーションからコードを検証しようとしたときにエラーが発生しました。もう一度試してください。",
 	"oathauth-disable": "二要素認証の無効化",
 	"oathauth-validatedoath": "二要素認証の設定が完了しました。今から二要素認証が有効になります。",
@@ -129,14 +130,12 @@
 	"accountsecurity": "アカウントのセキュリティ",
 	"oathauth-ui-special-modules": "特別な認証方法",
 	"oathauth-enable-generic": "有効にする",
-	"oathauth-disable-generic": "無効にする",
 	"oathauth-invalid-data-format": "選択した認証方法のキーを作成するにはデータプロバイダが無効です",
 	"oathauth-invalid-recovery-code-data-format": "回復コードを作成できませんでした。",
 	"oathauth-disable-page-title": "$1を無効化",
 	"oathauth-enable-page-title": "$1を有効化",
 	"oathauth-action-exclusive-to-2fa": "この操作は、二要素認証が有効になっている利用者のみが実行できます。",
 	"oathauth-totp-description": "TOTP (Time-based One-Time Password algorithm) は HOTP (HMAC-based One-time Password algorithm) を拡張したアルゴリズムで、現在の時刻からワンタイムパスワードを生成します。",
-	"oathauth-disable-method-warning": "二要素認証方法 $1 を無効にすると、ログイン時にこの方法を使用できなくなり、この認証方法に関連付けられているすべてのデータが削除されます。別のアクティブな認証方法がある場合、回復コードは削除されません。",
 	"oathauth-totp-disable-warning": "このアカウントに登録されている認証デバイスは使用できなくなります。別の認証要素を有効化していない限り、このアカウントに関連付けられたすべての回復コードは無効になります。",
 	"oathauth-invalidrequest": "無効なリクエスト",
 	"notification-header-oathauth-disable": "{{GENDER:$2|あなたのアカウント}}で二要素認証が無効になりました。",
@@ -150,7 +149,7 @@
 	"notification-body-oathauth-enable": "もし{{GENDER:$2|あなた}}がこれを行っていない場合、{{GENDER:$2|あなたのアカウント}}は侵害された可能性があります。",
 	"oathauth-notifications-enable-help": "ヘルプ",
 	"oathauth-notifications-enable-primary": "二要素認証の設定を確認",
-	"notification-header-oathauth-recoverycodes-count": "二要素認証のために{{GENDER:$2|あなたのアカウント}}を再登録する必要があります。",
+	"notification-header-oathauth-recoverycodes-count": "{{GENDER:$2|あなたは}}サインインに回復コードを使用しました。",
 	"notification-body-oathauth-recoverycodesleft": "{{GENDER:$2|あなた}}には、回復用{{PLURAL:$3|コード}}が$3つ残っています。今後使用するために、新しい回復{{PLURAL:$4|コード}}を$4つ再生成することを検討してください。",
 	"notification-header-oathauth-recoverycodes-regenerated": "あなたの回復コードが再生成されました。",
 	"notification-body-oathauth-recoverycodes-regenerated": "{{GENDER:$2|あなたは}}新しい回復コードのセットを生成しました。古いコードはこれ以降機能しません。",
@@ -160,10 +159,10 @@
 	"oathauth-notifications-recoverycodes-generated-for-user-help": "ヘルプ",
 	"oathauth-notifications-recoverycodes-generated-for-user-contact": "サイト管理者に連絡",
 	"oathauth-notifications-recoverycodes-generated-for-user-primary": "二要素認証の設定を確認",
+	"oathauth-notifications-twofactor-required-primary": "二要素認証の設定を確認",
+	"oathauth-notifications-twofactor-required-help": "ヘルプ",
 	"oathauth-verify-enabled": "{{GENDER:$1|$1}}は二要素認証を有効化しています。",
 	"oathauth-verify-disabled": "{{GENDER:$1|$1}}は二要素認証を有効化していません。",
-	"oathauth-prefs-disabledgroups": "無効な{{PLURAL:$1|グループ}}",
-	"oathauth-prefs-disabledgroups-help": "{{GENDER:$2|あなたの権限}}は、{{PLURAL:$1|このグループ|これらのグループ}}では、[[Special:Manage Two-factor authentication|二要素認証]] を有効にするまで無効になります。",
 	"oathauth-qrcode-alt": "秘密鍵を表すスキャン可能な QR コード。",
 	"oathauth-hint": "デバイスまたは認証アプリにアクセスできませんか？ このフィールドに回復コード (二要素認証を有効にしたときに提示されるもの) を入力してください。",
 	"oathauth-recovery-code-hint": "回復コードを紛失しましたか？[[{{MediaWiki:Grouppage-sysop}}|管理者]]にご連絡ください。",
@@ -182,7 +181,6 @@
 	"oathauth-delete-warning": "ログインにこの認証方法を使用できなくなります。",
 	"oathauth-delete-confirm-box": "続けるには「{{int:oathauth-authenticator-delete-text}}」を入力してください",
 	"oathauth-delete-warning-final": "この方法を除去すると二要素認証が完全に無効になります。\n\nこれによってすべての回復コードとパスキーも削除されます。\n\n<strong>これによってあなたのアカウントの安全性が低下します。</strong>",
-	"oathauth-delete-warning-final-privileged-user": "あなたは{{SITENAME}}上で二要素認証を要求する権限を有しています。\n<strong>権限を失い再び手動で権限の申請が必要になる可能性があります。</strong>\n\nヒント: これを除去する前に新しい方法を追加してください。",
 	"oathauth-delete-wrong-confirm-message": "最終キー除去の入力が間違っています。続けるには「{{int:oathauth-authenticator-delete-text}}」を入力してください",
 	"oathauth-delete-success": "除去されました！",
 	"oathauth-created-at": "$1に追加",
@@ -200,5 +198,6 @@
 	"oathauth-2fa-required": "あなたは二段階認証を必要とするグループのメンバーです。",
 	"oathauth-2fa-required-groups-on-project": "$3 の $2",
 	"oathauth-2fa-groups-notice-unknown-page": "不明なページ",
-	"listgrouprights-restrictedgroups-cond-oath.has_2fa": "利用者が二要素認証を有効化していること"
+	"listgrouprights-restrictedgroups-cond-oath.has_2fa": "利用者が二要素認証を有効化していること",
+	"userlogin-reauth-banner-oathmanage": "<strong>2FA設定を表示または管理しています</strong> <br>継続するには本人であることを確認してください。"
 }

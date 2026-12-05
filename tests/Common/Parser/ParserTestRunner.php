@@ -37,7 +37,6 @@ use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Parser\ParserOutputFlags;
 use MediaWiki\Parser\ParserOutputLinkTypes;
-use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
 use MediaWiki\Permissions\UltimateAuthority;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Revision\MutableRevisionRecord;
@@ -326,23 +325,29 @@ class ParserTestRunner {
 				$ptDirs[ $info['name'] ] = $dir;
 			}
 		}
+		// Make directory order reproducible
+		ksort( $ptDirs );
 
 		$files = [];
 		foreach ( $ptDirs as $extName => $dir ) {
-			$counter = 1;
 			$dirIterator = new RecursiveIteratorIterator(
 				new RecursiveDirectoryIterator( $dir )
 			);
+			$f = [];
 			foreach ( $dirIterator as $fileInfo ) {
 				/** @var SplFileInfo $fileInfo */
 				if ( str_ends_with( $fileInfo->getFilename(), '.txt' ) ) {
-					$name = $extName . '_' . $counter;
-					while ( isset( $files[$name] ) ) {
-						$counter++;
-						$name = $extName . '_' . $counter;
-					}
-					$files[$name] = $fileInfo->getPathname();
+					$f[] = $fileInfo->getPathname();
 				}
+			}
+			// Make filename order reproducible
+			sort( $f );
+			$counter = 1;
+			foreach ( $f as $pathname ) {
+				do {
+					$name = $extName . '_' . ( $counter++ );
+				} while ( isset( $files[$name] ) );
+				$files[$name] = $pathname;
 			}
 		}
 
@@ -1509,7 +1514,9 @@ class ParserTestRunner {
 		[ $title, $options, $revId ] = $this->setupParserOptions(
 			$test,
 			static function ( $context, $title, $revProps ) {
-				return ParserOptions::newFromContext( $context );
+				$parserOptions = ParserOptions::newFromContext( $context );
+				$parserOptions->setUseParsoid( false );
+				return $parserOptions;
 			}
 		);
 
@@ -1730,8 +1737,10 @@ class ParserTestRunner {
 				$propList = [ $propList ];
 			}
 			foreach ( $propList as $prop ) {
-				$after[] = "property[$prop]=" .
-					( $output->getPageProperty( $prop ) ?? '' );
+				if ( $output->getPageProperty( $prop ) !== null ) {
+					$after[] = "property[$prop]=" .
+						$output->getPageProperty( $prop );
+				}
 			}
 		}
 		if ( isset( $opts['showflags'] ) ) {
@@ -1773,6 +1782,10 @@ class ParserTestRunner {
 				$output->getLinkList( ParserOutputLinkTypes::MEDIA )
 			);
 			$after[] = 'images=' . implode( ', ', $images );
+		}
+		if ( isset( $opts['showindexpolicy'] ) ) {
+			$metadataOptionsSeen[] = 'showindexpolicy';
+			$after[] = 'indexpolicy=' . $output->getIndexPolicy();
 		}
 		if ( $metadataExpected === null ) {
 			// legacy format, add $before and $after to $out
@@ -1924,6 +1937,7 @@ class ParserTestRunner {
 			return false;
 		}
 
+		$services = MediaWikiServices::getInstance();
 		$metadata = new ParserOutput( 'parsoid' );
 		$origOut = $parsoid->wikitext2html( $pageConfig, [
 			'body_only' => true,
@@ -1934,15 +1948,18 @@ class ParserTestRunner {
 		], $headers, $metadata );
 		$pageBundle = new HtmlPageBundle( $origOut );
 		// See ParsoidParser::genParserOutput
-		$metadata = PageBundleParserOutputConverter::parserOutputFromPageBundle(
-			$pageBundle, $metadata, title: $pageConfig->getLinkTarget()
+		$metadata = $services->getPageBundleParserOutputConverter()->parserOutputFromPageBundle(
+			$pageBundle,
+			isParsoidContent: true,
+			originalParserOutput: $metadata,
+			title: $pageConfig->getLinkTarget(),
 		);
 		/** @var \MediaWiki\Parser\Parsoid\Config\PageConfig $pageConfig */
 		'@phan-var \MediaWiki\Parser\Parsoid\Config\PageConfig $pageConfig';
 		$metadata->setFromParserOptions( $pageConfig->getParserOptions() );
+		$services->getParsoidParserFactory()->create()->addMetadata( $metadata, $pageConfig );
 		if ( isset( $test->options['langconv'] ) ) {
 			// Run (just) the LanguageConverter post-processing pass
-			$services = MediaWikiServices::getInstance();
 			$pass = new ParsoidLanguageConverter(
 				new ServiceOptions(
 					[],
@@ -2338,8 +2355,10 @@ class ParserTestRunner {
 					$revRecord = $runner->createRevRecord( $title, $user, $revProps );
 				}
 				$page = MediaWikiServices::getInstance()->getTitleFactory()->newFromLinkTarget( $title );
+				$parserOptions = ParserOptions::newFromUser( $user );
+				$parserOptions->setUseParsoid();
 				$pageConfig = $pageConfigFactory->createFromParserOptions(
-					ParserOptions::newFromUser( $user ),
+					$parserOptions,
 					$page,
 					$revRecord
 				);
@@ -2383,7 +2402,7 @@ class ParserTestRunner {
 		wfDebug( __METHOD__ . ": running {$test->testName} [$mode]" );
 		$opts = $test->options;
 
-		// Skip tests targetting features Parsoid doesn't (yet) support
+		// Skip tests targeting features Parsoid doesn't (yet) support
 		// @todo T270312
 		if ( isset( $opts['styletag'] ) || isset( $opts['pst'] ) ||
 			isset( $opts['msg'] ) || isset( $opts['section'] ) ||
@@ -2524,7 +2543,7 @@ class ParserTestRunner {
 				isset( $opts['subpage'] )
 			),
 			'wgMaxTocLevel' => $maxtoclevel,
-			'wgAllowExternalImages' => self::getOptionValue( 'wgAllowExternalImages', $opts, true ),
+			'wgAllowExternalImages' => self::getOptionValue( 'wgAllowExternalImages', $opts, false ),
 			'wgThumbLimits' => [ 0, 0, 0, 0, 0, (int)self::getOptionValue( 'thumbsize', $opts, 180 ) ],
 			'wgDefaultLanguageVariant' => $variant,
 			'wgLinkHolderBatchSize' => $linkHolderBatchSize,

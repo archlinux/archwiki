@@ -8,7 +8,7 @@
 	"oathauth-webauthn-javascript-required": "د خونديتوب کونجي کارولو لپاره بايد ستاسو ښوونگر کې جاواسکريپټ چارن وي.",
 	"oathauth-webauthn-ui-login-prompt": "خپل د خونديتوب کونجي وکاروئ يا د خپل ښوونگر لارښوونې وڅارئ.",
 	"oathauth-webauthn-ui-add-key": "کونجي ورگډول",
-	"oathauth-webauthn-error-browser-unsupported": "دا ښوونگر د خونديتوب کونجي د تاييد ملاتړ نه کوي يا دا د دې وېبپاڼې لپاره شتون نه لري. مهرباني وکړئ د بل ښوونگر کارولو هڅه وکړئ. [https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support نور ولولئ]",
+	"oathauth-webauthn-error-browser-unsupported": "دا ښوونگر د خونديتوب کونجي د تاييد ملاتړ نه کوي يا دا د دې وېبپاڼې لپاره شتون نه لري. مهرباني وکړئ د بل ښوونگر کارولو هڅه وکړئ. [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support نور ولولئ]",
 	"oathauth-webauthn-error-browser-unsupported-console": "دا ښوونگر د خونديتوب کونجي د تاييد ملاتړ نه کوي يا دا د دې وېبپاڼې لپاره شتون نه لري.",
 	"oathauth-webauthn-error-auth-generic": "د تاييد بهير ودرول شو. مهرباني وکړئ د تاييد بهير بيا پيل کړئ.",
 	"oathauth-webauthn-error-reg-generic": "ستاسو کونجي تاييد نه‌شوه. مهرباني وکړئ د نوم‌ليکنې بهير بيا پيل کړئ.",
@@ -33,5 +33,9 @@
 	"oathauth-webauthn-credential-label": "کارن باور",
 	"oathauth-webauthn-credential-help": "د کارن باور د تاييد اومتوکو پربنسټ",
 	"oathauth-webauthn-add-security-key": "خونديتوب کونجي ورگډول",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "خونديتوب کونجي يا پاس‌کونجي وکاروئ"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "خونديتوب کونجي يا پاس‌کونجي وکاروئ",
+	"oathauth-webauthn-login-passkey-button": "پاس‌کونجي سره ننوتل",
+	"oathauth-webauthn-reauth-passkey-button": "پاس‌کونجي سره دوام ورکړئ",
+	"oathauth-webauthn-reauth-security-key-button": "خونديتوب کونجي سره دوام ورکول",
+	"oathauth-webauthn-deprecated-key": "دا کونجي خوندي نه ده او بايد ونه کارول شي. مهرباني وکړئ بياځلي له يوې بلې کونجي سره هڅه وکړئ."
 }

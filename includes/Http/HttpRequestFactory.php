@@ -20,13 +20,6 @@ use Wikimedia\Http\TelemetryHeadersInterface;
  * Factory creating MWHttpRequest objects.
  */
 class HttpRequestFactory {
-	/** @var ServiceOptions */
-	private $options;
-	/** @var LoggerInterface */
-	private $logger;
-	/** @var TelemetryHeadersInterface|null */
-	private $telemetry;
-
 	/**
 	 * @internal For use by ServiceWiring
 	 */
@@ -41,14 +34,11 @@ class HttpRequestFactory {
 	];
 
 	public function __construct(
-		ServiceOptions $options,
-		LoggerInterface $logger,
-		?TelemetryHeadersInterface $telemetry = null
+		private readonly ServiceOptions $options,
+		private readonly LoggerInterface $logger,
+		private readonly ?TelemetryHeadersInterface $telemetry = null,
 	) {
 		$options->assertRequiredOptions( self::CONSTRUCTOR_OPTIONS );
-		$this->options = $options;
-		$this->logger = $logger;
-		$this->telemetry = $telemetry;
 	}
 
 	/**
@@ -71,7 +61,9 @@ class HttpRequestFactory {
 	 *   - maxRedirects        Maximum number of redirects to follow (defaults to 5)
 	 *   - followRedirects     Whether to follow redirects (defaults to false).
 	 *                         Note: this should only be used when the target URL is trusted,
-	 *                         to avoid attacks on intranet services accessible by HTTP.
+	 *                         and use with 'redirectValidator' to be safer.
+	 *   - redirectValidator   Callback invoked with the target URL before following a redirect,
+	 *                         return a non-good status to abort the request.
 	 *   - userAgent           A user agent, if you want to override the default
 	 *                         "MediaWiki/{MW_VERSION} ({CONTACT_URL})".
 	 *   - logger              A \Psr\Logger\LoggerInterface instance for debug logging
@@ -80,7 +72,7 @@ class HttpRequestFactory {
 	 *   - originalRequest     Information about the original request (as a WebRequest object or
 	 *                         an associative array with 'ip' and 'userAgent').
 	 * @phpcs:ignore Generic.Files.LineLength
-	 * @phan-param array{timeout?:int|string,connectTimeout?:int|string,postData?:string|array,proxy?:?string,noProxy?:bool,sslVerifyHost?:bool,sslVerifyCert?:bool,caInfo?:?string,maxRedirects?:int,followRedirects?:bool,userAgent?:string,method?:string,logger?:\Psr\Log\LoggerInterface,username?:string,password?:string,originalRequest?:\MediaWiki\Request\WebRequest|array{ip:string,userAgent:string}} $options
+	 * @phan-param array{timeout?:int|string,connectTimeout?:int|string,postData?:string|array,proxy?:?string,noProxy?:bool,sslVerifyHost?:bool,sslVerifyCert?:bool,caInfo?:?string,maxRedirects?:int,followRedirects?:bool,redirectValidator?:callable(string):\StatusValue,userAgent?:string,method?:string,logger?:\Psr\Log\LoggerInterface,username?:string,password?:string,originalRequest?:\MediaWiki\Request\WebRequest|array{ip:string,userAgent:string}} $options
 	 * @param string $caller The method making this request, for profiling @phan-mandatory-param
 	 * @return MWHttpRequest
 	 * @see MWHttpRequest::__construct

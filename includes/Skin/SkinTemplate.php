@@ -10,7 +10,6 @@ namespace MediaWiki\Skin;
 
 use InvalidArgumentException;
 use MediaWiki\Debug\MWDebug;
-use MediaWiki\Exception\MWException;
 use MediaWiki\Html\Html;
 use MediaWiki\Language\LanguageCode;
 use MediaWiki\Linker\Linker;
@@ -21,6 +20,7 @@ use MediaWiki\Parser\ParserOutputFlags;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Profiler\Profiler;
 use MediaWiki\ResourceLoader as RL;
+use MediaWiki\Skin\Components\SkinComponentFooter;
 use MediaWiki\Skin\Components\SkinComponentUtils;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Specials\Contribute\ContributeFactory;
@@ -114,7 +114,6 @@ class SkinTemplate extends Skin {
 			return;
 		}
 
-		$request = $this->getRequest();
 		$user = $this->getUser();
 		$title = $this->getTitle();
 		$this->thispage = $title->getPrefixedDBkey();
@@ -146,8 +145,6 @@ class SkinTemplate extends Skin {
 	 */
 	public function generateHTML() {
 		$tpl = $this->prepareQuickTemplate();
-		$options = $this->getOptions();
-		$out = $this->getOutput();
 		// execute template
 		ob_start();
 		$tpl->execute();
@@ -215,7 +212,8 @@ class SkinTemplate extends Skin {
 		$tpl->set( 'skinname', $this->skinname );
 		$tpl->set( 'skinclass', static::class );
 		$tpl->set( 'skin', $this );
-		$tpl->set( 'printable', $out->isPrintable() );
+		// T259141: Kept for backwards compatibility
+		$tpl->set( 'printable', false );
 		$tpl->set( 'handheld', $request->getBool( 'handheld' ) );
 		$tpl->set( 'loggedin', $this->loggedin );
 		$tpl->set( 'notspecialpage', !$title->isSpecialPage() );
@@ -262,34 +260,6 @@ class SkinTemplate extends Skin {
 		$tpl->set( 'newtalk', $this->getNewtalks() );
 		$tpl->set( 'logo', $this->logoText() );
 
-		$footerData = $this->getComponent( 'footer' )->getTemplateData();
-		$tpl->set( 'copyright', $footerData['info']['copyright'] ?? false );
-		// No longer used
-		$tpl->set( 'viewcount', false );
-		$tpl->set( 'lastmod', $footerData['info']['lastmod'] ?? false );
-		$tpl->set( 'credits', $footerData['info']['credits'] ?? false );
-		$tpl->set( 'numberofwatchingusers', false );
-
-		$tpl->set( 'disclaimer', $footerData['places']['disclaimer'] ?? false );
-		$tpl->set( 'privacy', $footerData['places']['privacy'] ?? false );
-		$tpl->set( 'about', $footerData['places']['about'] ?? false );
-
-		// Flatten for compat with the 'footerlinks' key in QuickTemplate-based skins.
-		$flattenedfooterlinks = [];
-		foreach ( $footerData as $category => $data ) {
-			if ( $category !== 'data-icons' ) {
-				foreach ( $data['array-items'] as $item ) {
-					$key = str_replace( 'data-', '', $category );
-					$flattenedfooterlinks[$key][] = $item['name'];
-					// For full support with BaseTemplate we also need to
-					// copy over the keys.
-					$tpl->set( $item['name'], $item['html'] );
-				}
-			}
-		}
-		$tpl->set( 'footerlinks', $flattenedfooterlinks );
-		$tpl->set( 'footericons', $this->getFooterIcons() );
-
 		$tpl->set( 'indicators', $out->getIndicators() );
 
 		$tpl->set( 'sitenotice', $this->getSiteNotice() );
@@ -317,9 +287,12 @@ class SkinTemplate extends Skin {
 			'category-normal',
 			'category-hidden',
 			'associated-pages',
+			// Footer menus are handled by SkinComponentFooter, not content_navigation (T318376)
+			'footer-icons',
+			'footer-info',
+			'footer-places',
 			// All historic menus are covered by requested menus so can be unset
 			// This should match the default for Skin::getOptions()['menus']
-			'namespaces',
 			'views',
 			'actions',
 			'variants'
@@ -335,6 +308,11 @@ class SkinTemplate extends Skin {
 		$tpl->set( 'content_navigation', $content_navigation );
 		$tpl->set( 'content_actions', $content_actions );
 		$tpl->deprecate( 'content_actions', '1.46' );
+
+		// Read footer data AFTER content navigation hooks have run.
+		// This ensures items added via the Universal hook are captured
+		// in the footer template variables for legacy skins (T426358).
+		$this->setFooterTemplateVars( $tpl );
 
 		$tpl->set( 'sidebar', $this->buildSidebar() );
 		$tpl->set( 'nav_urls', $this->buildNavUrls() );
@@ -361,6 +339,45 @@ class SkinTemplate extends Skin {
 		$tpl->set( 'dataAfterContent', $this->afterContentHook() );
 
 		return $tpl;
+	}
+
+	/**
+	 * Populate footer-related template variables on the given QuickTemplate.
+	 *
+	 * Reads footer data from SkinComponentFooter and sets individual
+	 * template keys (copyright, lastmod, etc.) as well as the flattened
+	 * 'footerlinks' array for legacy QuickTemplate-based skins.
+	 *
+	 * @param QuickTemplate $tpl
+	 */
+	private function setFooterTemplateVars( QuickTemplate $tpl ): void {
+		$footerData = $this->getComponent( 'footer' )->getTemplateData();
+		$tpl->set( 'copyright', $footerData['info']['copyright'] ?? false );
+		// No longer used
+		$tpl->set( 'viewcount', false );
+		$tpl->set( 'lastmod', $footerData['info']['lastmod'] ?? false );
+		$tpl->set( 'credits', $footerData['info']['credits'] ?? false );
+		$tpl->set( 'numberofwatchingusers', false );
+
+		$tpl->set( 'disclaimer', $footerData['places']['disclaimer'] ?? false );
+		$tpl->set( 'privacy', $footerData['places']['privacy'] ?? false );
+		$tpl->set( 'about', $footerData['places']['about'] ?? false );
+
+		// Flatten for compat with the 'footerlinks' key in QuickTemplate-based skins.
+		$flattenedfooterlinks = [];
+		foreach ( $footerData as $category => $data ) {
+			if ( $category !== 'data-icons' ) {
+				foreach ( $data['array-items'] as $item ) {
+					$key = str_replace( 'data-', '', $category );
+					$flattenedfooterlinks[$key][] = $item['name'];
+					// For full support with BaseTemplate we also need to
+					// copy over the keys.
+					$tpl->set( $item['name'], $item['html'] );
+				}
+			}
+		}
+		$tpl->set( 'footerlinks', $flattenedfooterlinks );
+		$tpl->set( 'footericons', $this->getFooterIcons() );
 	}
 
 	/**
@@ -410,8 +427,6 @@ class SkinTemplate extends Skin {
 		$request = $this->getRequest();
 		$pageurl = $title->getLocalURL();
 		$services = MediaWikiServices::getInstance();
-		$authManager = $services->getAuthManager();
-		$groupPermissionsLookup = $services->getGroupPermissionsLookup();
 		$tempUserConfig = $services->getTempUserConfig();
 		$returnto = SkinComponentUtils::getReturnToParam( $title, $request, $authority );
 		$shouldHideUserLinks = $this->isAnonUser && $tempUserConfig->isKnown();
@@ -437,7 +452,7 @@ class SkinTemplate extends Skin {
 			$personal_urls['mytalk'] = [
 				'text' => $this->msg( 'mytalk' )->text(),
 				'href' => &$usertalkUrlDetails['href'],
-				'class' => $usertalkUrlDetails['exists'] ? null : 'new',
+				'link-class' => $usertalkUrlDetails['exists'] ? [] : [ 'new' ],
 				'exists' => $usertalkUrlDetails['exists'],
 				'active' => ( $usertalkUrlDetails['href'] == $pageurl ),
 				'icon' => 'userTalk'
@@ -548,21 +563,25 @@ class SkinTemplate extends Skin {
 	}
 
 	/**
-	 * Returns if a combined login/signup link will be used
-	 * @unstable
+	 * Whether a combined login/signup link should be used
 	 *
+	 * @unstable
 	 * @return bool
 	 */
 	protected function useCombinedLoginLink() {
-		$services = MediaWikiServices::getInstance();
-		$authManager = $services->getAuthManager();
 		$useCombinedLoginLink = $this->getConfig()->get( MainConfigNames::UseCombinedLoginLink );
-		if ( !$authManager->canCreateAccounts() || !$authManager->canAuthenticateNow() ) {
-			// don't show combined login/signup link if one of those is actually not available
-			$useCombinedLoginLink = false;
+
+		// Optimization: Skip AuthManager checks if the combined link is disabled (T302623)
+		if ( $useCombinedLoginLink ) {
+			$authManager = MediaWikiServices::getInstance()->getAuthManager();
+			if ( $authManager->canCreateAccounts() && $authManager->canAuthenticateNow() ) {
+				// Only replace login/signup with a single combined link, if both are actually
+				// available. Otherwise addAccountLinks() wouldn't output both anyway.
+				return true;
+			}
 		}
 
-		return $useCombinedLoginLink;
+		return false;
 	}
 
 	/**
@@ -671,13 +690,7 @@ class SkinTemplate extends Skin {
 
 		$menuOptions = $this->getOptions()['menus'];
 		$intro = 'Skins must now pass `menus` key to skin definition in skin.json. Default value is: '
-			. "['namespaces', 'views', 'actions', 'variants', 'personal']. <br>";
-		if ( in_array( 'namespaces', $menuOptions ) ) {
-			wfDeprecatedMsg(
-				$intro . 'Menu "namespaces" is deprecated. Please replace with "associated-pages".',
-				'1.46'
-			);
-		}
+			. "['associated-pages', 'views', 'actions', 'variants', 'personal']. <br>";
 
 		// A menu that includes the notifications. Now deprecated.
 		if ( in_array( 'personal', $menuOptions ) ) {
@@ -746,7 +759,7 @@ class SkinTemplate extends Skin {
 			'text' => $this->msg( 'pt-createaccount' )->text(),
 			'href' => SkinComponentUtils::makeSpecialUrl( 'CreateAccount', $returnto ),
 			'active' => $title->isSpecial( 'CreateAccount' ),
-			'icon' => 'userAdd'
+			'icon' => 'userAvatar'
 		];
 	}
 
@@ -916,6 +929,7 @@ class SkinTemplate extends Skin {
 		// * skin-view-edit-local
 		// * skin-view-foreign
 		// * skin-view-history
+		// * skin-view-share
 		// * skin-view-view
 		$msg = wfMessageFallback(
 				"$skname-$labelMessageKey",
@@ -964,7 +978,7 @@ class SkinTemplate extends Skin {
 
 		$services = MediaWikiServices::getInstance();
 		$watchlistManager = $services->getWatchlistManager();
-		$watchIcon = $watchlistManager->isWatched( $performer, $title ) ? 'unStar' : 'star';
+		$watchIcon = $mode === 'unwatch' ? 'unStar' : 'star';
 		$watchExpiry = null;
 		// Modify tooltip and add class identifying the page is temporarily watched, if applicable.
 		if ( $this->getConfig()->get( MainConfigNames::WatchlistExpiry ) &&
@@ -1005,6 +1019,39 @@ class SkinTemplate extends Skin {
 	}
 
 	/**
+	 * Get the attributes for the share link, if it should be shown.
+	 *
+	 * @param Title $title
+	 * @param string $action
+	 * @param bool $onPage
+	 * @return array|null
+	 */
+	private function getShareLinkAttrs( Title $title, string $action, bool $onPage ): ?array {
+		if (
+			!$onPage || $action !== 'view' || !$title->isContentPage() ||
+			!in_array(
+				$this->getSkinName(),
+				$this->getConfig()->get( MainConfigNames::PageShareSkinsEnabled ),
+				true
+			)
+		) {
+			return null;
+		}
+
+		return [
+			'class' => 'mw-page-share',
+			'text' => $this->getSkinNavOverrideableLabel( 'view-share' ),
+			'icon' => 'share',
+			'href' => $title->getLocalURL(),
+			// Page content cannot set this attribute, so mediawiki.page.ready
+			// uses it to ensure that this is a trusted link.
+			'data' => [
+				'mw-interface' => '1',
+			],
+		];
+	}
+
+	/**
 	 * Run hooks relating to navigation menu data.
 	 * Skins should extend this if they want to run opinionated transformations to the data after all
 	 * hooks have been run. Note hooks are run in an arbitrary order.
@@ -1014,35 +1061,53 @@ class SkinTemplate extends Skin {
 	 * @since 1.37
 	 */
 	protected function runOnSkinTemplateNavigationHooks( SkinTemplate $skin, &$content_navigation ) {
-		$beforeHookAssociatedPages = array_keys( $content_navigation['associated-pages'] ?? [] );
-		$beforeHookNamespaces = array_keys( $content_navigation['namespaces'] ?? [] );
-		$fallbackNeeded = count( $beforeHookAssociatedPages ) === count( $beforeHookNamespaces );
+		// Snapshot footer menu keys before the hook runs, so we can detect
+		// new items added by extensions (T426358).
+		$beforeHookFooter = [
+			'footer-info' => array_keys( $content_navigation['footer-info'] ?? [] ),
+			'footer-places' => array_keys( $content_navigation['footer-places'] ?? [] ),
+			'footer-icons' => array_keys( $content_navigation['footer-icons'] ?? [] ),
+		];
 
 		// Equiv to SkinTemplateContentActions, run
 		$this->getHookRunner()->onSkinTemplateNavigation__Universal(
 			$skin, $content_navigation );
-		if ( !$fallbackNeeded ) {
-			return;
+		// check all items have been added with the required fields
+		foreach ( $content_navigation as $menuName => $menuItems ) {
+			foreach ( $menuItems as $itemName => $itemData ) {
+				if ( !isset( $itemData['text'] ) && !isset( $itemData['html'] ) ) {
+					throw new InvalidArgumentException(
+						"Menu item '$itemName' in menu '$menuName' is missing required `text` or `html` key. "
+					);
+				}
+				if ( isset( $itemData['icon'] ) && !isset( $itemData['href'] ) ) {
+					throw new InvalidArgumentException(
+						"Menu items with 'icon' must also have href key."
+					);
+				}
+			}
 		}
-		// The new `associatedPages` menu (added in 1.39)
-		// should be backwards compatible with `namespaces`.
-		// To do this we look for hook modifications to both keys. If modifications are not
-		// made the new key, but are made to the old key, associatedPages reverts back to the
-		// links in the namespaces menu.
-		// It's expected in future that `namespaces` menu will become an alias for `associatedPages`
-		// at which point this code can be removed.
-		$afterHookNamespaces = array_keys( $content_navigation[ 'namespaces' ] ?? [] );
-		$afterHookAssociatedPages = array_keys( $content_navigation[ 'associated-pages' ] ?? [] );
-		$associatedPagesChanged = count( array_diff( $afterHookAssociatedPages, $beforeHookAssociatedPages ) ) > 0;
-		$namespacesChanged = count( array_diff( $afterHookNamespaces, $beforeHookNamespaces ) ) > 0;
-		// If some change occurred to namespaces via the hook, revert back to namespaces.
-		if ( !$associatedPagesChanged && $namespacesChanged ) {
-			wfDeprecatedMsg(
-				'Modification of the `namespaces` menu using SkinTemplateNavigation__Universal is ' .
-					'now deprecated. Please use `associated-pages` instead.',
-				'1.46'
-			);
-			$content_navigation['associated-pages'] = $content_navigation['namespaces'];
+
+		// Detect new footer items added by hooks for skins that have not
+		// opted into footer menus via getOptions()['menus'] (T426358).
+		$supportedMenus = $this->getOptions()['menus'];
+		$footer = $this->getComponent( 'footer' );
+		foreach ( [ 'footer-info', 'footer-places', 'footer-icons' ] as $navKey ) {
+			if ( in_array( $navKey, $supportedMenus ) ) {
+				continue;
+			}
+			$afterKeys = array_keys( $content_navigation[$navKey] ?? [] );
+			$newKeys = array_diff( $afterKeys, $beforeHookFooter[$navKey] );
+			if ( $newKeys ) {
+				$section = str_replace( 'footer-', '', $navKey );
+				$newItems = [];
+				foreach ( $newKeys as $key ) {
+					$newItems[$key] = $content_navigation[$navKey][$key];
+				}
+				if ( $footer instanceof SkinComponentFooter ) {
+					$footer->addItem( $section, $newItems );
+				}
+			}
 		}
 	}
 
@@ -1094,6 +1159,7 @@ class SkinTemplate extends Skin {
 		$action = $this->getContext()->getActionName();
 		$services = MediaWikiServices::getInstance();
 		$permissionManager = $services->getPermissionManager();
+		$shadowPageLoader = $services->getShadowPageLoader();
 		$categoriesData = $this->getCategoryPortletsData( $this->getOutput()->getCategoryLinks() );
 		$userPageLink = [];
 		$this->addPersonalPageItem( $userPageLink, '-2' );
@@ -1103,8 +1169,6 @@ class SkinTemplate extends Skin {
 		if ( in_array( 'user-page', $requestedMenus ) ) {
 			unset( $userMenu['userpage' ] );
 		}
-		$legacySupportNamespaces = in_array( 'namespaces', $requestedMenus );
-		$legacyUserMenuSupport = in_array( 'personal', $requestedMenus );
 		$content_navigation = $categoriesData + [
 			// Modern keys: Please ensure these get unset inside Skin::prepareQuickTemplate
 			'user-interface-preferences' => [],
@@ -1114,17 +1178,18 @@ class SkinTemplate extends Skin {
 			'associated-pages' => [],
 			// Added in 1.44: a fixed position menu at bottom of page
 			'dock-bottom' => [],
+			// Added in 1.47: footer menus, allowing modification via
+			// SkinTemplateNavigation::Universal hook (T318376)
+			'footer-icons' => [],
+			'footer-info' => [],
+			'footer-places' => [],
 			// Legacy keys
 			'views' => [],
 			'actions' => [],
 			'variants' => [],
 		];
-		if ( $legacySupportNamespaces ) {
-			$content_navigation['namespaces'] = [];
-		}
 
 		$associatedPages = [];
-		$namespaces = [];
 		$userCanRead = $this->getAuthority()->probablyCan( 'read', $title );
 
 		// Checks if page is some kind of content
@@ -1199,6 +1264,7 @@ class SkinTemplate extends Skin {
 
 				$page = $this->canUseWikiPage() ? $this->getWikiPage() : false;
 				$isRemoteContent = $page && !$page->isLocal();
+				$shadowPage = $shadowPageLoader->get( $title );
 
 				// If it is a non-local file, show a link to the file in its own repository
 				// @todo abstract this for remote content that isn't a file
@@ -1229,11 +1295,7 @@ class SkinTemplate extends Skin {
 					);
 					$section = $request->getVal( 'section' );
 
-					if ( $title->exists()
-						|| ( $title->inNamespace( NS_MEDIAWIKI )
-							&& $title->getDefaultMessageText() !== false
-						)
-					) {
+					if ( $title->exists() || $shadowPage?->existsForEdit() ) {
 						$msgKey = $isRemoteContent ? 'edit-local' : 'edit';
 					} else {
 						$msgKey = $isRemoteContent ? 'create-local' : 'create';
@@ -1266,7 +1328,7 @@ class SkinTemplate extends Skin {
 						];
 					}
 				// Checks if the page has some kind of viewable source content
-				} elseif ( $title->hasSourceText() ) {
+				} elseif ( $title->exists() || $shadowPage?->hasPreloadContent() ) {
 					// Adds view source view link
 					$content_navigation['views']['viewsource'] = [
 						'class' => ( $onPage && $action == 'edit' ) ? 'selected' : null,
@@ -1290,6 +1352,11 @@ class SkinTemplate extends Skin {
 						'icon' => 'history',
 						'href' => $title->getLocalURL( 'action=history' ),
 					];
+
+					$shareLink = $this->getShareLinkAttrs( $title, $action, $onPage );
+					if ( $shareLink ) {
+						$content_navigation['views']['share'] = $shareLink;
+					}
 
 					if ( $this->getAuthority()->probablyCan( 'delete', $title ) ) {
 						$content_navigation['actions']['delete'] = [
@@ -1420,27 +1487,26 @@ class SkinTemplate extends Skin {
 					}
 				}
 			}
-			$namespaces = $associatedPages;
 		} else {
-			// If it's not content, and a request URL is set it's got to be a special page
-			try {
-				$url = $request->getRequestURL();
-			} catch ( MWException ) {
-				$url = false;
-			}
-			$namespaces['special'] = [
-				'class' => 'selected',
-				'text' => $this->msg( 'nstab-special' )->text(),
-				'href' => $url, // @see: T4457, T4510
-				'context' => 'subject'
-			];
+			// If it's not content, it's got to be a special page
 			$associatedPages += $this->getSpecialPageAssociatedNavigationLinks( $title );
 		}
 
-		if ( $legacySupportNamespaces ) {
-			$content_navigation['namespaces'] = $namespaces;
-		}
 		$content_navigation['associated-pages'] = $associatedPages;
+		// Populate footer menus from SkinComponentFooter so that extensions
+		// can modify them via the Universal hook (T318376).
+		$footer = $this->getComponent( 'footer' )->getTemplateData();
+		foreach ( $footer as $data ) {
+			$portletId = $data['id'] ?? null;
+			if ( $portletId ) {
+				$items = [];
+				foreach ( $data['array-items'] ?? [] as $i => $item ) {
+					$name = $item['name'] ?? $i;
+					$items[ $name ] = $item;
+				}
+				$content_navigation[ $portletId ] = $items;
+			}
+		}
 		$this->runOnSkinTemplateNavigationHooks( $this, $content_navigation );
 
 		// Setup xml ids and tooltip info
@@ -1510,7 +1576,7 @@ class SkinTemplate extends Skin {
 			return [];
 		}
 
-		foreach ( $associatedNavigationLinks as $i => $relatedTitleText ) {
+		foreach ( $associatedNavigationLinks as $relatedTitleText ) {
 			$relatedTitle = Title::newFromText( $relatedTitleText );
 			$special = $specialFactory->getPage( $relatedTitle->getText() );
 			if ( $special === null ) {
@@ -1518,12 +1584,17 @@ class SkinTemplate extends Skin {
 			} else {
 				$text = $special->getShortDescription( $relatedTitle->getSubpageText() );
 			}
-			$specialAssociatedNavigationLinks['special-specialAssociatedNavigationLinks-link-' . $i ] = [
+
+			$id = 'special-specialAssociatedNavigationLinks-link-' .
+				str_replace( '/', '-', $relatedTitle->getText() );
+
+			$specialAssociatedNavigationLinks[$id] = [
 				'text' => $text,
 				'href' => $relatedTitle->fixSpecialName()->getLocalURL(),
 				'class' => $relatedTitle->fixSpecialName()->equals( $title->fixSpecialName() ) ? 'selected' : null,
 			];
 		}
+
 		return $specialAssociatedNavigationLinks;
 	}
 

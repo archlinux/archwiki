@@ -51,13 +51,16 @@
 	"minerva-page-actions-overflow": "Máis",
 	"minerva-page-actions-language-switcher": "Linguas",
 	"minerva-page-actions-history": "Historial",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 lingua|$1 linguas}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 debate|$1 debates}}",
+	"minerva-page-tags-talkpage-generic": "debates",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue Conversa]",
 	"minerva-skin-desc": "Un tema reactivo para dispositivos móbiles",
 	"skin-minerva-issue-learn-more": "Máis información",
 	"skin-minerva-mobile-option-MinervaShowCategories": "Categorías",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Amosa as categorías das páxinas",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Desafortunadamente, a agrupación de resultados por páxina non está dispoñible no móbil. Se queres usar a función de grupo por páxina, visita o sitio de escritorio.",
-	"skin-minerva-night-mode-unavailable": "A páxina só está dispoñible no tema \"Claro\".",
 	"minerva.css": "/* O CSS colocado aquí afectará aos usuarios da aparencia MinervaNeue */",
-	"minerva.js": "/* O código JavaScript colocado aquí cargarase para os usuarios que utilicen a aparencia MinervaNeue */"
+	"minerva.js": "/* O código JavaScript colocado aquí cargarase para os usuarios que utilicen a aparencia MinervaNeue */",
+	"minimal-minerva-lead-section-read-more": "Ler máis"
 }

@@ -164,7 +164,6 @@ class Cite {
 				$firstError = $status->getMessages()[0];
 				$this->mReferencesErrors->fatal( $firstError->getKey(), ...$firstError->getParams() );
 			} else {
-				// Validation made sure we always have group and name while in <references>
 				$ref = $this->referenceStack->listDefinedRef( $arguments['group'], $arguments['name'], $text );
 				// Remember all non-fatal warnings to be displayed as part of the reference list
 				foreach ( $status->getMessages() as $msg ) {
@@ -215,12 +214,12 @@ class Cite {
 			return null;
 		}
 
-		$status = Validator::filterReferenceListArguments( $argv );
+		$status = Validator::filterReferenceListArguments( $text, $argv );
 		$arguments = $status->getValue();
 
 		$this->inReferencesGroup = $arguments['group'] ?? self::DEFAULT_GROUP;
 
-		$status->merge( $this->parseReferencesTagContent( $parser, $text ) );
+		$this->parseReferencesTagContent( $parser, $text );
 		if ( !$status->isGood() ) {
 			$ret = $this->errorReporter->firstError( $status );
 		} else {
@@ -240,17 +239,11 @@ class Cite {
 	/**
 	 * @param Parser $parser
 	 * @param ?string $text Raw, untrimmed wikitext content of the <references> tag, if any
-	 *
-	 * @return StatusValue
 	 */
-	private function parseReferencesTagContent( Parser $parser, ?string $text ): StatusValue {
+	private function parseReferencesTagContent( Parser $parser, ?string $text ): void {
 		// Nothing to parse in an empty <references /> tag
 		if ( $text === null || trim( $text ) === '' ) {
-			return StatusValue::newGood();
-		}
-
-		if ( preg_match( '{' . preg_quote( Parser::MARKER_PREFIX ) . '-(ext-)?(?i:references)-}', $text ) ) {
-			return StatusValue::newFatal( 'cite_error_included_references' );
+			return;
 		}
 
 		// Detect whether we were sent already rendered <ref>s. Mostly a side effect of using
@@ -259,8 +252,11 @@ class Cite {
 		// all known use cases, but not strictly enforced by the parser. It is possible that
 		// some unusual combination of #tag, <references> and conditional parser functions could
 		// be created that would lead to malformed references here.
-		preg_match_all( '{' . preg_quote( Parser::MARKER_PREFIX ) . '-(ext-)?(?i:ref)-}', $text, $matches );
-		$count = count( $matches[0] );
+		// Note: Additional "ext-" prefix proposed via https://gerrit.wikimedia.org/r/1135791
+		$count = (int)preg_match_all(
+			'{' . preg_quote( Parser::MARKER_PREFIX ) . '-(ext-)?(?i:ref\b)}',
+			$text
+		);
 
 		// Undo effects of calling <ref> while unaware of being contained in <references>
 		foreach ( $this->referenceStack->rollbackRefs( $count ) as $call ) {
@@ -271,8 +267,6 @@ class Cite {
 		// Parse the <references> content to process any unparsed <ref> tags, but drop the resulting
 		// HTML
 		$parser->recursiveTagParse( $text );
-
-		return StatusValue::newGood();
 	}
 
 	private function formatReferencesErrors(): string {
@@ -301,6 +295,9 @@ class Cite {
 		?bool $responsive,
 		bool $isSectionPreview,
 	): string {
+		// T442272: This clears everything known about this group up to this point. This implies:
+		// - This doesn't know if and how tags are nested. Only the parsing order matters.
+		// - You can start an independend group with the same name after this.
 		$refs = $this->referenceStack->popGroup( $group );
 
 		// Check for missing content at the last possible moment before rendering
@@ -315,7 +312,8 @@ class Cite {
 		return $this->referenceListFormatter->formatReferences(
 			$parser,
 			$refs,
-			$responsive ?? $this->config->get( 'CiteResponsiveReferences' )
+			$responsive ?? $this->config->get( 'CiteResponsiveReferences' ),
+			$this->config->get( 'CiteDefaultRefDirAuto' )
 		);
 	}
 

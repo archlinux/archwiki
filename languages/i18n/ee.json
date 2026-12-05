@@ -14,9 +14,9 @@
 			"Hello903hello",
 			"Latercio2000",
 			"Natsubee",
+			"Sanderpel713",
 			"Savh",
-			"아라",
-			"Sanderpel713"
+			"아라"
 		]
 	},
 	"pagecategories": "{{PLURAL:$1|Hatsotso|Hatsotsowo}}",
@@ -167,13 +167,8 @@
 	"createaccount": "Ƞlɔ ŋkɔ da ɖi",
 	"userlogin-resetpassword-link": "Èŋlɔ wò mɔʋunyaa bea?",
 	"userlogin-helplink2": "Míkpe ɖe ŋunye mage ɖe eme",
-	"createacct-emailoptional": "Email adrɛs (ne èlɔ̃)",
 	"createacct-email-ph": "Ŋlɔ wò email adrɛs",
 	"createacct-submit": "Kpe wò ezazãŋkɔŋɔŋlɔ ɖo",
-	"createacct-benefit-heading": "Ame siwo le abe wò ene koe trɔ asi le {{SITENAME}} la ŋu.",
-	"createacct-benefit-text1": "$2 {{PLURAL:$1|nugbugbɔŋlɔ|nugbugbɔŋlɔwo}}",
-	"createacct-benefit-text2": "$2 {{PLURAL:$1|axa|axawo}}",
-	"createacct-benefit-text3": "$2 yeyetɔ {{PLURAL:$1|contributor|contributors}}",
 	"loginsuccesstitle": "Ège ɖe eme.",
 	"loginsuccess": "'''Ele {{SITENAME}} me fifia abe \"$1\" ene.'''",
 	"nouserspecified": "Elebe na ŋlɔ wò dzesideŋkɔ",

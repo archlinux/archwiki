@@ -13,7 +13,7 @@ use MediaWiki\CommentStore\CommentStore;
 use MediaWiki\Logging\LogEventsList;
 use MediaWiki\Logging\LogFormatterFactory;
 use MediaWiki\Logging\LogPage;
-use Mediawiki\MainConfigNames;
+use MediaWiki\MainConfigNames;
 use MediaWiki\Page\PageReferenceValue;
 use MediaWiki\ParamValidator\TypeDef\UserDef;
 use MediaWiki\RecentChanges\ChangesList;
@@ -101,7 +101,8 @@ class ApiQueryWatchlist extends ApiQueryGeneratorBase {
 
 		$query = $this->changesListQueryFactory->newQuery()
 			->caller( __METHOD__ )
-			->watchlistUser( $wlowner );
+			->watchlistUser( $wlowner )
+			->audience( $this->getAuthority() );
 
 		if ( $params['prop'] !== null && $resultPageSet === null ) {
 			$prop = array_fill_keys( $params['prop'], true );

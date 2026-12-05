@@ -10,14 +10,14 @@
 			"LNDDYL",
 			"Liangent",
 			"Liuxinyu970226",
+			"LowensteinYang",
 			"Mark85296341",
 			"Simon Shek",
 			"Waihorace",
 			"Wbxshiori",
 			"Winston Sung",
 			"Xiplus",
-			"捍粵者",
-			"LowensteinYang"
+			"捍粵者"
 		]
 	},
 	"captcha-edit": "要編輯這篇文章，請完成以下項目，然後在框內輸入  ([[Special:Captcha/help|更多資料]]) :",
@@ -32,6 +32,7 @@
 	"captcha-badlogin": "為防止程式自動破解密碼，請完成以下項目，然後在框內輸入  ([[Special:Captcha/help|更多資料]]) :",
 	"captcha-createaccount": "為防止程式自動註冊，請完成以下項目，然後在框內輸入  ([[Special:Captcha/help|更多資料]]) :",
 	"captcha-createaccount-fail": "驗證碼錯誤或遺失。",
+	"captcha-login-required": "需要進行額外的驗證步驟。請重新提交表單。",
 	"captcha-create": "要建立頁面，請完成以下項目，然後在框內輸入  ([[Special:Captcha/help|更多資料]]) :",
 	"captcha-sendemail": "為防程式破壞，請完成以下項目，然後在框內輸入（[[Special:Captcha/help|更多資料]]）：",
 	"captcha-sendemail-fail": "CAPTCHA 錯誤或遺失。",
@@ -50,5 +51,5 @@
 	"confirmedit-preview-invalid": "無效",
 	"confirmedit-preview-description": "以下表格顯示出有關此頁面行數的清單，以及是否為有效的 IP 位址或 IP 位址範圍。如果某行是有效的 IP 位址或 IP 位址範圍，這會從驗證碼檢查流程排除掉；若如果是無效的行，則會被忽略。例如：來自於 69.208.0.0 至 69.208.255.255 網段的有效 IP 位址範圍會是 69.208.0.0/16。有關計算 IP 位址範圍更多方面訊息[https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Range_blocks#Calculating_the_CIDR_suffix 可查看此]。",
 	"abusefilter-edit-action-showcaptcha": "需要驗證碼的驗證才能繼續執行操作。",
-	"abusefilter-edit-action-showcaptcha-help": "擁有跳過驗證碼權限的使用者可豁免。"
+	"abusefilter-edit-action-showcaptcha-help": "選取此選項將影響那些原本可豁免CAPTCHA驗證的用戶。"
 }

@@ -6,14 +6,15 @@
 
 namespace MediaWiki\EditPage\Constraint;
 
-use MediaWiki\EditPage\EditPageStatus;
-use MediaWiki\Title\Title;
-use Wikimedia\Message\MessageValue;
+use MediaWiki\Page\PageReference;
+use MediaWiki\PageEdit\PageEditStatus;
+use MediaWiki\ShadowPage\ShadowPageLoader;
+use Wikimedia\Message\MessageSpecifier;
 
 /**
- * Don't save a new page if it's blank or if it's a MediaWiki:
- * message with content equivalent to default (allow empty pages
- * in this case to disable messages, see T52124)
+ * Don't save a new page if it's blank or if it's a page with shadow content
+ * equal to the default, although we allow empty pages in this case to
+ * disable messages, see T52124.
  *
  * @since 1.36
  * @internal
@@ -21,34 +22,25 @@ use Wikimedia\Message\MessageValue;
  */
 class DefaultTextConstraint extends EditConstraint {
 
-	/**
-	 * @param Title $title
-	 * @param bool $allowBlank
-	 * @param string $userProvidedText
-	 * @param string $submitButtonLabel
-	 */
 	public function __construct(
-		private readonly Title $title,
+		private readonly ShadowPageLoader $shadowPageLoader,
+		private readonly PageReference $title,
 		private readonly bool $allowBlank,
 		private readonly string $userProvidedText,
-		private readonly string $submitButtonLabel,
+		private readonly MessageSpecifier $submitButtonLabel,
 	) {
 	}
 
-	public function checkConstraint(): EditPageStatus {
-		$defaultMessageText = $this->title->getDefaultMessageText();
-		if ( $this->title->getNamespace() === NS_MEDIAWIKI && $defaultMessageText !== false ) {
-			$defaultText = $defaultMessageText;
-		} else {
-			$defaultText = '';
-		}
-
+	public function checkConstraint(): PageEditStatus {
+		$defaultContent = $this->shadowPageLoader->get( $this->title )?->getPreloadContent();
+		// TODO: check whether JSON reserialization causes a mismatch
+		$defaultText = $defaultContent?->serialize() ?? '';
 		if ( !$this->allowBlank && $this->userProvidedText === $defaultText ) {
-			return EditPageStatus::newGood( self::AS_BLANK_ARTICLE )
+			return PageEditStatus::newGood( self::AS_BLANK_ARTICLE )
 				->setOK( false )
-				->warning( 'blankarticle', MessageValue::new( $this->submitButtonLabel ) );
+				->warning( 'blankarticle', $this->submitButtonLabel );
 		}
-		return EditPageStatus::newGood();
+		return PageEditStatus::newGood();
 	}
 
 }

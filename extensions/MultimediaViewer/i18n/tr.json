@@ -19,7 +19,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Küçük resimleri daha büyük boyutlara genişleterek, tam ekran arayüzde gösterir",
-	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Medya Görüntüleyici]</span>'yi etkinleştir",
 	"multimediaviewer-file-page": "İlgili dosya sayfasına git",
 	"multimediaviewer-repository-local": "Bu dosya hakkında daha fazla bilgi",
 	"multimediaviewer-datetime-created": "Oluşturulma tarihi: $1",
@@ -30,8 +29,6 @@
 	"multimediaviewer-metadata-error": "Resim ayrıntıları yüklenemedi (hata: $1)",
 	"multimediaviewer-file-not-found-error": "Üzgünüz, geçerli sayfada olmadığı için $1 dosyası görüntülenemiyor.",
 	"multimediaviewer-thumbnail-error": "Maalesef dosya görüntülenemiyor",
-	"multimediaviewer-thumbnail-error-description": "Teknik bir sorun var gibi görünüyor. Devam ederse $1. Hata: $2",
-	"multimediaviewer-thumbnail-error-retry": "tekrar deneyin",
 	"multimediaviewer-license-cc-pd": "Kamu Malı",
 	"multimediaviewer-license-pd": "Kamu Malı",
 	"multimediaviewer-license-default": "Lisansı görüntüle",
@@ -118,15 +115,6 @@
 	"multimediaviewer-reuse-warning-noattribution": "Bu dosyanın ilişkilendirme bilgisi yok.",
 	"multimediaviewer-reuse-warning-generic": "Kullanmadan önce [$1 ayrıntılarını] kontrol edin.",
 	"multimediaviewer-attr-plain": "Sade",
-	"multimediaviewer-disable-confirmation-header": "Medya Görüntüleyici'yi devre dışı bıraktınız",
-	"multimediaviewer-disable-confirmation-text": "Bir daha ki sefere $1 üzerindeki bir küçük resmi tıkladığınızda, tüm dosya ayrıntılarını doğrudan görüntülersiniz.",
-	"multimediaviewer-enable-dialog-header": "Medya Görüntüleyici'yi etkinleştirilsin mi?",
-	"multimediaviewer-enable-text-header": "Varsayılan olarak tüm dosyalar için bu medya görüntüleme özelliğini etkinleştirin.",
-	"multimediaviewer-enable-submit-button": "Medya Görüntüleyici'yi etkinleştir",
-	"multimediaviewer-enable-confirmation-header": "Medya Görüntüleyici'yi tüm dosyalar için etkinleştirdiniz",
-	"multimediaviewer-enable-confirmation-text": "Bir daha ki sefere $1 üzerindeki bir küçük resmi tıkladığınızda Medya Görüntüleyici kullanılır.",
-	"multimediaviewer-enable-alert": "Medya Görüntüleyici artık devre dışı",
-	"multimediaviewer-disable-info-title": "Medya Görüntüleyiciyi devre dışı bıraktınız",
-	"multimediaviewer-disable-info": "Medya Görüntüleyici ile dosyaları tek tek görüntüleyebilirsiniz.",
+	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Medya Görüntüleyici]</span>'yi etkinleştir",
 	"multimediaviewer-loading": "Ortam Görüntüleyici yükleniyor."
 }

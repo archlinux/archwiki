@@ -371,10 +371,6 @@ class ActionEntryPoint extends MediaWikiEntryPoint {
 		$request = $context->getRequest();
 		$output = $context->getOutput();
 
-		if ( $request->getRawVal( 'printable' ) === 'yes' ) {
-			$output->setPrintable();
-		}
-
 		$user = $context->getUser();
 		$title = $context->getTitle();
 		$requestTitle = $title;
@@ -559,11 +555,21 @@ class ActionEntryPoint extends MediaWikiEntryPoint {
 		$request = $this->getRequest();
 		$output = $this->getOutput();
 
+		if ( $request->getRawVal( 'printable' ) === 'yes'
+			&& ( $request->getRawVal( 'action' ) ?? 'view' ) === 'view'
+			&& $request->getCheck( 'title' )
+		) {
+			// Optimization: Replace popular deprecated URL with cheap and cacheable redirect (T259141)
+			$output->setCdnMaxage( 1200 );
+			$output->redirect( $title->getFullURL(), '301' );
+			return true;
+		}
+
 		if ( ( $request->getRawVal( 'action' ) ?? 'view' ) !== 'view'
 			|| $request->wasPosted()
 			|| ( $request->getCheck( 'title' )
 				&& $title->getPrefixedDBkey() == $request->getText( 'title' ) )
-			|| count( $request->getValueNames( [ 'action', 'title' ] ) )
+			|| count( array_diff( array_keys( $request->getQueryValues() ), [ 'action', 'title' ] ) )
 			|| !$this->getHookRunner()->onTestCanonicalRedirect( $request, $title, $output )
 		) {
 			return false;
@@ -739,13 +745,18 @@ class ActionEntryPoint extends MediaWikiEntryPoint {
 				$trxProfiler->setExpectations( $trxLimits['POST-nonwrite'], __METHOD__ );
 			}
 
-			// Let CDN cache things if we can purge them.
-			// Also unconditionally cache page views.
 			if ( $this->getConfig( MainConfigNames::UseCdn ) ) {
 				$htmlCacheUpdater = $services->getHTMLCacheUpdater();
+				// Let CDN cache things if we can purge them.
+				// E.g. canonical URLs for the pageview and for action=history
+				//
+				// NOTE: This has (almost) no effect on canonical URLs for action=raw,
+				// because RawAction does not use OutputPage for HTTP 200 responses.
 				if ( $request->matchURLForCDN( $htmlCacheUpdater->getUrls( $requestTitle ) ) ) {
 					$output->setCdnMaxage( $this->getConfig( MainConfigNames::CdnMaxAge ) );
 				} elseif ( $action instanceof ViewAction ) {
+					// T309063: Unconditionally cache non-canonical pageview URLs for 1h
+					// E.g. oldid, diff, or garbage query params.
 					$output->setCdnMaxage( 3600 );
 				}
 			}

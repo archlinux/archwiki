@@ -4,13 +4,17 @@
 			"Ahdan",
 			"Daud I.F. Argana",
 			"Ezagren",
+			"MFossati (WMF)",
 			"Penyuwangi",
-			"William Surya Permana",
-			"MFossati (WMF)"
+			"William Surya Permana"
 		]
 	},
 	"multimediaviewer-desc": "Membentangkan gambar mini dalam ukuran yang lebih desar di dalam sebuah antar muka layar penuh",
-	"multimediaviewer-optin-pref": "Nyalakan <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Penampil Media]</span>",
+	"multimediaviewer-carousel-dialog-scroll-button-label": "Gulir ke gambar",
+	"multimediaviewer-carousel-dialog-view-button-label": "Lihat detail",
+	"multimediaviewer-carousel-hide": "Sembunyikan",
+	"multimediaviewer-carousel-image-count": "$1 {{PLURAL:$1|gambar|gambar}}",
+	"multimediaviewer-carousel-show": "Tampilkan",
 	"multimediaviewer-file-page": "Pergi ke halaman berkas terkait",
 	"multimediaviewer-repository-local": "Rincian selengkapnya",
 	"multimediaviewer-datetime-created": "Dibuat: $1",
@@ -20,8 +24,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 dan $2",
 	"multimediaviewer-metadata-error": "Tidak dapat memuat rincian gambar (galat: $1)",
 	"multimediaviewer-thumbnail-error": "Maaf, berkas ini tidak dapat ditampilkan",
-	"multimediaviewer-thumbnail-error-description": "Tampaknya ada masalah teknis. Anda dapat $1 jika masalah berlanjut. Galat: $2",
-	"multimediaviewer-thumbnail-error-retry": "mencoba lagi",
 	"multimediaviewer-license-cc-pd": "Domain Publik",
 	"multimediaviewer-license-pd": "Domain Publik",
 	"multimediaviewer-license-default": "Lihat lisensi",
@@ -109,14 +111,5 @@
 	"multimediaviewer-reuse-warning-noattribution": "Berkas ini tidak memiliki informasi atribusi.",
 	"multimediaviewer-reuse-warning-generic": "Periksa [$1 rinciannya] sebelum menggunakan.",
 	"multimediaviewer-attr-plain": "Polos",
-	"multimediaviewer-disable-confirmation-header": "Anda telah menonaktifkan Penampil Media",
-	"multimediaviewer-disable-confirmation-text": "Saat Anda mengeklik gambar mini di $1 selanjutnya, Anda akan langsung melihat semua rincian berkas.",
-	"multimediaviewer-enable-dialog-header": "Nyalakan Penampil Media?",
-	"multimediaviewer-enable-text-header": "Nyalakan fitur penampil media ini untuk semua berkas secara bawaan.",
-	"multimediaviewer-enable-submit-button": "Nyalakan Penampil Media",
-	"multimediaviewer-enable-confirmation-header": "Anda telah menyalakan Penampil Media untuk semua berkas",
-	"multimediaviewer-enable-confirmation-text": "Saat Anda mengeklik gambar mini di $1 selanjutnya, Penampil Media akan digunakan.",
-	"multimediaviewer-enable-alert": "Penampil Media kini dinonaktifkan",
-	"multimediaviewer-disable-info-title": "Anda telah menonaktifkan Penampil Media",
-	"multimediaviewer-disable-info": "Anda masih dapat melihat berkas individu dengan Penampil Media."
+	"multimediaviewer-optin-pref": "Nyalakan <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Penampil Media]</span>"
 }

@@ -35,6 +35,8 @@ ve.ui.MWTemplateDialog = function VeUiMWTemplateDialog( config ) {
 	this.altered = false;
 	this.canGoBack = false;
 	this.preventReselection = false;
+	// FIXME T430672 Temporary workaround for instrumentation to distinguish citation dialogs from generic transclusion dialogs
+	this.isCitation = this.constructor.static.name === 'cite';
 
 	this.confirmDialogs = new ve.ui.WindowManager( { factory: ve.ui.windowFactory, isolate: true } );
 	$( OO.ui.getTeleportTarget() ).append( this.confirmDialogs.$element );
@@ -327,6 +329,16 @@ ve.ui.MWTemplateDialog.prototype.checkRequiredParameters = function () {
 		}
 	} );
 	if ( blankRequired.length ) {
+		// T430672
+		ve.track( 'activity.transclusion', {
+			action: 'required-field-warning-shown'
+		} );
+		if ( this.isCitation ) {
+			ve.track( 'activity.transclusion-cite', {
+				action: 'required-field-warning-shown'
+			} );
+		}
+
 		this.confirmDialogs.openWindow( 'requiredparamblankconfirm', {
 			message: mw.msg(
 				'visualeditor-dialog-transclusion-required-parameter-is-blank',
@@ -339,8 +351,26 @@ ve.ui.MWTemplateDialog.prototype.checkRequiredParameters = function () {
 			)
 		} ).closed.then( ( data ) => {
 			if ( data && data.action === 'ok' ) {
+				// T430672
+				ve.track( 'activity.transclusion', {
+					action: 'required-field-continue'
+				} );
+				if ( this.isCitation ) {
+					ve.track( 'activity.transclusion-cite', {
+						action: 'required-field-continue'
+					} );
+				}
 				deferred.resolve();
 			} else {
+				// T430672
+				ve.track( 'activity.transclusion', {
+					action: 'required-field-go-back'
+				} );
+				if ( this.isCitation ) {
+					ve.track( 'activity.transclusion-cite', {
+						action: 'required-field-go-back'
+					} );
+				}
 				deferred.reject();
 			}
 		} );
@@ -418,6 +448,7 @@ ve.ui.MWTemplateDialog.prototype.getSetupProcess = function ( data = {} ) {
 			// Properties
 			this.loaded = false;
 			this.altered = false;
+			ve.init.target.activeTemplateDialogIsCitation = this.isCitation;
 			this.transclusionModel = new ve.dm.MWTransclusionModel( this.getFragment().getDocument() );
 
 			// Events
@@ -512,7 +543,6 @@ ve.ui.MWTemplateDialog.prototype.getTeardownProcess = function ( data ) {
 			// Cleanup
 			this.$element.removeClass( 've-ui-mwTemplateDialog-ready' );
 			this.transclusionModel.disconnect( this );
-			this.transclusionModel.abortAllApiRequests();
 			this.transclusionModel = null;
 			this.bookletLayout.clearPages();
 			this.content = null;

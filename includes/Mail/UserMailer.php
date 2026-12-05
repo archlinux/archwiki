@@ -10,10 +10,6 @@
 
 namespace MediaWiki\Mail;
 
-use Exception;
-use Mail;
-use Mail_mime;
-use Mail_smtp;
 use MediaWiki\HookContainer\HookRunner;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MainConfigNames;
@@ -22,8 +18,13 @@ use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Status\Status;
 use MediaWiki\Utils\MWTimestamp;
 use MediaWiki\WikiMap\WikiMap;
-use PEAR;
 use RuntimeException;
+use Symfony\Component\Mailer\Envelope;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
+use Symfony\Component\Mime\Address as SymfonyAddress;
+use Symfony\Component\Mime\Email as SymfonyEmail;
+use Symfony\Component\Mime\RawMessage;
 
 /**
  * @defgroup Mail Mail
@@ -36,37 +37,45 @@ use RuntimeException;
  * @ingroup Mail
  */
 class UserMailer {
-	/** @var string */
-	private static $mErrorString;
+	private static string $mErrorString;
 
 	/**
-	 * Send mail using a PEAR mailer
+	 * Build an SMTP transport from the $wgSMTP configuration array.
 	 *
-	 * @param Mail_smtp $mailer
-	 * @param string[]|string $dest
-	 * @param array $headers
-	 * @param string $body
-	 *
-	 * @return Status
+	 * @param array $smtp The $wgSMTP configuration array
 	 */
-	protected static function sendWithPear( $mailer, $dest, $headers, $body ) {
-		$mailResult = $mailer->send( $dest, $headers, $body );
+	private static function getSmtpTransport( array $smtp ): EsmtpTransport {
+		$host = $smtp['host'] ?? 'localhost';
+		$port = (int)( $smtp['port'] ?? 25 );
 
-		// Based on the result return an error string,
-		if ( PEAR::isError( $mailResult ) ) {
-			wfDebug( "PEAR::Mail failed: " . $mailResult->getMessage() );
-			return Status::newFatal( 'pear-mail-error', $mailResult->getMessage() );
-		} else {
-			return Status::newGood();
+		// PEAR's Net_SMTP accepted "ssl://" or "tls://" scheme prefixes on the
+		// host to request an encrypted connection. Map that onto Symfony's
+		// $tls flag so existing $wgSMTP['host'] values keep working.
+		$tls = false;
+		if ( preg_match( '!^(?:tls|ssl)://(.+)$!', $host, $m ) ) {
+			$tls = true;
+			$host = $m[1];
 		}
+
+		$transport = new EsmtpTransport( $host, $port, $tls );
+
+		// Used as the EHLO name. T445187
+		if ( !empty( $smtp['localhost'] ) ) {
+			$transport->setLocalDomain( $smtp['localhost'] );
+		}
+
+		if ( !empty( $smtp['auth'] ) ) {
+			$transport->setUsername( $smtp['username'] ?? '' );
+			$transport->setPassword( $smtp['password'] ?? '' );
+		}
+
+		return $transport;
 	}
 
 	/**
 	 * Create a value suitable for the MessageId Header
-	 *
-	 * @return string
 	 */
-	private static function makeMsgId() {
+	private static function makeMsgId(): string {
 		$services = MediaWikiServices::getInstance();
 
 		$smtp = $services->getMainConfig()->get( MainConfigNames::SMTP );
@@ -85,11 +94,11 @@ class UserMailer {
 	/**
 	 * Send a raw email via SMTP (if $wgSMTP is set) or otherwise via PHP mail().
 	 *
-	 * This function perform a direct (authenticated) login to a SMTP server,
+	 * This function performs a direct (authenticated) login to a SMTP server,
 	 * to use for mail relaying, if 'wgSMTP' specifies an array of parameters.
-	 * This uses the pear/mail package.
+	 * This uses the symfony/mailer package.
 	 *
-	 * Otherwise it uses the standard PHP 'mail' function, which in turn relies
+	 * Otherwise, it uses the standard PHP 'mail' function, which in turn relies
 	 * on the server's sendmail configuration.
 	 *
 	 * @since 1.12
@@ -135,12 +144,12 @@ class UserMailer {
 				strlen( $body['html'] ) >= $minBodyLen
 			)
 		) {
-			// if it is neither we have a problem
+			// if it is neither, we have a problem
 			return Status::newFatal( 'user-mail-no-body' );
 		}
 
 		if ( !$allowHTMLEmail && is_array( $body ) ) {
-			// HTML not wanted.  Dump it.
+			// HTML is not wanted. Dump it.
 			$body = $body['text'];
 		}
 
@@ -165,8 +174,9 @@ class UserMailer {
 			( new HookRunner( $services->getHookContainer() ) )->onUserMailerSplitTo( $to );
 			if ( $oldTo != $to ) {
 				$splitTo = array_diff( $oldTo, $to );
-				$to = array_diff( $oldTo, $splitTo ); // ignore new addresses added in the hook
-				// first send to non-split address list, then to split addresses one by one
+				// ignore new addresses added in the hook
+				$to = array_diff( $oldTo, $splitTo );
+				// first send email to the non-split address list, then to split addresses one by one
 				$status = Status::newGood();
 				if ( $to ) {
 					$status->merge( self::sendInternal(
@@ -184,7 +194,7 @@ class UserMailer {
 	}
 
 	/**
-	 * Helper function fo UserMailer::send() which does the actual sending. It expects a $to
+	 * Helper function for UserMailer::send() which does the actual sending. It expects a $to
 	 * list which the UserMailerSplitTo hook would not split further.
 	 * @param MailAddress[] $to Array of recipients' email addresses
 	 * @param MailAddress $from Sender's email
@@ -237,9 +247,8 @@ class UserMailer {
 		 *  PHP mail() first argument is the mail receiver. The argument is
 		 *  used as a recipient destination and as a To header.
 		 *
-		 *  PEAR mailer has a recipient argument which is only used to
-		 *  send the mail. If no To header is given, PEAR will set it to
-		 *  to 'undisclosed-recipients:'.
+		 *  The SMTP mailer takes the recipient from the envelope, which is
+		 *  only used to send the mail. The To header is set explicitly below.
 		 *
 		 *  NOTE: To: is for presentation, the actual recipient is specified
 		 *  by the mailer using the Rcpt-To: header.
@@ -248,7 +257,7 @@ class UserMailer {
 		 *  PHP mail() second argument to pass the subject, passing a Subject
 		 *  as an additional header will result in a duplicate header.
 		 *
-		 *  PEAR mailer should be passed a Subject header.
+		 *  The SMTP mailer should be passed a Subject header.
 		 *
 		 * -- hashar 20120218
 		 */
@@ -283,10 +292,6 @@ class UserMailer {
 		$headers['List-Unsubscribe'] = '<' . SpecialPage::getTitleFor( 'Preferences' )
 			->getFullURL( '', false, PROTO_CANONICAL ) . '>';
 
-		// Line endings need to be different on Unix and Windows due to
-		// the bug described at https://core.trac.wordpress.org/ticket/2603
-		$endl = PHP_EOL;
-
 		if ( is_array( $body ) ) {
 			// we are sending a multipart message
 			wfDebug( "Assembling multipart mime email" );
@@ -294,15 +299,23 @@ class UserMailer {
 				$body['text'] = str_replace( "\n", "\r\n", $body['text'] );
 				$body['html'] = str_replace( "\n", "\r\n", $body['html'] );
 			}
-			$mime = new Mail_mime( [
-				'eol' => $endl,
-				'text_charset' => 'UTF-8',
-				'html_charset' => 'UTF-8'
-			] );
-			$mime->setTXTBody( $body['text'] );
-			$mime->setHTMLBody( $body['html'] );
-			$body = $mime->get(); // must call get() before headers()
-			$headers = $mime->headers( $headers );
+			// Build a multipart/alternative body (text + HTML) with symfony/mime,
+			// then merge the generated content headers (Content-Type with the
+			// MIME boundary, Content-Transfer-Encoding, ...) into the header set,
+			// mirroring the old Mail_mime::headers() behaviour.
+			$email = ( new SymfonyEmail() )
+				->text( $body['text'] )
+				->html( $body['html'] );
+			$bodyPart = $email->getBody();
+			$body = $bodyPart->bodyToString();
+			foreach ( $bodyPart->getPreparedHeaders()->all() as $header ) {
+				$headers[$header->getName()] = $header->getBodyAsString();
+			}
+			// The body part only carries the Content-* headers; symfony/mailer
+			// normally emits MIME-Version when sending the whole message, which
+			// we bypass here by assembling headers ourselves. Add it manually so
+			// the message is a complete MIME document.
+			$headers['MIME-Version'] = '1.0';
 		} else {
 			// sending text only
 			if ( wfIsWindows() ) {
@@ -343,34 +356,48 @@ class UserMailer {
 		}
 
 		if ( is_array( $smtp ) ) {
-			$receips = array_map( 'strval', $to );
+			$recipients = array_map( 'strval', $to );
 
-			if ( count( $receips ) !== 1 ) {
+			if ( count( $recipients ) !== 1 ) {
 				throw new RuntimeException(
 					__METHOD__ . 'somehow called for multiple recipients, no longer supported.'
 				);
 			}
-			$recipient = $receips[0];
+			$recipient = $recipients[0];
 
-			// Create the mail object using the Mail::factory method
-			$mail_object = Mail::factory( 'smtp', $smtp );
-			if ( PEAR::isError( $mail_object ) ) {
-				wfDebug( "PEAR::Mail factory failed: " . $mail_object->getMessage() );
-				return Status::newFatal( 'pear-mail-error', $mail_object->getMessage() );
-			}
-			'@phan-var Mail_smtp $mail_object';
-
-			wfDebug( "Sending mail via PEAR::Mail" );
+			wfDebug( "Sending mail via SMTP" );
 
 			$headers['Subject'] = self::quotedPrintable( $subject );
 
 			// Shows recipient its email using To:
 			$headers['To'] = $recipient;
 
-			$status = self::sendWithPear( $mail_object, $recipient, $headers, $body );
-			if ( !$status->isOK() ) {
-				return $status;
+			// The headers and body have already been assembled and run through
+			// the UserMailerTransformMessage and AlternateUserMailer hooks, so
+			// the raw RFC 822 message is sent verbatim rather than rebuilt.
+			$rawHeaders = '';
+			foreach ( $headers as $name => $value ) {
+				$rawHeaders .= "$name: $value\r\n";
 			}
+			$rawMessage = new RawMessage( $rawHeaders . "\r\n" . $body );
+
+			// The envelope sets the SMTP MAIL FROM (Return-Path) and RCPT TO
+			// explicitly; the recipient argument is used purely for delivery,
+			// matching the previous PEAR mailer behaviour.
+			$envelope = new Envelope(
+				new SymfonyAddress( $returnPath ),
+				[ new SymfonyAddress( $to[0]->address ) ]
+			);
+			try {
+				self::getSmtpTransport( $smtp )->send( $rawMessage, $envelope );
+			} catch ( TransportExceptionInterface $e ) {
+				LoggerFactory::getInstance( 'usermailer' )->debug(
+					'SMTP mail failed: {exception}',
+					[ 'exception' => $e ]
+				);
+				return Status::newFatal( 'smtp-mail-error', $e->getMessage() );
+			}
+
 			return Status::newGood();
 		}
 
@@ -411,12 +438,10 @@ class UserMailer {
 					$extraParams
 				);
 			}
-		} catch ( Exception $e ) {
+		} finally {
 			restore_error_handler();
-			throw $e;
 		}
 
-		restore_error_handler();
 		ini_set( 'html_errors', $html_errors );
 
 		if ( self::$mErrorString ) {
@@ -478,7 +503,7 @@ class UserMailer {
 	 * @param string $string Error message
 	 * @suppress PhanUnusedPrivateMethodParameter Used as callback with fix signature
 	 */
-	private static function errorHandler( $code, $string ): bool {
+	private static function errorHandler( int $code, string $string ): bool {
 		if ( self::$mErrorString !== '' ) {
 			self::$mErrorString .= "\n";
 		}
@@ -495,19 +520,16 @@ class UserMailer {
 	 * This method is doing Q encoding inside encoded-words as defined by RFC 2047
 	 * This is for email headers.
 	 * The built in quoted_printable_encode() is for email bodies
-	 * @param string $string
-	 * @param string $charset
-	 * @return string
 	 */
-	public static function quotedPrintable( $string, $charset = '' ) {
+	public static function quotedPrintable( string $string, string $charset = '' ): string {
 		// Probably incomplete; see RFC 2045
 		if ( !$charset ) {
 			$charset = 'UTF-8';
 		}
 		$charset = strtoupper( $charset );
-		$charset = str_replace( 'ISO-8859', 'ISO8859', $charset ); // ?
+		$charset = str_replace( 'ISO-8859', 'ISO8859', $charset );
 
-		$illegal = '\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\xff=';
+		$illegal = '\x00-\x08\x0a-\x1f\x7f-\xff=';
 		if ( !preg_match( "/[$illegal]/", $string ) ) {
 			return $string;
 		}

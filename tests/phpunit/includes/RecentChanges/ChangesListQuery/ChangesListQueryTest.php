@@ -4,6 +4,7 @@ namespace MediaWiki\Tests\RecentChanges\ChangesListQuery;
 
 use MediaWiki\ChangeTags\ChangeTagsStore;
 use MediaWiki\Config\ServiceOptions;
+use MediaWiki\Content\JsonContent;
 use MediaWiki\Content\WikitextContent;
 use MediaWiki\DAO\WikiAwareEntity;
 use MediaWiki\Logger\LoggerFactory;
@@ -20,6 +21,8 @@ use MediaWiki\RecentChanges\RecentChange;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
+use MediaWiki\Tests\ChangeTags\RestrictedTagTestTrait;
+use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\User\User;
 use MediaWiki\User\UserIdentity;
@@ -63,6 +66,8 @@ use Wikimedia\Timestamp\TimestampFormat as TS;
  */
 class ChangesListQueryTest extends \MediaWikiIntegrationTestCase {
 	use TempUserTestTrait;
+	use RestrictedTagTestTrait;
+	use MockAuthorityTrait;
 
 	/** @var string[] Internal names given to recentchanges rows */
 	private static $rcRowNames = [
@@ -111,7 +116,10 @@ class ChangesListQueryTest extends \MediaWikiIntegrationTestCase {
 		ConvertibleTimestamp::setFakeTime( '20250105000000' );
 		$roleRegistry = $this->getServiceContainer()->getSlotRoleRegistry();
 		if ( !$roleRegistry->isDefinedRole( 'aux' ) ) {
-			$roleRegistry->defineRoleWithModel( 'aux', CONTENT_MODEL_WIKITEXT );
+			// Use JSON, not wikitext, since
+			// RevisionRenderer::combineSlotOutput() can only combine one
+			// Parsoid wikitext slot per revision.
+			$roleRegistry->defineRoleWithModel( 'aux', CONTENT_MODEL_JSON );
 		}
 	}
 
@@ -134,7 +142,7 @@ class ChangesListQueryTest extends \MediaWikiIntegrationTestCase {
 		$this->enableAutoCreateTempUser();
 		$services->getActorStore()->setAllowCreateIpActors( true );
 		$services->getSlotRoleRegistry()
-			->defineRoleWithModel( 'aux', CONTENT_MODEL_WIKITEXT );
+			->defineRoleWithModel( 'aux', CONTENT_MODEL_JSON );
 
 		// The data provider runs before addDBDataOnce so we can't set the IDs
 		// here and use them in the provider. But we can assert that the IDs
@@ -247,9 +255,11 @@ class ChangesListQueryTest extends \MediaWikiIntegrationTestCase {
 		$services = $this->getServiceContainer();
 		$title = $services->getTitleFactory()->newFromTextThrow( $titleText );
 		$content ??= (string)( self::$content++ );
+		// The aux slot uses JSON; see setUp()
+		$slotContent = $slotRole === 'aux' ? new JsonContent( $content ) : new WikitextContent( $content );
 		$services->getPageUpdaterFactory()
 			->newPageUpdater( $title, $user )
-			->setContent( $slotRole ?? SlotRecord::MAIN, new WikitextContent( $content ) )
+			->setContent( $slotRole ?? SlotRecord::MAIN, $slotContent )
 			->saveRevision( '', $flags );
 		return $title;
 	}
@@ -270,10 +280,11 @@ class ChangesListQueryTest extends \MediaWikiIntegrationTestCase {
 
 	private function getQuery( array $options = [] ) {
 		$services = $this->getServiceContainer();
-		$extraConfig = [];
-		if ( !empty( $options['watchlist-expiry'] ) ) {
-			$extraConfig[MainConfigNames::WatchlistExpiry] = true;
-		}
+		// Pin WatchlistExpiry explicitly so the built query does not depend on the
+		// ambient default, which may be enabled site-wide (e.g. on WMF wikis).
+		$extraConfig = [
+			MainConfigNames::WatchlistExpiry => !empty( $options['watchlist-expiry'] ),
+		];
 		$factory = new ChangesListQueryFactory(
 			new ServiceOptions(
 				ChangesListQuery::CONSTRUCTOR_OPTIONS,
@@ -933,7 +944,7 @@ class ChangesListQueryTest extends \MediaWikiIntegrationTestCase {
 	 * @param array $options
 	 */
 	public function testHighlight( $action, array $expectedIds, array $options = [] ) {
-		$query = $this->getQuery( $options );
+		$query = $this->getQuery( $options )->audience( $this->mockRegisteredUltimateAuthority() );
 		$query->highlight( '', ...$action );
 		$res = $query->fetchResult();
 		$hlIds = [];
@@ -1385,5 +1396,128 @@ class ChangesListQueryTest extends \MediaWikiIntegrationTestCase {
 			// Make sure thresholds are passed
 			->denseRcSizeThreshold( 0 );
 		$this->doQuery( $query, $expectedInfo, $expectedIds );
+	}
+
+	public static function provideRestrictedTagTsTags(): array {
+		return [
+			'no audience hides restricted tag' => [
+				'audience' => 'none',
+				'expectRestricted' => false,
+			],
+			'unprivileged audience hides restricted tag' => [
+				'audience' => 'unprivileged',
+				'expectRestricted' => false,
+			],
+			'privileged audience sees restricted tag' => [
+				'audience' => 'privileged',
+				'expectRestricted' => true,
+			],
+		];
+	}
+
+	/**
+	 * @dataProvider provideRestrictedTagTsTags
+	 */
+	public function testAudienceFiltersRestrictedTagInTsTags( string $audience, bool $expectRestricted ): void {
+		$this->filterDeprecated( '/without an Authority \$performer/' );
+		$this->setRestrictedTags( [ 'mw-private-secret' => 'viewsuppressed' ] );
+		$rcId = $this->editAndTagRecentChange( [ 'foo', 'mw-private-secret' ] );
+		$query = $this->getQuery()->addChangeTagSummaryField();
+		if ( $audience === 'unprivileged' ) {
+			$query->audience( $this->mockRegisteredAuthorityWithPermissions( [] ) );
+		} elseif ( $audience === 'privileged' ) {
+			$query->audience( $this->mockRegisteredAuthorityWithPermissions( [ 'viewsuppressed' ] ) );
+		}
+		$tags = $this->fetchTagsForRecentChange( $query, $rcId );
+		$this->assertContains( 'foo', $tags );
+		if ( $expectRestricted ) {
+			$this->assertContains( 'mw-private-secret', $tags );
+		} else {
+			$this->assertNotContains( 'mw-private-secret', $tags );
+		}
+	}
+
+	public static function provideRestrictedTagConditions(): array {
+		return [
+			'required restricted tag hides tagged row from unprivileged viewer' => [
+				'mode' => 'require',
+				'privileged' => false,
+				'expectRowReturned' => false,
+			],
+			'required restricted tag returns tagged row for privileged viewer' => [
+				'mode' => 'require',
+				'privileged' => true,
+				'expectRowReturned' => true,
+			],
+			'excluding an unviewable restricted tag is a no-op for unprivileged viewer' => [
+				'mode' => 'exclude',
+				'privileged' => false,
+				'expectRowReturned' => true,
+			],
+		];
+	}
+
+	/**
+	 * @dataProvider provideRestrictedTagConditions
+	 */
+	public function testAudienceFiltersRestrictedTagInConditions(
+		string $mode, bool $privileged, bool $expectRowReturned
+	): void {
+		$this->setRestrictedTags( [ 'mw-private-secret' => 'viewsuppressed' ] );
+		$rcId = $this->editAndTagRecentChange( [ 'foo', 'mw-private-secret' ] );
+		$authority = $privileged
+			? $this->mockRegisteredAuthorityWithPermissions( [ 'viewsuppressed' ] )
+			: $this->mockRegisteredAuthorityWithPermissions( [] );
+		$query = $this->getQuery()->audience( $authority );
+		if ( $mode === 'require' ) {
+			$query->requireChangeTags( [ 'mw-private-secret' ] );
+		} else {
+			$query->excludeChangeTags( [ 'mw-private-secret' ] );
+		}
+		$ids = $this->fetchIds( $query );
+		if ( $expectRowReturned ) {
+			$this->assertContains( $rcId, $ids );
+		} else {
+			$this->assertNotContains( $rcId, $ids );
+		}
+	}
+
+	private function editAndTagRecentChange( array $tags ): int {
+		$services = $this->getServiceContainer();
+		$rev = $services->getPageUpdaterFactory()
+			->newPageUpdater(
+				$services->getTitleFactory()->newFromTextThrow( 'Restricted tag test' ),
+				$this->getTestUser()->getUser()
+			)
+			->setContent( SlotRecord::MAIN, new WikitextContent( (string)self::$content++ ) )
+			->saveRevision( '' );
+		$rcId = (int)$this->getDb()->newSelectQueryBuilder()
+			->select( 'rc_id' )
+			->from( 'recentchanges' )
+			->where( [ 'rc_this_oldid' => $rev->getId() ] )
+			->caller( __METHOD__ )
+			->fetchField();
+		$services->getChangeTagsStore()->updateTags( $tags, [], $rcId );
+
+		return $rcId;
+	}
+
+	private function fetchIds( ChangesListQuery $query ): array {
+		$ids = [];
+		foreach ( $query->fetchResult()->getRows() as $row ) {
+			$ids[] = (int)$row->rc_id;
+		}
+
+		return $ids;
+	}
+
+	private function fetchTagsForRecentChange( ChangesListQuery $query, int $rcId ): array {
+		foreach ( $query->fetchResult()->getRows() as $row ) {
+			if ( (int)$row->rc_id === $rcId ) {
+				return $row->ts_tags === null ? [] : explode( ',', $row->ts_tags );
+			}
+		}
+
+		return [];
 	}
 }

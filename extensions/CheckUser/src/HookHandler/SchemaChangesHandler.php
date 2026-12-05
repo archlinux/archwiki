@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\HookHandler;
 
 use MediaWiki\Extension\CheckUser\CheckUserQueryInterface;
@@ -338,6 +340,16 @@ class SchemaChangesHandler implements LoadExtensionSchemaUpdatesHook, CheckUserQ
 		$updater->addExtensionUpdateOnVirtualDomain( [
 			self::VIRTUAL_DB_DOMAIN, 'addField', 'cusi_case', 'sic_status_changed_by',
 			"$base/$dbType/patch-cusi_case-add-sic_status_changed_by.sql", true,
+		] );
+
+		// 1.47
+		$updater->addExtensionUpdateOnVirtualDomain( [
+			self::VIRTUAL_DB_DOMAIN, 'addTable', 'cusi_case_property',
+			"$base/$dbType/patch-cusi_case_property-def.sql", true,
+		] );
+		$updater->addExtensionUpdateOnVirtualDomain( [
+			self::VIRTUAL_DB_DOMAIN, 'dropField', 'cusi_case_property', 'sicp_stale',
+			"$base/$dbType/patch-cusi_case_property-drop-sicp_stale.sql", true,
 		] );
 
 		if ( !$isCUInstalled ) {

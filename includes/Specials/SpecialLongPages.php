@@ -36,10 +36,17 @@ class SpecialLongPages extends SpecialShortPages {
 	}
 
 	/** @inheritDoc */
+	protected function getExcludedPageProperty(): ?string {
+		return null;
+	}
+
+	/** @inheritDoc */
 	protected function getGroupName() {
 		return 'maintenance';
 	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( SpecialLongPages::class, 'SpecialLongPages' );
+// @codeCoverageIgnoreEnd

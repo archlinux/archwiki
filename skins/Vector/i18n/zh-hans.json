@@ -26,6 +26,7 @@
 			"LittlePaw365",
 			"Liuxinyu970226",
 			"Shizhao",
+			"Srapoj",
 			"Stang",
 			"StarrySky",
 			"Sunny00217",
@@ -42,9 +43,8 @@
 			"Yining Chen",
 			"沈澄心",
 			"落花有意12138",
-			"魔琴",
 			"郭佳昌",
-			"Srapoj"
+			"魔琴"
 		]
 	},
 	"skinname-vector": "旧版Vector（2010）",
@@ -124,5 +124,7 @@
 	"vector-night-mode-issue-reporting-link-notification": "已收到报告！",
 	"vector-night-mode-issue-reporting-preload-title": "$1的深色模式错误",
 	"vector-night-mode-issue-reporting-preload-content": "<!--\n说明\n请描述深色模式的颜色出现何种问题，导致维基百科难以阅读。\n请附上您发现问题的条目章节。\n-->\n'''问题描述'''",
-	"vector-night-mode-beta-tag": "（测试版）"
+	"vector-night-mode-beta-tag": "（测试版）",
+	"vector-pin-element-aria-label": "将 $1 移动至侧边栏",
+	"vector-unpin-element-aria-label": "隐藏$1"
 }

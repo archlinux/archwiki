@@ -251,6 +251,12 @@ class MainConfigNames {
 	public const EnableAsyncUploadsByURL = 'EnableAsyncUploadsByURL';
 
 	/**
+	 * Name constant for the EnableChunkedUploads setting, for use with Config::get()
+	 * @see MainConfigSchema::EnableChunkedUploads
+	 */
+	public const EnableChunkedUploads = 'EnableChunkedUploads';
+
+	/**
 	 * Name constant for the UploadMaintenance setting, for use with Config::get()
 	 * @see MainConfigSchema::UploadMaintenance
 	 */
@@ -348,6 +354,12 @@ class MainConfigNames {
 	public const SharedUploadDBprefix = 'SharedUploadDBprefix';
 
 	/**
+	 * Name constant for the SharedUploadDBschema setting, for use with Config::get()
+	 * @see MainConfigSchema::SharedUploadDBschema
+	 */
+	public const SharedUploadDBschema = 'SharedUploadDBschema';
+
+	/**
 	 * Name constant for the CacheSharedUploads setting, for use with Config::get()
 	 * @see MainConfigSchema::CacheSharedUploads
 	 */
@@ -376,6 +388,12 @@ class MainConfigNames {
 	 * @see MainConfigSchema::LockManagers
 	 */
 	public const LockManagers = 'LockManagers';
+
+	/**
+	 * Name constant for the DefaultLockManager setting, for use with Config::get()
+	 * @see MainConfigSchema::DefaultLockManager
+	 */
+	public const DefaultLockManager = 'DefaultLockManager';
 
 	/**
 	 * Name constant for the ShowEXIF setting, for use with Config::get()
@@ -678,6 +696,18 @@ class MainConfigNames {
 	public const MaxAnimatedGifArea = 'MaxAnimatedGifArea';
 
 	/**
+	 * Name constant for the MaxAnimatedWebPArea setting, for use with Config::get()
+	 * @see MainConfigSchema::MaxAnimatedWebPArea
+	 */
+	public const MaxAnimatedWebPArea = 'MaxAnimatedWebPArea';
+
+	/**
+	 * Name constant for the WebPThumbnailType setting, for use with Config::get()
+	 * @see MainConfigSchema::WebPThumbnailType
+	 */
+	public const WebPThumbnailType = 'WebPThumbnailType';
+
+	/**
 	 * Name constant for the TiffThumbnailType setting, for use with Config::get()
 	 * @see MainConfigSchema::TiffThumbnailType
 	 */
@@ -796,12 +826,6 @@ class MainConfigNames {
 	 * @see MainConfigSchema::ThumbnailSteps
 	 */
 	public const ThumbnailSteps = 'ThumbnailSteps';
-
-	/**
-	 * Name constant for the ThumbnailStepsRatio setting, for use with Config::get()
-	 * @see MainConfigSchema::ThumbnailStepsRatio
-	 */
-	public const ThumbnailStepsRatio = 'ThumbnailStepsRatio';
 
 	/**
 	 * Name constant for the ThumbnailBuckets setting, for use with Config::get()
@@ -1248,6 +1272,12 @@ class MainConfigNames {
 	public const VirtualDomainsMapping = 'VirtualDomainsMapping';
 
 	/**
+	 * Name constant for the RemoteVirtualDomainsMapping setting, for use with Config::get()
+	 * @see MainConfigSchema::RemoteVirtualDomainsMapping
+	 */
+	public const RemoteVirtualDomainsMapping = 'RemoteVirtualDomainsMapping';
+
+	/**
 	 * Name constant for the FileSchemaMigrationStage setting, for use with Config::get()
 	 * @see MainConfigSchema::FileSchemaMigrationStage
 	 */
@@ -1524,6 +1554,12 @@ class MainConfigNames {
 	public const ParsoidSelectiveUpdateSampleRate = 'ParsoidSelectiveUpdateSampleRate';
 
 	/**
+	 * Name constant for the SplitParsoidParserCache setting, for use with Config::get()
+	 * @see MainConfigSchema::SplitParsoidParserCache
+	 */
+	public const SplitParsoidParserCache = 'SplitParsoidParserCache';
+
+	/**
 	 * Name constant for the ParserCacheFilterConfig setting, for use with Config::get()
 	 * @see MainConfigSchema::ParserCacheFilterConfig
 	 */
@@ -1564,14 +1600,6 @@ class MainConfigNames {
 	 * @see MainConfigSchema::ObjectCacheSessionExpiry
 	 */
 	public const ObjectCacheSessionExpiry = 'ObjectCacheSessionExpiry';
-
-	/**
-	 * Name constant for the PHPSessionHandling setting, for use with Config::get()
-	 * @see MainConfigSchema::PHPSessionHandling
-	 * @deprecated since 1.45 Integration with PHP session handling will be removed in the
-	 *    future
-	 */
-	public const PHPSessionHandling = 'PHPSessionHandling';
 
 	/**
 	 * Name constant for the SuspiciousIpExpiry setting, for use with Config::get()
@@ -1752,12 +1780,6 @@ class MainConfigNames {
 	 * @see MainConfigSchema::CdnMaxageSubstitute
 	 */
 	public const CdnMaxageSubstitute = 'CdnMaxageSubstitute';
-
-	/**
-	 * Name constant for the ForcedRawSMaxage setting, for use with Config::get()
-	 * @see MainConfigSchema::ForcedRawSMaxage
-	 */
-	public const ForcedRawSMaxage = 'ForcedRawSMaxage';
 
 	/**
 	 * Name constant for the CdnServers setting, for use with Config::get()
@@ -2046,6 +2068,18 @@ class MainConfigNames {
 	 * @see MainConfigSchema::FooterIcons
 	 */
 	public const FooterIcons = 'FooterIcons';
+
+	/**
+	 * Name constant for the EnableSectionShare setting, for use with Config::get()
+	 * @see MainConfigSchema::EnableSectionShare
+	 */
+	public const EnableSectionShare = 'EnableSectionShare';
+
+	/**
+	 * Name constant for the PageShareSkinsEnabled setting, for use with Config::get()
+	 * @see MainConfigSchema::PageShareSkinsEnabled
+	 */
+	public const PageShareSkinsEnabled = 'PageShareSkinsEnabled';
 
 	/**
 	 * Name constant for the UseCombinedLoginLink setting, for use with Config::get()
@@ -2391,12 +2425,6 @@ class MainConfigNames {
 	public const ParsoidExperimentalParserFunctionOutput = 'ParsoidExperimentalParserFunctionOutput';
 
 	/**
-	 * Name constant for the UseLegacyMediaStyles setting, for use with Config::get()
-	 * @see MainConfigSchema::UseLegacyMediaStyles
-	 */
-	public const UseLegacyMediaStyles = 'UseLegacyMediaStyles';
-
-	/**
 	 * Name constant for the RawHtml setting, for use with Config::get()
 	 * @see MainConfigSchema::RawHtml
 	 */
@@ -2581,12 +2609,6 @@ class MainConfigNames {
 	 * @see MainConfigSchema::ReauthenticateTime
 	 */
 	public const ReauthenticateTime = 'ReauthenticateTime';
-
-	/**
-	 * Name constant for the AllowSecuritySensitiveOperationIfCannotReauthenticate setting, for use with Config::get()
-	 * @see MainConfigSchema::AllowSecuritySensitiveOperationIfCannotReauthenticate
-	 */
-	public const AllowSecuritySensitiveOperationIfCannotReauthenticate = 'AllowSecuritySensitiveOperationIfCannotReauthenticate';
 
 	/**
 	 * Name constant for the ChangeCredentialsBlacklist setting, for use with Config::get()
@@ -2859,6 +2881,12 @@ class MainConfigNames {
 	public const NamespaceProtection = 'NamespaceProtection';
 
 	/**
+	 * Name constant for the RestrictUserPageEditing setting, for use with Config::get()
+	 * @see MainConfigSchema::RestrictUserPageEditing
+	 */
+	public const RestrictUserPageEditing = 'RestrictUserPageEditing';
+
+	/**
 	 * Name constant for the NonincludableNamespaces setting, for use with Config::get()
 	 * @see MainConfigSchema::NonincludableNamespaces
 	 */
@@ -3111,6 +3139,12 @@ class MainConfigNames {
 	public const AllowUserJs = 'AllowUserJs';
 
 	/**
+	 * Name constant for the ReauthenticateForActions setting, for use with Config::get()
+	 * @see MainConfigSchema::ReauthenticateForActions
+	 */
+	public const ReauthenticateForActions = 'ReauthenticateForActions';
+
+	/**
 	 * Name constant for the AllowUserCss setting, for use with Config::get()
 	 * @see MainConfigSchema::AllowUserCss
 	 */
@@ -3163,6 +3197,12 @@ class MainConfigNames {
 	 * @see MainConfigSchema::CSPReportOnlyHeader
 	 */
 	public const CSPReportOnlyHeader = 'CSPReportOnlyHeader';
+
+	/**
+	 * Name constant for the CSPUseReportURIDirective setting, for use with Config::get()
+	 * @see MainConfigSchema::CSPUseReportURIDirective
+	 */
+	public const CSPUseReportURIDirective = 'CSPUseReportURIDirective';
 
 	/**
 	 * Name constant for the CSPFalsePositiveUrls setting, for use with Config::get()
@@ -3427,12 +3467,6 @@ class MainConfigNames {
 	 * @see MainConfigSchema::EnableJavaScriptTest
 	 */
 	public const EnableJavaScriptTest = 'EnableJavaScriptTest';
-
-	/**
-	 * Name constant for the CachePrefix setting, for use with Config::get()
-	 * @see MainConfigSchema::CachePrefix
-	 */
-	public const CachePrefix = 'CachePrefix';
 
 	/**
 	 * Name constant for the DebugToolbar setting, for use with Config::get()
@@ -3784,6 +3818,12 @@ class MainConfigNames {
 	public const SoftwareTags = 'SoftwareTags';
 
 	/**
+	 * Name constant for the RestrictedTagViewRights setting, for use with Config::get()
+	 * @see MainConfigSchema::RestrictedTagViewRights
+	 */
+	public const RestrictedTagViewRights = 'RestrictedTagViewRights';
+
+	/**
 	 * Name constant for the UnwatchedPageThreshold setting, for use with Config::get()
 	 * @see MainConfigSchema::UnwatchedPageThreshold
 	 */
@@ -3800,6 +3840,12 @@ class MainConfigNames {
 	 * @see MainConfigSchema::WatchlistExpiry
 	 */
 	public const WatchlistExpiry = 'WatchlistExpiry';
+
+	/**
+	 * Name constant for the EnableWatchstarPopover setting, for use with Config::get()
+	 * @see MainConfigSchema::EnableWatchstarPopover
+	 */
+	public const EnableWatchstarPopover = 'EnableWatchstarPopover';
 
 	/**
 	 * Name constant for the EnableWatchlistLabels setting, for use with Config::get()
@@ -3858,6 +3904,7 @@ class MainConfigNames {
 	/**
 	 * Name constant for the UseCopyrightUpload setting, for use with Config::get()
 	 * @see MainConfigSchema::UseCopyrightUpload
+	 * @deprecated since 1.47 This feature is being removed.
 	 */
 	public const UseCopyrightUpload = 'UseCopyrightUpload';
 
@@ -4314,10 +4361,28 @@ class MainConfigNames {
 	public const RestAPIAdditionalRouteFiles = 'RestAPIAdditionalRouteFiles';
 
 	/**
-	 * Name constant for the RestSandboxSpecs setting, for use with Config::get()
-	 * @see MainConfigSchema::RestSandboxSpecs
+	 * Name constant for the RestLocalModuleTestBaseUrl setting, for use with Config::get()
+	 * @see MainConfigSchema::RestLocalModuleTestBaseUrl
 	 */
-	public const RestSandboxSpecs = 'RestSandboxSpecs';
+	public const RestLocalModuleTestBaseUrl = 'RestLocalModuleTestBaseUrl';
+
+	/**
+	 * Name constant for the RestModuleOverrides setting, for use with Config::get()
+	 * @see MainConfigSchema::RestModuleOverrides
+	 */
+	public const RestModuleOverrides = 'RestModuleOverrides';
+
+	/**
+	 * Name constant for the RestExternalModules setting, for use with Config::get()
+	 * @see MainConfigSchema::RestExternalModules
+	 */
+	public const RestExternalModules = 'RestExternalModules';
+
+	/**
+	 * Name constant for the RestTermsOfServiceUrl setting, for use with Config::get()
+	 * @see MainConfigSchema::RestTermsOfServiceUrl
+	 */
+	public const RestTermsOfServiceUrl = 'RestTermsOfServiceUrl';
 
 	/**
 	 * Name constant for the MaxShellMemory setting, for use with Config::get()
@@ -4482,12 +4547,6 @@ class MainConfigNames {
 	public const RedirectOnLogin = 'RedirectOnLogin';
 
 	/**
-	 * Name constant for the VirtualRestConfig setting, for use with Config::get()
-	 * @see MainConfigSchema::VirtualRestConfig
-	 */
-	public const VirtualRestConfig = 'VirtualRestConfig';
-
-	/**
 	 * Name constant for the EventRelayerConfig setting, for use with Config::get()
 	 * @see MainConfigSchema::EventRelayerConfig
 	 */
@@ -4584,12 +4643,6 @@ class MainConfigNames {
 	public const FeatureShutdown = 'FeatureShutdown';
 
 	/**
-	 * Name constant for the CloneArticleParserOutput setting, for use with Config::get()
-	 * @see MainConfigSchema::CloneArticleParserOutput
-	 */
-	public const CloneArticleParserOutput = 'CloneArticleParserOutput';
-
-	/**
 	 * Name constant for the UseLeximorph setting, for use with Config::get()
 	 * @see MainConfigSchema::UseLeximorph
 	 */
@@ -4612,5 +4665,35 @@ class MainConfigNames {
 	 * @see MainConfigSchema::ParserOptionsLogUnsafeSampleRate
 	 */
 	public const ParserOptionsLogUnsafeSampleRate = 'ParserOptionsLogUnsafeSampleRate';
+
+	/**
+	 * Name constant for the ReturnExperimentalPFragmentTypes setting, for use with Config::get()
+	 * @see MainConfigSchema::ReturnExperimentalPFragmentTypes
+	 */
+	public const ReturnExperimentalPFragmentTypes = 'ReturnExperimentalPFragmentTypes';
+
+	/**
+	 * Name constant for the UseParsoidLinksUpdate setting, for use with Config::get()
+	 * @see MainConfigSchema::UseParsoidLinksUpdate
+	 */
+	public const UseParsoidLinksUpdate = 'UseParsoidLinksUpdate';
+
+	/**
+	 * Name constant for the UseParsoidMessages setting, for use with Config::get()
+	 * @see MainConfigSchema::UseParsoidMessages
+	 */
+	public const UseParsoidMessages = 'UseParsoidMessages';
+
+	/**
+	 * Name constant for the UseParsoidParser setting, for use with Config::get()
+	 * @see MainConfigSchema::UseParsoidParser
+	 */
+	public const UseParsoidParser = 'UseParsoidParser';
+
+	/**
+	 * Name constant for the SiteLookup setting, for use with Config::get()
+	 * @see MainConfigSchema::SiteLookup
+	 */
+	public const SiteLookup = 'SiteLookup';
 
 }

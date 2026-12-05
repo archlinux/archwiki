@@ -5,9 +5,9 @@
 			"Jobrz0405",
 			"Kyoww",
 			"LaMagiaaa",
+			"Smaugryu",
 			"さきじょーぐー",
-			"春春眠眠",
-			"Smaugryu"
+			"春春眠眠"
 		]
 	},
 	"pagecategories": "{{PLURAL:$1|カテゴリ}}",
@@ -241,7 +241,6 @@
 	"userlogin-yourpassword-ph": "パスワードを入力",
 	"createacct-yourpassword-ph": "パスワード入力しくぃみそーれー",
 	"yourpasswordagain": "なーちゅけーんパスワード入りてぃくぃみそーれー:",
-	"createacct-useuniquepass": "他ぬウェブサイトんかい使とーらんパスワード使いしぇーましやいびーん。",
 	"createacct-yourpasswordagain": "パスワード確かみーん",
 	"createacct-yourpasswordagain-ph": "パスワードなーいちどぅ入力しくぃみそーれー",
 	"userlogin-remembermypassword": "ログインぬ状態保持",
@@ -270,7 +269,6 @@
 	"userlogin-createanother": "別ぬアカウント作いん",
 	"createacct-loggedin-heading": "別ぬアカウント作いん",
 	"createacct-emailrequired": "メールアドレス",
-	"createacct-emailoptional": "メールアドレス (省略可能)",
 	"createacct-email-ph": "メールアドレス入力しくぃみそーれー",
 	"createacct-another-email-ph": "メールアドレスを入りてぃくぃみそーれー",
 	"createacct-realname": "そーなー（肝通い）",
@@ -278,10 +276,6 @@
 	"createacct-another-submit": "アカウント作いん",
 	"createacct-continue-submit": "アカウント作いしちるがすん",
 	"createacct-another-continue-submit": "アカウント作いしちるがすん",
-	"createacct-benefit-heading": "{{SITENAME}}ー、うんじゅがぐとーるッチュぬちゅくとーいびーん。",
-	"createacct-benefit-text1": "$2 {{PLURAL:$1|編集すん}}",
-	"createacct-benefit-text2": "$2 {{PLURAL:$1|ページ}}",
-	"createacct-benefit-text3": "$2 此頃ぬ{{PLURAL:$1|投稿者ぬ数}}",
 	"loginerror": "ログインぬエラー",
 	"createacct-error": "アカウント作いしぬエラー",
 	"createaccounterror": "アカウント作らりやびらんたん: $1",

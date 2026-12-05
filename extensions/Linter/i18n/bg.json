@@ -47,6 +47,7 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "Тези страници имат множество незатворени форматиращи тагове",
 	"linter-category-obsolete-tag": "Остарели HTML тагове",
 	"linter-category-obsolete-tag-desc": "Тези страници имат остарели HTML тагове.",
+	"linter-category-pre-expansion": "Употреба на шаблон в pre таг на раширениe в wikitext-format",
 	"linter-category-pwrap-bug-workaround": "Заобикаляне на грешка при обвиване на параграф",
 	"linter-category-pwrap-bug-workaround-desc": "Тези страници имат грешка при обвиване на параграф, която може да бъде заобиколена.",
 	"linter-category-self-closed-tag": "Самозатварящи се тагове",

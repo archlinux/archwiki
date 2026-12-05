@@ -11,7 +11,6 @@ use Generator;
 use MediaWiki;
 use MediaWiki\Config\Config;
 use MediaWiki\Config\ConfigException;
-use MediaWiki\Debug\MWDebug;
 use MediaWiki\Deferred\DeferredUpdates;
 use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\HookContainer\HookRunner;
@@ -508,13 +507,8 @@ abstract class Maintenance {
 	 * this for non-error output
 	 * @stable to override
 	 * @param string|StatusValue $err The error to display
-	 * @param int $die Deprecated since 1.31, use Maintenance::fatalError() instead
 	 */
-	protected function error( $err, $die = 0 ) {
-		if ( intval( $die ) !== 0 ) {
-			wfDeprecated( __METHOD__ . '( $err, $die )', '1.31' );
-			$this->fatalError( $err, intval( $die ) );
-		}
+	protected function error( $err ) {
 		if ( $err instanceof StatusValue ) {
 			foreach ( [ 'warning' => 'Warning: ', 'error' => 'Error: ' ] as $type => $prefix ) {
 				foreach ( $err->getMessages( $type ) as $msg ) {
@@ -554,7 +548,7 @@ abstract class Maintenance {
 		// Instead, throw an exception that will still cause the relevant test to fail if the ::fatalError
 		// call was not expected.
 		if ( defined( 'MW_PHPUNIT_TEST' ) && $this->isTesting ) {
-			throw new MaintenanceFatalError( $exitCode );
+			throw new MaintenanceFatalError( (string)$msg, $exitCode );
 		} else {
 			exit( $exitCode );
 		}
@@ -734,24 +728,6 @@ abstract class Maintenance {
 	 *
 	 * Callers are expected to run the returned maintenance script instance by calling {@link Maintenance::execute}
 	 *
-	 * @deprecated Since 1.43. Use {@link Maintenance::createChild} instead. This method is an alias to that method.
-	 * @param string $maintClass A name of a child maintenance class
-	 * @param string|null $classFile Full path of where the child is
-	 * @return Maintenance The created instance, which the caller is expected to run by calling
-	 *   {@link Maintenance::execute} on the returned object.
-	 */
-	public function runChild( $maintClass, $classFile = null ) {
-		wfDeprecated( __METHOD__, '1.43' );
-		MWDebug::detectDeprecatedOverride( $this, __CLASS__, 'runChild', '1.43' );
-		return self::createChild( $maintClass, $classFile );
-	}
-
-	/**
-	 * Returns an instance of the given maintenance script, with all of the current arguments
-	 * passed to it.
-	 *
-	 * Callers are expected to run the returned maintenance script instance by calling {@link Maintenance::execute}
-	 *
 	 * @param class-string<Maintenance> $maintClass A name of a child maintenance class
 	 * @param string|null $classFile Full path of where the child is
 	 * @stable to override
@@ -845,8 +821,7 @@ abstract class Maintenance {
 		$this->parameters->loadWithArgv( $argv );
 
 		if ( $this->parameters->hasErrors() ) {
-			$errors = "\nERROR: " . implode( "\nERROR: ", $this->parameters->getErrors() ) . "\n";
-			$this->error( $errors );
+			// Show errors and exit
 			$this->maybeHelp( true );
 		}
 
@@ -921,13 +896,20 @@ abstract class Maintenance {
 	 * @param bool $force Whether to force the help to show, default false
 	 */
 	protected function maybeHelp( $force = false ) {
+		if ( $this->parameters->hasWarnings() && !$this->hasOption( 'help' ) ) {
+			foreach ( $this->parameters->getWarnings() as $warning ) {
+				$this->error( "WARNING: " . $warning );
+			}
+		}
+
 		if ( !$force && !$this->hasOption( 'help' ) ) {
 			return;
 		}
 
 		if ( $this->parameters->hasErrors() && !$this->hasOption( 'help' ) ) {
-			$errors = "\nERROR: " . implode( "\nERROR: ", $this->parameters->getErrors() ) . "\n";
-			$this->error( $errors );
+			foreach ( $this->parameters->getErrors() as $error ) {
+				$this->error( "ERROR: " . $error );
+			}
 		}
 
 		$this->showHelp();
@@ -952,8 +934,8 @@ abstract class Maintenance {
 	public function finalSetup( SettingsBuilder $settingsBuilder ) {
 		$config = $settingsBuilder->getConfig();
 		$overrides = [];
-		$overrides['DBadminuser'] = $config->get( MainConfigNames::DBadminuser );
-		$overrides['DBadminpassword'] = $config->get( MainConfigNames::DBadminpassword );
+		$overrides[MainConfigNames::DBadminuser] = $config->get( MainConfigNames::DBadminuser );
+		$overrides[MainConfigNames::DBadminpassword] = $config->get( MainConfigNames::DBadminpassword );
 
 		# Turn off output buffering again, it might have been turned on in the settings files
 		if ( ob_get_level() ) {
@@ -962,36 +944,36 @@ abstract class Maintenance {
 
 		# Override $wgServer
 		if ( $this->hasOption( 'server' ) ) {
-			$overrides['Server'] = $this->getOption( 'server', $config->get( MainConfigNames::Server ) );
+			$overrides[MainConfigNames::Server] = $this->getOption( 'server', $config->get( MainConfigNames::Server ) );
 		}
 
 		# If these were passed, use them
 		if ( $this->mDbUser ) {
-			$overrides['DBadminuser'] = $this->mDbUser;
+			$overrides[MainConfigNames::DBadminuser] = $this->mDbUser;
 		}
 		if ( $this->mDbPass ) {
-			$overrides['DBadminpassword'] = $this->mDbPass;
+			$overrides[MainConfigNames::DBadminpassword] = $this->mDbPass;
 		}
 
-		if ( $this->getDbType() == self::DB_ADMIN && isset( $overrides[ 'DBadminuser' ] ) ) {
-			$overrides['DBuser'] = $overrides[ 'DBadminuser' ];
-			$overrides['DBpassword'] = $overrides[ 'DBadminpassword' ];
+		if ( $this->getDbType() == self::DB_ADMIN && isset( $overrides[MainConfigNames::DBadminuser] ) ) {
+			$overrides[MainConfigNames::DBuser] = $overrides[MainConfigNames::DBadminuser];
+			$overrides[MainConfigNames::DBpassword] = $overrides[MainConfigNames::DBadminpassword];
 
 			/** @var array $dbServers */
 			$dbServers = $config->get( MainConfigNames::DBservers );
 			if ( $dbServers ) {
 				foreach ( $dbServers as $i => $server ) {
-					$dbServers[$i]['user'] = $overrides['DBuser'];
-					$dbServers[$i]['password'] = $overrides['DBpassword'];
+					$dbServers[$i]['user'] = $overrides[MainConfigNames::DBuser];
+					$dbServers[$i]['password'] = $overrides[MainConfigNames::DBpassword];
 				}
-				$overrides['DBservers'] = $dbServers;
+				$overrides[MainConfigNames::DBservers] = $dbServers;
 			}
 
 			$lbFactoryConf = $config->get( MainConfigNames::LBFactoryConf );
 			if ( isset( $lbFactoryConf['serverTemplate'] ) ) {
-				$lbFactoryConf['serverTemplate']['user'] = $overrides['DBuser'];
-				$lbFactoryConf['serverTemplate']['password'] = $overrides['DBpassword'];
-				$overrides['LBFactoryConf'] = $lbFactoryConf;
+				$lbFactoryConf['serverTemplate']['user'] = $overrides[MainConfigNames::DBuser];
+				$lbFactoryConf['serverTemplate']['password'] = $overrides[MainConfigNames::DBpassword];
+				$overrides[MainConfigNames::LBFactoryConf] = $lbFactoryConf;
 			}
 
 			// TODO: once MediaWikiServices::getInstance() starts throwing exceptions
@@ -1008,8 +990,8 @@ abstract class Maintenance {
 
 		$this->afterFinalSetup();
 
-		$overrides['ShowExceptionDetails'] = true;
-		$overrides['ShowHostname'] = true;
+		$overrides[MainConfigNames::ShowExceptionDetails] = true;
+		$overrides[MainConfigNames::ShowHostnames] = true;
 
 		ini_set( 'max_execution_time', '0' );
 		$settingsBuilder->putConfigValues( $overrides );
@@ -1102,7 +1084,7 @@ abstract class Maintenance {
 	/**
 	 * Returns a database to be used by current maintenance script.
 	 *
-	 * This uses the main LBFactory instance by default unless overriden via setDB().
+	 * This uses the main LBFactory instance by default unless overridden via setDB().
 	 *
 	 * This function has the same parameters as LoadBalancer::getConnection().
 	 *
@@ -1142,6 +1124,18 @@ abstract class Maintenance {
 	 */
 	protected function getReplicaDB( string|false $virtualDomain = false ): IReadableDatabase {
 		return $this->getLBFactory()->getReplicaDatabase( $virtualDomain );
+	}
+
+	/**
+	 * Get a replica connection meant for slow, long-running or analytics-style
+	 * queries (the "vslow" query group, which also covers "dump").
+	 *
+	 * @param string|false $virtualDomain
+	 * @return IReadableDatabase
+	 * @since 1.47
+	 */
+	protected function getAnalyticsReplica( string|false $virtualDomain = false ): IReadableDatabase {
+		return $this->getLBFactory()->getReplicaDatabase( $virtualDomain, 'vslow' );
 	}
 
 	/**

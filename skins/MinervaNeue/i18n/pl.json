@@ -7,13 +7,13 @@
 			"Mateuszek045",
 			"Matma Rex",
 			"Msz2001",
+			"PanWor",
 			"Rail",
 			"Railfail536",
 			"Tar Lócesilion",
 			"Tsca",
 			"WTM",
-			"Woytecr",
-			"PanWor"
+			"Woytecr"
 		]
 	},
 	"minerva-last-modified-date": "Ostatnio edytowano $1 o $2",
@@ -57,13 +57,16 @@
 	"minerva-page-actions-overflow": "Więcej",
 	"minerva-page-actions-language-switcher": "Języki",
 	"minerva-page-actions-history": "Historia",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 język|$1 języki|$1 języków}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 dyskusja|$1 dyskusje|$1 dyskusji}}",
+	"minerva-page-tags-talkpage-generic": "dyskusje",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue dyskusja]",
 	"minerva-skin-desc": "Responsywna skórka przeznaczona dla urządzeń mobilnych",
 	"skin-minerva-issue-learn-more": "Dowiedz się więcej",
 	"skin-minerva-mobile-option-MinervaShowCategories": "Kategorie",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Zobacz kategorie stron",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Niestety, grupowanie wyników według stron nie jest dostępne w wersji mobilnej. Jeżeli chcesz korzystać z tej funkcji, przejdź do wersji standardowej strony.",
-	"skin-minerva-night-mode-unavailable": "Ta strona jest dostępna wyłącznie w motywie jasnym.",
 	"minerva.css": "/* Umieszczony tutaj kod CSS zostanie załadowany przez użytkowników korzystających ze skórki MinervaNeue */",
-	"minerva.js": "/* Umieszczony tutaj kod JavaScript zostanie załadowany przez użytkowników korzystających ze skórki MinervaNeue */"
+	"minerva.js": "/* Umieszczony tutaj kod JavaScript zostanie załadowany przez użytkowników korzystających ze skórki MinervaNeue */",
+	"minimal-minerva-lead-section-read-more": "Czytaj więcej"
 }

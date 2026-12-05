@@ -6,6 +6,8 @@
 
 namespace MediaWiki\Auth;
 
+use DomainException;
+use Exception;
 use InvalidArgumentException;
 use LogicException;
 use MediaWiki\Auth\Hook\AuthManagerVerifyAuthenticationHook;
@@ -50,7 +52,9 @@ use MediaWiki\Watchlist\WatchlistManager;
 use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use StatusValue;
+use UnexpectedValueException;
 use Wikimedia\NormalizedException\NormalizedException;
 use Wikimedia\ObjectFactory\ObjectFactory;
 use Wikimedia\Rdbms\IDBAccessObject;
@@ -124,13 +128,6 @@ class AuthManager implements LoggerAwareInterface {
 	 */
 	public const ACCOUNT_LINK_STATE = 'AuthManager::accountLinkState';
 
-	/**
-	 * @internal
-	 * Key in the user's session data for storing autocreation failures,
-	 * to avoid re-attempting expensive autocreation checks on every request.
-	 */
-	public const AUTOCREATE_BLOCKLIST = 'AuthManager::AutoCreateBlacklist';
-
 	/** Log in with an existing (not necessarily local) user */
 	public const ACTION_LOGIN = 'login';
 	/** Continue a login process that was interrupted by the need for user input or communication
@@ -157,11 +154,11 @@ class AuthManager implements LoggerAwareInterface {
 	public const ACTION_UNLINK = 'unlink';
 
 	/** Security-sensitive operations are ok. */
-	public const SEC_OK = 'ok';
+	public const string SEC_OK = 'ok';
 	/** Security-sensitive operations should re-authenticate. */
-	public const SEC_REAUTH = 'reauth';
+	public const string SEC_REAUTH = 'reauth';
 	/** Security-sensitive should not be performed. */
-	public const SEC_FAIL = 'fail';
+	public const string SEC_FAIL = 'fail';
 
 	/** Auto-creation is due to SessionManager */
 	public const AUTOCREATE_SOURCE_SESSION = SessionManager::class;
@@ -327,11 +324,8 @@ class AuthManager implements LoggerAwareInterface {
 			$this->callMethodOnProviders( self::CALL_ALL, 'postAuthentication',
 				[ $this->userFactory->newFromName( (string)$guessUserName ) ?: null, $res ]
 			);
-			$session->remove( 'AuthManager::authnState' );
-			$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit(
-				$res, null, $guessUserName, [
-					'performer' => $session->getUser()
-				] );
+			$session->remove( self::AUTHN_STATE );
+			$this->callLoginAuditHook( $reqs, $res, $guessUserName );
 			return $res;
 		}
 
@@ -350,11 +344,11 @@ class AuthManager implements LoggerAwareInterface {
 			$user = $this->userFactory->newFromName( (string)$req->username );
 			// @codeCoverageIgnoreStart
 			if ( !$user ) {
-				throw new \UnexpectedValueException(
+				throw new UnexpectedValueException(
 					"CreatedAccountAuthenticationRequest had invalid username \"{$req->username}\""
 				);
 			} elseif ( $user->getId() != $req->id ) {
-				throw new \UnexpectedValueException(
+				throw new UnexpectedValueException(
 					"ID for \"{$req->username}\" was {$user->getId()}, expected {$req->id}"
 				);
 			}
@@ -364,14 +358,10 @@ class AuthManager implements LoggerAwareInterface {
 				'user' => $user->getName(),
 			] );
 			$ret = AuthenticationResponse::newPass( $user->getName() );
-			$performer = $session->getUser();
 			$this->setSessionDataForUser( $user );
 			$this->callMethodOnProviders( self::CALL_ALL, 'postAuthentication', [ $user, $ret ] );
 			$session->remove( self::AUTHN_STATE );
-			$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit(
-				$ret, $user, $user->getName(), [
-					'performer' => $performer
-				] );
+			$this->callLoginAuditHook( $reqs, $ret, $user );
 			return $ret;
 		}
 
@@ -389,9 +379,7 @@ class AuthManager implements LoggerAwareInterface {
 				$this->callMethodOnProviders( self::CALL_ALL, 'postAuthentication',
 					[ $this->userFactory->newFromName( (string)$guessUserName ), $ret ]
 				);
-				$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit( $ret, null, $guessUserName, [
-					'performer' => $session->getUser()
-				] );
+				$this->callLoginAuditHook( $reqs, $ret, $guessUserName );
 				return $ret;
 			}
 		}
@@ -485,6 +473,23 @@ class AuthManager implements LoggerAwareInterface {
 
 			$guessUserName = $state['guessUserName'];
 
+			$elevatedSecurityReq = AuthenticationRequest::getRequestByClass(
+				$state['reqs'], ElevatedSecurityAuthenticationRequest::class
+			);
+			// If there was an ElevatedSecurityAuthenticationRequest in the original set of requests,
+			// there won't be one in the latest set of requests. To signal to providers that this is
+			// a reauthentication, pretend it's there anyway. (We can't straightforwardly include it
+			// in continueRequests, because its ->session member doesn't survive serialization, so
+			// loadFromSubmission will fail.)
+			if ( $elevatedSecurityReq &&
+				!AuthenticationRequest::getRequestByClass(
+					$reqs,
+					ElevatedSecurityAuthenticationRequest::class
+				)
+			) {
+				$reqs[] = $elevatedSecurityReq;
+			}
+
 			$status = Status::newGood();
 			foreach ( $reqs as $req ) {
 				$req->returnToUrl = $state['returnToUrl'];
@@ -496,17 +501,11 @@ class AuthManager implements LoggerAwareInterface {
 					'reason' => $status->getWikiText( false, false, 'en' ),
 				] );
 				$res = AuthenticationResponse::newFail( $status->getMessage() );
-				if ( $state['maybeLink'] ) {
-					$res->createRequest = new CreateFromLoginAuthenticationRequest( null, $state['maybeLink'] );
-				}
 				$this->callMethodOnProviders( self::CALL_ALL, 'postAuthentication',
-					[ $this->userFactory->newFromName( (string)$guessUserName ) ?: null, $res ]
+					[ $this->userFactory->newFromName( (string)$guessUserName ), $res ]
 				);
-				$session->remove( 'AuthManager::authnState' );
-				$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit(
-					$res, null, $guessUserName, [
-						'performer' => $session->getUser()
-					] );
+				$session->remove( self::AUTHN_STATE );
+				$this->callLoginAuditHook( $state['reqs'], $res, $guessUserName );
 				return $res;
 			}
 
@@ -558,10 +557,7 @@ class AuthManager implements LoggerAwareInterface {
 								]
 							);
 							$session->remove( self::AUTHN_STATE );
-							$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit(
-								$res, null, $guessUserName, [
-									'performer' => $session->getUser()
-								] );
+							$this->callLoginAuditHook( $state['reqs'], $res, $guessUserName );
 							return $res;
 						case AuthenticationResponse::ABSTAIN:
 							// Continue loop
@@ -580,7 +576,7 @@ class AuthManager implements LoggerAwareInterface {
 
 							// @codeCoverageIgnoreStart
 						default:
-							throw new \DomainException(
+							throw new DomainException(
 								get_class( $provider ) . "::beginPrimaryAuthentication() returned $res->status"
 							);
 							// @codeCoverageIgnoreEnd
@@ -634,10 +630,7 @@ class AuthManager implements LoggerAwareInterface {
 							[ $this->userFactory->newFromName( (string)$guessUserName ), $res ]
 						);
 						$session->remove( self::AUTHN_STATE );
-						$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit(
-							$res, null, $guessUserName, [
-								'performer' => $session->getUser()
-							] );
+						$this->callLoginAuditHook( $state['reqs'], $res, $guessUserName );
 						return $res;
 					case AuthenticationResponse::REDIRECT:
 					case AuthenticationResponse::UI:
@@ -650,7 +643,7 @@ class AuthManager implements LoggerAwareInterface {
 						$session->setSecret( self::AUTHN_STATE, $state );
 						return $res;
 					default:
-						throw new \DomainException(
+						throw new DomainException(
 							get_class( $provider ) . "::continuePrimaryAuthentication() returned $res->status"
 						);
 				}
@@ -658,6 +651,11 @@ class AuthManager implements LoggerAwareInterface {
 
 			$res = $state['primaryResponse'];
 			if ( $res->username === null ) {
+				// The user was authenticated successfully but had no wiki account (neither local
+				// nor central). This can happen when using a third-party identity provider. End
+				// this login attempt, but provide a way for the user to reuse this identity for
+				// signup or account linking.
+
 				$provider = $this->getAuthenticationProvider( $state['primary'] );
 				if ( !$provider instanceof PrimaryAuthenticationProvider ) {
 					// Configuration changed? Force them to start over.
@@ -669,8 +667,22 @@ class AuthManager implements LoggerAwareInterface {
 						[ $this->userFactory->newFromName( (string)$guessUserName ), $response ]
 					);
 					$session->remove( self::AUTHN_STATE );
+					$this->callLoginAuditHook( $state['reqs'], $res, $guessUserName );
 					return $response;
 					// @codeCoverageIgnoreEnd
+				}
+
+				if ( $elevatedSecurityReq ) {
+					// The user was asked to reauthenticate for elevated security but authenticated
+					// as a different user. Does not make sense, maybe some kind of phishing attempt?
+					$this->logger->info( 'Reauthentication failed because of user mismatch', [
+						'oldUserId' => $elevatedSecurityReq->userId,
+						'newUserName' => '<no user>',
+					] );
+					$ret = AuthenticationResponse::newFail( wfMessage( 'authmanager-authn-reauth-switch' ) );
+					$this->callMethodOnProviders( self::CALL_ALL, 'postAuthentication', [ null, $ret ] );
+					$session->remove( self::AUTHN_STATE );
+					return $ret;
 				}
 
 				if ( $provider->accountCreationType() === PrimaryAuthenticationProvider::TYPE_LINK &&
@@ -715,9 +727,7 @@ class AuthManager implements LoggerAwareInterface {
 				if ( !$this->runVerifyHook( self::ACTION_LOGIN, null, $response, $state['primary'] ) ) {
 					$this->callMethodOnProviders( self::CALL_ALL, 'postAuthentication', [ null, $response ] );
 					$session->remove( self::AUTHN_STATE );
-					$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit(
-						$response, null, null, [ 'performer' => $session->getUser() ]
-					);
+					$this->callLoginAuditHook( $state['reqs'], $response, null );
 					return $response;
 				}
 
@@ -733,10 +743,25 @@ class AuthManager implements LoggerAwareInterface {
 			);
 			if ( !$user ) {
 				$provider = $this->getAuthenticationProvider( $state['primary'] );
-				throw new \DomainException(
+				throw new DomainException(
 					get_class( $provider ) . " returned an invalid username: {$res->username}"
 				);
 			}
+
+			if ( $elevatedSecurityReq && $elevatedSecurityReq->userId !== $user->getId() ) {
+				// The user was asked to reauthenticate for elevated security but authenticated
+				// as a different user. Does not make sense, maybe some kind of phishing attempt?
+				$this->logger->info( 'Reauthentication failed because of user mismatch', [
+					'oldUserId' => $elevatedSecurityReq->userId,
+					'newUserName' => $res->username,
+				] );
+				$ret = AuthenticationResponse::newFail( wfMessage( 'authmanager-authn-reauth-switch' ) );
+				$this->callMethodOnProviders( self::CALL_ALL, 'postAuthentication', [ null, $ret ] );
+				$session->remove( self::AUTHN_STATE );
+				$this->callLoginAuditHook( $state['reqs'], $ret, null );
+				return $ret;
+			}
+
 			if ( !$user->isRegistered() ) {
 				// User doesn't exist locally. Create it.
 				$this->logger->info( 'Auto-creating {user} on login', [
@@ -759,10 +784,7 @@ class AuthManager implements LoggerAwareInterface {
 					$userForHook = $this->userFactory->newFromName(
 						(string)$res->username, UserRigorOptions::RIGOR_USABLE
 					);
-					$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit(
-						$response, $userForHook, $userForHook->getName(), [
-							'performer' => $session->getUser()
-						] );
+					$this->callLoginAuditHook( $state['reqs'], $response, $userForHook );
 					return $response;
 				}
 			}
@@ -799,10 +821,7 @@ class AuthManager implements LoggerAwareInterface {
 						] );
 						$this->callMethodOnProviders( self::CALL_ALL, 'postAuthentication', [ $user, $res ] );
 						$session->remove( self::AUTHN_STATE );
-						$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit(
-							$res, $user, $user->getName(), [
-								'performer' => $session->getUser()
-							] );
+						$this->callLoginAuditHook( $state['reqs'], $res, $user );
 						return $res;
 					case AuthenticationResponse::REDIRECT:
 					case AuthenticationResponse::UI:
@@ -818,7 +837,7 @@ class AuthManager implements LoggerAwareInterface {
 
 						// @codeCoverageIgnoreStart
 					default:
-						throw new \DomainException(
+						throw new DomainException(
 							get_class( $provider ) . "::{$func}() returned $res->status"
 						);
 						// @codeCoverageIgnoreEnd
@@ -832,36 +851,45 @@ class AuthManager implements LoggerAwareInterface {
 			if ( !$this->runVerifyHook( self::ACTION_LOGIN, $user, $response, $state['primary'] ) ) {
 				$this->callMethodOnProviders( self::CALL_ALL, 'postAuthentication', [ $user, $response ] );
 				$session->remove( self::AUTHN_STATE );
-				$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit(
-					$response, $user, $user->getName(), [
-						'performer' => $session->getUser(),
-					] );
+				$this->callLoginAuditHook( $state['reqs'], $response, $user );
 				return $response;
 			}
 			$this->logger->info( 'Login for {user} succeeded from {clientIp}',
 				$this->request->getSecurityLogContext( $user ) );
-			$rememberMeConfig = $this->config->get( MainConfigNames::RememberMe );
-			if ( $rememberMeConfig === RememberMeAuthenticationRequest::ALWAYS_REMEMBER ) {
-				$rememberMe = true;
-			} elseif ( $rememberMeConfig === RememberMeAuthenticationRequest::NEVER_REMEMBER ) {
-				$rememberMe = false;
-			} else {
-				/** @var RememberMeAuthenticationRequest $req */
-				$req = AuthenticationRequest::getRequestByClass(
-					$beginReqs, RememberMeAuthenticationRequest::class
-				);
 
-				// T369668: Before we conclude, let's make sure the user hasn't specified
-				// that they want their login remembered elsewhere like in the central domain.
-				// If the user clicked "remember me" in the central domain, then we should
-				// prioritise that when we call continuePrimaryAuthentication() in the provider
-				// that makes calls continuePrimaryAuthentication(). NOTE: It is the responsibility
-				// of the provider to refresh the "remember me" state that will be applied to
-				// the local wiki.
-				$rememberMe = ( $req && $req->rememberMe ) ||
-					$this->getAuthenticationSessionData( self::REMEMBER_ME );
+			// Determine whether to remember the user's login
+			// For reauths, the "remember me" checkbox isn't shown, so don't modify the rememberMe state
+			if ( $elevatedSecurityReq ) {
+				$rememberMe = null;
+			} else {
+				$rememberMeConfig = $this->config->get( MainConfigNames::RememberMe );
+				if ( $rememberMeConfig === RememberMeAuthenticationRequest::ALWAYS_REMEMBER ) {
+					$rememberMe = true;
+				} elseif ( $rememberMeConfig === RememberMeAuthenticationRequest::NEVER_REMEMBER ) {
+					$rememberMe = false;
+				} else {
+					/** @var RememberMeAuthenticationRequest $req */
+					$req = AuthenticationRequest::getRequestByClass(
+						$beginReqs, RememberMeAuthenticationRequest::class
+					);
+
+					// T369668: Before we conclude, let's make sure the user hasn't specified
+					// that they want their login remembered elsewhere like in the central domain.
+					// If the user clicked "remember me" in the central domain, then we should
+					// prioritise that when we call continuePrimaryAuthentication() in the provider
+					// that makes calls continuePrimaryAuthentication(). NOTE: It is the responsibility
+					// of the provider to refresh the "remember me" state that will be applied to
+					// the local wiki.
+					$rememberMe = ( $req && $req->rememberMe ) ||
+						$this->getAuthenticationSessionData( self::REMEMBER_ME );
+				}
 			}
+
 			$loginWasInteractive = $this->getAuthenticationSessionData( self::LOGIN_WAS_INTERACTIVE, true );
+			// If the login was not interactive, don't set the securityLevel in the session
+			// This ensures that only interactive reauthentications count
+			$securityLevel = $loginWasInteractive ? $elevatedSecurityReq?->securityLevel : null;
+
 			$performer = $session->getUser();
 			// If the session is associated with a temporary account user, invalidate its
 			// session and remove the TempUser:name property from the session
@@ -872,16 +900,17 @@ class AuthManager implements LoggerAwareInterface {
 				$session->remove( 'TempUser:name' );
 				$performer = new User();
 			}
-			$this->setSessionDataForUser( $user, $rememberMe, $loginWasInteractive );
+
+			$this->setSessionDataForUser( $user, $rememberMe, $securityLevel );
 			$this->callMethodOnProviders( self::CALL_ALL, 'postAuthentication', [ $user, $response ] );
 			$session->remove( self::AUTHN_STATE );
 			$this->removeAuthenticationSessionData( null );
-			$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit(
-				$response, $user, $user->getName(), [
-					'performer' => $performer
-				] );
+			$this->callLoginAuditHook( $state['reqs'], $response, $user, [
+				'performer' => $performer,
+				'securityLevel' => $securityLevel
+			] );
 			return $response;
-		} catch ( \Exception $ex ) {
+		} catch ( Exception $ex ) {
 			$session->remove( self::AUTHN_STATE );
 			throw $ex;
 		}
@@ -896,7 +925,15 @@ class AuthManager implements LoggerAwareInterface {
 	 *
 	 * @param string $operation Operation being checked. This should be a
 	 *  message-key-like string such as 'change-password' or 'change-email'.
+	 *  When the caller redirects to Special:UserLogin for reauthentication,
+	 *  this same string drives the reauth banner via
+	 *  `userlogin-reauth-banner-{operation}` (lowercased), with
+	 *  `userlogin-reauth-banner-generic` as the fallback.
 	 * @return string One of the SEC_* constants.
+	 * @see $wgReauthenticateTime
+	 * @see SessionProvider::allowSecuritySensitiveOperationIfCannotReauthenticate()
+	 * @see https://www.mediawiki.org/wiki/Manual:Hooks/SecuritySensitiveOperationStatus
+	 * @see ElevatedSecurityAuthenticationRequest
 	 */
 	public function securitySensitiveOperationStatus( $operation ) {
 		$status = self::SEC_OK;
@@ -914,16 +951,27 @@ class AuthManager implements LoggerAwareInterface {
 				'operation' => $operation,
 				'status' => $status,
 			] );
+
 			return $status;
 		}
 
 		if ( $session->canSetUser() ) {
 			$id = $session->get( 'AuthManager:lastAuthId' );
-			$last = $session->get( 'AuthManager:lastAuthTimestamp' );
-			if ( $id !== $aId || $last === null ) {
-				$timeSinceLogin = PHP_INT_MAX; // Forever ago
+			$lastAuthTimestamps = $session->get( 'AuthManager:lastAuthTimestamps', [] );
+			$lastAuth = $lastAuthTimestamps[$operation] ?? null;
+			if ( $id !== $aId || $lastAuth === null ) {
+				// Forever ago
+				$timeSinceAuth = PHP_INT_MAX;
 			} else {
-				$timeSinceLogin = max( 0, time() - $last );
+				$timeSinceAuth = max( 0, time() - $lastAuth );
+			}
+			$lastActionTimestamps = $session->get( 'AuthManager:lastActionTimestamps', [] );
+			$lastAction = $lastActionTimestamps[$operation] ?? null;
+			if ( $id !== $aId || $lastAction === null ) {
+				// Forever ago
+				$timeSinceAction = PHP_INT_MAX;
+			} else {
+				$timeSinceAction = max( 0, time() - $lastAction );
 			}
 
 			$thresholds = $this->config->get( MainConfigNames::ReauthenticateTime );
@@ -932,36 +980,53 @@ class AuthManager implements LoggerAwareInterface {
 			} elseif ( isset( $thresholds['default'] ) ) {
 				$threshold = $thresholds['default'];
 			} else {
-				throw new \UnexpectedValueException( '$wgReauthenticateTime lacks a default' );
+				throw new UnexpectedValueException( '$wgReauthenticateTime lacks a default' );
 			}
 
-			if ( $threshold >= 0 && $timeSinceLogin > $threshold ) {
+			if ( is_array( $threshold ) ) {
+				[ $maxTimeSinceActionOrAuth, $maxTimeSinceAuth ] = $threshold;
+			} else {
+				$maxTimeSinceAuth = $maxTimeSinceActionOrAuth = $threshold;
+			}
+
+			if (
+				( $maxTimeSinceAuth >= 0 && $timeSinceAuth > $maxTimeSinceAuth ) ||
+				( $maxTimeSinceActionOrAuth >= 0 &&
+					min( $timeSinceAction, $timeSinceAuth ) > $maxTimeSinceActionOrAuth )
+			) {
 				$status = self::SEC_REAUTH;
 			}
 		} else {
-			$timeSinceLogin = -1;
+			$timeSinceAuth = -1;
 
-			$pass = $this->config->get(
-				MainConfigNames::AllowSecuritySensitiveOperationIfCannotReauthenticate );
-			if ( isset( $pass[$operation] ) ) {
-				$status = $pass[$operation] ? self::SEC_OK : self::SEC_FAIL;
-			} elseif ( isset( $pass['default'] ) ) {
-				$status = $pass['default'] ? self::SEC_OK : self::SEC_FAIL;
-			} else {
-				throw new \UnexpectedValueException(
-					'$wgAllowSecuritySensitiveOperationIfCannotReauthenticate lacks a default'
-				);
-			}
+			$status = $session->allowSecuritySensitiveOperationIfCannotReauthenticate() ?
+				self::SEC_OK : self::SEC_FAIL;
 		}
 
 		$oldStatus = $status;
 
 		$this->getHookRunner()->onSecuritySensitiveOperationStatus(
-			$status, $operation, $session, $timeSinceLogin );
+			$status,
+			$operation,
+			$session,
+			$timeSinceAuth
+		);
 
-		if ( $status !== $oldStatus ) {
+		if ( $oldStatus === self::SEC_OK && $status !== self::SEC_OK ) {
 			$this->logger->info(
-				__METHOD__ . ': {operation} changed from {oldstatus} to {status} for {user} in ' .
+				__METHOD__ .
+				': {operation} escalated from {oldstatus} to {status} for {user} in ' .
+				'SecuritySensitiveOperationStatusHook hook',
+				[
+					'operation' => $operation,
+					'oldstatus' => $oldStatus,
+					'status' => $status,
+				] + $this->getRequest()->getSecurityLogContext( $session->getUser() )
+			);
+		} elseif ( $oldStatus !== self::SEC_OK && $status === self::SEC_OK ) {
+			$this->logger->info(
+				__METHOD__ .
+				': {operation} downgraded from {oldstatus} to {status} for {user} in ' .
 				'SecuritySensitiveOperationStatusHook hook',
 				[
 					'operation' => $operation,
@@ -984,6 +1049,22 @@ class AuthManager implements LoggerAwareInterface {
 		);
 
 		return $status;
+	}
+
+	/**
+	 * Mark a security-sensitive operation as just having been done. This resets the timer for
+	 * reauthentication, for operations that are configured to have a rolling window.
+	 *
+	 * @param string $operation See securitySensitiveOperationStatus()
+	 * @since 1.47
+	 */
+	public function securitySensitiveOperationDone( string $operation ): void {
+		$session = $this->request->getSession();
+		if ( $session->canSetUser() ) {
+			$lastActionTimestamps = $session->get( 'AuthManager:lastActionTimestamps', [] );
+			$lastActionTimestamps[$operation] = time();
+			$session->set( 'AuthManager:lastActionTimestamps', $lastActionTimestamps );
+		}
 	}
 
 	/**
@@ -1051,7 +1132,7 @@ class AuthManager implements LoggerAwareInterface {
 
 		$context->setUser( $user );
 
-		// phpcs:ignore MediaWiki.Usage.ExtendClassUsage.FunctionVarUsage
+		// phpcs:ignore MediaWiki.Usage.ExtendClassUsage.FunctionVarUsage, MediaWiki.Usage.DeprecatedGlobalVariables.Deprecated$wgLang
 		global $wgLang;
 		// phpcs:ignore MediaWiki.Usage.ExtendClassUsage.FunctionVarUsage
 		$wgLang = $context->getLanguage();
@@ -1144,7 +1225,7 @@ class AuthManager implements LoggerAwareInterface {
 		$status = Status::wrap( $req->validate() );
 		if ( !$status->isOK() ) {
 			// Caller should have tried with allowsAuthenticationDataChange() first.
-			throw new \LogicException( "Invalid auth data submitted for change for '{$req->username}': "
+			throw new LogicException( "Invalid auth data submitted for change for '{$req->username}': "
 				. $status->getWikiText( false, false, 'en' ) );
 		}
 
@@ -1271,8 +1352,8 @@ class AuthManager implements LoggerAwareInterface {
 	 * Check whether $creator can create accounts.
 	 *
 	 * @note this method does not guarantee full permissions check, so it should only
-	 * be used to to decide whether to show a form. To authorize the account creation
-	 * action use {@link self::authorizeCreateAccount} instead.
+	 * be used to decide whether to e.g., show links to the signup page. To authorize
+	 * the account creation action use {@link self::authorizeCreateAccount} instead.
 	 *
 	 * @since 1.39
 	 * @param Authority $creator
@@ -1292,11 +1373,36 @@ class AuthManager implements LoggerAwareInterface {
 	}
 
 	/**
+	 * Check whether $creator can create accounts, including blocks.
+	 *
+	 * @note this method uses replica data and does not count against rate limits,
+	 * so it can be used to decide whether to show a form. To authorize the account
+	 * creation action use {@link self::authorizeCreateAccount} instead.
+	 *
+	 * @since 1.48
+	 * @param Authority $creator
+	 * @return StatusValue
+	 */
+	public function definitelyCanCreateAccount( Authority $creator ): StatusValue {
+		return $this->authorizeInternal(
+			static function (
+				string $action,
+				PageIdentity $target,
+				PermissionStatus $status
+			) use ( $creator ) {
+				return $creator->definitelyCan( $action, $target, $status );
+			},
+			'createaccount'
+		);
+	}
+
+	/**
 	 * Authorize the account creation by $creator
 	 *
 	 * @note this method should be used right before the account is created.
 	 * To check whether a current performer has the potential to create accounts,
-	 * use {@link self::probablyCanCreateAccount} instead.
+	 * use {@link self::probablyCanCreateAccount} or
+	 * {@link self::definitelyCanCreateAccount} instead.
 	 *
 	 * @since 1.39
 	 * @param Authority $creator
@@ -1359,7 +1465,7 @@ class AuthManager implements LoggerAwareInterface {
 
 		try {
 			$username = AuthenticationRequest::getUsernameFromRequests( $reqs );
-		} catch ( \UnexpectedValueException ) {
+		} catch ( UnexpectedValueException ) {
 			$username = null;
 		}
 		if ( $username === null ) {
@@ -1520,8 +1626,7 @@ class AuthManager implements LoggerAwareInterface {
 			$cache = $this->objectCacheFactory->getLocalClusterInstance();
 			$lock = $cache->getScopedLock( $cache->makeGlobalKey( 'account', md5( $user->getName() ) ) );
 			if ( !$lock ) {
-				// Don't clear AuthManager::accountCreationState for this code
-				// path because the process that won the race owns it.
+				// Don't clear account creation state for this code path because the process that won the race owns it.
 				$this->logger->debug( __METHOD__ . ': Could not acquire account creation lock', [
 					'user' => $user->getName(),
 					'creator' => $creator->getName(),
@@ -1564,7 +1669,7 @@ class AuthManager implements LoggerAwareInterface {
 						'creator' => $creator->getName(),
 						'expected_id' => $state['userid'],
 					] );
-					throw new \UnexpectedValueException(
+					throw new UnexpectedValueException(
 						"User \"{$state['username']}\" should exist now, but doesn't!"
 					);
 				}
@@ -1575,7 +1680,7 @@ class AuthManager implements LoggerAwareInterface {
 						'expected_id' => $state['userid'],
 						'actual_id' => $user->getId(),
 					] );
-					throw new \UnexpectedValueException(
+					throw new UnexpectedValueException(
 						"User \"{$state['username']}\" exists, but " .
 							"ID {$user->getId()} !== {$state['userid']}!"
 					);
@@ -1616,7 +1721,7 @@ class AuthManager implements LoggerAwareInterface {
 				] );
 				$ret = AuthenticationResponse::newFail( $status->getMessage() );
 				$this->callMethodOnProviders( self::CALL_ALL, 'postAccountCreation', [ $user, $creator, $ret ] );
-				$session->remove( 'AuthManager::accountCreationState' );
+				$session->remove( self::ACCOUNT_CREATION_STATE );
 				return $ret;
 			}
 
@@ -1696,7 +1801,7 @@ class AuthManager implements LoggerAwareInterface {
 
 							// @codeCoverageIgnoreStart
 						default:
-							throw new \DomainException(
+							throw new DomainException(
 								get_class( $provider ) . "::beginPrimaryAccountCreation() returned $res->status"
 							);
 							// @codeCoverageIgnoreEnd
@@ -1762,7 +1867,7 @@ class AuthManager implements LoggerAwareInterface {
 						$session->setSecret( self::ACCOUNT_CREATION_STATE, $state );
 						return $res;
 					default:
-						throw new \DomainException(
+						throw new DomainException(
 							get_class( $provider ) . "::continuePrimaryAccountCreation() returned $res->status"
 						);
 				}
@@ -1876,14 +1981,14 @@ class AuthManager implements LoggerAwareInterface {
 						$session->setSecret( self::ACCOUNT_CREATION_STATE, $state );
 						return $res;
 					case AuthenticationResponse::FAIL:
-						throw new \DomainException(
+						throw new DomainException(
 							get_class( $provider ) . "::{$func}() returned $res->status." .
 							' Secondary providers are not allowed to fail account creation, that' .
 							' should have been done via testForAccountCreation().'
 						);
 							// @codeCoverageIgnoreStart
 					default:
-						throw new \DomainException(
+						throw new DomainException(
 							get_class( $provider ) . "::{$func}() returned $res->status"
 						);
 							// @codeCoverageIgnoreEnd
@@ -1906,7 +2011,7 @@ class AuthManager implements LoggerAwareInterface {
 			$session->remove( self::ACCOUNT_CREATION_STATE );
 			$this->removeAuthenticationSessionData( null );
 			return $ret;
-		} catch ( \Exception $ex ) {
+		} catch ( Exception $ex ) {
 			$session->remove( self::ACCOUNT_CREATION_STATE );
 			throw $ex;
 		}
@@ -2013,7 +2118,7 @@ class AuthManager implements LoggerAwareInterface {
 		$localUserIdentity = $this->userIdentityLookup->getUserIdentityByName( $username );
 		// @codeCoverageIgnoreStart
 		if ( ( !$localUserIdentity || !$localUserIdentity->isRegistered() )
-			&& $this->loadBalancer->getReaderIndex() !== 0
+			&& $this->loadBalancer->hasReplicaServers()
 		) {
 			$localUserIdentity = $this->userIdentityLookup->getUserIdentityByName(
 				$username, IDBAccessObject::READ_LATEST
@@ -2036,7 +2141,7 @@ class AuthManager implements LoggerAwareInterface {
 			$user->loadFromId( IDBAccessObject::READ_LATEST );
 			if ( $login ) {
 				$remember = $source === self::AUTOCREATE_SOURCE_TEMP;
-				$this->setSessionDataForUser( $user, $remember, false );
+				$this->setSessionDataForUser( $user, $remember, null );
 			}
 			return Status::newGood()->warning( 'userexists' );
 		}
@@ -2064,31 +2169,12 @@ class AuthManager implements LoggerAwareInterface {
 			$session = $this->request->getSession();
 		}
 
-		// Check the session, if we tried to create this user already there's
-		// no point in retrying.
-		if ( $session && $session->get( self::AUTOCREATE_BLOCKLIST ) ) {
-			$this->logger->debug( __METHOD__ . ': blacklisted in session {sessionid}', [
-				'username' => $username,
-				'sessionid' => $session->getId(),
-			] );
-			$user->setId( 0 );
-			$user->loadFromId();
-			$reason = $session->get( self::AUTOCREATE_BLOCKLIST );
-
-			$status = $reason instanceof StatusValue ? Status::wrap( $reason ) : Status::newFatal( $reason );
-			$this->logAutocreationAttempt( $status, $user, $source, $login );
-			return $status;
-		}
-
 		// Is the username usable? (Previously isCreatable() was checked here but
 		// that doesn't work with auto-creation of TempUser accounts by CentralAuth)
 		if ( !$this->userNameUtils->isUsable( $username ) ) {
 			$this->logger->debug( __METHOD__ . ': name "{username}" is not usable', [
 				'username' => $username,
 			] );
-			if ( $session ) {
-				$session->set( self::AUTOCREATE_BLOCKLIST, 'noname' );
-			}
 			$user->setId( 0 );
 			$user->loadFromId();
 			$fatalStatus = Status::newFatal( 'noname' );
@@ -2111,10 +2197,6 @@ class AuthManager implements LoggerAwareInterface {
 						'username' => $username,
 						'creator' => $performer->getUser()->getName(),
 					] );
-					if ( $session ) {
-						$session->set( self::AUTOCREATE_BLOCKLIST, $status );
-						$session->persist();
-					}
 					$user->setId( 0 );
 					$user->loadFromId();
 					$statusWrapped = Status::wrap( $status );
@@ -2156,9 +2238,6 @@ class AuthManager implements LoggerAwareInterface {
 					'username' => $username,
 					'reason' => $ret->getWikiText( false, false, 'en' ),
 				] );
-				if ( $session ) {
-					$session->set( self::AUTOCREATE_BLOCKLIST, $status );
-				}
 				$user->setId( 0 );
 				$user->loadFromId();
 				$this->logAutocreationAttempt( $ret, $user, $source, $login );
@@ -2207,7 +2286,7 @@ class AuthManager implements LoggerAwareInterface {
 					] );
 					if ( $login ) {
 						$remember = $source === self::AUTOCREATE_SOURCE_TEMP;
-						$this->setSessionDataForUser( $user, $remember, false );
+						$this->setSessionDataForUser( $user, $remember, null );
 					}
 					$status = Status::newGood()->warning( 'userexists' );
 				} else {
@@ -2221,7 +2300,7 @@ class AuthManager implements LoggerAwareInterface {
 				$this->logAutocreationAttempt( $status, $user, $source, $login );
 				return $status;
 			}
-		} catch ( \Exception $ex ) {
+		} catch ( Exception $ex ) {
 			$this->logger->error( __METHOD__ . ': {username} failed with exception {exception}', [
 				'username' => $username,
 				'exception' => $ex,
@@ -2245,7 +2324,7 @@ class AuthManager implements LoggerAwareInterface {
 		// Update user count
 		DeferredUpdates::addUpdate( SiteStatsUpdate::factory( [ 'users' => 1 ] ) );
 		// Watch user's userpage and talk page (except temp users)
-		if ( $source !== self::AUTOCREATE_SOURCE_TEMP ) {
+		if ( !$user->isTemp() ) {
 			DeferredUpdates::addCallableUpdate( function () use ( $user ) {
 				$this->watchlistManager->addWatchIgnoringRights( $user, $user->getUserPage() );
 			} );
@@ -2270,7 +2349,7 @@ class AuthManager implements LoggerAwareInterface {
 
 		if ( $login ) {
 			$remember = $source === self::AUTOCREATE_SOURCE_TEMP;
-			$this->setSessionDataForUser( $user, $remember, false );
+			$this->setSessionDataForUser( $user, $remember, null );
 		}
 		$retStatus = Status::newGood();
 		$this->logAutocreationAttempt( $retStatus, $user, $source, $login );
@@ -2434,7 +2513,7 @@ class AuthManager implements LoggerAwareInterface {
 
 					// @codeCoverageIgnoreStart
 				default:
-					throw new \DomainException(
+					throw new DomainException(
 						get_class( $provider ) . "::beginPrimaryAccountLink() returned $res->status"
 					);
 					// @codeCoverageIgnoreEnd
@@ -2484,7 +2563,7 @@ class AuthManager implements LoggerAwareInterface {
 				return AuthenticationResponse::newFail( wfMessage( 'noname' ) );
 			}
 			if ( $user->getId() !== $state['userid'] ) {
-				throw new \UnexpectedValueException(
+				throw new UnexpectedValueException(
 					"User \"{$state['username']}\" is valid, but " .
 						"ID {$user->getId()} !== {$state['userid']}!"
 				);
@@ -2522,7 +2601,7 @@ class AuthManager implements LoggerAwareInterface {
 				] );
 				$ret = AuthenticationResponse::newFail( $status->getMessage() );
 				$this->callMethodOnProviders( self::CALL_PRE | self::CALL_PRIMARY, 'postAccountLink', [ $user, $ret ] );
-				$session->remove( 'AuthManager::accountLinkState' );
+				$session->remove( self::ACCOUNT_LINK_STATE );
 				return $ret;
 			}
 
@@ -2575,11 +2654,11 @@ class AuthManager implements LoggerAwareInterface {
 					$session->setSecret( self::ACCOUNT_LINK_STATE, $state );
 					return $res;
 				default:
-					throw new \DomainException(
+					throw new DomainException(
 						get_class( $provider ) . "::continuePrimaryAccountLink() returned $res->status"
 					);
 			}
-		} catch ( \Exception $ex ) {
+		} catch ( Exception $ex ) {
 			$session->remove( self::ACCOUNT_LINK_STATE );
 			throw $ex;
 		}
@@ -2607,11 +2686,25 @@ class AuthManager implements LoggerAwareInterface {
 	 *
 	 * @param string $action One of the AuthManager::ACTION_* constants
 	 * @param UserIdentity|null $user User being acted on, instead of the current user.
+	 * @param array $options
+	 *  - 'securityLevel': (string, optional, since 1.47) the security level the user is being
+	 *    reauthenticated for. Can only be used with ACTION_LOGIN and a logged-in session.
+	 *    See securitySensitiveOperationStatus() for details.
 	 * @return AuthenticationRequest[]
 	 */
-	public function getAuthenticationRequests( $action, ?UserIdentity $user = null ) {
-		$options = [];
+	public function getAuthenticationRequests( $action, ?UserIdentity $user = null, array $options = [] ) {
+		$options = [ 'securityLevel' => $options['securityLevel'] ?? null ];
 		$providerAction = $action;
+
+		if ( $options['securityLevel'] !== null && $action !== self::ACTION_LOGIN ) {
+			throw new InvalidArgumentException( "The 'securityLevel' option can only be used for the "
+				. "'login' action, not '$action'" );
+		} elseif ( $options['securityLevel'] !== null
+			&& $this->getRequest()->getSession()->getUser()->isAnon()
+		) {
+			throw new InvalidArgumentException( "The 'securityLevel' option can only be used when the "
+				. 'current user is logged in' );
+		}
 
 		// Figure out which providers to query
 		switch ( $action ) {
@@ -2663,7 +2756,7 @@ class AuthManager implements LoggerAwareInterface {
 
 			// @codeCoverageIgnoreStart
 			default:
-				throw new \DomainException( __METHOD__ . ": Invalid action \"$action\"" );
+				throw new DomainException( __METHOD__ . ": Invalid action \"$action\"" );
 		}
 		// @codeCoverageIgnoreEnd
 
@@ -2684,6 +2777,7 @@ class AuthManager implements LoggerAwareInterface {
 	) {
 		$user = $user ?: RequestContext::getMain()->getUser();
 		$options['username'] = $user->isRegistered() ? $user->getName() : null;
+		$options += [ 'securityLevel' => null ];
 
 		// Query them and merge results
 		$reqs = [];
@@ -2710,9 +2804,15 @@ class AuthManager implements LoggerAwareInterface {
 		// AuthManager has its own req for some actions
 		switch ( $providerAction ) {
 			case self::ACTION_LOGIN:
-				$reqs[] = new RememberMeAuthenticationRequest(
-					$this->config->get( MainConfigNames::RememberMe ) );
 				$options['username'] = null; // Don't fill in the username below
+				if ( $options['securityLevel'] !== null ) {
+					$reqs[] = ElevatedSecurityAuthenticationRequest::create(
+						$this->getRequest()->getSession(), $options['securityLevel'] );
+				} else {
+					$reqs[] = new RememberMeAuthenticationRequest(
+						$this->config->get( MainConfigNames::RememberMe )
+					);
+				}
 				break;
 
 			case self::ACTION_CREATE:
@@ -2911,7 +3011,7 @@ class AuthManager implements LoggerAwareInterface {
 			$provider->init( $this->logger, $this, $this->getHookContainer(), $this->config, $this->userNameUtils );
 			$id = $provider->getUniqueId();
 			if ( isset( $this->allAuthenticationProviders[$id] ) ) {
-				throw new \RuntimeException(
+				throw new RuntimeException(
 					"Duplicate specifications for id $id (classes " .
 					get_class( $provider ) . ' and ' .
 					get_class( $this->allAuthenticationProviders[$id] ) . ')'
@@ -2990,12 +3090,19 @@ class AuthManager implements LoggerAwareInterface {
 	 * Log the user in
 	 * @param User $user
 	 * @param bool|null $remember The "remember me" flag.
-	 * @param bool $isReauthentication Whether creating this session should count as a recent
-	 *   authentication for $wgReauthenticateTime checks.
+	 * @param string|null $securityLevel The security level for this reauthentication, or null for
+	 *   non-reauth login.
 	 */
-	private function setSessionDataForUser( $user, $remember = null, $isReauthentication = true ) {
+	private function setSessionDataForUser( $user, $remember = null, $securityLevel = null ) {
 		$session = $this->request->getSession();
 		$delay = $session->delaySave();
+
+		// If the user just logged into this account, they should not have elevated security.
+		if ( !$user->equals( $session->getUser() ) ) {
+			$session->set( 'AuthManager:lastAuthTimestamps', [] );
+			$session->set( 'AuthManager:lastActionTimestamps', [] );
+			$securityLevel = null;
+		}
 
 		$session->resetId();
 		$session->resetAllTokens();
@@ -3005,12 +3112,15 @@ class AuthManager implements LoggerAwareInterface {
 		if ( $remember !== null ) {
 			$session->setRememberUser( $remember );
 		}
-		if ( $isReauthentication ) {
-			$session->set( 'AuthManager:lastAuthId', $user->getId() );
-			$session->set( 'AuthManager:lastAuthTimestamp', time() );
-		}
-		$session->persist();
 
+		$session->set( 'AuthManager:lastAuthId', $user->getId() );
+		if ( $securityLevel !== null ) {
+			$lastAuthTimestamps = $session->get( 'AuthManager:lastAuthTimestamps', [] );
+			$lastAuthTimestamps[$securityLevel] = time();
+			$session->set( 'AuthManager:lastAuthTimestamps', $lastAuthTimestamps );
+		}
+
+		$session->persist();
 		\Wikimedia\ScopedCallback::consume( $delay );
 
 		$this->getHookRunner()->onUserLoggedIn( $user );
@@ -3097,6 +3207,50 @@ class AuthManager implements LoggerAwareInterface {
 		foreach ( $providers as $provider ) {
 			$provider->$method( ...$args );
 		}
+	}
+
+	/**
+	 * Handles passing extra data to AuthManagerLoginAuthenticateAudit.
+	 *
+	 * This automatically derives the 'performer' and 'securityLevel' options, unless overridden
+	 * in $options.
+	 *
+	 * @param AuthenticationRequest[] $reqs The initial set of requests passed to beginAuthentication
+	 * @param AuthenticationResponse $res
+	 * @param User|string|null $user User object or guessed username
+	 * @param array $options Additional options to pass to the hook, or overrides for the
+	 *   automatically derived ones.
+	 */
+	private function callLoginAuditHook(
+		array $reqs,
+		AuthenticationResponse $res,
+		$user,
+		array $options = []
+	) {
+		if ( $user instanceof User ) {
+			$guessUserName = $user->getName();
+		} else {
+			$guessUserName = $user;
+			$user = null;
+		}
+
+		$derivedOptions = [
+			'performer' => $this->request->getSession()->getUser()
+		];
+		$elevatedSecurityReq = AuthenticationRequest::getRequestByClass(
+			$reqs, ElevatedSecurityAuthenticationRequest::class
+		);
+		// Check that the ElevatedSecurityAuthenticationRequest is valid before trusting it
+		if ( $elevatedSecurityReq && $elevatedSecurityReq->validate()->isOK() ) {
+			$derivedOptions['securityLevel'] = $elevatedSecurityReq->securityLevel;
+		}
+
+		$hookOptions = $options + $derivedOptions;
+		if ( array_key_exists( 'securityLevel', $options ) && $options['securityLevel'] === null ) {
+			// Special case: if the caller explicitly sets 'securityLevel' to null, don't pass it to the hook
+			unset( $hookOptions[ 'securityLevel' ] );
+		}
+		$this->getHookRunner()->onAuthManagerLoginAuthenticateAudit( $res, $user, $guessUserName, $hookOptions );
 	}
 
 	/**

@@ -18,8 +18,20 @@ class ReconcileTables extends Maintenance {
 		$this->addOption( 'primaryKey', 'Primary key column', true, true, 'pk' );
 		$this->addOption( 'source', 'Source virtual domain', false, true );
 		$this->addOption( 'target', 'Target virtual domain', true, true );
+		$this->addOption(
+			'sleep',
+			'Sleep time (in seconds) between every batch. Default: 0',
+			false,
+			true
+		);
+		$this->addOption(
+			'start',
+			'Start from this primary key value. Default: 0',
+			false,
+			true
+		);
 		$this->addOption( 'dry', 'Dry mode' );
-		$this->setBatchSize( 500 );
+		$this->setBatchSize( 200 );
 	}
 
 	public function execute() {
@@ -28,6 +40,7 @@ class ReconcileTables extends Maintenance {
 		$sourceDomain = $this->getOption( 'source', false );
 		$targetDomain = $this->getOption( 'target' );
 		$batchSize = $this->getBatchSize();
+		$sleep = (int)$this->getOption( 'sleep', 0 );
 		$dry = $this->getOption( 'dry', false );
 
 		$services = MediaWikiServices::getInstance();
@@ -39,7 +52,8 @@ class ReconcileTables extends Maintenance {
 
 		$this->output( "Reading rows from source virtual domain: $sourceDomain\n" );
 
-		$lastKey = 0;
+		// Don't cast to int, should match primary key type
+		$lastKey = $this->getOption( 'start', 0 );
 
 		$inserted = 0;
 		$updated = 0;
@@ -118,6 +132,7 @@ class ReconcileTables extends Maintenance {
 					}
 				}
 			}
+
 			if ( $dry ) {
 				$this->output( "Batch done up to $lastKey. " .
 					"Would insert $inserted rows, delete $deleted rows, update $updated rows.\n" );
@@ -125,7 +140,21 @@ class ReconcileTables extends Maintenance {
 				$this->output( "Batch done up to $lastKey. " .
 					"Inserted $inserted rows, deleted $deleted rows, updated $updated rows.\n" );
 			}
-			$this->commitTransactionRound( __METHOD__ );
+
+			// Don't write the next batch while replicas are still behind; remote
+			// datacenter replicas, which we can't wait for, would fall behind even further.
+			$waitSucceeded = $this->commitTransactionRound( __METHOD__ );
+			for ( $retry = 0; !$waitSucceeded && $retry < 10; $retry++ ) {
+				$this->output( "Replication wait timed out, waiting again...\n" );
+				$waitSucceeded = $lbFactory->waitForReplication( [ 'timeout' => 30 ] );
+			}
+			if ( !$waitSucceeded ) {
+				$this->fatalError( "Replicas did not catch up. Resume with --start=$lastKey later.\n" );
+			}
+
+			if ( $sleep > 0 ) {
+				sleep( $sleep );
+			}
 		}
 
 		$this->output( "Done.\n" );

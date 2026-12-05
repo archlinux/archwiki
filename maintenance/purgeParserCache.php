@@ -10,6 +10,7 @@ require_once __DIR__ . '/Maintenance.php';
 
 use MediaWiki\MainConfigNames;
 use MediaWiki\Maintenance\Maintenance;
+use MediaWiki\Parser\ParserOptions;
 use Wikimedia\Timestamp\ConvertibleTimestamp;
 use Wikimedia\Timestamp\TimestampFormat as TS;
 
@@ -58,6 +59,12 @@ class PurgeParserCache extends Maintenance {
 				'This requires using the SqlBagOStuff "servers" option in $wgObjectCaches.',
 			false,
 			true );
+		$this->addOption(
+			'name',
+			'Name of the ParserCache instance to purge.  Defaults to the' .
+				'primary cache of ParserOutputAccess.',
+			false,
+			true );
 	}
 
 	public function execute() {
@@ -73,7 +80,7 @@ class PurgeParserCache extends Maintenance {
 			$this->fatalError( "Must specify either --expiredate or --age" );
 		}
 		$this->usleep = 1e3 * $this->getOption( 'msleep', 0 );
-		$this->lastTimestamp = microtime( true );
+		$this->lastTimestamp = ConvertibleTimestamp::hrtime();
 
 		$humanDate = ConvertibleTimestamp::convert( TS::RFC2822, $timestamp );
 		if ( $this->hasOption( 'dry-run' ) ) {
@@ -82,7 +89,15 @@ class PurgeParserCache extends Maintenance {
 
 		$this->output( "Deleting objects expiring before " . $humanDate . "\n" );
 
-		$pc = $this->getServiceContainer()->getParserCache()->getCacheStorage();
+		if ( $this->hasOption( 'name' ) ) {
+			$pc = $this->getServiceContainer()->getParserCacheFactory()->getParserCache(
+				$this->getOption( 'name' )
+			)->getCacheStorage();
+		} else {
+			$parserOutputAccess = $this->getServiceContainer()->getParserOutputAccess();
+			$parserOptions = ParserOptions::newFromAnon();
+			$pc = $parserOutputAccess->getPrimaryCache( $parserOptions )->getCacheStorage();
+		}
 		$success = $pc->deleteObjectsExpiringBefore(
 			$timestamp,
 			$this->showProgressAndWait( ... ),
@@ -119,8 +134,8 @@ class PurgeParserCache extends Maintenance {
 			// and on how many table rows there are.
 			return;
 		}
-		$now = microtime( true );
-		$sec = sprintf( "%.1f", $now - $this->lastTimestamp );
+		$now = ConvertibleTimestamp::hrtime();
+		$sec = sprintf( "%.1f", ( $now - $this->lastTimestamp ) / 1e9 );
 
 		// Give a sense of how much time is spent in the delete operations vs the sleep time,
 		// by recording the number of iterations we've completed since the last progress update.

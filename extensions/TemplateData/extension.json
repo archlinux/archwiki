@@ -17,10 +17,16 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "parserhook",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"APIModules": {
-		"templatedata": "MediaWiki\\Extension\\TemplateData\\Api\\ApiTemplateData"
+		"templatedata": {
+			"class": "MediaWiki\\Extension\\TemplateData\\Api\\ApiTemplateData",
+			"services": [
+				"LanguageNameUtils",
+				"WikiPageFactory"
+			]
+		}
 	},
 	"AutoloadNamespaces": {
 		"MediaWiki\\Extension\\TemplateData\\": "includes/"
@@ -45,7 +51,11 @@
 		"main": {
 			"class": "MediaWiki\\Extension\\TemplateData\\Hooks",
 			"services": [
-				"MainConfig"
+				"MainConfig",
+				"ConnectionProvider",
+				"LinkRenderer",
+				"PageProps",
+				"RedirectLookup"
 			]
 		},
 		"communityconfig": {
@@ -123,8 +133,7 @@
 				"ext.templateData.images",
 				"ext.templateDataGenerator.data",
 				"jquery.uls.data",
-				"jquery.textSelection",
-				"web2017-polyfills"
+				"jquery.textSelection"
 			],
 			"messages": [
 				"comma-separator",
@@ -330,7 +339,8 @@
 		"packageFiles": [
 			"init.js",
 			"ext.templateData.tests.js",
-			"ext.templateData.templateDiscovery/ColumnGroup.tests.js"
+			"ext.templateData.templateDiscovery/ColumnGroup.tests.js",
+			"ext.templateData.templateDiscovery/SearchWidget.tests.js"
 		],
 		"dependencies": [
 			"ext.templateDataGenerator.data",

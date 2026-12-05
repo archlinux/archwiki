@@ -10,6 +10,7 @@ namespace MediaWiki\Block;
 use InvalidArgumentException;
 use MediaWiki\Block\Restriction\AbstractRestriction;
 use MediaWiki\Block\Restriction\ActionRestriction;
+use MediaWiki\Block\Restriction\CreatePageNamespaceRestriction;
 use MediaWiki\Block\Restriction\NamespaceRestriction;
 use MediaWiki\Block\Restriction\PageRestriction;
 use MediaWiki\ChangeTags\ChangeTags;
@@ -124,6 +125,8 @@ class BlockUser {
 	/** @var bool */
 	private $isHideUser = false;
 
+	private bool $isHideBlock = false;
+
 	/**
 	 * @var bool
 	 *
@@ -171,6 +174,8 @@ class BlockUser {
 	 *                                   limit block evasion?
 	 *   - isUserTalkEditBlocked       : Is editing blocked user's own talk page prevented?
 	 *   - isHideUser                  : Should blocked user's name be hidden (needs hideuser)?
+	 *   - isHideBlock                 : Should the block be hidden (assumed true if isHideUser is set and
+	 *                                   needs hideuser)?
 	 *   - isPartial                   : Is this block partial? This is ignored when
 	 *                                   blockRestrictions is not an empty array.
 	 * @param AbstractRestriction[] $blockRestrictions
@@ -284,6 +289,10 @@ class BlockUser {
 		if ( isset( $blockOptions['isHideUser'] ) && $this->target instanceof UserBlockTarget ) {
 			$this->isHideUser = $blockOptions['isHideUser'];
 		}
+
+		if ( isset( $blockOptions['isHideBlock'] ) ) {
+			$this->isHideBlock = $blockOptions['isHideBlock'];
+		}
 	}
 
 	/**
@@ -349,6 +358,7 @@ class BlockUser {
 		$block->isSitewide( $isSitewide );
 		$block->isUsertalkEditAllowed( !$this->isUserTalkEditBlocked );
 		$block->setHideName( $this->isHideUser );
+		$block->setHideBlock( $this->isHideBlock );
 
 		$blockId = $block->getId();
 		if ( $blockId === null ) {
@@ -423,7 +433,7 @@ class BlockUser {
 		if (
 			$this->blockPermissionChecker
 				->checkBasePermissions(
-					$this->isHideUser || $priorHideUser
+					$this->isHideUser || $this->isHideBlock || $priorHideUser
 				) !== true
 		) {
 			$this->logger->debug( 'placeBlock: checkBasePermissions failed' );
@@ -736,6 +746,23 @@ class BlockUser {
 	}
 
 	/**
+	 * Build page creation namespace restrictions array from $this->blockRestrictions
+	 *
+	 * Returns an array of namespace IDs.
+	 *
+	 * @return int[]
+	 */
+	private function getCreatePageNamespaceRestrictions(): array {
+		$namespaceRestrictions = [];
+		foreach ( $this->blockRestrictions as $restriction ) {
+			if ( $restriction instanceof CreatePageNamespaceRestriction ) {
+				$namespaceRestrictions[] = $restriction->getValue();
+			}
+		}
+		return $namespaceRestrictions;
+	}
+
+	/**
 	 * Prepare $logParams
 	 *
 	 * Helper method for $this->log()
@@ -752,6 +779,7 @@ class BlockUser {
 			$pageRestrictions = $this->getPageRestrictions();
 			$namespaceRestrictions = $this->getNamespaceRestrictions();
 			$actionRestrictions = $this->getActionRestrictions();
+			$createPageNamespaceRestrictions = $this->getCreatePageNamespaceRestrictions();
 
 			if ( count( $pageRestrictions ) > 0 ) {
 				$logParams['7::restrictions']['pages'] = $pageRestrictions;
@@ -761,6 +789,9 @@ class BlockUser {
 			}
 			if ( count( $actionRestrictions ) ) {
 				$logParams['7::restrictions']['actions'] = $actionRestrictions;
+			}
+			if ( count( $createPageNamespaceRestrictions ) ) {
+				$logParams['7::restrictions']['createpagenamespaces'] = $createPageNamespaceRestrictions;
 			}
 		}
 		return $logParams;
@@ -774,7 +805,7 @@ class BlockUser {
 	 * @return ManualLogEntry
 	 */
 	private function prepareLogEntry( bool $isReblock ) {
-		$logType = $this->isHideUser ? 'suppress' : 'block';
+		$logType = $this->isHideUser || $this->isHideBlock ? 'suppress' : 'block';
 		$logAction = $isReblock ? 'reblock' : 'block';
 		// FIXME: Shouldn't this use BlockTarget::getLogPage?
 		$title = Title::makeTitle( NS_USER, $this->target->toString() );
@@ -836,6 +867,11 @@ class BlockUser {
 		if ( $this->isHideUser ) {
 			// For grepping: message block-log-flags-hiddenname
 			$flags[] = 'hiddenname';
+		}
+
+		if ( $this->isHideBlock && !$this->isHideUser ) {
+			// For grepping: message block-log-flags-hiddenblock
+			$flags[] = 'hiddenblock';
 		}
 
 		return implode( ',', $flags );

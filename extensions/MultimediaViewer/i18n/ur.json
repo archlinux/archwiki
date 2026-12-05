@@ -6,7 +6,6 @@
 			"عثمان خان شاہ"
 		]
 	},
-	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About میڈیا نمائش گر]</span> کو فعال کریں",
 	"multimediaviewer-file-page": "فائل کے متعلقہ صفحہ پر جائیں",
 	"multimediaviewer-repository-local": "مزید تفصیلات",
 	"multimediaviewer-datetime-created": "تخلیق شدہ: $1",
@@ -16,7 +15,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 اور $2",
 	"multimediaviewer-metadata-error": "تصویر کی تفصیلات لوڈ نہیں ہو سکیں (نقص: $1)",
 	"multimediaviewer-thumbnail-error": "معذرت، یہ فائل نہیں دکھائی جا سکتی۔",
-	"multimediaviewer-thumbnail-error-retry": "دوبارہ کوشش کریں",
 	"multimediaviewer-license-cc-pd": "دائرہ عام",
 	"multimediaviewer-license-pd": "دائرہ عام",
 	"multimediaviewer-license-default": "اجازت نامہ دیکھیں",
@@ -65,10 +63,5 @@
 	"multimediaviewer-download-optional-attribution-cta-header": "آپ تصویر کو اس کے مصنف سے منسوب کر سکتے ہیں",
 	"multimediaviewer-download-attribution-cta": "مجھے دکھائیں کس طرح کرتے ہیں",
 	"multimediaviewer-attr-plain": "سادہ",
-	"multimediaviewer-disable-confirmation-header": "آپ نے میڈیا نمائش گر کو غیر فعال کر دیا ہے",
-	"multimediaviewer-enable-dialog-header": "میڈیا نمائش گر کو فعال کريں؟",
-	"multimediaviewer-enable-submit-button": "میڈیا نمائش گر کو فعال کريں",
-	"multimediaviewer-enable-confirmation-header": "آپ نے تمام فائلوں کے لیے میڈیا نمائش گر کو فعال کر دیا ہے",
-	"multimediaviewer-enable-alert": "میڈیا نمائش گر اب غیر فعال ہوگیا ہے",
-	"multimediaviewer-disable-info-title": "آپ نے میڈیا نمائش گر کو غیر فعال کر دیا ہے"
+	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About میڈیا نمائش گر]</span> کو فعال کریں"
 }

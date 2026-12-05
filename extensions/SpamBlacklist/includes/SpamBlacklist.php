@@ -4,14 +4,13 @@ namespace MediaWiki\Extension\SpamBlacklist;
 
 use MediaWiki\CheckUser\Services\CheckUserInsert;
 use MediaWiki\Context\RequestContext;
-use MediaWiki\Deferred\LinksUpdate\ExternalLinksTable;
 use MediaWiki\ExternalLinks\ExternalLinksLookup;
 use MediaWiki\Logging\LogPage;
 use MediaWiki\Logging\ManualLogEntry;
 use MediaWiki\MediaWikiServices;
+use MediaWiki\Page\PageReference;
 use MediaWiki\Title\Title;
-use MediaWiki\User\User;
-use Wikimedia\Rdbms\Database;
+use MediaWiki\User\UserIdentity;
 
 class SpamBlacklist extends BaseBlacklist {
 	private const STASH_TTL = 180;
@@ -45,7 +44,7 @@ class SpamBlacklist extends BaseBlacklist {
 	 *               This is used to load the old links already on the page, so
 	 *               the filter is only applied to links that got added. If not given,
 	 *               the filter is applied to all $links.
-	 * @param User $user Relevant user
+	 * @param UserIdentity $user Relevant user
 	 * @param bool $preventLog Whether to prevent logging of hits. Set to true when
 	 *               the action is testing the links rather than attempting to save them
 	 *               (e.g. the API spamblacklist action)
@@ -56,12 +55,11 @@ class SpamBlacklist extends BaseBlacklist {
 	public function filter(
 		array $links,
 		?Title $title,
-		User $user,
+		UserIdentity $user,
 		$preventLog = false,
 		$mode = 'check'
 	) {
 		$services = MediaWikiServices::getInstance();
-		$statsd = $services->getStatsdDataFactory();
 		$cache = $services->getObjectCacheFactory()->getLocalClusterInstance();
 
 		if ( !$links ) {
@@ -78,19 +76,15 @@ class SpamBlacklist extends BaseBlacklist {
 		);
 		// Skip blacklist checks if nothing matched during edit stashing...
 		$knownNonMatchAsOf = $cache->get( $key );
-		if ( $mode === 'check' ) {
-			if ( $knownNonMatchAsOf ) {
-				$statsd->increment( 'spamblacklist.check-stash.hit' );
-
-				return false;
-			} else {
-				$statsd->increment( 'spamblacklist.check-stash.miss' );
-			}
-		} elseif ( $mode === 'stash' ) {
-			if ( $knownNonMatchAsOf && ( time() - $knownNonMatchAsOf ) < self::STASH_AGE_DYING ) {
-				// OK; not about to expire soon
-				return false;
-			}
+		if ( $mode === 'check' && $knownNonMatchAsOf ) {
+			return false;
+		}
+		if ( $mode === 'stash'
+			&& $knownNonMatchAsOf
+			&& ( time() - $knownNonMatchAsOf ) < self::STASH_AGE_DYING
+		) {
+			// OK; not about to expire soon
+			return false;
 		}
 
 		$blacklists = $this->getBlacklists();
@@ -162,9 +156,6 @@ class SpamBlacklist extends BaseBlacklist {
 		if ( $retVal === false ) {
 			// Cache the typical negative results
 			$cache->set( $key, time(), self::STASH_TTL );
-			if ( $mode === 'stash' ) {
-				$statsd->increment( 'spamblacklist.check-stash.store' );
-			}
 		}
 
 		return $retVal;
@@ -185,21 +176,17 @@ class SpamBlacklist extends BaseBlacklist {
 			// Key is warmed via warmCachesForFilter() from ApiStashEdit
 			$cache->makeKey( 'external-link-list', $title->getLatestRevID() ),
 			$cache::TTL_MINUTE,
-			static function ( $oldValue, &$ttl, array &$setOpts ) use ( $title, $fname ) {
-				$dbProvider = MediaWikiServices::getInstance()->getConnectionProvider();
-				$setOpts += Database::getCacheSetOptions(
-					$dbProvider->getReplicaDatabase( ExternalLinksTable::VIRTUAL_DOMAIN )
-				);
+			static function () use ( $title, $fname ) {
 				return ExternalLinksLookup::getExtLinksForPage(
 					$title->getArticleID(),
-					$dbProvider,
+					MediaWikiServices::getInstance()->getConnectionProvider(),
 					$fname
 				);
 			}
 		);
 	}
 
-	public function warmCachesForFilter( Title $title, array $entries, User $user ) {
+	public function warmCachesForFilter( Title $title, array $entries, UserIdentity $user ) {
 		$this->filter(
 			$entries,
 			$title,
@@ -233,11 +220,11 @@ class SpamBlacklist extends BaseBlacklist {
 	 * Logs the filter hit to Special:Log if
 	 * $wgLogSpamBlacklistHits is enabled.
 	 *
-	 * @param User $user
-	 * @param Title $title
+	 * @param UserIdentity $user
+	 * @param PageReference $title
 	 * @param string $url URL that the user attempted to add
 	 */
-	public function logFilterHit( User $user, $title, $url ) {
+	public function logFilterHit( UserIdentity $user, PageReference $title, string $url ): void {
 		$services = MediaWikiServices::getInstance();
 
 		if ( $services->getMainConfig()->get( 'LogSpamBlacklistHits' ) ) {

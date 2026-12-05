@@ -107,7 +107,7 @@ class DonationLinksTest extends MediaWikiIntegrationTestCase {
 		$xpath = $this->renderMenu();
 
 		$this->assertSame( 0, $xpath->query( '//picture | //img | //source' )->length );
-		$this->assertSame( 1, $xpath->query( '//a[@data-event-name="menu.donateBanner"]' )->length );
+		$this->assertSame( 1, $xpath->query( '//a[@data-mw-donate-attempt="mobile_banner"]' )->length );
 		$this->assertSame(
 			'Support the wiki',
 			$xpath->evaluate( 'string(//span[@class="donate-banner__text"])' )
@@ -146,8 +146,8 @@ class DonationLinksTest extends MediaWikiIntegrationTestCase {
 		$this->editMessage( 'sitesupport-url', $url );
 		$xpath = $this->renderMenu();
 
-		foreach ( [ 'menu.donateBanner', 'menu.donate' ] as $eventName ) {
-			$links = $xpath->query( '//a[@data-event-name="' . $eventName . '"]' );
+		foreach ( [ 'mobile_banner', 'mobile_menu' ] as $attempt ) {
+			$links = $xpath->query( '//a[@data-mw-donate-attempt="' . $attempt . '"]' );
 			$this->assertSame( 1, $links->length );
 			// Unsafe schemes must become local page links or an empty destination.
 			$this->assertMatchesRegularExpression( '~^(?:/wiki/|\?|$)~', $links->item( 0 )->getAttribute( 'href' ) );
@@ -176,11 +176,11 @@ class DonationLinksTest extends MediaWikiIntegrationTestCase {
 
 		$this->assertSame(
 			$bannerHref,
-			$xpath->evaluate( 'string(//a[@data-event-name="menu.donateBanner"]/@href)' )
+			$xpath->evaluate( 'string(//a[@data-mw-donate-attempt="mobile_banner"]/@href)' )
 		);
 		$this->assertSame(
 			$menuHref,
-			$xpath->evaluate( 'string(//a[@data-event-name="menu.donate"]/@href)' )
+			$xpath->evaluate( 'string(//a[@data-mw-donate-attempt="mobile_menu"]/@href)' )
 		);
 		$this->assertSame( 0, $xpath->query( '//*[@onerror or @onclick or @onmouseover]' )->length );
 	}

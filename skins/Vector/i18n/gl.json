@@ -85,5 +85,7 @@
 	"vector-night-mode-issue-reporting-link-notification": "Informe recibido!",
 	"vector-night-mode-issue-reporting-preload-title": "Erro do modo escuro en $1",
 	"vector-night-mode-issue-reporting-preload-content": "<!--\nInstrucións\nDescribe as dificultades que xeran para a lectura da Wikipedia as cores do modo escuro.\nInclúe a sección do artigo na que atopaches o problema.\n-->\n'''Descrición do problema'''",
-	"vector-night-mode-beta-tag": "(beta)"
+	"vector-night-mode-beta-tag": "(beta)",
+	"vector-pin-element-aria-label": "Mover «$1» á barra lateral",
+	"vector-unpin-element-aria-label": "Agochar «$1»"
 }

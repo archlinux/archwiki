@@ -14,6 +14,7 @@
 			"Liuxinyu970226",
 			"NekoCharm",
 			"NeverBehave",
+			"Peterxy",
 			"Peterxy12",
 			"Shizhao",
 			"VulpesVulpes825",
@@ -21,9 +22,8 @@
 			"Xiplus",
 			"優枰",
 			"沈澄心",
-			"铁桶",
-			"Peterxy",
-			"郭佳昌"
+			"郭佳昌",
+			"铁桶"
 		]
 	},
 	"linterrors": "Lint错误",
@@ -66,6 +66,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "这些页面有多处未闭合的格式化标签",
 	"linter-category-obsolete-tag": "废弃的HTML标签",
 	"linter-category-obsolete-tag-desc": "这些页面使用废弃的HTML标签。",
+	"linter-category-pre-expansion": "在wikitext格式的pre扩展标签中使用了模板",
+	"linter-category-pre-expansion-desc": "这些页面包含在wikitext格式的pre扩展标签中展开的模板。",
 	"linter-category-pwrap-bug-workaround": "段落包裹错误解决",
 	"linter-category-pwrap-bug-workaround-desc": "这些页面有可以解决的段落包裹错误。",
 	"linter-category-self-closed-tag": "自封闭标签",
@@ -144,5 +146,6 @@
 	"category-by-template": "包含lint错误的嵌入：$1",
 	"category-by-template-view": "查看包含这些lint错误的嵌入。",
 	"category-by-template-desc": "这些页面的嵌入包含'''[[Special:LintErrors/$1|$1]]'''lint错误。''请注意，某些嵌入出现在此列表中可能是由于传递给嵌入的参数存在错误，而非嵌入本身的源代码。''",
-	"linter-template-errors-index-desc": "这些是包含lint错误的页面的嵌入列表。''请注意某些嵌入会因参数传入了嵌入而未传入嵌入源而在此处显示。''"
+	"linter-template-errors-index-desc": "这些是包含lint错误的页面的嵌入列表。''请注意某些嵌入会因参数传入了嵌入而未传入嵌入源而在此处显示。''",
+	"linter-template-errors-pages-link": "页"
 }

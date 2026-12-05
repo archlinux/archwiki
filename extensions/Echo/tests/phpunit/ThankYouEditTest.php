@@ -3,7 +3,6 @@
 namespace MediaWiki\Extension\Notifications\Test;
 
 use MediaWiki\Deferred\DeferredUpdates;
-use MediaWiki\Extension\Notifications\DbFactory;
 use MediaWiki\Extension\Notifications\Mapper\NotificationMapper;
 use MediaWiki\Extension\Notifications\Model\Notification;
 use MediaWiki\Title\Title;
@@ -17,7 +16,7 @@ use Wikimedia\Rdbms\Platform\ISQLPlatform;
 class ThankYouEditTest extends MediaWikiIntegrationTestCase {
 
 	private function deleteEchoData() {
-		$db = DbFactory::newFromDefault()->getEchoDb( DB_PRIMARY );
+		$db = $this->getDb();
 		$db->newDeleteQueryBuilder()
 			->deleteFrom( 'echo_event' )
 			->where( ISQLPlatform::ALL_ROWS )
@@ -46,7 +45,7 @@ class ThankYouEditTest extends MediaWikiIntegrationTestCase {
 		// setup
 		$this->deleteEchoData();
 		$user = $this->getMutableTestUser()->getUser();
-		$title = Title::newFromText( 'Help:MWEchoThankYouEditTest_testFirstEdit' );
+		$title = Title::makeTitle( NS_HELP, 'MWEchoThankYouEditTest_testFirstEdit' );
 
 		// action
 		$db = $this->getDb();
@@ -89,7 +88,7 @@ class ThankYouEditTest extends MediaWikiIntegrationTestCase {
 		// setup
 		$this->deleteEchoData();
 		$user = $this->getMutableTestUser()->getUser();
-		$title = Title::newFromText( 'Help:MWEchoThankYouEditTest_testTenthEdit' );
+		$title = Title::makeTitle( NS_HELP, 'MWEchoThankYouEditTest_testTenthEdit' );
 		$page = $this->getServiceContainer()->getWikiPageFactory()->newFromTitle( $title );
 
 		// action

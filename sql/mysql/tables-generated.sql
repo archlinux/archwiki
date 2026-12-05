@@ -218,6 +218,7 @@ CREATE TABLE /*_*/file (
   file_deleted SMALLINT UNSIGNED NOT NULL,
   UNIQUE INDEX file_name (file_name),
   INDEX file_latest (file_latest),
+  INDEX file_type_name (file_type, file_name),
   PRIMARY KEY(file_id)
 ) /*$wgDBTableOptions*/;
 
@@ -738,6 +739,8 @@ CREATE TABLE /*_*/site_stats (
   ss_users BIGINT UNSIGNED DEFAULT NULL,
   ss_active_users BIGINT UNSIGNED DEFAULT NULL,
   ss_images BIGINT UNSIGNED DEFAULT NULL,
+  ss_temp_users BIGINT UNSIGNED DEFAULT NULL,
+  ss_active_temp_users BIGINT UNSIGNED DEFAULT NULL,
   PRIMARY KEY(ss_row_id)
 ) /*$wgDBTableOptions*/;
 

@@ -3,6 +3,7 @@
 namespace MediaWiki\Extension\AbuseFilter;
 
 use MediaWiki\Extension\AbuseFilter\BlockedDomains\BlockedDomainValidator;
+use MediaWiki\Extension\AbuseFilter\BlockedDomains\GlobalBlockedDomainLookup;
 use MediaWiki\Extension\AbuseFilter\BlockedDomains\IBlockedDomainFilter;
 use MediaWiki\Extension\AbuseFilter\BlockedDomains\IBlockedDomainStorage;
 use MediaWiki\Extension\AbuseFilter\ChangeTags\ChangeTagger;
@@ -328,6 +329,12 @@ class AbuseFilterServices {
 		return ( $services ?? MediaWikiServices::getInstance() )->get( BlockedDomainValidator::SERVICE_NAME );
 	}
 
+	public static function getGlobalBlockedDomainLookup(
+		?ContainerInterface $services = null
+	): GlobalBlockedDomainLookup {
+		return ( $services ?? MediaWikiServices::getInstance() )->get( GlobalBlockedDomainLookup::SERVICE_NAME );
+	}
+
 	public static function getProtectedVariablesLookup(
 		?ContainerInterface $services = null
 	): AbuseFilterProtectedVariablesLookup {
@@ -340,5 +347,12 @@ class AbuseFilterServices {
 	): AbuseFilterLogDetailsLookup {
 		$services ??= MediaWikiServices::getInstance();
 		return $services->get( AbuseFilterLogDetailsLookup::SERVICE_NAME );
+	}
+
+	public static function getAbuseLogLookup(
+		?ContainerInterface $services = null
+	): AbuseLogLookup {
+		$services ??= MediaWikiServices::getInstance();
+		return $services->get( AbuseLogLookup::SERVICE_NAME );
 	}
 }

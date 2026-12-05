@@ -58,12 +58,10 @@
 	"oathauth-ui-manage": "Tvarkyti",
 	"oathmanage": "Tvarkyti dviejų veiksnių autentifikavimą",
 	"oathauth-enable-generic": "Įjungti",
-	"oathauth-disable-generic": "Išjungti",
 	"oathauth-invalid-data-format": "Duomenų teikėjas negali sukurti rakto pasirinktam autentifikavimo metodui",
 	"oathauth-disable-page-title": "Išjungti $1",
 	"oathauth-enable-page-title": "Įjungti $1",
 	"oathauth-action-exclusive-to-2fa": "Šį veiksmą gali atlikti tik nnaudotojai, įjungę dviejų veiksnių autentifikavimą.",
-	"oathauth-disable-method-warning": "Jei išjungsite $1 dviejų veiksnių autentifikavimo metodą, prisijungdami nebegalėsite naudoti šio metodo ir visi su šiuo autentifikavimo metodu susiję duomenys bus ištrinti.",
 	"oathauth-invalidrequest": "Negalima užklausa",
 	"notification-header-oathauth-disable": "Dviejų veiksnių autentifikavimas {{GENDER:$2|jūsų paskyroje}} buvo išjungtas.",
 	"notification-body-oathauth-disable": "Jei {{GENDER:$2|jūs}} to nepadarėte, {{GENDER:$2|jūsų paskyra}} galėjo būti pažeista.",
@@ -73,7 +71,5 @@
 	"notification-body-oathauth-enable": "Jei {{GENDER:$2|jūs}} to nepadarėte, {{GENDER:$2|jūsų paskyra}} galėjo būti pažeista.",
 	"oathauth-notifications-enable-help": "Pagalba",
 	"oathauth-verify-enabled": "{{GENDER:$1|$1}} turi įgalintą dviejų veiksnių autentifikavimą.",
-	"oathauth-verify-disabled": "{{GENDER:$1|$1}} neturi įjungto dviejų veiksnių autentifikavimo.",
-	"oathauth-prefs-disabledgroups": "Išjungta {{PLURAL:$1|grupė|grupės}}:",
-	"oathauth-prefs-disabledgroups-help": "{{GENDER:$2|Jūsų narystė}} {{PLURAL:$1|šioje grupėje|šiose grupėse}} yra sustabdyta, kol neįjungsite [[Special:Manage Two-factor authentication|dviejų veiksnių autentifikavimo]]."
+	"oathauth-verify-disabled": "{{GENDER:$1|$1}} neturi įjungto dviejų veiksnių autentifikavimo."
 }

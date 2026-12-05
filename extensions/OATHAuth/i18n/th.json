@@ -56,7 +56,6 @@
 	"oathauth-ui-manage": "จัดการ",
 	"oathmanage": "จัดการการยืนยันตัวตนสองขั้นตอน",
 	"oathauth-enable-generic": "เปิดใช้งาน",
-	"oathauth-disable-generic": "ปิดใช้งาน",
 	"oathauth-disable-page-title": "ปิดใช้งาน $1",
 	"oathauth-enable-page-title": "เปิดใช้งาน $1",
 	"oathauth-totp-disable-warning": "คุณจะไม่สามารถใช้อุปกรณ์การยืนยันตัวตนที่ลงทะเบียนกับบัญชีนี้ได้อีกต่อไป รหัสกู้คืนทั้งหมดที่เกี่ยวข้องกับบัญชีนี้จะถูกยกเลิก",
@@ -72,7 +71,6 @@
 	"oathauth-notifications-enable-primary": "ตรวจสอบการตั้งค่าการยืนยันตัวตนสองขั้นตอนของคุณ",
 	"oathauth-notifications-recoverycodesleft-help": "วิธีใช้",
 	"oathauth-notifications-recoverycodesleft-primary": "ตรวจสอบการตั้งค่าการยืนยันตัวตนสองขั้นตอนของคุณ",
-	"oathauth-prefs-disabledgroups": "ปิดใช้งาน {{PLURAL:$1|กลุ่ม}}:",
 	"oathauth-qrcode-alt": "คิวอาร์โค้ดที่สามารถสแกนได้ ซึ่งแสดงถึงรหัสลับ",
 	"oathauth-hint": "ไม่สามารถเข้าถึงอุปกรณ์หรือแอปพลิเคชันของคุณได้ใช่หรือไม่? คุณสามารถกรอกรหัสกู้คืน (ที่ได้รับเมื่อคุณเปิดใช้งานการยืนยันตัวตนสองขั้นตอน) ในช่องนี้ได้"
 }

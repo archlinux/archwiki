@@ -19,6 +19,7 @@
 			"Nasir8891",
 			"Nux",
 			"Odie2",
+			"PanWor",
 			"Peter Bowman",
 			"Rail",
 			"Railfail536",
@@ -30,8 +31,7 @@
 			"Vuh",
 			"WTM",
 			"Woytecr",
-			"Wpedzich",
-			"PanWor"
+			"Wpedzich"
 		]
 	},
 	"visualeditor-cite-tool-name-book": "Książka",
@@ -59,7 +59,7 @@
 	"cite-ve-dialog-reference-editing-reused": "Ten przypis jest użyty {{PLURAL:$1|raz|$1 razy}} na tej stronie.",
 	"cite-ve-dialog-reference-editing-reused-long": "Ten przypis jest użyty {{PLURAL:$1|raz|$1 razy}} na tej stronie. Zmiany tutaj wprowadzone zostaną zastosowane we wszystkich miejscach, gdzie ten przypis jest użyty.",
 	"cite-ve-dialog-reference-editing-details-placeholder": "Tutaj pojawi się treść dodana do pola.",
-	"cite-ve-dialog-reference-missing-parent-ref": "Te szczegóły są powiązane z nieistniejącym przypisem. Usuń je ze strony lub napraw problem w trybie kodu źródłowego.",
+	"cite-ve-dialog-reference-missing-parent-ref": "Te szczegóły są powiązane z przypisem, dla którego główny przypis (główna treść) została usunięta albo który jest zdefiniowany w szablonie lub innym automatycznie generowanym bloku. Obecnie można go poprawić lub edytować tylko w trybie edycji kodu źródłowego.",
 	"cite-ve-dialog-reference-options-group-label": "Użyj tej grupy",
 	"cite-ve-dialog-reference-options-group-placeholder": "Zwykłe przypisy",
 	"cite-ve-dialog-reference-options-responsive-label": "Użyj układu z dopasowującą się liczbą kolumn",
@@ -87,7 +87,7 @@
 	"cite-ve-reference-input-placeholder": "Wyszukiwanie spośród użytych przypisów",
 	"cite-ve-referenceslist-isempty": "Na tej stronie nie ma przypisów z grupy „$1”, aby uwzględnić je na tej liście.",
 	"cite-ve-referenceslist-isempty-default": "Na tej stronie nie ma żadnych przypisów, aby uwzględnić je na tej liście.",
-	"cite-ve-referenceslist-missing-parent": "Szczegóły poniżej są powiązane z nieistniejącym przypisem. Usuń je ze strony lub napraw problem w trybie kodu źródłowego.",
+	"cite-ve-referenceslist-missing-parent": "Te szczegóły są powiązane z przypisem, dla którego główny przypisy został usunięty albo który pochodzi z szablonu lub innego automatycznie generowanego bloku. Usuń te informacje albo rozwiąż problem w trybie edycji kodu źródłowego.",
 	"cite-ve-referenceslist-missingref": "Ten przypis jest zdefiniowany w szablonie lub wygenerowany w inny sposób. Teraz może być edytowany wyłącznie w edytorze kodu źródłowego.",
 	"cite-ve-referenceslist-missingref-in-list": "Ten przypis został zdefiniowany wewnątrz szablonu lub innego wygenerowanego bloku i na razie jest możliwy jego podgląd w trybie edycji kodu źródłowego.",
 	"cite-ve-referenceslist-missingreflist": "Ta lista przypisów jest generowana przez szablon.",

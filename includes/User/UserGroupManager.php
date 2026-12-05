@@ -18,6 +18,7 @@ use MediaWiki\Permissions\Authority;
 use MediaWiki\User\TempUser\TempUserConfig;
 use MediaWiki\WikiMap\WikiMap;
 use Wikimedia\Assert\Assert;
+use Wikimedia\LockManager\ILockManager;
 use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\IDBAccessObject;
 use Wikimedia\Rdbms\IReadableDatabase;
@@ -119,6 +120,7 @@ class UserGroupManager {
 	 * @param UserFactory $userFactory
 	 * @param UserRequirementsConditionCheckerFactory $userRequirementsConditionCheckerFactory
 	 * @param RestrictedUserGroupConfigReader $restrictedUserGroupConfigReader
+	 * @param ILockManager $lockManager
 	 * @param callable[] $clearCacheCallbacks
 	 * @param string|false $wikiId
 	 */
@@ -132,6 +134,7 @@ class UserGroupManager {
 		private readonly UserFactory $userFactory,
 		private readonly UserRequirementsConditionCheckerFactory $userRequirementsConditionCheckerFactory,
 		private readonly RestrictedUserGroupConfigReader $restrictedUserGroupConfigReader,
+		private readonly ILockManager $lockManager,
 		private readonly array $clearCacheCallbacks = [],
 		private readonly string|false $wikiId = UserIdentity::LOCAL
 	) {
@@ -427,23 +430,26 @@ class UserGroupManager {
 			return [];
 		}
 
-		$promote = [];
-		// TODO: remove the need for the full user object
-		$userObj = User::newFromIdentity( $user );
-		if ( $userObj->isTemp() ) {
+		if ( $this->tempUserConfig->isTempName( $user->getName() ) ) {
 			return [];
 		}
 
+		$promote = [];
 		$checker = $this->userRequirementsConditionCheckerFactory->getUserRequirementsConditionChecker(
 			$this, $this->wikiId
 		);
 		foreach ( $this->options->get( MainConfigNames::Autopromote ) as $group => $cond ) {
-			if ( $checker->recursivelyCheckCondition( $cond, $userObj ) ) {
+			if ( $checker->recursivelyCheckCondition( $cond, $user ) ) {
 				$promote[] = $group;
 			}
 		}
 
-		$this->hookRunner->onGetAutoPromoteGroups( $userObj, $promote );
+		if ( $this->hookContainer->isRegistered( 'GetAutoPromoteGroups' ) ) {
+			// TODO: Deprecate passing out user object in the hook by introducing
+			// an alternative hook
+			$userObj = User::newFromIdentity( $user );
+			$this->hookRunner->onGetAutoPromoteGroups( $userObj, $promote );
+		}
 		return $promote;
 	}
 
@@ -468,9 +474,7 @@ class UserGroupManager {
 		$promote = [];
 
 		if ( isset( $autopromoteOnce[$event] ) && count( $autopromoteOnce[$event] ) ) {
-			// TODO: remove the need for the full user object
-			$userObj = User::newFromIdentity( $user );
-			if ( $userObj->isTemp() ) {
+			if ( $this->tempUserConfig->isTempName( $user->getName() ) ) {
 				return [];
 			}
 			$currentGroups = $this->getUserGroups( $user );
@@ -488,7 +492,7 @@ class UserGroupManager {
 					continue;
 				}
 				// Finally - check the conditions
-				if ( $checker->recursivelyCheckCondition( $cond, $userObj ) ) {
+				if ( $checker->recursivelyCheckCondition( $cond, $user ) ) {
 					$promote[] = $group;
 				}
 			}
@@ -657,7 +661,7 @@ class UserGroupManager {
 	 *
 	 * @param UserIdentity $user the user to search for
 	 * @param int $queryFlags
-	 * @return UserGroupMembership[] Associative array of (group name => UserGroupMembership object)
+	 * @return array<string,UserGroupMembership> Associative array of (group name => UserGroupMembership object)
 	 */
 	public function getUserGroupMemberships(
 		UserIdentity $user,
@@ -961,9 +965,7 @@ class UserGroupManager {
 		$ticket = $this->connectionProvider->getEmptyTransactionTicket( __METHOD__ );
 		$dbw = $this->connectionProvider->getPrimaryDatabase( $this->wikiId );
 
-		// per-wiki
-		$lockKey = "{$dbw->getDomainID()}:UserGroupManager:purge";
-		$scopedLock = $dbw->getScopedLockAndFlush( $lockKey, __METHOD__, 0 );
+		$scopedLock = $this->lockManager->scopedLock( "UserGroupManager:purge" );
 		if ( !$scopedLock ) {
 			// @codeCoverageIgnoreStart
 			// already running

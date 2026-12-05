@@ -7,8 +7,8 @@
 namespace MediaWiki\EditPage\Constraint;
 
 use MediaWiki\Content\Content;
-use MediaWiki\EditPage\EditPageStatus;
-use Wikimedia\Message\MessageValue;
+use MediaWiki\PageEdit\PageEditStatus;
+use Wikimedia\Message\MessageSpecifier;
 
 /**
  * To simplify the logic in EditPage, this constraint may be created even if the section being
@@ -41,14 +41,14 @@ class ExistingSectionEditConstraint extends EditConstraint {
 		private readonly bool $allowBlankSummary,
 		private readonly Content $newContent,
 		private readonly ?Content $originalContent,
-		private readonly string $submitButtonLabel,
+		private readonly MessageSpecifier $submitButtonLabel,
 	) {
 	}
 
-	public function checkConstraint(): EditPageStatus {
+	public function checkConstraint(): PageEditStatus {
 		if ( $this->section === 'new' ) {
 			// Constraint is not applicable
-			return EditPageStatus::newGood();
+			return PageEditStatus::newGood();
 		}
 
 		if (
@@ -57,15 +57,15 @@ class ExistingSectionEditConstraint extends EditConstraint {
 			!$this->newContent->isRedirect() &&
 			md5( $this->userSummary ) === $this->autoSummary
 		) {
-			return EditPageStatus::newGood()
+			return PageEditStatus::newGood()
 				->setResult( false, self::AS_SUMMARY_NEEDED )
 				->warning(
 					'missingsummary',
-					MessageValue::new( $this->submitButtonLabel )
+					$this->submitButtonLabel,
 				);
 		}
 
-		return EditPageStatus::newGood();
+		return PageEditStatus::newGood();
 	}
 
 }

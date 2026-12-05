@@ -1,15 +1,9 @@
 {
 	"@metadata": {
 		"authors": [
-			"Alexander Istomin",
 			"Alexandr Efremov",
-			"Kareyac",
 			"MirandaBlack",
-			"Mouse21",
-			"Movses",
-			"Reedy",
-			"UniCollab",
-			"Vlad5250"
+			"Mouse21"
 		]
 	},
 	"apihelp-query+oath-summary": "Проверьте, включена ли двухфакторная аутентификация (OATH) для пользователя.",

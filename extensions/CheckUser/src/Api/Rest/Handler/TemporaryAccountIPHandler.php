@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Api\Rest\Handler;
 
 use MediaWiki\Block\BlockManager;
@@ -61,5 +63,21 @@ class TemporaryAccountIPHandler extends AbstractTemporaryAccountIPHandler {
 			return $status->getValue();
 		}
 		return [];
+	}
+
+	/** @inheritDoc */
+	protected function getResponseBodySchema( string $method ): ?array {
+		return [
+			'type' => 'array',
+			'x-i18n-description' => 'checkuser-rest-response-desc-temp-account-ip',
+			'items' => [
+				'type' => 'string',
+				'x-i18n-description' => 'checkuser-rest-property-desc-temp-account-name-item',
+			],
+			'example' => [
+				'~2026-12345',
+				'~2026-67890',
+			],
+		];
 	}
 }

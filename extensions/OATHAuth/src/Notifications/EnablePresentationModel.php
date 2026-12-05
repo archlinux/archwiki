@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * Copyright (C) 2022 Kunal Mehta <legoktm@debian.org>
  *
@@ -11,11 +12,21 @@ use MediaWiki\Extension\Notifications\Formatters\EchoEventPresentationModel;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\Title;
 
+/**
+ * Notification sent when 2FA (first factor) has been enabled for this user
+ */
 class EnablePresentationModel extends EchoEventPresentationModel {
 
 	/** @inheritDoc */
 	public function getIconType() {
 		return 'site';
+	}
+
+	/** @inheritDoc */
+	protected function getHeaderMessageKey() {
+		return $this->event->getExtraParam( 'activeDevices', 1 ) <= 1
+			? 'notification-header-oathauth-enable'
+			: 'notification-header-oathauth-add-device';
 	}
 
 	/** @inheritDoc */
@@ -43,6 +54,19 @@ class EnablePresentationModel extends EchoEventPresentationModel {
 
 	/** @inheritDoc */
 	public function getBodyMessage() {
-		return $this->getMessageWithAgent( 'notification-body-oathauth-enable' );
+		$message = $this->getMessageWithAgent( 'notification-body-oathauth-enable' );
+
+		if ( $this->event->getExtraParam( 'activeDevices', 1 ) > 1 ) {
+			$remainingMessage = $this->getMessageWithAgent( 'notification-body-oathauth-enable-remaining' );
+			$remainingMessage->params( $this->event->getExtraParam( 'activeDevices', 1 ) );
+
+			$message = $this->msg( 'rawmessage' )->rawParams(
+				$message->escaped()
+				. $this->msg( 'word-separator' )->escaped()
+				. $remainingMessage->escaped()
+			);
+		}
+
+		return $message;
 	}
 }

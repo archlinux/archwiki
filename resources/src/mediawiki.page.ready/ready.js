@@ -3,6 +3,7 @@ const config = require( './config.json' );
 const teleportTarget = require( './teleportTarget.js' );
 const enableSearchDialog = require( './enableSearchDialog.js' );
 const clearAddressBar = require( './clearAddressBar.js' );
+const share = require( './share.js' );
 const { updateThumbnailsToPreferredSize } = require( './updateThumbnailsToPreferredSize.js' );
 
 // Break out of framesets
@@ -55,6 +56,9 @@ mw.hook( 'wikipage.content' ).add( ( $content ) => {
 
 	checkboxShift( $content.find( 'input[type="checkbox"]:not(.noshiftselect)' ) );
 } );
+
+// strip wprov from the URL
+const wprov = require( './wprovStrip.js' ).stripWprov();
 
 // Add toolbox portlet to toggle all collapsibles if there are any
 require( './toggleAllCollapsibles.js' );
@@ -133,11 +137,6 @@ $( () => {
 		 */
 		mw.hook( 'wikipage.diff' ).fire( $nodes.eq( 0 ) );
 	}
-
-	$( '#t-print a' ).on( 'click', ( e ) => {
-		window.print();
-		e.preventDefault();
-	} );
 
 	const $permanentLink = $( '#t-permalink a' );
 	function updatePermanentLinkHash() {
@@ -317,9 +316,63 @@ updateThumbnailsToPreferredSize( $( '#mw-content-text .mw-parser-output' ) );
 mw.hook( 'wikipage.content' ).add( updateThumbnailsToPreferredSize );
 
 /**
+ * @param {string} href
+ * @ignore
+ */
+function shareHref( href ) {
+	const url = new URL( href, location );
+	let link = url.toString();
+	try {
+		// decodeURI() may throw
+		const decodedLink = decodeURI( link );
+		// Check that the decoded URL is parsed to the same canonical URL
+		// new URL() may throw
+		if ( new URL( decodedLink ).toString() === link ) {
+			link = decodedLink;
+		}
+	} catch ( err ) {}
+	share( { url: link } );
+}
+
+// Handles share link clicks. By default, the share() method from share.js is
+// used. But extensions can also override this behavior in favor of their own
+// custom functionality.
+document.body.addEventListener( 'click', ( event ) => {
+	if ( event.defaultPrevented ) {
+		return;
+	}
+
+	// Skins put the class on either the link or its list item.
+	const shareSelector = '.mw-heading a.mw-section-share, ' +
+		'a.mw-page-share[data-mw-interface], .mw-page-share a[data-mw-interface]';
+
+	const link = event.target.closest( shareSelector );
+
+	if ( link ) {
+		event.preventDefault();
+		shareHref( link.getAttribute( 'href' ) );
+	}
+} );
+
+// Load lazy loaded images in print mode (T148047). This code supports the mobile site
+// and $wgNativeImageLazyLoading
+window.addEventListener( 'beforeprint', () => {
+	// Printing documents with images that are lazy loaded is broken in Safari
+	// https://bugs.webkit.org/show_bug.cgi?id=224547
+	Array.prototype.forEach.call(
+		document.querySelectorAll( 'img[loading]' ),
+		( img ) => {
+			img.loading = 'eager';
+		}
+	);
+} );
+
+/**
  * @exports mediawiki.page.ready
  */
 module.exports = {
+	config,
+	share,
 	clearAddressBar,
 	enableSearchDialog,
 	loadSearchModule,
@@ -330,5 +383,13 @@ module.exports = {
 	 *
 	 * @type {HTMLElement}
 	 */
-	teleportTarget: teleportTarget.target
+	teleportTarget: teleportTarget.target,
+	/**
+	 * Value of the wprov query parameter, captured before it was stripped
+	 * from the URL, so dependent modules can still read it.
+	 * See https://wikitech.wikimedia.org/wiki/Provenance
+	 *
+	 * @type {string|null}
+	 */
+	wprov
 };

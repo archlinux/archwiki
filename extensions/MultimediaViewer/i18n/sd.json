@@ -8,7 +8,6 @@
 		]
 	},
 	"multimediaviewer-desc": "سڄي اسڪرين واري انٽرفيس ۾ ننڍي فائيل کي وڏو ڪري ڏيکاريو",
-	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About ميڊيا ڏيکاريندڙ]</span> کي فعال ڪريو",
 	"multimediaviewer-file-page": "فائيل جي لاڳاپيل صفحي ڏانھن وڃو",
 	"multimediaviewer-repository-local": "وڌيڪ تفصيل",
 	"multimediaviewer-datetime-created": "سرجيل: $1",
@@ -18,8 +17,6 @@
 	"multimediaviewer-multiple-authors": "{{PLURAL:$1|هڪ وڌيڪ مصنف|$1 وڌيڪ مصنف}}",
 	"multimediaviewer-multiple-authors-combine": "$1 ۽ $2",
 	"multimediaviewer-thumbnail-error": "معاف ڪجو، فائيل جي نمائش نٿي ڪري سگهجي",
-	"multimediaviewer-thumbnail-error-description": "ڪو ٽيڪنيڪي مسئلو ٿيو آهي. جي حل نہ ٿي تہ توهان $1 ڪري سگهو ٿا. چُڪَ: $2",
-	"multimediaviewer-thumbnail-error-retry": "ٻيھر ڪوشش ڪريو",
 	"multimediaviewer-license-cc-by-1.0": "سي سي 1.0",
 	"multimediaviewer-license-cc-sa-1.0": "سيسي ايس.اي 1.0",
 	"multimediaviewer-license-cc-by-sa-1.0": "سيسي بيواءِ-ايس.اي 1.0",
@@ -81,11 +78,5 @@
 	"multimediaviewer-reuse-warning-deletion": "هن فائيل کي ڊاهڻ لاءِ چيو ويو آهي.",
 	"multimediaviewer-reuse-warning-nonfree": "هن فائيل کي ڪو آزاد اجازتنامو ناهي.",
 	"multimediaviewer-attr-plain": "سادو",
-	"multimediaviewer-disable-confirmation-header": "اوهان ميڊيا ڏيکاريندڙ کي غيرڪارگر ڪري چڪا آھيو",
-	"multimediaviewer-disable-confirmation-text": "ٻيھر اوهان $1 تي ڪنھن تصوير تي ڪلڪ ڪندا، تہ اوهان سڌو فائيل جا سڀ تفصيل ڏسندا.",
-	"multimediaviewer-enable-dialog-header": "ميڊيا ڏيکاريندڙ کي ڪارگر ڪريون؟",
-	"multimediaviewer-enable-submit-button": "ميڊيا ڏيکاريندڙ ڪارگر ڪريو",
-	"multimediaviewer-enable-confirmation-header": "اوهان سمورن فائيلن لاءِ ميڊيا ڏيکاريندڙ کي ڪارگر ڪري چڪا آهيو",
-	"multimediaviewer-enable-alert": "هاڻي ميڊيا ڏيکاريندڙ غيرڪارگر ڪيل آھي",
-	"multimediaviewer-disable-info-title": "اوهان ميڊيا ڏيکاريندڙ کي غيرڪارگر ڪري چڪا آهيو"
+	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About ميڊيا ڏيکاريندڙ]</span> کي فعال ڪريو"
 }

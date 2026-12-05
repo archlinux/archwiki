@@ -103,7 +103,6 @@
 	"abusefilter-list-options-scope-global": "تەنیا ڕێسا سەرانسەرییەکان",
 	"abusefilter-list-options-further-options": "ھەڵبژاردەی زیاتر:",
 	"abusefilter-list-options-hidedisabled": "پاڵوێنە ناچالاکەکان بشارەوە",
-	"abusefilter-list-options-searchfield": "گەڕان بەناو ڕێساکاندا:",
 	"abusefilter-list-options-searchpattern": "نەخشەیەک دانێ",
 	"abusefilter-list-options-searchoptions": "شێوازی گەڕان:",
 	"abusefilter-list-options-submit": "نوێکردنەوە",
@@ -256,9 +255,8 @@
 	"abusefilter-revert-reasonfield": "ھۆکار:",
 	"abusefilter-test": "ئەم پاڵوێنەیە لەسەر دەستکارییەکانی پێشوو تاقی بکەوە",
 	"abusefilter-test-legend": "تاقیکردنەوەی پاڵوێنە",
-	"abusefilter-test-load-filter": "بارکردنی پێناسەی پاڵوێنە:",
+	"abusefilter-test-loadfilter-load": "باربکە",
 	"abusefilter-test-submit": "تاقیکردنەوە",
-	"abusefilter-test-load": "باربکە",
 	"abusefilter-test-user": "گۆڕانکارییەکانی بەکارھێنەر:",
 	"abusefilter-test-nobots": "دەستکارییەکانی بۆت بشارەوە",
 	"abusefilter-test-period-start": "گۆڕانکارییەکانی پاش:",
@@ -306,7 +304,5 @@
 	"abusefilter-view-privatedetails-legend": "وردەکارییە تایبەتییەکان ببینە",
 	"abusefilter-log-ip-not-available": "بەردەست نییە",
 	"tag-abusefilter-condition-limit": "گەیشتە سنووری مەرج",
-	"notification-header-throttle-filter": "پاڵوێنەی کەڵکاوەژووی $2 کە {{GENDER:$1|تۆ}} بەم دوایییە دەستکاریت کردبوو خنکاوە.",
-	"notification-subject-throttle-filter": "پاڵوێنەیەکی کەڵکاوەژوو کە {{GENDER:$1|تۆ}} لە {{SITENAME}} دەستکاریت کردووە خنکاوە",
 	"notification-link-text-show-filter": "پاڵوێنە نیشان بدە"
 }

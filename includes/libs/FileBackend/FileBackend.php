@@ -26,6 +26,7 @@ use StatusValue;
 use Wikimedia\FileBackend\FSFile\FSFile;
 use Wikimedia\FileBackend\FSFile\TempFSFile;
 use Wikimedia\FileBackend\FSFile\TempFSFileFactory;
+use Wikimedia\Http\HttpHeader;
 use Wikimedia\LockManager\LockManager;
 use Wikimedia\LockManager\NullLockManager;
 use Wikimedia\LockManager\ScopedLock;
@@ -118,8 +119,6 @@ abstract class FileBackend implements LoggerAwareInterface {
 	protected $lockManager;
 	/** @var LoggerInterface */
 	protected $logger;
-	/** @var callable|null */
-	protected $profiler;
 
 	/** @var callable */
 	private $obResetFunc;
@@ -137,7 +136,7 @@ abstract class FileBackend implements LoggerAwareInterface {
 	public const ATTR_METADATA = 2; // files can be stored with metadata key/values
 	public const ATTR_UNICODE_PATHS = 4; // files can have Unicode paths (not just ASCII)
 
-	/** @var false Idiom for "no info; non-existant file" (since 1.34) */
+	/** @var false Idiom for "no info; non-existent file" (since 1.34) */
 	protected const STAT_ABSENT = false;
 
 	/** @var null Idiom for "no info; I/O errors" (since 1.34) */
@@ -167,11 +166,11 @@ abstract class FileBackend implements LoggerAwareInterface {
 	 *
 	 * @param array $config Parameters include:
 	 *   - name : The unique name of this backend.
-	 *      This should consist of alphanumberic, '-', and '_' characters.
+	 *      This should consist of alphanumeric, '-', and '_' characters.
 	 *      This name should not be changed after use.
 	 *      Note that the name is *not* used in actual container names.
 	 *   - domainId : Prefix to container names that is unique to this backend.
-	 *      It should only consist of alphanumberic, '-', and '_' characters.
+	 *      It should only consist of alphanumeric, '-', and '_' characters.
 	 *      This ID is what avoids collisions if multiple logical backends
 	 *      use the same storage system, so this should be set carefully.
 	 *   - lockManager : LockManager object to use for any file locking.
@@ -190,8 +189,6 @@ abstract class FileBackend implements LoggerAwareInterface {
 	 *   - headerFunc : alternative callback for sending response headers
 	 *   - asyncHandler : callback for scheduling deferred updated
 	 *   - logger : Optional PSR logger object.
-	 *   - profiler : Optional callback that takes a section name argument and returns
-	 *      a ScopedCallback instance that ends the profile section in its destructor.
 	 *   - statusWrapper : Optional callback that is used to wrap returned StatusValues
 	 */
 	public function __construct( array $config ) {
@@ -220,18 +217,13 @@ abstract class FileBackend implements LoggerAwareInterface {
 			? (int)$config['concurrency']
 			: 50;
 		$this->obResetFunc = $config['obResetFunc'] ?? self::resetOutputBufferTheDefaultWay( ... );
-		$this->headerFunc = $config['headerFunc'] ?? header( ... );
+		$this->headerFunc = $config['headerFunc'] ?? HttpHeader::send( ... );
 		$this->asyncHandler = $config['asyncHandler'] ?? null;
 		$this->streamerOptions = [
 			'obResetFunc' => $this->obResetFunc,
 			'headerFunc' => $this->headerFunc,
 			'streamMimeFunc' => $config['streamMimeFunc'] ?? null,
 		];
-
-		$this->profiler = $config['profiler'] ?? null;
-		if ( !is_callable( $this->profiler ) ) {
-			$this->profiler = null;
-		}
 		$this->logger = $config['logger'] ?? new NullLogger();
 		$this->statusWrapper = $config['statusWrapper'] ?? null;
 		// tmpDirectory gets precedence for backward compatibility
@@ -316,6 +308,10 @@ abstract class FileBackend implements LoggerAwareInterface {
 	/**
 	 * Get an explanatory message if this backend is read-only
 	 *
+	 * You can temporarily disable uploads and other file writes via
+	 * `$wgFileBackends[]['readOnly']`, `$wgReadOnly`, or `$wgReadOnlyFile`.
+	 *
+	 * @see FileBackendGroup::register
 	 * @return string|bool Returns false if the backend is not read-only
 	 */
 	final public function getReadOnlyReason() {
@@ -1635,6 +1631,10 @@ abstract class FileBackend implements LoggerAwareInterface {
 	 * @return string
 	 */
 	final public static function extensionFromPath( $path, $case = 'lowercase' ) {
+		if ( func_num_args() > 1 ) {
+			wfDeprecated( __METHOD__ . ' with $case', '1.47' );
+		}
+
 		// This will treat a string starting with . as not having an extension, but store paths have
 		// to start with 'mwstore://', so "garbage in, garbage out".
 		$i = strrpos( $path, '.' );
@@ -1647,6 +1647,17 @@ abstract class FileBackend implements LoggerAwareInterface {
 		}
 
 		return $ext;
+	}
+
+	/**
+	 * Get the file name from a storage path
+	 *
+	 * @since 1.47
+	 */
+	final public static function fileNameFromPath( string $path ): string {
+		$slashPos = strrpos( $path, '/' );
+		$fileName = $slashPos === false ? $path : substr( $path, $slashPos + 1 );
+		return rawurldecode( $fileName );
 	}
 
 	/**
@@ -1745,14 +1756,6 @@ abstract class FileBackend implements LoggerAwareInterface {
 	 */
 	final protected function wrapStatus( StatusValue $sv ) {
 		return $this->statusWrapper ? ( $this->statusWrapper )( $sv ) : $sv;
-	}
-
-	/**
-	 * @param string $section
-	 */
-	#[\NoDiscard]
-	protected function scopedProfileSection( $section ): ?ScopedCallback {
-		return $this->profiler ? ( $this->profiler )( $section ) : null;
 	}
 
 	/**

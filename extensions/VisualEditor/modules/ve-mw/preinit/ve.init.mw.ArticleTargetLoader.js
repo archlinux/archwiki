@@ -21,6 +21,11 @@
 ( function () {
 	mw.libs.ve = mw.libs.ve || {};
 
+	// Version of the autosave state. Bump when the representation changes
+	// incompatibly (e.g. the HashValueStore hashing algorithm); stale
+	// sessions are discarded rather than causing errors.
+	mw.libs.ve.autosaveDocStateVersion = 2;
+
 	const conf = mw.config.get( 'wgVisualEditorConfig' ),
 		pluginCallbacks = [],
 		modules = [
@@ -75,8 +80,8 @@
 	if ( window.MWVE_FORCE_EDIT_CHECK_ENABLED && ecenable !== '0' ) {
 		ecenable = window.MWVE_FORCE_EDIT_CHECK_ENABLED;
 	}
-	const editCheck = conf.editCheck || !!ecenable;
-	if ( conf.editCheckTagging || editCheck ) {
+	const editCheck = ( conf.editCheck || !!ecenable );
+	if ( ( conf.editCheckTagging || editCheck ) && ecenable !== '0' ) {
 		modules.push(
 			'ext.visualEditor.editCheck',
 			'ext.visualEditor.editCheck.checks'
@@ -173,7 +178,7 @@
 					}
 					if ( options[ 'title-message' ] ) {
 						// Not used in core
-						// eslint-disable-next-line mediawiki/msg-doc
+
 						title = mw.message( options[ 'title-message' ] ).text();
 					}
 					// The following messages are used here:
@@ -208,7 +213,7 @@
 								allowReordering: !!options.allowReordering,
 								allowArbitrary: false,
 								inputPosition: options.inputPosition || 'outline',
-								// eslint-disable-next-line mediawiki/msg-doc
+
 								placeholder: options[ 'placeholder-message' ] ? mw.message( options[ 'placeholder-message' ] ).text() : undefined
 							} ) );
 							break;
@@ -232,7 +237,7 @@
 						classes: [ 've-ui-mwSaveDialog-field-' + name ]
 					};
 					if ( options[ 'help-message' ] ) {
-						// eslint-disable-next-line mediawiki/msg-doc
+
 						fieldConfig.help = mw.message( options[ 'help-message' ] ).parseDom();
 						fieldConfig.helpInline = true;
 					}
@@ -282,6 +287,11 @@
 					sessionState = JSON.parse( mw.storage.session.get( 've-docstate' ) );
 				} catch ( e ) {}
 
+				// Old-format (pre-cyrb64) sessions are migrated on restore rather than
+				// discarded (see ve.init.mw.Target#initAutosave). TEMPORARY (T433034).
+				const hashMigration = !!sessionState &&
+					sessionState.formatVersion !== mw.libs.ve.autosaveDocStateVersion;
+
 				if ( sessionState ) {
 					const request = sessionState.request || {};
 					// Check true section editing is in use
@@ -300,7 +310,7 @@
 							visualeditor: $.extend(
 								{ content: mw.storage.session.get( 've-dochtml' ) },
 								sessionState.response,
-								{ recovered: true }
+								{ recovered: true, hashMigration }
 							)
 						} ).promise();
 						// If the document hasn't been edited since the user first loaded it, recover
@@ -397,8 +407,8 @@
 			if ( !apiPromise ) {
 				apiPromise = apiXhr.then( ( response ) => {
 					ve.track( 'trace.apiLoad.exit', { mode: 'visual' } );
-					mw.track( 'timing.ve.' + options.targetName + '.performance.system.apiLoad',
-						ve.now() - start );
+					mw.track( 'stats.mediawiki_ve_performance_system_apiLoad_seconds',
+						ve.now() - start, { target: options.targetName } );
 					if ( response.visualeditor ) {
 						response.visualeditor.switched = switched;
 						response.visualeditor.fromEditedState = fromEditedState;
@@ -466,8 +476,8 @@
 				const restbasePromise = restbaseXhr.then(
 					( response, status, jqxhr ) => {
 						ve.track( 'trace.restbaseLoad.exit', { mode: 'visual' } );
-						mw.track( 'timing.ve.' + options.targetName + '.performance.system.restbaseLoad',
-							ve.now() - start );
+						mw.track( 'stats.mediawiki_ve_performance_system_restbaseLoad_seconds',
+							ve.now() - start, { target: options.targetName } );
 						return [ response, jqxhr.getResponseHeader( 'etag' ) ];
 					},
 					( xhr, code, _ ) => {

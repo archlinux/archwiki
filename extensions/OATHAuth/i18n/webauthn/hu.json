@@ -8,6 +8,7 @@
 	"oathauth-webauthn-javascript-required": "A biztonsági kulcs használatához engedélyezned kell a JavaScriptet a böngésződben.",
 	"oathauth-webauthn-ui-login-prompt": "Használd a biztonsági kulcsodat, vagy kövesd a böngésződ utasításait.",
 	"oathauth-webauthn-ui-add-key": "Kulcs hozzáadása",
+	"oathauth-webauthn-error-browser-unsupported": "Ez a böngésző nem támogatja a biztonsági kulccsal történő hitelesítést, vagy az nem érhető el ezen a webhelyen. Próbálkozz másik böngészővel. [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support További információ]",
 	"oathauth-webauthn-error-browser-unsupported-console": "Ez a böngésző nem támogatja a biztonsági kulccsal történő hitelesítést, vagy az nem érhető el ezen a webhelyen.",
 	"oathauth-webauthn-error-auth-generic": "A hitelesítési folyamat megszakadt. Indítsd újra a hitelesítési folyamatot.",
 	"oathauth-webauthn-error-reg-generic": "Nem sikerült ellenőrizni a biztonsági kulcsodat. Indítsd újra a regisztrációs folyamatot.",
@@ -32,5 +33,9 @@
 	"oathauth-webauthn-credential-label": "Felhasználói hitelesítő adat",
 	"oathauth-webauthn-credential-help": "Hitelesítési adatokon alapuló felhasználói hitelesítő adat",
 	"oathauth-webauthn-add-security-key": "Biztonsági kulcs hozzáadása",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "Biztonsági kulcs vagy jelkulcs használata"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "Biztonsági kulcs vagy jelkulcs használata",
+	"oathauth-webauthn-login-passkey-button": "Bejelentkezés jelkulccsal",
+	"oathauth-webauthn-reauth-passkey-button": "Folytatás jelkulccsal",
+	"oathauth-webauthn-reauth-security-key-button": "Folytatás biztonsági kulccsal",
+	"oathauth-webauthn-deprecated-key": "Ez a kulcs nem biztonságos, ezért nem használható. Próbálkozz másik kulccsal."
 }

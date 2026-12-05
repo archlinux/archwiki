@@ -16,11 +16,11 @@
  */
 
 const { ImageModel } = require( 'mmv' );
-const { fixtures } = require( '../mmv.testhelpers.js' );
+const { fixtures, flattenGetters } = require( '../mmv.testhelpers.js' );
 
 QUnit.module( 'mmv.model.Image', QUnit.newMwEnvironment() );
 
-QUnit.test( 'newFromImageInfo', ( assert ) => {
+QUnit.test( 'constructor + getters', ( assert ) => {
 	const title = mw.Title.newFromText( 'File:Foo bar.jpg' );
 
 	const pageID = 42;
@@ -29,7 +29,6 @@ QUnit.test( 'newFromImageInfo', ( assert ) => {
 	const size = 100;
 	const width = 10;
 	const height = 15;
-	const mime = 'image/jpeg';
 	const url = 'https://upload.wikimedia.org/wikipedia/commons/3/3a/Foobar.jpg';
 	const descriptionurl = 'https://commons.wikimedia.org/wiki/File:Foobar.jpg';
 	const descriptionshorturl = '';
@@ -43,14 +42,13 @@ QUnit.test( 'newFromImageInfo', ( assert ) => {
 	const deletionReason = 'poor quality';
 	const attribution = 'Created by my cats on a winter morning';
 
-	const imageData = ImageModel.newFromImageInfo(
+	const imageData = new ImageModel(
 		title,
 		{
 			...fixtures.imageinfoApi.makeBasic( {
 				size,
 				width,
 				height,
-				mime,
 				url,
 				descriptionurl,
 				descriptionshorturl,
@@ -78,12 +76,12 @@ QUnit.test( 'newFromImageInfo', ( assert ) => {
 	);
 
 	assert.strictEqual( imageData.title, title, 'Title' );
-	assert.propContains( imageData, {
+
+	assert.propContains( flattenGetters( imageData ), {
 		name: 'Foo bar',
 		size,
 		width,
 		height,
-		mimeType: mime,
 		url,
 		descriptionUrl: descriptionurl,
 		descriptionShortUrl: descriptionshorturl,
@@ -109,7 +107,125 @@ QUnit.test( 'newFromImageInfo', ( assert ) => {
 		longName: 'Creative Commons Zero',
 		attributionRequired: false
 	}, 'License object' );
-	assert.true( $.isPlainObject( imageData.thumbUrls ), 'Thumb URL cache is set up properly' );
+} );
+
+QUnit.test( 'commonsTitle', ( assert ) => {
+	const makeImage = ( extmetadata, language ) => new ImageModel(
+		mw.Title.newFromText( 'File:Foo bar.jpg' ),
+		fixtures.imageinfoApi.makeBasic( { extmetadata } ),
+		language
+	);
+
+	assert.strictEqual(
+		makeImage( {
+			ObjectName: {
+				value: '<i>Frederick the Great Playing the Flute at Sanssouci</i>',
+				source: 'commons-desc-page'
+			}
+		} ).commonsTitle,
+		'Frederick the Great Playing the Flute at Sanssouci',
+		'title from the file page is returned, as plain text'
+	);
+
+	assert.strictEqual(
+		makeImage( {
+			ObjectName: {
+				value: '<i>Frederick the Great Playing the Flute at Sanssouci</i>' +
+					'<span style="display:none">label QS:Len,"Frederick the Great"</span>',
+				source: 'commons-desc-page'
+			}
+		} ).commonsTitle,
+		'Frederick the Great Playing the Flute at Sanssouci',
+		'hidden elements (e.g. Quick Statements data) are not included'
+	);
+
+	// Shaped like the ObjectName of an {{Artwork}} file with a title in several
+	// languages: one [lang]-tagged element per language, plus hidden Quick
+	// Statements data that must not be shown.
+	const multilingualExtmetadata = {
+		ObjectName: {
+			value: '<div class="fn">' +
+				'<div style="font-size:0.9em;display:inline-block;">German: ' +
+				'<div lang="de"><i>Flötenkonzert Friedrichs des Großen in Sanssouci</i></div></div>' +
+				'<div style="font-weight:bold;display:inline-block;">' +
+				'<div lang="en"><i>Frederick the Great Playing the Flute at Sanssouci</i></div></div>' +
+				'<div style="display: none;">label QS:Len,"Frederick the Great"</div>' +
+				'</div>',
+			source: 'commons-desc-page'
+		}
+	};
+	assert.strictEqual(
+		makeImage( multilingualExtmetadata, 'en' ).commonsTitle,
+		'Frederick the Great Playing the Flute at Sanssouci',
+		'the element matching the requested language is used, not a concatenation of all of them'
+	);
+	assert.strictEqual(
+		makeImage( multilingualExtmetadata, 'de' ).commonsTitle,
+		'Flötenkonzert Friedrichs des Großen in Sanssouci',
+		'a different requested language selects that language instead'
+	);
+	assert.strictEqual(
+		makeImage( multilingualExtmetadata, 'fr' ).commonsTitle,
+		undefined,
+		'an unavailable language shows no title, rather than an unrelated one'
+	);
+	assert.strictEqual(
+		makeImage( multilingualExtmetadata ).commonsTitle,
+		undefined,
+		'no requested language also shows no title'
+	);
+
+	// MediaWiki core always provides an ObjectName built from the file name
+	// (without the extension) when the file page has no title
+	const fallback = makeImage( {
+		ObjectName: { value: 'Foo bar', source: 'mediawiki-metadata' }
+	} );
+	assert.strictEqual(
+		fallback.commonsTitle,
+		undefined,
+		'file name derived by MediaWiki is not treated as a title'
+	);
+	assert.strictEqual(
+		fallback.name,
+		'Foo bar',
+		'name still returns the file name in that case'
+	);
+
+	assert.strictEqual(
+		makeImage( {} ).commonsTitle,
+		undefined,
+		'no title when ObjectName is missing'
+	);
+} );
+
+QUnit.test( 'getThumbnailUrl()', ( assert ) => {
+	const originalUrl = 'https://upload.wikimedia.org/original.jpg';
+	const imageData = new ImageModel(
+		mw.Title.newFromText( 'File:Foo.jpg' ),
+		fixtures.imageinfoApi.makeBasic( {
+			url: originalUrl,
+			thumburls: {
+				320: { url: 'https://upload.wikimedia.org/320.jpg', width: 320 },
+				800: { url: 'https://upload.wikimedia.org/800.jpg', width: 800 }
+			}
+		} )
+	);
+
+	assert.strictEqual( imageData.getThumbnailUrl( 300 ),
+		'https://upload.wikimedia.org/320.jpg', 'Smallest thumbnail at least as wide is returned' );
+	assert.strictEqual( imageData.getThumbnailUrl( 320 ),
+		'https://upload.wikimedia.org/320.jpg', 'Exact width match is returned' );
+	assert.strictEqual( imageData.getThumbnailUrl( 500 ),
+		'https://upload.wikimedia.org/800.jpg', 'Next larger thumbnail is returned' );
+	assert.strictEqual( imageData.getThumbnailUrl( 1000 ), originalUrl,
+		'Original URL is returned when no thumbnail is wide enough' );
+
+	const noThumbs = new ImageModel(
+		mw.Title.newFromText( 'File:Foo.jpg' ),
+		fixtures.imageinfoApi.makeBasic( { url: originalUrl } )
+	);
+	assert.strictEqual( noThumbs.getThumbnailUrl( 300 ), originalUrl,
+		'Original URL is returned when no thumbnails are available' );
 } );
 
 QUnit.test( 'parseExtmeta()', ( assert ) => {

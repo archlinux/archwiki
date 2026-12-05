@@ -15,13 +15,12 @@ use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Request\ContentSecurityPolicy;
-use MediaWiki\Request\WebRequest;
 use MediaWiki\Shell\Shell;
 use MediaWiki\Title\Title;
-use MediaWiki\Utils\UrlUtils;
 use Wikimedia\ArrayUtils\ArrayUtils;
 use Wikimedia\FileBackend\FileBackend;
 use Wikimedia\FileBackend\FSFile\TempFSFile;
+use Wikimedia\Http\HttpHeader;
 use Wikimedia\Http\HttpStatus;
 use Wikimedia\Message\MessageParam;
 use Wikimedia\Message\MessageSpecifier;
@@ -108,9 +107,10 @@ function wfLoadSkins( array $skins ) {
  * @param array $insert The array to insert.
  * @param mixed $after The key to insert after.
  * @return array
- * @deprecated since 1.46, use ArrayUtils::insertAfter
+ * @deprecated since 1.46, hard-deprecated since 1.47, use ArrayUtils::insertAfter
  */
 function wfArrayInsertAfter( array $array, array $insert, $after ) {
+	wfDeprecated( __FUNCTION__, '1.46' );
 	return ArrayUtils::insertAfter( $array, $insert, $after );
 }
 
@@ -193,40 +193,17 @@ function wfRandomString( $length = 32 ) {
  *
  * ;:@$!*(),/~
  *
- * However, IIS7 redirects fail when the url contains a colon (see T24709),
- * so no fancy : for IIS7.
- *
  * %2F in the page titles seems to fatally break for some reason.
  *
  * @param string $s
  * @return string
  */
 function wfUrlencode( $s ) {
-	static $needle;
-
-	if ( $s === null ) {
-		// Reset $needle for testing.
-		$needle = null;
-		return '';
-	}
-
-	if ( $needle === null ) {
-		$needle = [ '%3B', '%40', '%24', '%21', '%2A', '%28', '%29', '%2C', '%2F', '%7E' ];
-		if ( !isset( $_SERVER['SERVER_SOFTWARE'] ) ||
-			!str_contains( $_SERVER['SERVER_SOFTWARE'], 'Microsoft-IIS/7' )
-		) {
-			$needle[] = '%3A';
-		}
-	}
-
-	$s = urlencode( $s );
-	$s = str_ireplace(
-		$needle,
+	return str_ireplace(
+		[ '%3B', '%40', '%24', '%21', '%2A', '%28', '%29', '%2C', '%2F', '%7E', '%3A' ],
 		[ ';', '@', '$', '!', '*', '(', ')', ',', '/', '~', ':' ],
-		$s
+		urlencode( $s )
 	);
-
-	return $s;
 }
 
 /**
@@ -358,37 +335,6 @@ function wfAppendQuery( $url, $query ) {
 		}
 	}
 	return $url;
-}
-
-/**
- * @deprecated since 1.43; get a UrlUtils from services, or construct your own. Warnings since 1.46.
- * @internal
- * @return UrlUtils from services if initialized, otherwise make one from globals
- */
-function wfGetUrlUtils(): UrlUtils {
-	wfDeprecated( __FUNCTION__, '1.43' );
-	global $wgServer, $wgCanonicalServer, $wgInternalServer, $wgRequest, $wgHttpsPort,
-		$wgUrlProtocols;
-
-	if ( MediaWikiServices::hasInstance() ) {
-		$services = MediaWikiServices::getInstance();
-		if ( $services->hasService( 'UrlUtils' ) ) {
-			return $services->getUrlUtils();
-		}
-	}
-
-	return new UrlUtils( [
-		// UrlUtils throws if the relevant $wg(|Canonical|Internal) variable is null, but the old
-		// implementations implicitly converted it to an empty string (presumably by mistake).
-		// Preserve the old behavior for compatibility.
-		UrlUtils::SERVER => $wgServer ?? '',
-		UrlUtils::CANONICAL_SERVER => $wgCanonicalServer ?? '',
-		UrlUtils::INTERNAL_SERVER => $wgInternalServer ?? '',
-		UrlUtils::FALLBACK_PROTOCOL => $wgRequest ? $wgRequest->getProtocol()
-			: WebRequest::detectProtocol(),
-		UrlUtils::HTTPS_PORT => $wgHttpsPort,
-		UrlUtils::VALID_PROTOCOLS => $wgUrlProtocols,
-	] );
 }
 
 /**
@@ -972,7 +918,7 @@ function wfSetBit( &$dest, $bit, $state = true ) {
 function wfVarDump( $var ) {
 	global $wgOut;
 	$s = str_replace( "\n", "<br />\n", var_export( $var, true ) . "\n" );
-	if ( headers_sent() || $wgOut === null || !is_object( $wgOut ) ) {
+	if ( HttpHeader::headersSent() || $wgOut === null || !is_object( $wgOut ) ) {
 		print $s;
 	} else {
 		$wgOut->addHTML( $s );
@@ -995,7 +941,7 @@ function wfHttpError( $code, $label, $desc ) {
 	}
 
 	\MediaWiki\Request\HeaderCallback::warnIfHeadersSent();
-	header( 'Content-type: text/html; charset=utf-8' );
+	HttpHeader::send( 'Content-type: text/html; charset=utf-8' );
 	ContentSecurityPolicy::sendRestrictiveHeader();
 	ob_start();
 	print '<!DOCTYPE html>' .
@@ -1006,7 +952,7 @@ function wfHttpError( $code, $label, $desc ) {
 		'</h1><p>' .
 		nl2br( htmlspecialchars( $desc ) ) .
 		"</p></body></html>\n";
-	header( 'Content-Length: ' . ob_get_length() );
+	HttpHeader::send( 'Content-Length: ' . ob_get_length() );
 	ob_end_flush();
 }
 
@@ -1028,27 +974,28 @@ function wfHttpError( $code, $label, $desc ) {
  * Note that some PHP configuration options may add output buffer
  * layers which cannot be removed; these are left in place.
  *
+ * Does nothing during unit tests.
+ *
  * @param bool $resetGzipEncoding
  */
 function wfResetOutputBuffers( $resetGzipEncoding = true ) {
+	if ( defined( 'MW_PHPUNIT_TEST' ) ) {
+		return;
+	}
 	// phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.FoundInWhileCondition
 	while ( $status = ob_get_status() ) {
 		if ( isset( $status['flags'] ) ) {
 			$flags = PHP_OUTPUT_HANDLER_CLEANABLE | PHP_OUTPUT_HANDLER_REMOVABLE;
-			$deleteable = ( $status['flags'] & $flags ) === $flags;
+			$deletable = ( $status['flags'] & $flags ) === $flags;
 		} elseif ( isset( $status['del'] ) ) {
-			$deleteable = $status['del'];
+			$deletable = $status['del'];
 		} else {
 			// Guess that any PHP-internal setting can't be removed.
-			$deleteable = $status['type'] !== 0; /* PHP_OUTPUT_HANDLER_INTERNAL */
+			$deletable = $status['type'] !== 0; /* PHP_OUTPUT_HANDLER_INTERNAL */
 		}
-		if ( !$deleteable ) {
+		if ( !$deletable ) {
 			// Give up, and hope the result doesn't break
 			// output behavior.
-			break;
-		}
-		if ( $status['name'] === 'MediaWikiIntegrationTestCase::wfResetOutputBuffersBarrier' ) {
-			// Unit testing barrier to prevent this function from breaking PHPUnit.
 			break;
 		}
 		if ( !ob_end_clean() ) {
@@ -1268,9 +1215,10 @@ function wfStringToBool( $val ) {
  * @param string|string[] ...$args strings to escape and glue together,
  *  or a single array of strings parameter
  * @return string
- * @deprecated since 1.30 use MediaWiki\Shell\Shell::escape()
+ * @deprecated since 1.30 use MediaWiki\Shell\Shell::escape(); warning since 1.47
  */
 function wfEscapeShellArg( ...$args ) {
+	wfDeprecated( __FUNCTION__, '1.30' );
 	return Shell::escape( ...$args );
 }
 
@@ -1296,11 +1244,12 @@ function wfEscapeShellArg( ...$args ) {
  * @phan-param array{duplicateStderr?:bool,profileMethod?:string} $options
  *
  * @return string Collected stdout as a string
- * @deprecated since 1.30 use class MediaWiki\Shell\Shell
+ * @deprecated since 1.30 use class MediaWiki\Shell\Shell; warnings since 1.47
  */
 function wfShellExec( $cmd, &$retval = null, $environ = [],
 	$limits = [], $options = []
 ) {
+	wfDeprecated( __FUNCTION__, '1.30' );
 	if ( Shell::isDisabled() ) {
 		$retval = 1;
 		// Backwards compatibility be upon us...
@@ -1349,9 +1298,10 @@ function wfShellExec( $cmd, &$retval = null, $environ = [],
  * @param array $limits Optional array with limits(filesize, memory, time, walltime)
  *   this overwrites the global wgMaxShell* limits.
  * @return string Collected stdout and stderr as a string
- * @deprecated since 1.30 use class MediaWiki\Shell\Shell
+ * @deprecated since 1.30 use class MediaWiki\Shell\Shell; warning since 1.47
  */
 function wfShellExecWithStderr( $cmd, &$retval = null, $environ = [], $limits = [] ) {
+	wfDeprecated( __FUNCTION__, '1.30' );
 	return wfShellExec( $cmd, $retval, $environ, $limits,
 		[ 'duplicateStderr' => true, 'profileMethod' => wfGetCaller() ] );
 }
@@ -1361,7 +1311,7 @@ function wfShellExecWithStderr( $cmd, &$retval = null, $environ = [], $limits = 
  * Note that $parameters should be a flat array and an option with an argument
  * should consist of two consecutive items in the array (do not use "--option value").
  *
- * @deprecated since 1.31, use Shell::makeScriptCommand()
+ * @deprecated since 1.31, use Shell::makeScriptCommand(); warning since 1.47
  *
  * @param string $script MediaWiki cli script path
  * @param array $parameters Arguments and options to the script
@@ -1372,6 +1322,7 @@ function wfShellExecWithStderr( $cmd, &$retval = null, $environ = [], $limits = 
  * @return string
  */
 function wfShellWikiCmd( $script, array $parameters = [], array $options = [] ) {
+	wfDeprecated( __FUNCTION__, '1.30' );
 	global $wgPhpCli;
 	// Give site config file a chance to run the script in a wrapper.
 	// The caller may likely want to call wfBasename() on $script.
@@ -1805,8 +1756,22 @@ function wfThumbIsStandard( File $file, array $params ) {
  * @param array $newValues An array with new values
  * @return array The combined array
  * @since 1.26
- * @deprecated since 1.46, use ArrayUtils::arrayPlus2d
+ * @deprecated since 1.46, hard-deprecated since 1.47, use ArrayUtils::arrayPlus2d
  */
 function wfArrayPlus2d( array $baseArray, array $newValues ) {
+	wfDeprecated( __FUNCTION__, '1.46' );
 	return ArrayUtils::arrayPlus2d( $baseArray, $newValues );
+}
+
+/**
+ * Logs missing classes when unserializing. Should be enabled via the
+ * unserialize_callback_func PHP ini setting.
+ */
+function wfUnserializeMissingClass( string $className ): void {
+	LoggerFactory::getInstance( 'unserialize' )->error( 'Could not unserialize class {class}', [
+		'class' => $className,
+		'exception' => new RuntimeException( __FUNCTION__ ),
+	] );
+	// This will trigger a "PHP Warning: unserialize(): Function wfUnserializeMissingClass()
+	// hasn't defined the class it was called for" warning; we don't care about that.
 }

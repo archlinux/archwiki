@@ -19,18 +19,22 @@
 namespace MediaWiki\SyntaxHighlight;
 
 use MediaWiki\Config\Config;
+use MediaWiki\Content\CodeHighlighterMetadata;
+use MediaWiki\Content\CodeHighlighterOptions;
+use MediaWiki\Content\CodeHighlighterOutput;
+use MediaWiki\Content\CodeHighlightProvider;
 use MediaWiki\Html\Html;
 use MediaWiki\Json\FormatJson;
 use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\Sanitizer;
-use MediaWiki\Status\Status;
 use RuntimeException;
+use StatusValue;
 use Wikimedia\ObjectCache\WANObjectCache;
 use Wikimedia\Parsoid\Core\ContentMetadataCollectorStringSets as CMCSS;
 use Wikimedia\Parsoid\DOM\DocumentFragment;
 use Wikimedia\Parsoid\Ext\ParsoidExtensionAPI;
 
-class SyntaxHighlight {
+class SyntaxHighlight extends CodeHighlightProvider {
 
 	/** @var string CSS class for syntax-highlighted code. Public as used by the updateCSS maintenance script. */
 	public const HIGHLIGHT_CSS_CLASS = 'mw-highlight';
@@ -46,6 +50,7 @@ class SyntaxHighlight {
 	public function __construct(
 		Config $config,
 		private readonly WANObjectCache $cache,
+		private readonly Pygmentize $pygmentize,
 	) {
 		$this->maxLines = $config->get( 'SyntaxHighlightMaxLines' );
 		$this->maxBytes = $config->get( 'SyntaxHighlightMaxBytes' );
@@ -57,14 +62,14 @@ class SyntaxHighlight {
 	 * @param string|null $lang Language name.
 	 * @return string|null Lexer name, or null if no matching lexer.
 	 */
-	private static function getLexer( $lang ) {
+	private function getLexer( $lang ) {
 		static $lexers = null;
 
 		if ( $lang === null ) {
 			return null;
 		}
 
-		$lexers ??= Pygmentize::getLexers();
+		$lexers ??= $this->pygmentize->getLexers();
 
 		$lexer = strtolower( $lang );
 
@@ -146,6 +151,9 @@ class SyntaxHighlight {
 	 */
 	public function parserHook( $text, $args, $parser ) {
 		// Replace strip markers (For e.g. {{#tag:syntaxhighlight|<nowiki>...}})
+		// T398967: With Parsoid installed, this should be a no-op regardless
+		// of the parser used.  However, it's kept around until the stripNowiki
+		// config option is no longer Parsoid-only.
 		$out = $parser->getStripState()->unstripNoWiki( $text ?? '' );
 
 		$result = $this->processContent( $out, $args, $parser );
@@ -223,12 +231,12 @@ class SyntaxHighlight {
 	 * @param string|null $lang
 	 * @param array $args
 	 * @param Parser|null $parser Parser, if generating content to be parsed.
-	 * @return Status<string>
+	 * @return StatusValue<string>
 	 */
 	private function highlightInner( $code, $lang = null, $args = [], ?Parser $parser = null ) {
-		$status = new Status;
+		$status = new StatusValue();
 
-		$lexer = self::getLexer( $lang );
+		$lexer = $this->getLexer( $lang );
 		if ( $lexer === null && $lang !== null ) {
 			$status->warning( 'syntaxhighlight-error-unknown-language', $lang );
 		}
@@ -240,7 +248,7 @@ class SyntaxHighlight {
 		}
 
 		$length = strlen( $code );
-		if ( strlen( $code ) > $this->maxBytes ) {
+		if ( $length > $this->maxBytes ) {
 			// Disable syntax highlighting
 			$lexer = null;
 			$status->warning(
@@ -312,9 +320,9 @@ class SyntaxHighlight {
 		$output = $this->cache->getWithSetCallback(
 			$this->cache->makeGlobalKey( 'highlight', self::makeCacheKeyHash( $code, $lexer, $options ) ),
 			$this->cache::TTL_MONTH,
-			static function ( $oldValue, &$ttl ) use ( $code, $lexer, $options, &$error ) {
+			function ( $oldValue, &$ttl ) use ( $code, $lexer, $options, &$error ) {
 				try {
-					return Pygmentize::highlight( $lexer, $code, $options );
+					return $this->pygmentize->highlight( $lexer, $code, $options );
 				} catch ( PygmentsException $e ) {
 					$ttl = WANObjectCache::TTL_UNCACHEABLE;
 					$error = $e->getMessage();
@@ -326,9 +334,9 @@ class SyntaxHighlight {
 		if ( $error !== null || $output === null ) {
 			$status->warning( 'syntaxhighlight-error-pygments-invocation-failure' );
 			if ( $error !== null ) {
-				wfWarn( 'Failed to invoke Pygments: ' . $error );
+				trigger_error( 'Failed to invoke Pygments: ' . $error, E_USER_NOTICE );
 			} else {
-				wfWarn( 'Invoking Pygments returned blank output with no error response' );
+				trigger_error( 'Invoking Pygments returned blank output with no error response', E_USER_NOTICE );
 			}
 
 			// Fall back to preformatted code without syntax highlighting
@@ -352,14 +360,13 @@ class SyntaxHighlight {
 	 *  If it contains a 'line' key, the output will include line numbers.
 	 *  If it includes a 'highlight' key, the value will be parsed as a
 	 *   comma-separated list of lines and line-ranges to highlight.
-	 *  If it contains a 'start' key, the value will be used as the line at which to
-	 *   start highlighting.
+	 *  If it contains a 'start' key, the value will be used as the initial line number.
 	 *  If it contains a 'inline' key, the output will not be wrapped in `<div><pre/></div>`.
 	 *  If it contains a 'linelinks' key, lines will have links and anchors with a prefix
 	 *   of the value. Similar to the lineanchors+linespans features in Pygments.
 	 *  If it contains a 'copy' key, a link will be shown for copying content to the clipboard.
 	 * @param Parser|null $parser Parser, if generating content to be parsed.
-	 * @return Status<string> Status object, with HTML representing the highlighted
+	 * @return StatusValue<string> Status object, with HTML representing the highlighted
 	 *  code as its value.
 	 */
 	public function syntaxHighlight( $code, $lang = null, $args = [], ?Parser $parser = null ) {
@@ -368,7 +375,7 @@ class SyntaxHighlight {
 
 		$isInline = isset( $args['inline'] );
 		$showLines = isset( $args['line'] );
-		$lexer = self::getLexer( $lang );
+		$lexer = $this->getLexer( $lang );
 
 		// Post-Pygment HTML transformations.
 
@@ -446,6 +453,57 @@ class SyntaxHighlight {
 
 		$status->value = $output;
 		return $status;
+	}
+
+	/** @inheritDoc */
+	public function highlight( string $code, CodeHighlighterOptions $options ): CodeHighlighterOutput {
+		$args = [
+			'lang' => $options->language,
+		];
+		if ( $options->inline ) {
+			$args['inline'] = 'y';
+		}
+		if ( $options->dir ) {
+			$args['dir'] = $options->dir;
+		}
+		if ( $options->classes ) {
+			$args['class'] = implode( ' ', $options->classes );
+		}
+		if ( $options->includeLineNumbers ) {
+			$args['line'] = 'y';
+			if ( $options->startingLineNumber ) {
+				$args['start'] = strval( $options->startingLineNumber );
+			}
+			if ( $options->includeLineLinks ) {
+				$args['linelinks'] = $options->linkLinkAnchorPrefix;
+			}
+		}
+		if ( $options->highlightLines ) {
+			$args['highlight'] = $options->highlightLines;
+		}
+		if ( $options->isCopiable ) {
+			$args['copy'] = 'y';
+		}
+
+		$output = $this->syntaxHighlight( $code, $options->language, $args );
+
+		return new CodeHighlighterOutput(
+			html: $output->getValue(),
+			metadata: new CodeHighlighterMetadata(
+				modules: [ 'ext.pygments.view' ],
+				moduleStyles: self::getModuleStyles(),
+				warnings: $output->getMessages(),
+			)
+		);
+	}
+
+	/**
+	 * Check if a given language is supported
+	 * @param string $lang
+	 * @return bool
+	 */
+	public function isSupportedLanguage( string $lang ): bool {
+		return $this->getLexer( $lang ) !== null;
 	}
 
 	/**

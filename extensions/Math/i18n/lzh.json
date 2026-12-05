@@ -8,7 +8,7 @@
 	"math_syntax_error": "語法有誤",
 	"math_unknown_error": "未知之誤",
 	"math_unknown_function": "未知函式",
-	"mw-math-mathml": "實驗者，堪為則作MathML。",
+	"mw-math-mathml": "MathML輔以SVG，樞機用MathJax以繪 (server side rendering)",
 	"mw-math-source": "TeX依舊，純文覽器適也。",
 	"prefs-math": "數學"
 }

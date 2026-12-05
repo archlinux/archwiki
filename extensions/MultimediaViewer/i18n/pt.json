@@ -5,14 +5,18 @@
 			"Fúlvio",
 			"Hamilton Abreu",
 			"Imperadeiro98",
+			"MFossati (WMF)",
 			"Macofe",
 			"SandroHc",
-			"Vitorvicentevalente",
-			"MFossati (WMF)"
+			"Vitorvicentevalente"
 		]
 	},
 	"multimediaviewer-desc": "Ampliar miniaturas para tamanho maior numa interface em ecrã cheio",
-	"multimediaviewer-optin-pref": "Ativar <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Visualizador Multimédia]</span>",
+	"multimediaviewer-carousel-dialog-scroll-button-label": "Deslize para a imagem",
+	"multimediaviewer-carousel-dialog-view-button-label": "Ver detalhes",
+	"multimediaviewer-carousel-hide": "Ocultar",
+	"multimediaviewer-carousel-image-count": "$1 {{PLURAL:$1|imagem|imagens}}",
+	"multimediaviewer-carousel-show": "Exibir",
 	"multimediaviewer-file-page": "Ir para a página de ficheiro correspondente",
 	"multimediaviewer-repository-local": "Mais detalhes",
 	"multimediaviewer-datetime-created": "Criação: $1",
@@ -23,8 +27,6 @@
 	"multimediaviewer-metadata-error": "Não foi possível carregar os dados da imagem (erro: $1)",
 	"multimediaviewer-file-not-found-error": "Desculpe, o ficheiro $1 não pode ser apresentado porque não está presente na página atual.",
 	"multimediaviewer-thumbnail-error": "Desculpe, o ficheiro não pode ser apresentado",
-	"multimediaviewer-thumbnail-error-description": "Parece haver um problema técnico. Pode $1, caso o problema continue. Erro: $2",
-	"multimediaviewer-thumbnail-error-retry": "tentar novamente",
 	"multimediaviewer-license-cc-pd": "Domínio Público",
 	"multimediaviewer-license-pd": "Domínio público",
 	"multimediaviewer-license-default": "Ver licença",
@@ -104,14 +106,5 @@
 	"multimediaviewer-reuse-warning-noattribution": "Este ficheiro não tem informação de atribuição do crédito.",
 	"multimediaviewer-reuse-warning-generic": "Verifique [$1 os detalhes] antes de utilizá-lo.",
 	"multimediaviewer-attr-plain": "Simples",
-	"multimediaviewer-disable-confirmation-header": "Desativou o Visualizador Multimédia",
-	"multimediaviewer-disable-confirmation-text": "Da próxima vez que clicar numa miniatura em $1, terá acesso direto aos detalhes do ficheiro.",
-	"multimediaviewer-enable-dialog-header": "Ativar o Visualizador Multimédia?",
-	"multimediaviewer-enable-text-header": "Ativar esta funcionalidade de visualização multimédia para todos os ficheiros por padrão.",
-	"multimediaviewer-enable-submit-button": "Ativar o Visualizador Multimédia",
-	"multimediaviewer-enable-confirmation-header": "Ativou o Visualizador Multimédia para todos os ficheiros",
-	"multimediaviewer-enable-confirmation-text": "Da próxima vez que clicar uma miniatura em $1, o Visualizador Multimédia será usado.",
-	"multimediaviewer-enable-alert": "O Visualizador Multimédia está agora desativado",
-	"multimediaviewer-disable-info-title": "Desativou o Visualizador Multimédia",
-	"multimediaviewer-disable-info": "Pode ainda ver ficheiros individuais com o Visualizador Multimédia."
+	"multimediaviewer-optin-pref": "Ativar <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Visualizador Multimédia]</span>"
 }

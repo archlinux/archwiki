@@ -10,7 +10,7 @@
 	"oathauth-webauthn-javascript-required": "يجب تفعيل جافا سكريبت في متصفحك لاستخدام مفتاح الأمان.",
 	"oathauth-webauthn-ui-login-prompt": "استخدم مفتاح الأمان الخاص بك أو اتبع تعليمات متصفحك.",
 	"oathauth-webauthn-ui-add-key": "إضافة مفتاح",
-	"oathauth-webauthn-error-browser-unsupported": "لا يدعم هذا المتصفح مصادقة مفتاح الأمان، أو أنها غير متوفرة لهذا الموقع. يُرجى المحاولة باستخدام متصفح آخر. [https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support اقرأ المزيد]",
+	"oathauth-webauthn-error-browser-unsupported": "لا يدعم هذا المتصفح مصادقة مفتاح الأمان، أو أنها غير متوفرة لهذا الموقع. يُرجى المحاولة باستخدام متصفح آخر. [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support اقرأ المزيد]",
 	"oathauth-webauthn-error-browser-unsupported-console": "لا يدعم هذا المتصفح مصادقة مفتاح الأمان، أو أنها غير متوفرة لهذا الموقع الإلكتروني.",
 	"oathauth-webauthn-error-auth-generic": "انقطعت عملية المصادقة. يُرجى إعادة بدء العملية.",
 	"oathauth-webauthn-error-reg-generic": "تعذر التحقق من مفتاحك. يُرجى بدء عملية التسجيل مجددًا.",
@@ -35,5 +35,9 @@
 	"oathauth-webauthn-credential-label": "بيانات اعتماد المستخدم",
 	"oathauth-webauthn-credential-help": "اعتماد المستخدم على أساس بيانات المصادقة",
 	"oathauth-webauthn-add-security-key": "إضافة مفتاح أمان",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "استخدم مفتاح الأمان أو رمز المرور"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "استخدم مفتاح الأمان أو رمز المرور",
+	"oathauth-webauthn-login-passkey-button": "سجّل الدخول باستخدام رمز المرور",
+	"oathauth-webauthn-reauth-passkey-button": "تابع باستخدام مفتاح المرور",
+	"oathauth-webauthn-reauth-security-key-button": "تابع باستخدام مفتاح الأمان",
+	"oathauth-webauthn-deprecated-key": "هذا المفتاح غير آمن ولا ينبغي استخدامه. يرجى المحاولة مرة أخرى باستخدام مفتاح مختلف."
 }

@@ -2,16 +2,16 @@
 	"@metadata": {
 		"authors": [
 			"Bisang",
+			"Tensama0415",
 			"YeBoy371",
-			"Ykhwong",
-			"Tensama0415"
+			"Ykhwong"
 		]
 	},
 	"oathauth-webauthn-module-label": "보안 키",
 	"oathauth-webauthn-javascript-required": "보안 키를 사용하려면 브라우저에서 자바스크립트를 활성화해야 합니다.",
 	"oathauth-webauthn-ui-login-prompt": "보안 키를 사용하거나 브라우저의 지침을 따르십시오.",
 	"oathauth-webauthn-ui-add-key": "키 추가",
-	"oathauth-webauthn-error-browser-unsupported": "이 브라우저는 보안 키 인증을 지원하지 않거나 이 웹사이트에서 사용할 수 없습니다. 다른 브라우저로 시도해 보십시오. [https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support 더 알아보기]",
+	"oathauth-webauthn-error-browser-unsupported": "이 브라우저는 보안 키 인증을 지원하지 않거나 이 웹사이트에서 사용할 수 없습니다. 다른 브라우저로 시도해 보십시오. [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support 더 알아보기]",
 	"oathauth-webauthn-error-browser-unsupported-console": "이 브라우저가 보안 키 인증을 지원하지 않거나, 이 웹사이트에서 보안 키 인증을 사용할 수 없습니다.",
 	"oathauth-webauthn-error-auth-generic": "인증 과정이 중단되었습니다. 인증 과정을 다시 시작해 주세요.",
 	"oathauth-webauthn-error-reg-generic": "키를 확인하지 못했습니다. 등록 과정을 다시 시작해 주십시오.",
@@ -36,5 +36,9 @@
 	"oathauth-webauthn-credential-label": "사용자 자격 증명",
 	"oathauth-webauthn-credential-help": "인증 데이터를 기반으로 한 사용자 자격 증명",
 	"oathauth-webauthn-add-security-key": "보안 키를 추가합니다",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "보안 키 또는 암호를 사용합니다"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "보안 키 또는 암호를 사용합니다",
+	"oathauth-webauthn-login-passkey-button": "패스키로 로그인",
+	"oathauth-webauthn-reauth-passkey-button": "패스키로 계속",
+	"oathauth-webauthn-reauth-security-key-button": "보안 키로 계속",
+	"oathauth-webauthn-deprecated-key": "이 키는 안전하지 않으므로 사용해서는 안 됩니다. 다른 키를 사용하여 다시 시도해 주세요."
 }

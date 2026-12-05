@@ -20,7 +20,7 @@
  * @param {jQuery} [config.$scrollContainer] The scroll container of the surface
  * @param {jQuery} [config.$scrollListener] The scroll listener of the surface
  * @param {jQuery} [config.$overlayContainer] Clipping container for local overlays, defaults to surface view
- * @param {number} [config.overlayPadding] Padding beween local overlays and clipping container
+ * @param {number} [config.overlayPadding] Padding between local overlays and clipping container
  * @param {ve.ui.CommandRegistry} [config.commandRegistry] Command registry to use
  * @param {ve.ui.SequenceRegistry} [config.sequenceRegistry] Sequence registry to use
  * @param {ve.ui.DataTransferHandlerFactory} [config.dataTransferHandlerFactory] Data transfer handler factory to use
@@ -59,7 +59,6 @@ ve.ui.Surface = function VeUiSurface( target, dataOrDocOrSurface, config = {} ) 
 	this.$blockers = $( '<div>' );
 	this.$controls = $( '<div>' );
 	this.$menus = $( '<div>' );
-	this.$placeholder = $( '<div>' ).addClass( 've-ui-surface-placeholder' );
 	this.commandRegistry = config.commandRegistry || ve.ui.commandRegistry;
 	this.sequenceRegistry = config.sequenceRegistry || ve.ui.sequenceRegistry;
 	this.dataTransferHandlerFactory = config.dataTransferHandlerFactory || ve.ui.dataTransferHandlerFactory;
@@ -95,9 +94,11 @@ ve.ui.Surface = function VeUiSurface( target, dataOrDocOrSurface, config = {} ) 
 	this.progresses = [];
 	this.showProgressDebounced = ve.debounce( this.showProgress.bind( this ) );
 	this.scrollSelectionIntoViewDebounced = ve.debounce( this.scrollSelectionIntoView.bind( this ), 500 );
+	this.scrollSelectionIntoViewPromise = $.Deferred().resolve().promise();
 	this.debugBar = null;
 	this.placeholder = null;
 	this.placeholderVisible = false;
+	this.$placeholderNode = null;
 	this.setPlaceholder( config.placeholder );
 	this.setReadOnly( !!config.readOnly );
 	this.nullSelectionOnBlur = config.nullSelectionOnBlur !== false;
@@ -110,7 +111,7 @@ ve.ui.Surface = function VeUiSurface( target, dataOrDocOrSurface, config = {} ) 
 		left: 0
 	};
 	this.scrollPaddingSuppressed = false;
-	// Intiailised on first use
+	// Initialised on first use
 	this.toolbarDialogs = {};
 
 	// Events
@@ -145,8 +146,7 @@ ve.ui.Surface = function VeUiSurface( target, dataOrDocOrSurface, config = {} ) 
 		.append( this.view.$element, this.sidebarDialogs.$element );
 	if ( this.mode === 'source' ) {
 		// Separate class to make it easier to override
-		this.getView().$element.add( this.$placeholder )
-			.addClass( 've-ui-surface-source-font' );
+		this.getView().$element.addClass( 've-ui-surface-source-font' );
 	}
 	this.view.$element.after( this.localOverlaySelections.$element, this.localOverlay.$element );
 	this.localOverlay.$element.append( this.$blockers, this.$controls, this.$menus );
@@ -209,16 +209,17 @@ OO.inheritClass( ve.ui.Surface, OO.ui.Widget );
 /**
  * Destroy the surface, releasing all memory and removing all DOM elements.
  *
- * @return {ve.ui.Surface}
- * @chainable
+ * @return {jQuery.Promise} Promise resolved when surface is destroyed
  * @fires ve.ui.Surface#destroy
  */
 ve.ui.Surface.prototype.destroy = function () {
+	const promises = [];
 	// Destroy the ce.Surface, the ui.Context and window managers
-	this.context.destroy();
-	this.dialogs.destroy();
+	promises.push( this.context.destroy() );
+	promises.push( this.dialogs.destroy() );
+	promises.push( this.getSidebarDialogs().destroy() );
 	for ( const side in this.toolbarDialogs ) {
-		this.toolbarDialogs[ side ].destroy();
+		promises.push( this.toolbarDialogs[ side ].destroy() );
 	}
 	this.view.destroy();
 	if ( this.debugBar ) {
@@ -242,7 +243,7 @@ ve.ui.Surface.prototype.destroy = function () {
 	// Let others know we have been destroyed
 	this.emit( 'destroy' );
 
-	return this;
+	return ve.promiseAll( promises );
 };
 
 /**
@@ -260,11 +261,6 @@ ve.ui.Surface.prototype.initialize = function () {
 	if ( ve.debug ) {
 		this.setupDebugBar();
 	}
-
-	// The following classes are used here:
-	// * ve-ui-surface-dir-ltr
-	// * ve-ui-surface-dir-rtl
-	this.$element.addClass( 've-ui-surface-dir-' + this.getDir() );
 
 	this.getView().initialize();
 	this.getModel().initialize();
@@ -459,15 +455,19 @@ ve.ui.Surface.prototype.getDialogs = function () {
  * @return {ve.ui.WindowManager} Toolbar dialogs window set
  */
 ve.ui.Surface.prototype.getToolbarDialogs = function ( position = 'side' ) {
-	this.toolbarDialogs[ position ] = this.toolbarDialogs[ position ] ||
-		new ve.ui.ToolbarDialogWindowManager( this, { factory: ve.ui.windowFactory } );
+	if ( !this.toolbarDialogs[ position ] ) {
+		this.toolbarDialogs[ position ] = new ve.ui.ToolbarDialogWindowManager( this, { factory: ve.ui.windowFactory } );
+		this.toolbarDialogs[ position ].on( 'resize', () => {
+			this.recalculatePadding();
+		} );
+	}
 	return this.toolbarDialogs[ position ];
 };
 
 /**
  * Get sidebar dialogs window set.
  *
- * @return {ve.ui.WindowManager} Sdiebar dialogs window set
+ * @return {ve.ui.WindowManager} Sidebar dialogs window set
  */
 ve.ui.Surface.prototype.getSidebarDialogs = function () {
 	return this.sidebarDialogs;
@@ -582,84 +582,109 @@ ve.ui.Surface.prototype.onModelSelect = function () {
  *
  * @param {ve.dm.Selection} [selectionModel] Optional selection model, defaults to current selection
  * @param {Object} [scrollConfig] Scroll config options, passed to ve.scrollIntoView
+ * @param {Object} [scrollConfig.extraPadding] Extra padding to apply when scrolling into view, added to surface padding.
+ *  Defaults to 5px on each side. Use this instead of scrollConfig.padding to avoid having to calculate the surface padding yourself.
+ * @param {boolean} [isAdjustment] (For internal use) Whether this scroll is an adjustment after a previous scroll
+ * @return {jQuery.Promise} Promise resolved when scrolling is complete
  * @fires ve.ui.Surface#scroll
  */
-ve.ui.Surface.prototype.scrollSelectionIntoView = function ( selectionModel, scrollConfig ) {
-	selectionModel = selectionModel || this.getModel().getSelection();
-
-	const view = this.getView(),
-		selectionView = view.getSelection( selectionModel ),
-		isNative = selectionView.isNativeCursor();
-
-	// Scroll is suppressed, e.g. by selectAll
-	if ( view.noScrollSelecting ) {
-		return;
+ve.ui.Surface.prototype.scrollSelectionIntoView = function ( selectionModel, scrollConfig, isAdjustment ) {
+	// TODO: Use the jQuery animation queue upstream in OOUI
+	if ( this.scrollSelectionIntoViewPromise.state() === 'resolved' ) {
+		// Reset promise to avoid memory leak from long chains of promises
+		this.scrollSelectionIntoViewPromise = ve.createDeferred().resolve().promise();
 	}
 
-	// We only care about the focus end of the selection, the anchor never
-	// moves and should be allowed off screen.
-	let clientRect = selectionView.getSelectionFocusRect();
-	const surfaceRect = this.getBoundingClientRect();
-	if ( !clientRect || !surfaceRect ) {
-		return;
-	}
+	this.scrollSelectionIntoViewPromise = this.scrollSelectionIntoViewPromise.then( () => {
+		selectionModel = selectionModel || this.getModel().getSelection();
+		scrollConfig = scrollConfig || {};
 
-	// We want viewport-relative coordinates, so we need to translate it
-	clientRect = ve.translateRect( clientRect, surfaceRect.left, surfaceRect.top );
+		const view = this.getView(),
+			selectionView = view.getSelection( selectionModel ),
+			isNative = selectionView.isNativeCursor();
 
-	const padding = ve.copy( this.getPadding() );
-
-	let animate = true;
-	if ( isNative ) {
-		animate = false;
-		if (
-			OO.ui.isMobile() &&
-			!selectionModel.isCollapsed()
-		) {
-			const profile = $.client.profile();
-			// Assume that if the selection has been expanded, then a context menu is visible
-			// above the selection. We don't want this to obscure the toolbar so add on an
-			// estimate of its height.
-			// Previously we applied this fix to iOS, even though scrolling closed the context,
-			// because the user could touch the selection to re-open it. However sometime between
-			// iOS 12 and 12.3, scrolling stopped closing the context, but it doesn't move it either,
-			// so this fix became useless.
-			// Older versions of Android draw the context menu in the address bar and so
-			// don't need to be fixed.
-			if ( profile.name === 'android' && profile.versionNumber >= 6 ) {
-				padding.top += 60;
-			}
-			// Also assume there are selection handles below on Android. (T204718)
-			if ( profile.name === 'android' || profile.name === 'firefox' ) {
-				padding.bottom += 30;
-			}
+		// Scroll is suppressed, e.g. by selectAll
+		if ( view.noScrollSelecting ) {
+			return ve.createDeferred().resolve().promise();
 		}
-	} else {
-		// Don't attempt to scroll non-native selections into view if they
-		// are taller than the viewport (T305862).
-		const viewportDimensions = this.getViewportDimensions();
-		if ( clientRect.height > viewportDimensions.height ) {
-			return;
+
+		// We only care about the focus end of the selection, the anchor never
+		// moves and should be allowed off screen.
+		let clientRect = selectionView.getSelectionFocusRect();
+		const surfaceRect = this.getBoundingClientRect();
+		if ( !clientRect || !surfaceRect ) {
+			return ve.createDeferred().resolve().promise();
 		}
-	}
 
-	// Add some minimum padding so the selection doesn't touch the edge of the viewport
-	padding.top += 5;
-	padding.bottom += 5;
-	padding.left += 5;
-	padding.right += 5;
+		// We want viewport-relative coordinates, so we need to translate it
+		clientRect = ve.translateRect( clientRect, surfaceRect.left, surfaceRect.top );
 
-	ve.scrollIntoView( clientRect, ve.extendObject( {
-		animate,
-		scrollContainer: this.$scrollContainer[ 0 ],
-		padding
-	}, scrollConfig ) ).then( () => {
+		const padding = ve.copy( this.getPadding() );
+		const paddingBefore = ve.copy( padding );
+
+		let animate = true;
 		if ( isNative ) {
-			// TODO: This event has only even been emitted for native selection
-			// scroll changes. Perhaps rename it.
-			this.emit( 'scroll' );
+			animate = false;
+			if (
+				OO.ui.isMobile() &&
+				!selectionModel.isCollapsed()
+			) {
+				const profile = $.client.profile();
+				// Assume that if the selection has been expanded, then a context menu is visible
+				// above the selection. We don't want this to obscure the toolbar so add on an
+				// estimate of its height.
+				// Previously we applied this fix to iOS, even though scrolling closed the context,
+				// because the user could touch the selection to re-open it. However sometime between
+				// iOS 12 and 12.3, scrolling stopped closing the context, but it doesn't move it either,
+				// so this fix became useless.
+				// Older versions of Android draw the context menu in the address bar and so
+				// don't need to be fixed.
+				if ( profile.name === 'android' && profile.versionNumber >= 6 ) {
+					padding.top += 60;
+				}
+				// Also assume there are selection handles below on Android. (T204718)
+				if ( profile.name === 'android' || profile.name === 'firefox' ) {
+					padding.bottom += 30;
+				}
+			}
+		} else {
+			// Don't attempt to scroll non-native selections into view if they
+			// are taller than the viewport (T305862).
+			const viewportDimensions = this.getViewportDimensions();
+			if ( clientRect.height > viewportDimensions.height ) {
+				return ve.createDeferred().resolve().promise();
+			}
 		}
+
+		// Add some minimum padding so the selection doesn't touch the edge of the viewport
+		const extraPadding = ve.extendObject( { top: 5, right: 5, bottom: 5, left: 5 }, scrollConfig.extraPadding );
+
+		padding.top += extraPadding.top;
+		padding.bottom += extraPadding.bottom;
+		padding.left += extraPadding.left;
+		padding.right += extraPadding.right;
+
+		return ve.scrollIntoView( clientRect, ve.extendObject( {
+			animate,
+			scrollContainer: this.$scrollContainer[ 0 ],
+			padding
+		}, scrollConfig ) ).then( () => {
+			if ( !isAdjustment && !OO.compare( this.getPadding(), paddingBefore ) ) {
+				// We don't need to chain this promise as this.scrollSelectionIntoViewPromise handles chaining
+				this.scrollSelectionIntoView(
+					selectionModel,
+					// Adjustment scroll should always be fast, as it's probably quite small.
+					ve.extendObject( scrollConfig, { duration: 100 } ),
+					true
+				);
+			} else if ( isNative ) {
+				// TODO: This event has only ever been emitted for native selection
+				// scroll changes. Perhaps rename it.
+				this.emit( 'scroll' );
+			}
+		} );
 	} );
+	return this.scrollSelectionIntoViewPromise;
 };
 
 // Deprecated alias
@@ -673,47 +698,65 @@ ve.ui.Surface.prototype.scrollCursorIntoView = ve.ui.Surface.prototype.scrollSel
 ve.ui.Surface.prototype.setPlaceholder = function ( placeholder ) {
 	this.placeholder = placeholder;
 	if ( this.placeholder ) {
-		this.$placeholder.prependTo( this.$element );
 		this.updatePlaceholder();
-		const documentView = this.getView().getDocument();
-		this.$placeholder.prop( {
-			dir: documentView.getDir(),
-			lang: documentView.getLang()
-		} );
 	} else {
-		this.$placeholder.detach();
-		this.placeholderVisible = false;
-		this.getView().$element.css( 'min-height', '' );
+		this.clearPlaceholder();
 	}
+	// The visible placeholder is decorative; this is what assistive technology reads.
 	this.getView().attachedRoot.$element.attr( 'aria-label', this.placeholder || null );
 };
 
 /**
- * Update placeholder rendering
+ * Stop showing the placeholder.
+ *
+ * @private
+ */
+ve.ui.Surface.prototype.clearPlaceholder = function () {
+	this.placeholderVisible = false;
+	if ( this.$placeholderNode ) {
+		this.$placeholderNode
+			.removeAttr( 'data-ve-placeholder' )
+			.css( 'min-height', '' );
+		this.$placeholderNode = null;
+	}
+};
+
+/**
+ * Update placeholder rendering.
+ *
+ * The text is a `::before` on the document's first node, so it inherits that node's box rather
+ * than needing one kept in step with it.
  */
 ve.ui.Surface.prototype.updatePlaceholder = function () {
 	const hasContent = this.getModel().getDocument().data.hasContent();
-
-	this.$placeholder.toggleClass( 'oo-ui-element-hidden', hasContent );
-	this.placeholderVisible = !hasContent;
-	if ( !hasContent ) {
-		// Use a clone of the first node in the document so the placeholder
-		// styling matches the text the users sees when they start typing
-		const firstNode = this.getView().attachedRoot.children[ 0 ];
-		let $wrapper;
-		if ( firstNode ) {
-			$wrapper = firstNode.$element.clone();
-			if ( ve.debug ) {
-				// In debug mode a background colour from the render animation may be present
-				$wrapper.removeAttr( 'style' );
-			}
-		} else {
-			$wrapper = $( '<p>' );
-		}
-		this.$placeholder.empty().append( $wrapper.text( this.placeholder ) );
-	} else {
-		this.getView().$element.css( 'min-height', '' );
+	if ( hasContent || !this.placeholder ) {
+		this.clearPlaceholder();
+		return;
 	}
+
+	// Re-derive: the first node changes with the document, and VE may have re-rendered it.
+	const firstNode = this.getView().attachedRoot.children[ 0 ];
+	if ( this.$placeholderNode && ( !firstNode || this.$placeholderNode[ 0 ] !== firstNode.$element[ 0 ] ) ) {
+		this.clearPlaceholder();
+	}
+	if ( firstNode ) {
+		this.$placeholderNode = firstNode.$element.attr( 'data-ve-placeholder', this.placeholder );
+	}
+	this.placeholderVisible = !!this.$placeholderNode;
+};
+
+/**
+ * Height to reserve on the placeholder's node: the text is out of flow, so it cannot size that
+ * node itself, and text long enough to wrap would overflow.
+ *
+ * @return {string} CSS length, or '' if there is nothing to reserve
+ * @private
+ */
+ve.ui.Surface.prototype.getPlaceholderHeight = function () {
+	if ( !this.$placeholderNode ) {
+		return '';
+	}
+	return window.getComputedStyle( this.$placeholderNode[ 0 ], '::before' ).height;
 };
 
 /**
@@ -731,7 +774,7 @@ ve.ui.Surface.prototype.onViewPosition = function ( passive ) {
 		!passive
 	);
 	if ( this.placeholderVisible ) {
-		this.getView().$element.css( 'min-height', this.$placeholder.outerHeight() );
+		this.$placeholderNode.css( 'min-height', this.getPlaceholderHeight() );
 	}
 };
 
@@ -747,7 +790,7 @@ ve.ui.Surface.prototype.getCommands = function () {
 /**
  * Execute an action or command
  *
- * This is a compatability wrapper for executeCommandWithSource.
+ * This is a compatibility wrapper for executeCommandWithSource.
  *
  * @param {ve.ui.Trigger|string} triggerOrAction Trigger or symbolic name of action
  * @param {string} [method] Action method name
@@ -826,7 +869,7 @@ ve.ui.Surface.prototype.setPadding = function ( padding ) {
  * Get the current content area padding
  *
  * Padding in this context means areas of the surface which are
- * rendered but are obsured by some other UI element, e.g. a
+ * rendered but are obscured by some other UI element, e.g. a
  * floating toolbar (but not a static toolbar).
  *
  * This can be used when deciding how to position other floating
@@ -957,7 +1000,7 @@ ve.ui.Surface.prototype.suppressScrollPadding = function ( scrollPaddingSuppress
  *
  * @param {jQuery.Promise} progressCompletePromise Promise which resolves when the progress action is complete
  * @param {jQuery|string|Function} label Progress bar label
- * @param {boolean} nonCancellable Progress item can't be cancelled
+ * @param {boolean} [nonCancellable=false] Progress item can't be cancelled
  * @return {jQuery.Promise} Promise which resolves with a progress bar widget and fails if cancelled
  */
 ve.ui.Surface.prototype.createProgress = function ( progressCompletePromise, label, nonCancellable ) {
@@ -1001,12 +1044,12 @@ ve.ui.Surface.prototype.isMultiline = function () {
 };
 
 /**
- * Surface 'dir' property (GUI/User-Level Direction)
+ * Document directionality.
  *
  * @return {string} 'ltr' or 'rtl'
  */
 ve.ui.Surface.prototype.getDir = function () {
-	return this.$element.css( 'direction' );
+	return this.getView().getDocument().getDir();
 };
 
 /**

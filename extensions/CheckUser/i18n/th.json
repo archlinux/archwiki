@@ -5,14 +5,14 @@
 			"Dreamy Jazz",
 			"Ekminarin",
 			"Geonuch",
+			"Harley Hartwell",
 			"Horus",
+			"Just Sayori",
 			"Mopza",
 			"Octahedron80",
 			"Patsagorn Y.",
 			"RidJasper",
-			"Woraponboonkerd",
-			"Harley Hartwell",
-			"Just Sayori"
+			"Woraponboonkerd"
 		]
 	},
 	"checkuser-summary": "เครื่องมือนี้สแกนการเปลี่ยนแปลงล่าสดเพื่อให้ได้มาซึ่งเลขที่อยู่ไอพีที่ผู้ใช้ใช้หรือแสดงข้อมูลการแก้ไข/ผู้ใช้เพื่อให้ได้มาซึ่งเลขที่อยู่ไอพี\nผู้ใช้และการแก้ไขโดยเลขที่อยู่ไอพีรับบริการสามารถได้มาผ่านตัวนำหน้า XFF โดยการผนวกเลขที่อยู่ไอพีกับ \"/xff\" เครื่องมือนี้รองรับ IPv4 (CIDR $1-32) และ IPv6 (CIDR $2-128)\nจะไม่คืนเกินกว่า 5,000 การแก้ไข ด้วยเหตุผลด้านสมรรถนะ\nใช้เครื่องมือนี้ตามนโยบาย",
@@ -203,11 +203,15 @@
 	"checkuser-temporary-account-change-access-level-enable": "{{GENDER:$1|เปิดใช้งาน}}",
 	"log-action-filter-checkuser-temporary-account": "ประเภทของการกระทำ:",
 	"checkuser-userinfocard-close-button-aria-label": "ปิด",
+	"checkuser-userinfocard-copy-username-button-aria-label": "คัดลอกชื่อผู้ใช้",
+	"checkuser-userinfocard-copy-username-copied": "คัดลอกแล้ว",
 	"checkuser-userinfocard-menu-view-xtools": "ดู XTools",
 	"checkuser-userinfocard-loading-label": "กำลังโหลดข้อมูลผู้ใช้",
+	"checkuser-suggestedinvestigations-filter-dialog-revert-button": "ย้อน",
 	"checkuser-suggestedinvestigations-filter-dialog-username-filter-header": "บัญชี",
 	"checkuser-suggestedinvestigations-filter-dialog-username-filter-placeholder": "พิมพ์ชื่อบัญชี...",
 	"checkuser-suggestedinvestigations-header-status": "สถานะ",
 	"checkuser-suggestedinvestigations-change-status-dialog-status-list-header": "สถานะ",
-	"checkuser-contributions-temporary-accounts-related-list-toggle-hide": "ซ่อน"
+	"checkuser-contributions-temporary-accounts-related-list-toggle-hide": "ซ่อน",
+	"checkuser-suggestedinvestigations-queue-view-all": "ทั้งหมด"
 }

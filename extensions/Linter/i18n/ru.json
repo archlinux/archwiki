@@ -2,6 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"Alexey zakharenkov",
+			"Daisy40",
 			"Diman Russkov",
 			"EneshTranslates",
 			"Engineer56",
@@ -10,15 +11,14 @@
 			"Incnis Mrsi",
 			"Kaganer",
 			"Kareyac",
+			"Mitte27",
 			"Movses",
 			"Okras",
 			"Redredsonia",
+			"Shabe",
 			"Stjn",
 			"Sunpriat",
-			"Vlad5250",
-			"Shabe",
-			"Daisy40",
-			"Mitte27"
+			"Vlad5250"
 		]
 	},
 	"linterrors": "Ошибки статического анализатора",
@@ -130,5 +130,6 @@
 	"multi-part-template-block": "Из нескольких шаблонов",
 	"pageinfo-linter": "Ошибки статического анализатора",
 	"pageinfo-linter-moreinfo": "Просмотреть подробную информацию об ошибках разметки.",
-	"category-by-template-view": "Просмотр включений, содержащих эти ошибки."
+	"category-by-template-view": "Просмотр включений, содержащих эти ошибки.",
+	"linter-template-errors-pages-link": "страницы"
 }

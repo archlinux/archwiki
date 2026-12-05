@@ -12,10 +12,13 @@ use Wikimedia\ObjectCache\BagOStuff;
 use Wikimedia\ObjectCache\EmptyBagOStuff;
 use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
+use Wikimedia\Stats\StatsFactory;
 use Wikimedia\TestingAccessWrapper;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 /**
  * @covers \Wikimedia\ObjectCache\WANObjectCache
+ * @covers \Wikimedia\ObjectCache\CachedValue
  */
 class WANObjectCacheTest extends MediaWikiUnitTestCase {
 
@@ -111,6 +114,61 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 		$this->assertSame( null, $curTTL, "current TTL" );
 	}
 
+	public function testGetWithInfo() {
+		[ $cache ] = $this->newWanCache();
+		$mockTime = microtime( true );
+		$cache->setMockTime( $mockTime );
+
+		$key = $cache->makeKey( 'x', wfRandomString() );
+		$checkKey = $cache->makeKey( 'ck', wfRandomString() );
+
+		$cached = $cache->getWithInfo( $key );
+		$this->assertFalse( $cached->getValue(), 'Missing key value' );
+		$this->assertFalse( $cached->exists(), 'Missing key exists()' );
+		$this->assertFalse( $cached->isFresh(), 'Missing key isFresh()' );
+		$this->assertNull( $cached->getAsOf() );
+		$this->assertNull( $cached->getVersion() );
+		$this->assertNull( $cached->getLifetime() );
+		$this->assertNull( $cached->getRemainingLifetime() );
+		$this->assertNull( $cached->getTombstoneAsOf() );
+		$this->assertNull( $cached->getCheckKeyAsOf() );
+
+		$setTime = $mockTime;
+		$cache->set( $key, 'value', 60 );
+
+		$mockTime += 10;
+		$cached = $cache->getWithInfo( $key );
+		$this->assertSame( 'value', $cached->getValue() );
+		$this->assertTrue( $cached->exists() );
+		$this->assertTrue( $cached->isFresh() );
+		$this->assertEqualsWithDelta( $setTime, $cached->getAsOf(), 0.01 );
+		$this->assertSame( 60, $cached->getLifetime() );
+		$this->assertEqualsWithDelta( 50, $cached->getRemainingLifetime(), 0.01 );
+		$this->assertNull( $cached->getTombstoneAsOf() );
+
+		$cache->touchCheckKey( $checkKey );
+		$mockTime += 1;
+		$cached = $cache->getWithInfo( $key, [ $checkKey ] );
+		$this->assertSame( 'value', $cached->getValue(), 'Stale values are still returned' );
+		$this->assertFalse( $cached->isFresh(), 'Purged by the check key' );
+		$this->assertNotNull( $cached->getCheckKeyAsOf() );
+
+		$cache->delete( $key );
+		$mockTime += 1;
+		$cached = $cache->getWithInfo( $key );
+		$this->assertFalse( $cached->getValue(), 'Tombstoned key value' );
+		$this->assertNotNull( $cached->getTombstoneAsOf(), 'Tombstoned key as-of time' );
+	}
+
+	public function testGetWithInfoVersion() {
+		[ $cache ] = $this->newWanCache();
+
+		$key = $cache->makeKey( 'x', wfRandomString() );
+		$cache->getWithSetCallback( $key, 60, static fn () => 'value', [ 'version' => 3 ] );
+
+		$this->assertSame( 3, $cache->getWithInfo( $key )->getVersion() );
+	}
+
 	public function testSetOver() {
 		[ $cache ] = $this->newWanCache();
 
@@ -121,52 +179,6 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 
 			$this->assertSame( $cache->get( $key ), $value );
 		}
-	}
-
-	public static function provideStaleSetParams() {
-		return [
-			// Given a db transaction (trx lag) that started 30s ago,
-			// we generally don't want to cache its values.
-			[ 30, 0.0, false ],
-			[ 30, 2, false ],
-			[ 30, 10, false ],
-			[ 30, 20, false ],
-			// If the main reason we've hit 30s is that we spent
-			// a lot of time in the regeneration callback (as opposed
-			// to time mainly having passed before the cache computation)
-			// then cache it for at least a little while.
-			[ 30, 28, true ],
-			// Also if we don't know, cache it for a little while.
-			[ 30, null, true ],
-		];
-	}
-
-	/**
-	 * @dataProvider provideStaleSetParams
-	 * @param int $ago
-	 * @param float|null $walltime
-	 * @param bool $cacheable
-	 */
-	public function testStaleSet( $ago, $walltime, $cacheable ) {
-		[ $cache ] = $this->newWanCache();
-		$mockWallClock = 1549343530.0;
-		$cache->setMockTime( $mockWallClock );
-
-		$key = wfRandomString();
-		$value = wfRandomString();
-
-		$cache->set(
-			$key,
-			$value,
-			$cache::TTL_MINUTE,
-			[ 'since' => $mockWallClock - $ago, 'walltime' => $walltime ]
-		);
-
-		$this->assertSame(
-			$cacheable ? $value : false,
-			$cache->get( $key ),
-			"Stale set() value ignored"
-		);
 	}
 
 	public function testProcessCacheTTL() {
@@ -335,7 +347,7 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 	 * @param array $extOpts
 	 */
 	public function testGetWithSetCallback( array $extOpts ) {
-		[ $cache ] = $this->newWanCache();
+		[ $cache, $bag ] = $this->newWanCache();
 
 		$key = wfRandomString();
 		$value = wfRandomString();
@@ -466,7 +478,7 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 			$key,
 			$cache::TTL_INDEFINITE,
 			$checkFunc,
-			[ 'graceTTL' => $cache::TTL_WEEK, 'checkKeys' => [ $checkKey ] ] + $extOpts
+			[ 'lockTSE' => $cache::TTL_WEEK, 'checkKeys' => [ $checkKey ] ] + $extOpts
 		);
 		$this->assertSame( 'xxx1', $v, "Value returned" );
 		$this->assertSame( 1, $wasSet, "Value computed" );
@@ -479,7 +491,7 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 			$cache::TTL_INDEFINITE,
 			$checkFunc,
 			[
-				'graceTTL' => $cache::TTL_WEEK,
+				'lockTSE' => $cache::TTL_WEEK,
 				'checkKeys' => [ $checkKey ],
 				'ageNew' => -1
 			] + $extOpts
@@ -488,89 +500,254 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 		$this->assertSame( 1, $wasSet, "Cached value returned" );
 
 		$cache->touchCheckKey( $checkKey ); // make key stale
-		$mockWallClock += 0.01; // ~1 week left of grace (barely stale to avoid refreshes)
+		$mockWallClock += 0.01; // ~1 week left of lockTSE (barely stale to avoid refreshes)
 
+		$this->setMutexKey( $bag, $key );
 		$v = $cache->getWithSetCallback(
 			$key,
 			$cache::TTL_INDEFINITE,
 			$checkFunc,
 			[
-				'graceTTL' => $cache::TTL_WEEK,
+				'lockTSE' => $cache::TTL_WEEK,
 				'checkKeys' => [ $checkKey ],
 				'ageNew' => -1,
 			] + $extOpts
 		);
-		$this->assertSame( 'xxx1', $v, "Value still returned after expired (in grace)" );
-		$this->assertSame( 1, $wasSet, "Value still returned after expired (in grace)" );
+		$this->assertSame( 'xxx1', $v, "Stale value while regenerating during lockTSE" );
+		$this->assertSame( 1, $wasSet, "Stale value while regenerating during lockTSE" );
 
 		// Chance of refresh increase to unity as staleness approaches graceTTL
-		$mockWallClock += $cache::TTL_WEEK; // 8 days of being stale
+		// 8 days of being stale.
+		$mockWallClock += $cache::TTL_WEEK;
 		$v = $cache->getWithSetCallback(
 			$key,
 			$cache::TTL_INDEFINITE,
 			$checkFunc,
-			[ 'graceTTL' => $cache::TTL_WEEK, 'checkKeys' => [ $checkKey ] ] + $extOpts
+			[ 'lockTSE' => $cache::TTL_WEEK, 'checkKeys' => [ $checkKey ] ] + $extOpts
 		);
-		$this->assertSame( 'xxx2', $v, "Value was recomputed (past grace)" );
-		$this->assertSame( 2, $wasSet, "Value was recomputed (past grace)" );
-		$this->assertSame( 'xxx1', $oldValReceived, "Callback got post-grace stale value" );
-		$this->assertNotEquals( null, $oldAsOfReceived, "Callback got post-grace stale value" );
+		$this->assertSame( 'xxx2', $v, "Value was recomputed (after touchCheckKey)" );
+		$this->assertSame( 2, $wasSet, "Value was recomputed (after touchCheckKey)" );
+		// It is 8 days later, which is more than allowStale (lockTSE) of 7 days.
+		// We still have the old value because expiry is TTL_INDEFINITE.
+		$this->assertSame( 'xxx1', $oldValReceived, "Callback received old value" );
+		$this->assertNotEquals( null, $oldAsOfReceived, "Callback received old value" );
 	}
 
 	/**
 	 * @dataProvider getWithSetCallbackProvider
 	 * @param array $extOpts
 	 */
-	public function testGetWithSetCallback_touched( array $extOpts ) {
+	public function testGetWithSetCallback_touchedCallback( array $extOpts ) {
 		[ $cache ] = $this->newWanCache();
-
 		$mockWallClock = 1549343530.0;
 		$cache->setMockTime( $mockWallClock );
-
-		$checkFunc = static function ( $oldVal, &$ttl, array $setOpts, $oldAsOf )
-		use ( &$wasSet ) {
-			++$wasSet;
-
+		$key = 'some-example-key';
+		$wasSet = 0;
+		$func = static function () use ( &$wasSet ) {
+			$wasSet++;
 			return 'xxx' . $wasSet;
 		};
+		$touchedCallback = static fn () => null;
 
-		$key = wfRandomString();
-		$wasSet = 0;
-		$touched = null;
-		$touchedCallback = static function () use ( &$touched ) {
-			return $touched;
-		};
-		$v = $cache->getWithSetCallback(
-			$key,
-			$cache::TTL_INDEFINITE,
-			$checkFunc,
+		// t=0
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_INDEFINITE, $func,
 			[ 'touchedCallback' => $touchedCallback ] + $extOpts
 		);
+		$this->assertSame( 'xxx1', $v, 'Initial compute' );
+		$this->assertSame( 1, $wasSet, 'Initial compute' );
+
+		// t=60
 		$mockWallClock += 60;
-		$v = $cache->getWithSetCallback(
-			$key,
-			$cache::TTL_INDEFINITE,
-			$checkFunc,
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_INDEFINITE, $func,
 			[ 'touchedCallback' => $touchedCallback ] + $extOpts
 		);
-		$this->assertSame( 'xxx1', $v, "Value was computed once" );
-		$this->assertSame( 1, $wasSet, "Value was computed once" );
+		$this->assertSame( 'xxx1', $v, 'Cache hit' );
+		$this->assertSame( 1, $wasSet, 'Cache hit' );
 
-		$touched = $mockWallClock - 10;
-		$v = $cache->getWithSetCallback(
-			$key,
-			$cache::TTL_INDEFINITE,
-			$checkFunc,
+		// t=61
+		// A touch from t=50 should invalidate the cached value from t=0.
+		$mockWallClock += 1;
+		$touchedCallback = static fn () => ( $mockWallClock - 10 );
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_INDEFINITE, $func,
 			[ 'touchedCallback' => $touchedCallback ] + $extOpts
 		);
-		$v = $cache->getWithSetCallback(
-			$key,
-			$cache::TTL_INDEFINITE,
-			$checkFunc,
+		$this->assertSame( 'xxx2', $v, 'Recompute after recent change' );
+		$this->assertSame( 2, $wasSet, 'Recompute after recent change' );
+
+		// t=62
+		$mockWallClock += 1;
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_INDEFINITE, $func,
 			[ 'touchedCallback' => $touchedCallback ] + $extOpts
 		);
-		$this->assertSame( 'xxx2', $v, "Value was recomputed once" );
-		$this->assertSame( 2, $wasSet, "Value was recomputed once" );
+		$this->assertSame( 'xxx2', $v, 'Cache hit' );
+		$this->assertSame( 2, $wasSet, 'Cache hit' );
+
+		// t=63
+		$mockWallClock += 1;
+		$touchedCallback = static fn () => INF;
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_INDEFINITE, $func,
+			[ 'touchedCallback' => $touchedCallback ] + $extOpts
+		);
+		$this->assertSame( 'xxx3', $v, 'Recompute on INF' );
+		$this->assertSame( 3, $wasSet, 'Recompute on INF' );
+
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_INDEFINITE, $func,
+			[ 'touchedCallback' => $touchedCallback ] + $extOpts
+		);
+		$this->assertSame( 'xxx4', $v, 'Always recompute on INF' );
+		$this->assertSame( 4, $wasSet, 'Always recompute on INF' );
+
+		// t=64
+		$touchedCallback = static fn () => null;
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_INDEFINITE, $func,
+			[ 'touchedCallback' => $touchedCallback ] + $extOpts
+		);
+		$this->assertSame( 'xxx4', $v, 'Allow cache hit on data computed by INF touch' );
+		$this->assertSame( 4, $wasSet, 'Allow cache hit on data computed by INF touch' );
+	}
+
+	public function testGetWithSetCallback_touchedCallback_versioned() {
+		// Use a fresh WANObjectCache instance for each step here to
+		// simulate separate requests in a more realistic way by
+		// remving influence from process cache and other in-class state.
+		$wanOpts = [
+			'cache' => new HashBagOStuff(),
+			// 'logger' => new \Monolog\Logger( 'objectcache', [ new \Monolog\Handler\ErrorLogHandler() ] ),
+		];
+		$mockWallClock = 1549343530.0;
+		$key = 'some-example-key';
+		$wasSet = 0;
+		$func = static function () use ( &$wasSet ) {
+			$wasSet++;
+			return 'xxx' . $wasSet;
+		};
+		$touchCallbackCalled = 0;
+		$touchCallbackValue = null;
+		$options = [
+			'touchedCallback' => static function ( $oldValue ) use (
+				&$touchCallbackCalled, &$touchCallbackValue
+			) {
+				$touchCallbackCalled++;
+				$touchCallbackValue = $oldValue;
+				return null;
+			},
+			// Disable worthRefreshPopular random chance
+			'hotTTR' => 0,
+		];
+
+		// t=0
+		$cache = new WANObjectCache( $wanOpts );
+		$cache->setMockTime( $mockWallClock );
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_DAY, $func,
+			[ 'version' => 10, ...$options ]
+		);
+		$this->assertSame( 'xxx1', $v, 'Initial compute' );
+		$this->assertSame( 1, $wasSet, 'Initial compute' );
+		$this->assertSame( 0, $touchCallbackCalled, 'No value to check' );
+
+		// t=1h
+		$mockWallClock += 3600;
+		$cache = new WANObjectCache( $wanOpts );
+		$cache->setMockTime( $mockWallClock );
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_DAY, $func,
+			[ 'version' => 10, ...$options ]
+		);
+		$this->assertSame( 'xxx1', $v, 'Cache hit' );
+		$this->assertSame( 1, $wasSet, 'Cache hit' );
+		$this->assertSame( 1, $touchCallbackCalled, 'Checked value' );
+		$this->assertSame( 'xxx1', $touchCallbackValue, 'Checked value' );
+
+		// t=2h
+		// Bump cache version
+		$mockWallClock += 3600;
+		$cache = new WANObjectCache( $wanOpts );
+		$cache->setMockTime( $mockWallClock );
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_DAY, $func,
+			[ 'version' => 11, ...$options ]
+		);
+		$this->assertSame( 'xxx2', $v, 'Recompute on version mismatch' );
+		$this->assertSame( 2, $wasSet, 'Recompute on version mismatch' );
+		$this->assertSame( 1, $touchCallbackCalled, 'No value to check' );
+
+		// t=3h
+		$mockWallClock += 3600;
+		$cache = new WANObjectCache( $wanOpts );
+		$cache->setMockTime( $mockWallClock );
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_DAY, $func,
+			[ 'version' => 11, ...$options ]
+		);
+		$this->assertSame( 'xxx2', $v, 'Cache hit' );
+		$this->assertSame( 2, $wasSet, 'Cache hit' );
+		$this->assertSame( 2, $touchCallbackCalled, 'Checked value' );
+		$this->assertSame( 'xxx2', $touchCallbackValue, 'Checked value' );
+
+		// t=25h
+		// The original v10 expired at t=24.
+		// The temporary store for v11 is still valid for another 2h,
+		// but we won't see it because it's only used as fallback from
+		// the main key so we get a one-time cache miss here to regenerate
+		// the value under the main key.
+		$mockWallClock += 3600 * 22;
+		$cache = new WANObjectCache( $wanOpts );
+		$cache->setMockTime( $mockWallClock );
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_DAY, $func,
+			[ 'version' => 11, ...$options ]
+		);
+		$this->assertSame( 'xxx3', $v, 'Recompute under main key' );
+		$this->assertSame( 3, $wasSet, 'Recompute under main key' );
+		$this->assertSame( 2, $touchCallbackCalled, 'No value to check' );
+
+		// t=26h
+		$mockWallClock += 3600;
+		$cache = new WANObjectCache( $wanOpts );
+		$cache->setMockTime( $mockWallClock );
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_DAY, $func,
+			[ 'version' => 11, ...$options ]
+		);
+		$this->assertSame( 'xxx3', $v, 'Cache hit' );
+		$this->assertSame( 3, $wasSet, 'Cache hit' );
+		$this->assertSame( 3, $touchCallbackCalled, 'Checked value' );
+		$this->assertSame( 'xxx3', $touchCallbackValue, 'Checked value' );
+
+		// t=27h
+		// Purged with default 11s hold-off, during which regenerated values
+		// are stored under an interim key.
+		$mockWallClock += 3600;
+		$cache = new WANObjectCache( $wanOpts );
+		$cache->setMockTime( $mockWallClock );
+		$cache->delete( $key );
+
+		$mockWallClock += 0.01;
+		$cache = new WANObjectCache( $wanOpts );
+		$cache->setMockTime( $mockWallClock );
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_DAY, $func,
+			[ 'version' => 11, ...$options ]
+		);
+		$this->assertSame( 'xxx4', $v, 'Recomputed under interim key' );
+		$this->assertSame( 4, $wasSet, 'Recomputed under interim key' );
+		$this->assertSame( 3, $touchCallbackCalled, 'No value to check' );
+
+		$mockWallClock += 0.01;
+		$cache = new WANObjectCache( $wanOpts );
+		$cache->setMockTime( $mockWallClock );
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_DAY, $func,
+			[ 'version' => 11, ...$options ]
+		);
+		$this->assertSame( 'xxx4', $v, 'Cache hit on interim key' );
+		$this->assertSame( 4, $wasSet, 'Cache hit on interim key' );
+		$this->assertSame( 4, $touchCallbackCalled, 'Checked interim value' );
+		$this->assertSame( 'xxx4', $touchCallbackValue, 'Checked interim value' );
+
+		$cache = new WANObjectCache( $wanOpts );
+		$cache->setMockTime( $mockWallClock );
+		$v = $cache->getWithSetCallback( $key, $cache::TTL_DAY, $func,
+			[ 'version' => 12, ...$options ]
+		);
+		$this->assertSame( 'xxx5', $v, 'Cache hit on interim key' );
+		$this->assertSame( 5, $wasSet, 'Cache hit on interim key' );
+		$this->assertSame( 5, $touchCallbackCalled, 'Checked interim value' );
+		// FIXME: Data from prior version needlessly passed to touchedCallback
+		$this->assertSame( 'xxx4', $touchCallbackValue, 'Checked interim value' );
 	}
 
 	public static function getWithSetCallbackProvider() {
@@ -671,6 +848,25 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 		$this->assertSame( $value, $v, "Value returned" );
 		$this->assertSame( 1, $wasSet, "Value regenerated for miss" );
 		$mockWallClock += 150;
+		$v = $cache->getWithSetCallback( $key, 300, $func, $opts );
+		$this->assertSame( $value, $v, "Value returned" );
+		$this->assertSame( 2, $wasSet, "Value regenerated by popularity refresh" );
+
+		// Exercise the real chance calculation. hotTTR=1 and ageNew=0 reduce
+		// refreshWindowSec to 1, which makes the chance 1 and the refresh certain.
+		$cache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
+		$mockWallClock = 1549343530.0;
+		$cache->setMockTime( $mockWallClock );
+
+		$wasSet = 0;
+		$value = 'KatCafe';
+		$key = 'tiffany-breakfast:certain-popularity-refresh';
+		$opts = [ 'hotTTR' => 1, 'ageNew' => 0, 'lowTTL' => 0 ];
+		$v = $cache->getWithSetCallback( $key, 300, $func, $opts );
+		$this->assertSame( $value, $v, "Value returned" );
+		$this->assertSame( 1, $wasSet, "Value regenerated for miss" );
+		// Past the ramp-up window, so the chance is not scaled down
+		$mockWallClock += 31;
 		$v = $cache->getWithSetCallback( $key, 300, $func, $opts );
 		$this->assertSame( $value, $v, "Value returned" );
 		$this->assertSame( 2, $wasSet, "Value regenerated by popularity refresh" );
@@ -1234,7 +1430,7 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 	/**
 	 * @dataProvider provideCoalesceAndMcrouterSettings
 	 */
-	public function testLockTSE( array $params ) {
+	public function testLockTSE_tombstoneAndCheckKeys( array $params ) {
 		[ $cache, $bag ] = $this->newWanCache( $params );
 		$key = wfRandomString();
 		$value = wfRandomString();
@@ -1296,89 +1492,73 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 	/**
 	 * @dataProvider provideCoalesceAndMcrouterSettings
 	 */
-	public function testLockTSESlow( array $params ) {
+	public function testLockTSE_stale( array $params ) {
 		[ $cache, $bag ] = $this->newWanCache( $params );
-		$key = 'myfirstkey';
-		$key2 = 'mysecondkey';
-		$value = 'some_slow_value';
 
 		$mockWallClock = 1549343530.0;
 		$cache->setMockTime( $mockWallClock );
 
+		$key = 'example_key';
+		$value = 'foo';
 		$calls = 0;
 		$lastCallOldValue = null;
 		$func = static function ( $oldValue, &$ttl, &$setOpts ) use (
-			&$calls, $value, &$mockWallClock, &$lastCallOldValue
+			&$calls, &$value, &$mockWallClock, &$lastCallOldValue
 		) {
 			++$calls;
 			$lastCallOldValue = $oldValue;
-			// Value should be given a low logical TTL due to high snapshot lag
-			$setOpts['since'] = $mockWallClock;
-			$mockWallClock += 10;
 			return $value;
 		};
 
-		$curTTL = null;
-		$ret = $cache->getWithSetCallback( $key, 300, $func, [ 'lockTSE' => 5 ] );
-		$this->assertSame( $value, $ret );
-		$this->assertSame( $value, $cache->get( $key, $curTTL ), 'Value populated' );
-		$this->assertEqualsWithDelta( 30.0, $curTTL, 0.01, 'Value has reduced logical TTL' );
-		$this->assertSame( 1, $calls, 'Value was generated' );
-		$this->assertSame( false, $lastCallOldValue, 'No old value for callback' );
+		// hotTTR=0 disables random preemptive refresh, which made this test flaky (T434270).
+		$opts = [ 'lockTSE' => 5, 'hotTTR' => 0 ];
+		$ret = $cache->getWithSetCallback( $key, 300, $func, $opts );
+		$this->assertSame( 'foo', $ret, 'Initial cache miss' );
+		$this->assertSame( 1, $calls );
+		$this->assertSame( false, $lastCallOldValue, 'No old value' );
 
-		// Just a few seconds after the (reduced) logical TTL expires
-		$mockWallClock += 32;
+		$mockWallClock += 100;
+		$value = 'bar';
 
-		$ret = $cache->getWithSetCallback( $key, 300, $func, [ 'lockTSE' => 5 ] );
-		$this->assertSame( $value, $ret );
-		$this->assertSame( 2, $calls, 'Callback used (stale, mutex acquired, regenerated)' );
-		$this->assertSame( $value, $lastCallOldValue, 'Old value for callback' );
+		$ret = $cache->getWithSetCallback( $key, 300, $func, $opts );
+		$this->assertSame( 'foo', $ret, 'Cache hit value' );
+		$this->assertSame( 1, $calls );
 
-		$ret = $cache->getWithSetCallback( $key, 300, $func, [ 'lockTSE' => 5, 'lowTTL' => -1 ] );
-		$this->assertSame( $value, $ret );
-		$this->assertSame( 2, $calls, 'Callback not used (extremely new value reused)' );
+		// We are now after 300s expiry but within the 5s lockTSE - Mutex acquired
+		$mockWallClock += 201;
+		$ret = $cache->getWithSetCallback( $key, 300, $func, $opts );
+		$this->assertSame( 'bar', $ret, 'New value generated (stale, mutex acquired)' );
+		$this->assertSame( 2, $calls );
+		$this->assertSame( 'foo', $lastCallOldValue, 'Old value for callback' );
 
-		// Just a few seconds after the (reduced) logical TTL expires
-		$mockWallClock += 32;
-		// Acquire a lock to verify that getWithSetCallback uses lockTSE properly
+		$mockWallClock += 100;
+		$value = 'baz';
+		$ret = $cache->getWithSetCallback( $key, 300, $func, $opts );
+		$this->assertSame( 'bar', $ret, 'Cache hit value again' );
+		$this->assertSame( 2, $calls );
+
+		// We are now after 300s expiry but within the 5s lockTSE - Mutex lost
+		$mockWallClock += 201;
 		$this->setMutexKey( $bag, $key );
+		$ret = $cache->getWithSetCallback( $key, 300, $func, $opts );
+		$this->assertSame( 'bar', $ret );
+		$this->assertSame( 2, $calls, 'Stale value used (mutex not acquired)' );
 
-		$ret = $cache->getWithSetCallback( $key, 300, $func, [ 'lockTSE' => 5 ] );
-		$this->assertSame( $value, $ret );
-		$this->assertSame( 2, $calls, 'Callback not used (mutex not acquired, stale value used)' );
-
-		$mockWallClock += 301; // physical TTL expired
-		// Acquire a lock to verify that getWithSetCallback uses lockTSE properly
-		$this->setMutexKey( $bag, $key );
-
-		$ret = $cache->getWithSetCallback( $key, 300, $func, [ 'lockTSE' => 5 ] );
-		$this->assertSame( $value, $ret );
-		$this->assertSame( 3, $calls, 'Callback was used (mutex not acquired, not in cache)' );
-
+		$mockWallClock += 900;
+		$key = 'another_key';
 		$calls = 0;
-		$func2 = static function ( $oldValue, &$ttl, &$setOpts ) use ( &$calls, $value ) {
-			++$calls;
-			$setOpts['lag'] = 15;
-			return $value;
-		};
+		$value = 'quux';
+		$ret = $cache->getWithSetCallback( $key, 300, $func, $opts );
+		$this->assertSame( $value, $ret, 'Initial cache miss' );
+		$this->assertSame( 1, $calls );
 
-		// Value should be given a low logical TTL due to replication lag
-		$curTTL = null;
-		$ret = $cache->getWithSetCallback( $key2, 300, $func2, [ 'lockTSE' => 5 ] );
-		$this->assertSame( $value, $ret );
-		$this->assertSame( $value, $cache->get( $key2, $curTTL ), 'Value was populated' );
-		$this->assertSame( 30.0, $curTTL, 'Value has reduced logical TTL', 0.01 );
-		$this->assertSame( 1, $calls, 'Value was generated' );
-
-		$ret = $cache->getWithSetCallback( $key2, 300, $func2, [ 'lockTSE' => 5 ] );
-		$this->assertSame( $value, $ret );
-		$this->assertSame( 1, $calls, 'Callback was used (not expired)' );
-
-		$mockWallClock += 31;
-
-		$ret = $cache->getWithSetCallback( $key2, 300, $func2, [ 'lockTSE' => 5 ] );
-		$this->assertSame( $value, $ret );
-		$this->assertSame( 2, $calls, 'Callback was used (mutex acquired)' );
+		// We are now after the expiry *and* outside the lockTSE window
+		$this->setMutexKey( $bag, $key );
+		$mockWallClock += 307;
+		$value = 'quuuuux';
+		$ret = $cache->getWithSetCallback( $key, 300, $func, $opts );
+		$this->assertSame( 'quuuuux', $ret, 'Cache miss (stale, TSE too high)' );
+		$this->assertSame( 2, $calls );
 	}
 
 	/**
@@ -1891,66 +2071,15 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 		$this->assertGreaterThan( -5.1, $curTTL, "Correct CTL" );
 	}
 
-	public function testSetWithLag() {
-		[ $cache ] = $this->newWanCache();
-
-		$mockWallClock = 1549343530.0;
-		$cache->setMockTime( $mockWallClock );
-
-		$v = 1;
-
-		$key = wfRandomString();
-		$opts = [ 'lag' => 300, 'since' => $mockWallClock, 'walltime' => 0.1 ];
-		$cache->set( $key, $v, 30, $opts );
-		$this->assertSame( $v, $cache->get( $key ), "Repl-lagged value written." );
-
-		$key = wfRandomString();
-		$opts = [ 'lag' => 300, 'since' => $mockWallClock ];
-		$cache->set( $key, $v, 30, $opts );
-		$this->assertSame( $v, $cache->get( $key ), "Repl-lagged value written (no walltime)." );
-
-		$key = wfRandomString();
-		$cache->get( $key );
-		$mockWallClock += 15;
-		$opts = [ 'lag' => 300, 'since' => $mockWallClock ];
-		$cache->set( $key, $v, 30, $opts );
-		$this->assertSame( $v, $cache->get( $key ), "Repl-lagged value written (auto-walltime)." );
-
-		$key = wfRandomString();
-		$opts = [ 'lag' => 0, 'since' => $mockWallClock - 300, 'walltime' => 0.1 ];
-		$cache->set( $key, $v, 30, $opts );
-		$this->assertSame( false, $cache->get( $key ), "Trx-lagged value written." );
-
-		$key = wfRandomString();
-		$opts = [ 'lag' => 0, 'since' => $mockWallClock - 300 ];
-		$cache->set( $key, $v, 30, $opts );
-		$this->assertSame( $v, $cache->get( $key ), "Trx-lagged value written (no walltime)." );
-
-		$key = wfRandomString();
-		$cache->get( $key );
-		$mockWallClock += 15;
-		$opts = [ 'lag' => 0, 'since' => $mockWallClock - 300 ];
-		$cache->set( $key, $v, 30, $opts );
-		$this->assertSame( false, $cache->get( $key ), "Trx-lagged value not written (auto-walltime)." );
-
-		$key = wfRandomString();
-		$opts = [ 'lag' => 5, 'since' => $mockWallClock - 5, 'walltime' => 0.1 ];
-		$cache->set( $key, $v, 30, $opts );
-		$this->assertSame( false, $cache->get( $key ), "Trx-lagged value written." );
-
-		$key = wfRandomString();
-		$opts = [ 'lag' => 3, 'since' => $mockWallClock - 3 ];
-		$cache->set( $key, $v, 30, $opts );
-		$this->assertSame( $v, $cache->get( $key ), "Lagged value written (no walltime)." );
-	}
-
 	public function testWritePending() {
-		[ $cache ] = $this->newWanCache();
+		[ $cache ] = $this->newWanCache(
+			[ 'pendingCallback' => static function () { return true;
+			} ]
+		);
 		$value = 1;
 
 		$key = wfRandomString();
-		$opts = [ 'pending' => true ];
-		$cache->set( $key, $value, 30, $opts );
+		$cache->set( $key, $value, 30 );
 		$this->assertSame( false, $cache->get( $key ), "Pending value not written." );
 	}
 
@@ -2067,39 +2196,6 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 		);
 	}
 
-	/**
-	 * @dataProvider provideAdaptiveTTL
-	 * @param float|int $ago
-	 * @param int $maxTTL
-	 * @param int $minTTL
-	 * @param float $factor
-	 * @param int $adaptiveTTL
-	 */
-	public function testAdaptiveTTL( $ago, $maxTTL, $minTTL, $factor, $adaptiveTTL ) {
-		[ $cache ] = $this->newWanCache();
-		$mtime = $ago ? time() - $ago : $ago;
-		$margin = 5;
-		$ttl = $cache->adaptiveTTL( $mtime, $maxTTL, $minTTL, $factor );
-
-		$this->assertGreaterThanOrEqual( $adaptiveTTL - $margin, $ttl );
-		$this->assertLessThanOrEqual( $adaptiveTTL + $margin, $ttl );
-
-		$ttl = $cache->adaptiveTTL( (string)$mtime, $maxTTL, $minTTL, $factor );
-
-		$this->assertGreaterThanOrEqual( $adaptiveTTL - $margin, $ttl );
-		$this->assertLessThanOrEqual( $adaptiveTTL + $margin, $ttl );
-	}
-
-	public static function provideAdaptiveTTL() {
-		return [
-			[ 3600, 900, 30, 0.2, 720 ],
-			[ 3600, 500, 30, 0.2, 500 ],
-			[ 3600, 86400, 800, 0.2, 800 ],
-			[ false, 86400, 800, 0.2, 800 ],
-			[ null, 86400, 800, 0.2, 800 ]
-		];
-	}
-
 	public function testNewEmpty() {
 		$this->assertInstanceOf(
 			WANObjectCache::class,
@@ -2174,6 +2270,108 @@ class WANObjectCacheTest extends MediaWikiUnitTestCase {
 		] ) );
 
 		$this->assertSame( $class, $wanCache->determineKeyGroupForStats( $key ) );
+	}
+
+	public function testStats() {
+		$statsHelper = StatsFactory::newUnitTestingHelper();
+		$wanCache = new WANObjectCache( [
+			'cache' => new HashBagOStuff(),
+			'stats' => $statsHelper->getStatsFactory(),
+		] );
+		$time = 1301648400.0;
+		$wanCache->setMockTime( $time );
+		ConvertibleTimestamp::setFakeTime( '20110401120000' );
+
+		$wanCache->getWithSetCallback(
+			$wanCache->makeKey( 'example-foo', 'x' ),
+			WANObjectCache::TTL_DAY,
+			static function () use ( &$time ) {
+				$time += 0.5;
+				return 'computed';
+			}
+		);
+
+		$this->assertSame( [
+			'mediawiki.wanobjectcache_getwithset_seconds:<duration>|ms|#keygroup:example_foo,result:miss,reason:compute',
+			'mediawiki.wanobjectcache_regen_seconds:<duration>|ms|#keygroup:example_foo',
+		], $statsHelper->consumeAllFormatted( includeDuration: false ), 'Simple miss' );
+
+		// Based on testPreemptiveRefresh
+		$asycList = [];
+		$asyncHandler = static function ( $callback ) use ( &$asycList ) {
+			$asycList[] = $callback;
+		};
+		$wanCache = new NearExpiringWANObjectCache( [
+			'cache' => new HashBagOStuff(),
+			'stats' => $statsHelper->getStatsFactory(),
+			'asyncHandler' => $asyncHandler
+		] );
+		$time = 1301648400.0;
+		$wanCache->setMockTime( $time );
+
+		$builder = $wanCache->buildGetWithSetCallback()
+			->key( 'example-bar', 'y' )
+			->lifetime( 300 )
+			->refreshBeforeExpiry( 100 )
+			->refreshPopularEvery( 0 )
+			->callback( static function () use ( &$time ) {
+				$time += 1.5;
+				return 'computed';
+			} );
+
+		$builder->fetch();
+		$this->assertSame( [
+			'mediawiki.wanobjectcache_getwithset_seconds:<duration>|ms|#keygroup:example_bar,result:miss,reason:compute',
+			'mediawiki.wanobjectcache_regen_seconds:<duration>|ms|#keygroup:example_bar',
+		], $statsHelper->consumeAllFormatted( includeDuration: false ), 'Miss before expiry' );
+
+		$time += 250;
+		$builder->fetch();
+		$this->assertSame( [
+			'mediawiki.wanobjectcache_getwithset_seconds:<duration>|ms|#keygroup:example_bar,result:hit,reason:refresh',
+		], $statsHelper->consumeAllFormatted( includeDuration: false ), 'Cache hit before expiry' );
+		$this->assertCount( 1, $asycList, 'Refresh is scheduled' );
+		$asycList[0](); // run async refresh
+		$this->assertSame( [
+			'mediawiki.wanobjectcache_getwithset_seconds:<duration>|ms|#keygroup:example_bar,result:renew,reason:compute',
+			'mediawiki.wanobjectcache_regen_seconds:<duration>|ms|#keygroup:example_bar',
+		], $statsHelper->consumeAllFormatted( includeDuration: false ), 'Refresh executed' );
+	}
+
+	/**
+	 * A backwards step in the wall clock, such as an NTP correction, must not
+	 * affect the latency metrics, which are measured with a monotonic clock.
+	 */
+	public function testStatsWithBackwardsWallClock() {
+		$statsHelper = StatsFactory::newUnitTestingHelper();
+		$wanCache = new WANObjectCache( [
+			'cache' => new HashBagOStuff(),
+			'stats' => $statsHelper->getStatsFactory(),
+		] );
+		$time = 1301648400.0;
+		$wanCache->setMockTime( $time );
+		// The timers run on ConvertibleTimestamp's monotonic clock, which advances
+		// independently of the wall clock that setMockTime() controls.
+		ConvertibleTimestamp::setFakeTime( '20110401120000' );
+
+		$wanCache->getWithSetCallback(
+			$wanCache->makeKey( 'example-foo', 'x' ),
+			WANObjectCache::TTL_DAY,
+			static function () use ( &$time ) {
+				// The wall clock jumps backwards while the callback runs.
+				$time -= 10;
+				return 'computed';
+			}
+		);
+
+		// The point of the test: measured with a wall clock, these would both be -10000 ms.
+		$this->assertGreaterThan( 0, $statsHelper->last( 'wanobjectcache_getwithset_seconds' ) );
+		$this->assertGreaterThan( 0, $statsHelper->last( 'wanobjectcache_regen_seconds' ) );
+
+		$this->assertSame( [
+			'mediawiki.wanobjectcache_getwithset_seconds:<duration>|ms|#keygroup:example_foo,result:miss,reason:compute',
+			'mediawiki.wanobjectcache_regen_seconds:<duration>|ms|#keygroup:example_foo',
+		], $statsHelper->consumeAllFormatted( includeDuration: false ) );
 	}
 
 	public function testMakeMultiKeys() {

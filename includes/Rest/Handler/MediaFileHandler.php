@@ -19,9 +19,6 @@ use Wikimedia\ParamValidator\ParamValidator;
 class MediaFileHandler extends SimpleHandler {
 	use \MediaWiki\FileRepo\File\MediaFileTrait;
 
-	private RepoGroup $repoGroup;
-	private PageLookup $pageLookup;
-
 	/**
 	 * @var ExistingPageRecord|false|null
 	 */
@@ -33,11 +30,9 @@ class MediaFileHandler extends SimpleHandler {
 	private $file = false;
 
 	public function __construct(
-		RepoGroup $repoGroup,
-		PageLookup $pageLookup
+		private readonly RepoGroup $repoGroup,
+		private readonly PageLookup $pageLookup,
 	) {
-		$this->repoGroup = $repoGroup;
-		$this->pageLookup = $pageLookup;
 	}
 
 	private function getPage(): ?ExistingPageRecord {
@@ -104,14 +99,18 @@ class MediaFileHandler extends SimpleHandler {
 		[ $maxThumbWidth, $maxThumbHeight ] = self::getImageLimitsFromOption(
 			$this->getAuthority()->getUser(), 'thumbsize'
 		);
+
+		// Normalize thumbnail sizes
+		[ $maxNormalizedWidth, $maxNormalizedHeight ] = self::getNormalizedThumbLimits( $maxThumbWidth );
+
 		$transforms = [
 			'preferred' => [
 				'maxWidth' => $maxWidth,
 				'maxHeight' => $maxHeight
 			],
 			'thumbnail' => [
-				'maxWidth' => $maxThumbWidth,
-				'maxHeight' => $maxThumbHeight
+				'maxWidth' => $maxNormalizedWidth,
+				'maxHeight' => $maxNormalizedHeight
 			]
 		];
 
@@ -131,6 +130,7 @@ class MediaFileHandler extends SimpleHandler {
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => true,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-media-file-title' ),
+				Handler::PARAM_EXAMPLE => 'File:Fennec_Fox.jpg',
 			],
 		];
 	}

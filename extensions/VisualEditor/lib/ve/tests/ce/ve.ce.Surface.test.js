@@ -31,17 +31,27 @@ QUnit.module( 've.ce.Surface', {
 ve.test.utils.runSurfaceHandleSpecialKeyTest = function ( assert, caseItem ) {
 	let promise = Promise.resolve();
 	const then = ( f ) => {
-			promise = promise.then( f );
-		},
-		htmlOrDoc = caseItem.htmlOrDoc,
-		rangeOrSelection = caseItem.rangeOrSelection,
-		keys = caseItem.keys,
-		expectedData = caseItem.expectedData,
-		expectedRangeOrSelection = caseItem.expectedRangeOrSelection,
-		expectedDefaultPrevented = caseItem.expectedDefaultPrevented,
-		msg = caseItem.msg,
-		forceSelection = caseItem.forceSelection,
-		view = typeof htmlOrDoc === 'string' ?
+		promise = promise.then( f );
+	};
+	const {
+		htmlOrDoc,
+		rangeOrSelection,
+		keys,
+		expectedData,
+		expectedRangeOrSelection,
+		expectedDefaultPrevented,
+		msg,
+		forceSelection,
+		skipSelectionAssertion
+	} = caseItem;
+	// A case must not drop the selection assertion by accident
+	if ( skipSelectionAssertion && expectedRangeOrSelection ) {
+		throw new Error( 'Only one of `expectedRangeOrSelection` and `skipSelectionAssertion` must be defined' );
+	}
+	if ( !skipSelectionAssertion && !expectedRangeOrSelection ) {
+		throw new Error( 'One of `expectedRangeOrSelection` and `skipSelectionAssertion` must be defined' );
+	}
+	const view = typeof htmlOrDoc === 'string' ?
 			ve.test.utils.createSurfaceViewFromHtml( htmlOrDoc, caseItem.surfaceConfig ) :
 			( htmlOrDoc instanceof ve.ce.Surface ? htmlOrDoc : ve.test.utils.createSurfaceViewFromDocument( htmlOrDoc || ve.dm.example.createExampleDocument(), caseItem.surfaceConfig ) ),
 		model = view.getModel(),
@@ -124,11 +134,13 @@ ve.test.utils.runSurfaceHandleSpecialKeyTest = function ( assert, caseItem ) {
 		}
 		assert.deepEqual( wereDefaultsPrevented, expectedDefaultPrevented || Array( keys.length ).fill( true ), msg + ': defaultsPrevented' );
 
-		const expectedSelection = ve.dm.Selection.static.newFromJSON( expectedRangeOrSelection instanceof ve.Range ?
-			{ type: 'linear', range: expectedRangeOrSelection } :
-			expectedRangeOrSelection
-		);
-		assert.equalHash( model.getSelection(), expectedSelection, msg + ': selection' );
+		if ( !skipSelectionAssertion ) {
+			const expectedSelection = ve.dm.Selection.static.newFromJSON( expectedRangeOrSelection instanceof ve.Range ?
+				{ type: 'linear', range: expectedRangeOrSelection } :
+				expectedRangeOrSelection
+			);
+			assert.equalHash( model.getSelection(), expectedSelection, msg + ': selection' );
+		}
 		if ( typeof caseItem.expectedHasFocus === 'boolean' ) {
 			assert.strictEqual( document.activeElement === view.getDocument().getDocumentNode().$element[ 0 ], caseItem.expectedHasFocus, msg + ': has focus' );
 		}
@@ -155,7 +167,7 @@ ve.test.utils.runSurfaceHandleSpecialKeyTest = function ( assert, caseItem ) {
 };
 
 QUnit.test( 'handleObservedChanges (content changes)', ( assert ) => {
-	const linkHash = 'hdee7b89d544aa584',
+	const linkHash = 'h73cdbde3c446b448',
 		cases = [
 			{
 				prevHtml: '<p></p>',
@@ -221,7 +233,7 @@ QUnit.test( 'handleObservedChanges (content changes)', ( assert ) => {
 						{ type: 'retain', length: 2 },
 						{
 							type: 'replace',
-							insert: [ [ 'Y', [ 'h96560f31226e3199' ] ] ],
+							insert: [ [ 'Y', [ 'h236f7538ae993276' ] ] ],
 							remove: []
 						},
 						{ type: 'retain', length: 3 }
@@ -358,6 +370,81 @@ QUnit.test( 'handleObservedChanges (content changes)', ( assert ) => {
 		);
 	} );
 
+} );
+
+QUnit.test( 'handleObservedChanges (the text observer never rebuilds the tree)', ( assert ) => {
+	// A large replace rebuilds the tree instead of patching it
+	// (ve.dm.TransactionProcessor#applyLargeReplace), which detaches the observed node and
+	// replaces the DOM the cursor was in. The observer cannot cause that: it reports a change
+	// inside one content branch node, and the fast path needs more than one paragraph. So the
+	// node stays attached and the selection needs no second show. (T189557, T435688)
+	function testRunner( sourceText, prevHtml, nextHtml, expectDetached, msg ) {
+		const doc = ve.dm.sourceConverter.getModelFromSourceText( sourceText ),
+			view = ve.test.utils.createSurfaceViewFromDocument( doc, { mode: 'source' } ),
+			model = view.getModel(),
+			node = view.getDocument().getDocumentNode().children[ 0 ],
+			delayed = [],
+			prev = {
+				node,
+				text: ve.ce.getDomText( $( prevHtml )[ 0 ] ),
+				textState: new ve.ce.TextState( $( prevHtml )[ 0 ] ),
+				veRange: new ve.Range( 1 )
+			},
+			next = {
+				node,
+				text: ve.ce.getDomText( $( nextHtml )[ 0 ] ),
+				textState: new ve.ce.TextState( $( nextHtml )[ 0 ] ),
+				veRange: new ve.Range( 2 ),
+				selectionChanged: true,
+				contentChanged: true
+			};
+
+		let shown = 0;
+		view.showModelSelection = function () {
+			shown++;
+			return false;
+		};
+		view.afterRenderLock = function ( callback ) {
+			delayed.push( callback );
+		};
+
+		// Prime the selection, then count only what the observed change does
+		model.setLinearSelection( new ve.Range( 1 ) );
+		shown = 0;
+		// Hold the render lock, as #onDocumentInput does. It tells #onModelSelect the DOM
+		// already shows the change, which is what leaves the cursor behind after a rebuild.
+		view.incRenderLock();
+		try {
+			view.handleObservedChanges( prev, next );
+		} finally {
+			view.decRenderLock();
+		}
+		delayed.forEach( ( callback ) => {
+			callback();
+		} );
+
+		assert.strictEqual( !node.root, expectDetached, msg + ': node detached' );
+		assert.strictEqual( shown, expectDetached ? 1 : 0, msg + ': selection shown again' );
+		assert.equalRange( model.getSelection().getRange(), new ve.Range( 2 ), msg + ': range' );
+
+		view.destroy();
+	}
+
+	testRunner(
+		'', '<p></p>', '<p>A</p>', false,
+		'First character typed into an empty document'
+	);
+	testRunner(
+		'Lorem ipsum dolor sit amet', '<p>Lorem ipsum dolor sit amet</p>', '<p>ALorem ipsum dolor sit amet</p>', false,
+		'One character typed into a document large enough to be patched'
+	);
+	// The largest change the observer can report: it clears both size tests, and the paragraph
+	// test still rejects it.
+	const longText = 'x'.repeat( 1200 );
+	testRunner(
+		longText, '<p>' + longText + '</p>', '<p>y</p>', false,
+		'Nearly all of one long paragraph replaced'
+	);
 } );
 
 QUnit.test( 'handleDataTransfer/handleDataTransferItems', ( assert ) => {
@@ -581,6 +668,34 @@ QUnit.test( 'findBlockSlug', ( assert ) => {
 			assert.strictEqual( slug, null, 'No block slug found at offset ' + i );
 		}
 	}
+} );
+
+QUnit.test( 'findAdjacentUneditableBranchNode', ( assert ) => {
+	const cases = [
+		{
+			msg: 'Block image before a paragraph',
+			html: ve.dm.example.blockImage.html + '<p>Foo</p>',
+			// Start of the paragraph text
+			offset: ve.dm.example.blockImage.data.length + 1,
+			expected: 'FIGURE'
+		},
+		{
+			msg: 'Alien table cell before a table cell',
+			html: '<table><tbody><tr><td rel="ve:Alien">Alien</td><td>Foo</td></tr></tbody></table>',
+			// Start of the second cell's text
+			offset: 7,
+			// A cursor holder in a table row gets an anonymous cell, which adds a column
+			expected: null
+		}
+	];
+
+	cases.forEach( ( caseItem ) => {
+		const view = ve.test.utils.createSurfaceViewFromHtml( caseItem.html );
+		view.getModel().setLinearSelection( new ve.Range( caseItem.offset ) );
+		view.showModelSelection();
+		const node = view.findAdjacentUneditableBranchNode( -1 );
+		assert.strictEqual( node && node.nodeName, caseItem.expected, caseItem.msg );
+	} );
 } );
 
 QUnit.test( 'selectFirstSelectableContentOffset/selectLastSelectableContentOffset', ( assert ) => {

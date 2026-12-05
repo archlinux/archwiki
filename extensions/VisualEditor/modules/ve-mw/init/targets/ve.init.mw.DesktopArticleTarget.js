@@ -229,6 +229,16 @@ ve.init.mw.DesktopArticleTarget.prototype.setupToolbar = function ( surface ) {
 
 	ve.track( 'trace.setupToolbar.enter', { mode } );
 
+	// The first geometry read after the surface is attached pays for the whole document's style
+	// recalc and layout, so it lands in whichever phase reads first (today the toolbar's window
+	// managers). Measure it here instead, behind ve.debug as this forces an extra layout pass.
+	if ( ve.debug ) {
+		ve.track( 'trace.surfaceLayout.enter', { mode } );
+		// Reading offsetHeight flushes the pending layout
+		const surfaceHeight = surface.getView().$element[ 0 ].offsetHeight;
+		ve.track( 'trace.surfaceLayout.exit', { mode, surfaceHeight } );
+	}
+
 	// Parent method
 	ve.init.mw.DesktopArticleTarget.super.prototype.setupToolbar.call( this, surface );
 
@@ -239,6 +249,20 @@ ve.init.mw.DesktopArticleTarget.prototype.setupToolbar = function ( surface ) {
 
 	ve.track( 'trace.setupToolbar.exit', { mode } );
 	if ( !wasSetup ) {
+		// Need to check not only that toolbar exists, but that we're in visual editing mode, because 2017 wt editor uses the toolbar too
+		if ( mode === 'visual' && toolbar.tools.editModeVisual && toolbar.tools.editModeSource ) {
+			const toolGroup = toolbar.tools.editModeVisual.toolGroup;
+			const popup = new ve.ui.MWSourceEducationPopupWidget(
+				toolGroup.$handle,
+				{
+					onTrySource: () => {
+						toolbar.tools.editModeSource.onSelect();
+					}
+				}
+			);
+			toolGroup.$element.append( popup.$element );
+		}
+
 		toolbar.$element
 			.addClass( 've-init-mw-desktopArticleTarget-toolbar-open' )
 			.css( 'height', '' );
@@ -434,9 +458,9 @@ ve.init.mw.DesktopArticleTarget.prototype.afterActivate = function () {
 		.removeClass( 've-activating ve-active-visual ve-active-source' )
 		.addClass( 've-active ve-active-' + this.getSurface().getMode() );
 
-	// Disable TemplateStyles in the original content
-	// (We do this here because toggling 've-active' class above hides it)
-	this.$editableContent.find( 'style[data-mw-deduplicate^="TemplateStyles:"]' ).prop( 'disabled', true );
+	// Repeat the call in #setSurface for paths that do not set a new surface.
+	// A repeat call writes nothing.
+	this.disableOriginalContentStyles();
 
 	this.afterSurfaceReady();
 
@@ -460,6 +484,20 @@ ve.init.mw.DesktopArticleTarget.prototype.afterActivate = function () {
 };
 
 /**
+ * Disable the TemplateStyles of the original read view content
+ *
+ * Call this before the first geometry read. The change makes the style of the whole
+ * document invalid. After layout, the browser must then do a second full style
+ * recalculation.
+ *
+ * The read view keeps its styles. The surface holds copies, and TemplateStyles rules
+ * apply to the whole document.
+ */
+ve.init.mw.DesktopArticleTarget.prototype.disableOriginalContentStyles = function () {
+	this.$editableContent.find( 'style[data-mw-deduplicate^="TemplateStyles:"]' ).prop( 'disabled', true );
+};
+
+/**
  * @inheritdoc
  */
 ve.init.mw.DesktopArticleTarget.prototype.setSurface = function ( surface ) {
@@ -467,6 +505,8 @@ ve.init.mw.DesktopArticleTarget.prototype.setSurface = function ( surface ) {
 
 	if ( resetSurface ) {
 		this.$editableContent.after( surface.$element );
+		// Before the parent method, which sets up the toolbar and reads geometry
+		this.disableOriginalContentStyles();
 	}
 
 	// Parent method
@@ -539,7 +579,7 @@ ve.init.mw.DesktopArticleTarget.prototype.teardownNewSection = function ( surfac
  *
  * A prompt will not be shown if tryTeardown() is called while activation is still in progress.
  * If tryTeardown() is called while the target is deactivating, or while it's not active and
- * not activating, nothing happens.
+ * not activating, nothing happens. If it is called during a mode switch without noPrompt, it fails.
  */
 ve.init.mw.DesktopArticleTarget.prototype.tryTeardown = function ( noPrompt, trackMechanism ) {
 	if ( this.deactivating || ( !this.active && !this.activating ) ) {
@@ -554,6 +594,13 @@ ve.init.mw.DesktopArticleTarget.prototype.tryTeardown = function ( noPrompt, tra
 		this.editingTabDialog.close();
 	}
 	this.editingTabDialog = null;
+
+	// During a mode switch the target is active and activating, and can have edits.
+	// The progress dialog prevents the abandon prompt, so do not tear down without it.
+	const switching = this.active && this.activating;
+	if ( switching && !noPrompt ) {
+		return ve.createDeferred().reject().promise();
+	}
 
 	// Parent method
 	return ve.init.mw.DesktopArticleTarget.super.prototype.tryTeardown.call( this, noPrompt || this.activating, trackMechanism );
@@ -693,6 +740,7 @@ ve.init.mw.DesktopArticleTarget.prototype.loadFail = function ( code, errorDetai
 			if ( this.getSurface() ) {
 				// Restore the mode of the current surface
 				this.setDefaultMode( this.getSurface().getMode() );
+				this.activating = false;
 				this.activatingDeferred.reject();
 			} else {
 				// We're switching from read mode or the 2010 wikitext editor:
@@ -915,15 +963,6 @@ ve.init.mw.DesktopArticleTarget.prototype.setupSkinTabs = function () {
 
 	// Used by Extension:GuidedTour
 	mw.hook( 've.skinTabSetupComplete' ).fire();
-};
-
-/**
- * @inheritdoc
- */
-ve.init.mw.DesktopArticleTarget.prototype.getSaveDialogOpeningData = function () {
-	const data = ve.init.mw.DesktopArticleTarget.super.prototype.getSaveDialogOpeningData.apply( this, arguments );
-	data.editSummary = this.editSummaryValue || this.initialEditSummary;
-	return data;
 };
 
 /**
@@ -1412,7 +1451,10 @@ ve.init.mw.DesktopArticleTarget.prototype.switchToWikitextSection = function () 
  * @inheritdoc
  */
 ve.init.mw.DesktopArticleTarget.prototype.switchToFallbackWikitextEditor = function ( modified ) {
-	const oldId = mw.config.get( 'wgRevisionId' ) || $( 'input[name=parentRevId]' ).val();
+	let oldId = mw.config.get( 'wgRevisionId' ) || $( 'input[name=parentRevId]' ).val();
+	if ( oldId !== undefined ) {
+		oldId = +oldId;
+	}
 	const prefPromise = mw.libs.ve.setEditorPreference( 'wikitext' );
 
 	if ( !modified ) {

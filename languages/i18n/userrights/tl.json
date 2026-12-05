@@ -96,6 +96,7 @@
 	"right-ipblock-exempt": "Laktawan ang mga pagharang/paghadlang na pang-IP, kusang pagharang/paghadlang at mga saklaw ng pagharang/paghadlang",
 	"right-unblockself": "Tanggalin ang pagkakaharang ng kanilang mga sarili",
 	"right-protect": "Baguhin ang mga antas ng panananggalang at baguhin ang mga pahinang nakasanggalang",
+	"right-editalluserpages": "Baguhin ang mga pahina ng tagagamit",
 	"right-editprotected": "Baguhin ang mga pahinang nakasanggalang (walang baita-baitang na panananggalang)",
 	"right-editinterface": "Baguhin ang ugnayang-hangganan ng tagagamit",
 	"right-editusercss": "Baguhin ang mga talaksang CSS ng ibang mga tagagamit",

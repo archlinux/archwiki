@@ -12,24 +12,19 @@ use MediaWiki\ResourceLoader as RL;
  * around the Gadget class.
  */
 class GadgetResourceLoaderModule extends RL\WikiModule {
-	/**
-	 * @var string
-	 */
-	private $id;
 
-	/**
-	 * @var Gadget
-	 */
-	private $gadget;
+	private string $id;
+	private ?Gadget $gadget = null;
 
 	public function __construct( array $options ) {
+		parent::__construct( $options );
 		$this->id = $options['id'];
 	}
 
 	/**
 	 * @return Gadget instance this module is about
 	 */
-	private function getGadget() {
+	private function getGadget(): Gadget {
 		if ( !$this->gadget ) {
 			/** @var GadgetRepo $repo */
 			$repo = MediaWikiServices::getInstance()->getService( 'GadgetsRepo' );
@@ -67,17 +62,15 @@ class GadgetResourceLoaderModule extends RL\WikiModule {
 			$pages[$style] = [ 'type' => 'style' ];
 		}
 
-		if ( $gadget->supportsResourceLoader() ) {
-			foreach ( $gadget->getScripts() as $script ) {
-				$pages[$script] = [ 'type' => 'script' ];
+		foreach ( $gadget->getScripts() as $script ) {
+			$pages[$script] = [ 'type' => 'script' ];
+		}
+		if ( $gadget->isPackaged() ) {
+			foreach ( $gadget->getVues() as $vue ) {
+				$pages[$vue] = [ 'type' => 'script-vue' ];
 			}
-			if ( $gadget->isPackaged() ) {
-				foreach ( $gadget->getVues() as $vue ) {
-					$pages[$vue] = [ 'type' => 'script-vue' ];
-				}
-				foreach ( $gadget->getJSONs() as $json ) {
-					$pages[$json] = [ 'type' => 'data' ];
-				}
+			foreach ( $gadget->getJSONs() as $json ) {
+				$pages[$json] = [ 'type' => 'data' ];
 			}
 		}
 
@@ -108,21 +101,6 @@ class GadgetResourceLoaderModule extends RL\WikiModule {
 		/** @var GadgetRepo $repo */
 		$repo = MediaWikiServices::getInstance()->getService( 'GadgetsRepo' );
 		return $repo->titleWithoutPrefix( $titleText, $this->id );
-	}
-
-	/**
-	 * @param string $fileName
-	 * @param string $contents
-	 * @return string
-	 */
-	protected function validateScriptFile( $fileName, $contents ) {
-		// Temporary solution to support gadgets in ES6 by disabling validation
-		// for them and putting them in a separate resource group to avoid a syntax error in them
-		// from corrupting core/extension-loaded scripts or other non-ES6 gadgets.
-		if ( $this->requiresES6() ) {
-			return $contents;
-		}
-		return parent::validateScriptFile( $fileName, $contents );
 	}
 
 	/**
@@ -160,12 +138,7 @@ class GadgetResourceLoaderModule extends RL\WikiModule {
 	}
 
 	/** @inheritDoc */
-	public function requiresES6(): bool {
-		return $this->getGadget()->requiresES6();
-	}
-
-	/** @inheritDoc */
 	public function getGroup() {
-		return $this->requiresES6() ? 'es6-gadget' : self::GROUP_SITE;
+		return self::GROUP_SITE;
 	}
 }

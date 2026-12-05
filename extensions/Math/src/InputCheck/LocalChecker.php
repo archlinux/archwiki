@@ -8,6 +8,7 @@ use MediaWiki\Extension\Math\MathRenderer;
 use MediaWiki\Extension\Math\WikiTexVC\TexVC;
 use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\Message\Message;
+use stdClass;
 use Wikimedia\ObjectCache\WANObjectCache;
 
 class LocalChecker extends BaseChecker {
@@ -46,7 +47,7 @@ class LocalChecker extends BaseChecker {
 		}
 		if ( !in_array( $this->type, self::VALID_TYPES, true ) ) {
 			$this->error = $this->errorObjectToMessage(
-				(object)[ "error" => "Unsupported type passed to LocalChecker: " . $this->type ], "LocalCheck" );
+				(object)[ "error" => "Unsupported type passed to LocalChecker: " . $this->type ] );
 			return;
 		}
 		try {
@@ -57,7 +58,7 @@ class LocalChecker extends BaseChecker {
 			$result = $this->cache->getWithSetCallback(
 				$cacheInputKey,
 				WANObjectCache::TTL_INDEFINITE,
-				[ $this, 'runCheck' ],
+				$this->runCheck( ... ),
 				[ 'version' => self::VERSION ],
 			);
 		} catch ( Exception ) { // @codeCoverageIgnoreStart
@@ -66,14 +67,13 @@ class LocalChecker extends BaseChecker {
 			return;
 			// @codeCoverageIgnoreEnd
 		}
-		if ( $result['status'] === '+' ) {
+		if ( ( $result['status'] ?? null ) === '+' ) {
 			$this->isValid = true;
 			$this->validTeX = $result['output'];
 			$this->mathMl = $result['mathml'];
 		} else {
 			$this->error = $this->errorObjectToMessage(
-				(object)[ "error" => (object)( $result["error"] ?? [] ) ],
-				"LocalCheck" );
+				(object)[ "error" => (object)( $result["error"] ?? [] ) ] );
 		}
 		$this->isChecked = true;
 	}
@@ -99,23 +99,20 @@ class LocalChecker extends BaseChecker {
 	}
 
 	public function runCheck(): array {
-		if ( $this->type == 'chem' ) {
-			$options = [ 'usemhchem' => true, 'usemhchemtexified' => true ];
-			$texifyMhchem = true;
-		} else {
-			$options = [];
-			$texifyMhchem = false;
-		}
+		$options = $this->type == 'chem' ? [ 'usemhchem' => true ] : [];
 
 		try {
 			$warnings = [];
-			$result = ( new TexVC() )->check( $this->inputTeX, $options, $warnings, $texifyMhchem );
-		} catch ( Exception ) { // @codeCoverageIgnoreStart
-			// This is impossible since errors are thrown only if the option debug would be set.
-			$this->error = Message::newFromKey( 'math_failure' );
-
-			return [];
-			// @codeCoverageIgnoreEnd
+			$result = ( new TexVC() )->check( $this->inputTeX, $options, $warnings );
+		} catch ( Exception $e ) {
+			// TexVC::check() only rethrows when the 'debug' option is set (which LocalChecker never
+			// sets), but that only covers exceptions raised while processing the input itself; an
+			// exception from post-processing the result can still escape uncaught (T434819). Return a
+			// well-formed failure result so this doesn't get cached without a 'status' key.
+			return [
+				'status' => '-',
+				'error' => [ 'details' => $e->getMessage() ],
+			];
 		}
 		if ( $result['status'] === '+' ) {
 			$result['mathml'] = (string)$result['input']->toMMLtree();
@@ -146,5 +143,22 @@ class LocalChecker extends BaseChecker {
 
 	public function setHookContainer( ?HookContainer $hookContainer ): void {
 		$this->hookContainer = $hookContainer;
+	}
+
+	/**
+	 * @see https://phabricator.wikimedia.org/T119300
+	 */
+	protected function errorObjectToMessage( stdClass $e ): Message {
+		if ( isset( $e->error->message ) ) {
+			if ( $e->error->message === 'Illegal TeX function' ) {
+				return Message::newFromKey( 'math_unknown_function', $e->error->found );
+			}
+
+			return Message::newFromKey( 'math_syntax_error' );
+		} elseif ( isset( $e->error->details ) ) {
+			return Message::newFromKey( 'math_other_error', $e->error->details );
+		}
+
+		return Message::newFromKey( 'math_unknown_error' );
 	}
 }

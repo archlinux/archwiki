@@ -21,7 +21,6 @@ use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Parser\Parsoid\HtmlTransformFactory;
 use MediaWiki\Parser\Parsoid\LanguageVariantConverter;
-use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
 use MediaWiki\Parser\Parsoid\ParsoidParser;
 use MediaWiki\Parser\Parsoid\ParsoidParserFactory;
 use MediaWiki\Parser\RevisionOutputCache;
@@ -161,18 +160,19 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 			$rev = $rev->getId() ?? 0;
 		}
 
-		$pout = PageBundleParserOutputConverter::parserOutputFromPageBundle(
+		$pout = $this->getServiceContainer()->getPageBundleParserOutputConverter()->parserOutputFromPageBundle(
 			new HtmlPageBundle(
 				html: $html,
 				parsoid: [ 'ids' => [
 					't3s7' => [ 'dsr' => [ 0, 0, 0, 0 ] ],
 				] ],
 				mw:  [ 'ids' => [] ],
-				version: $version,
+				contentVersion: $version,
 				headers: [
 					'content-language' => $lang
 				]
-			)
+			),
+			isParsoidContent: true,
 		);
 		$pout->setCacheRevisionId( $rev ?? $page->getLatest() );
 		$pout->setCacheTime( wfTimestampNow() ); // will use fake time
@@ -249,6 +249,7 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 			$options['HtmlTransformFactory'] ?? $services->getHtmlTransformFactory(),
 			$services->getContentHandlerFactory(),
 			$services->getLanguageFactory(),
+			$services->getPageBundleParserOutputConverter(),
 			$page, $parameters, $authority, $revision, $lenientRevHandling
 		);
 	}
@@ -310,7 +311,7 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 			$this->assertSame( 0, $helper->getRevisionId() );
 		}
 
-		$htmlresult = $helper->getHtml()->getRawText();
+		$htmlresult = $helper->getHtml()->getContentHolderText();
 
 		$this->assertStringContainsString( $this->getMockHtml( $revId ), $htmlresult );
 	}
@@ -322,7 +323,7 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 		$helper = $this->newHelper( [ 'expectedHtml' => self::MOCK_HTML ], $page, self::PARAM_DEFAULTS, $this->newAuthority() );
 		$helper->setVariantConversionLanguage( new Bcp47CodeValue( 'en-x-piglatin' ) );
 
-		$htmlResult = $helper->getHtml()->getRawText();
+		$htmlResult = $helper->getHtml()->getContentHolderText();
 		$this->assertStringContainsString( self::MOCK_HTML_VARIANT, $htmlResult );
 		$this->assertStringContainsString( 'en-x-piglatin', $helper->getETag() );
 
@@ -388,7 +389,7 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 		// getRevisionId() should return null for fake revisions.
 		$this->assertNull( $helper->getRevisionId() );
 
-		$htmlresult = $helper->getHtml()->getRawText();
+		$htmlresult = $helper->getHtml()->getContentHolderText();
 
 		$this->assertStringContainsString( 'text to preview', $htmlresult );
 	}
@@ -399,7 +400,7 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 		$helper = $this->newHelper( [], $page, self::PARAM_DEFAULTS, $this->newAuthority() );
 		$helper->setContentSource( 'text to preview', CONTENT_MODEL_WIKITEXT );
 
-		$htmlresult = $helper->getHtml()->getRawText();
+		$htmlresult = $helper->getHtml()->getContentHolderText();
 
 		$this->assertStringContainsString( 'text to preview', $htmlresult );
 	}
@@ -418,7 +419,7 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 		);
 		$helper->setStashingEnabled( true );
 
-		$htmlresult = $helper->getHtml()->getRawText();
+		$htmlresult = $helper->getHtml()->getContentHolderText();
 		$this->assertStringContainsString( self::MOCK_HTML, $htmlresult );
 
 		$eTag = $helper->getETag();
@@ -440,7 +441,7 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 		$helper->setContent( new WikitextContent( $text ) );
 		$helper->setStashingEnabled( true );
 
-		$htmlresult = $helper->getHtml()->getRawText();
+		$htmlresult = $helper->getHtml()->getContentHolderText();
 		$this->assertStringContainsString( $text, $htmlresult );
 
 		$eTag = $helper->getETag();
@@ -512,7 +513,7 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 		$helper->setFlavor( 'fragment' );
 		$helper->setContentSource( 'Contents', CONTENT_MODEL_WIKITEXT );
 
-		$htmlresult = $helper->getHtml()->getRawText();
+		$htmlresult = $helper->getHtml()->getContentHolderText();
 
 		$this->assertStringContainsString( 'fragment', $helper->getETag() );
 		$this->assertStringContainsString( '<p>Contents</p>', $htmlresult );
@@ -527,7 +528,9 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 		$helper->setContentSource( 'hello {{world}}', CONTENT_MODEL_WIKITEXT );
 		$helper->setFlavor( 'edit' );
 
-		$htmlresult = $helper->getHtml()->getRawText();
+		// The 'edit' flavor inlines data-parsoid into the full document, which
+		// is exposed via getPageBundle()->html (getHtml() is body-only).
+		$htmlresult = $helper->getPageBundle()->html;
 
 		$this->assertStringContainsString( 'edit', $helper->getETag() );
 
@@ -636,13 +639,12 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 				ParserOptions $parserOpts,
 				bool $linestart = true,
 				bool $clearState = true,
-				?int $revId = null
+				int|RevisionRecord|null $revision = null
 			) use ( $fakePage, $fakeRevision ) {
 				self::assertTrue( $page->isSamePageAs( $fakePage ), '$page and $fakePage should be the same' );
-				self::assertSame( $revId, $fakeRevision->getId(), '$rev and $fakeRevision should be the same' );
-
-				$html = $this->getMockHtml( $fakeRevision );
-				$pout = $this->makeParserOutput( $parserOpts, $html, $fakeRevision, $page );
+				self::assertSame( $revision, $fakeRevision, '$revision and $fakeRevision should be the same' );
+				$html = $this->getMockHtml( $revision );
+				$pout = $this->makeParserOutput( $parserOpts, $html, $revision, $page );
 				return $pout;
 			} );
 		$options['ParsoidParser'] = $pp;
@@ -747,16 +749,16 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 	) {
 		$converter = $this->createNoOpMock(
 			LanguageVariantConverter::class,
-			[ 'convertPageBundleVariant' ]
+			[ 'convertParserOutputVariant' ]
 		);
 
 		// This is the key assertion in this test:
 		$converter->expects( $this->once() )
-			->method( 'convertPageBundleVariant' )->with(
+			->method( 'convertParserOutputVariant' )->with(
 				$this->anything(),
 				$expectedTarget,
 				$expectedSource
-			);
+			)->willReturnArgument( 0 );
 
 		$transformFactory = $this->createNoOpMock(
 			HtmlTransformFactory::class,
@@ -835,7 +837,11 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 				$mockParsoid,
 				$services->getParsoidPageConfigFactory(),
 				$services->getLanguageConverterFactory(),
-				$services->getParsoidDataAccess()
+				$services->getParsoidSiteConfig(),
+				$services->getParsoidDataAccess(),
+				$services->getNamespaceInfo(),
+				$services->getTrackingCategories(),
+				$services->getPageBundleParserOutputConverter(),
 			);
 		}
 
@@ -847,7 +853,6 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 	}
 
 	private function resetServicesWithMockedParsoid( ?Parsoid $mockParsoid = null ): void {
-		$services = $this->getServiceContainer();
 		$mockParsoidParserFactory = $this->newMockParsoidParserFactory( [
 			'Parsoid' => $mockParsoid,
 		] );
@@ -866,9 +871,10 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 		} else {
 			$parserCache = $this->createNoOpMock(
 				ParserCache::class,
-				[ 'get', 'save', 'makeParserOutputKey', 'getMetadata' ]
+				[ 'get', 'getDirty', 'save', 'makeParserOutputKey', 'getMetadata' ]
 			);
 			$parserCache->method( 'get' )->willReturn( false );
+			$parserCache->method( 'getDirty' )->willReturn( false );
 			$parserCache->method( 'save' )->willReturn( null );
 			$parserCache->method( 'getMetadata' )->willReturn( null );
 			$parserCache->method( 'makeParserOutputKey' )
@@ -1049,20 +1055,18 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 		// check nominal content language
 		$this->assertSame( 'ar', $helper->getHtmlOutputContentLanguage()->toBcp47Code() );
 
-		// check content language in HTML
-		$output = $helper->getHtml();
-		$html = $output->getRawText();
-		$this->assertStringContainsString( 'lang="ar"', $html );
-		$this->assertStringContainsString( '>ar<', $html ); # {{PAGELANGUAGE}}
+		// check content language in HTML. The lang attribute lives on the
+		// <body> wrapper, which is only present in the full-document page
+		// bundle; the {{PAGELANGUAGE}} content is in the body fragment.
+		$this->assertStringContainsString( 'lang="ar"', $helper->getPageBundle()->html );
+		$this->assertStringContainsString( '>ar<', $helper->getHtml()->getContentHolderText() ); # {{PAGELANGUAGE}}
 
 		// Check that cache is properly split on page language (T376783)
 		$helper = $this->newHelper( $options, $page, [], $this->newAuthority(), $revision );
 		$helper->setPageLanguage( 'en' );
 		$this->assertSame( 'en', $helper->getHtmlOutputContentLanguage()->toBcp47Code() );
-		$output = $helper->getHtml();
-		$html = $output->getRawText();
-		$this->assertStringContainsString( 'lang="en"', $html );
-		$this->assertStringContainsString( '>en<', $html ); # {{PAGELANGUAGE}}
+		$this->assertStringContainsString( 'lang="en"', $helper->getPageBundle()->html );
+		$this->assertStringContainsString( '>en<', $helper->getHtml()->getContentHolderText() ); # {{PAGELANGUAGE}}
 	}
 
 	public function testGetParserOutputWithRedundantPageLanguage() {
@@ -1182,7 +1186,7 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 	/**
 	 * @dataProvider providePutHeaders
 	 */
-	public function testPutHeaders( ?string $targetLanguage, bool $setContentLanguageHeader ) {
+	public function testPutHeaders( ?string $targetLanguage, bool $forHtml ) {
 		$this->overrideConfigValue( MainConfigNames::UsePigLatinVariant, true );
 		$page = $this->getExistingTestPage( __METHOD__ );
 		$expectedCalls = [];
@@ -1194,24 +1198,27 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 			$expectedCalls['addHeader'] = [ [ 'Vary', 'Accept-Language' ] ];
 		}
 
-		if ( $setContentLanguageHeader ) {
-			$expectedCalls['setHeader'][] = [ 'Content-Language', $targetLanguage ?: 'en' ];
+		if ( $forHtml ) {
+			$expectedCalls['setHeader'][] = [ 'content-language', $targetLanguage ?: 'en' ];
 
 			$version = Parsoid::defaultHTMLVersion();
 			$expectedCalls['setHeader'][] = [
-				'Content-Type',
+				'content-type',
 				'text/html; charset=utf-8; profile="https://www.mediawiki.org/wiki/Specs/HTML/' . $version . '"',
 			];
 		}
+		$expectedCalls['setHeader'][] = [
+			'x-mediawiki-render-id', $helper->getHtml()->getRenderId()
+		];
 
 		$responseInterface = $this->getResponseInterfaceMock( $expectedCalls );
-		$helper->putHeaders( $responseInterface, $setContentLanguageHeader );
+		$helper->putHeaders( $responseInterface, $forHtml );
 	}
 
 	public static function providePutHeaders() {
 		yield 'no target variant language' => [ null, true ];
-		yield 'target language is set but setContentLanguageHeader is false' => [ 'en-x-piglatin', false ];
-		yield 'target language and setContentLanguageHeader flag is true' =>
+		yield 'target language is set but forHtml is false' => [ 'en-x-piglatin', false ];
+		yield 'target language and forHtml flag is true' =>
 			[ 'en-x-piglatin', true ];
 	}
 
@@ -1259,7 +1266,7 @@ class HtmlOutputRendererHelperTest extends MediaWikiIntegrationTestCase {
 		$helper->setFlavor( $flavor );
 
 		$output = $helper->getHtml();
-		$this->assertStringContainsString( 'not wikitext', $output->getRawText() );
+		$this->assertStringContainsString( 'not wikitext', $output->getContentHolderText() );
 		$this->assertNotNull( ParsoidRenderID::newFromParserOutput( $output )->getKey() );
 	}
 

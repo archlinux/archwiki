@@ -45,6 +45,7 @@ class TestSetup {
 		global $wgMainStash;
 		global $wgLanguageConverterCacheType, $wgUseDatabaseMessages;
 		global $wgLocaltimezone, $wgLocalTZoffset, $wgLocalisationCacheConf;
+		global $wgMetaNamespace;
 		global $wgSearchType;
 		global $wgDevelopmentWarnings;
 		global $wgSessionProviders, $wgSessionPbkdf2Iterations;
@@ -58,6 +59,7 @@ class TestSetup {
 		global $wgOpenTelemetryConfig;
 		global $wgVirtualDomainsMapping;
 		global $wgAutoCreateTempUser;
+		global $wgForeignFileRepos, $wgUseInstantCommons;
 
 		$wgShowExceptionDetails = true;
 		$wgShowHostnames = true;
@@ -97,7 +99,7 @@ class TestSetup {
 		];
 		// Always default to LegacySpi and LegacyLogger during test
 		// See also MediaWikiIntegrationTestCase::setNullLogger().
-		// Note that MediaWikiLoggerPHPUnitTestListener may wrap this in
+		// Note that MediaWikiLoggerPHPUnitExtension may wrap this in
 		// a MediaWiki\Logger\LogCapturingSpi at run-time.
 		$wgMWLoggerDefaultSpi = [
 			'class' => LegacySpi::class,
@@ -108,6 +110,9 @@ class TestSetup {
 		// Assume UTC for testing purposes
 		$wgLocaltimezone = 'UTC';
 		$wgLocalTZoffset = 0;
+
+		// T427462
+		$wgMetaNamespace = 'Project';
 
 		$wgLocalisationCacheConf['class'] = TestLocalisationCache::class;
 		$wgLocalisationCacheConf['storeClass'] = LCStoreNull::class;
@@ -175,6 +180,11 @@ class TestSetup {
 		// since most test code isn't aware of virtual domains (T384238).
 		$wgVirtualDomainsMapping = [];
 
+		// Avoid "HTTP request blocked" error from NullHttpRequestFactory in tests,
+		// when LocalSettings contains a foreign FileRepo (T277470)
+		$wgUseInstantCommons = false;
+		$wgForeignFileRepos = [];
+
 		$wgAutoCreateTempUser['enabled'] = true;
 
 		// xdebug's default of 100 is too low for MediaWiki
@@ -187,7 +197,7 @@ class TestSetup {
 	}
 
 	/**
-	 * @internal Should only be used in bootstrap.php and boostrap.maintenance.php
+	 * @internal Should only be used in bootstrap.php and bootstrap.maintenance.php
 	 *
 	 * PHPUnit includes the bootstrap file inside a method body, while most MediaWiki startup files
 	 * assume to be included in the global scope.

@@ -116,7 +116,7 @@ ve.ce.MWGalleryNode.prototype.onAttributeChange = function ( key, from, to ) {
 	if ( from.attrs.class !== to.attrs.class ) {
 		// We can't overwrite the whole 'class' HTML attribute, because it also contains a class
 		// generated from the 'mode' MW attribute, and VE internal classes like 've-ce-focusableNode'
-		// eslint-disable-next-line mediawiki/class-doc
+
 		this.$element
 			.removeClass( from.attrs.class )
 			.addClass( to.attrs.class );
@@ -140,7 +140,7 @@ ve.ce.MWGalleryNode.prototype.onAttributeChange = function ( key, from, to ) {
  * Get the focusable element
  *
  * As seen in ve.ce.GeneratedContentNode.
- * TODO: Consider making this a core ve.ce.FocsableNode feature.
+ * TODO: Consider making this a core ve.ce.FocusableNode feature.
  *
  * @return {jQuery} Focusable element
  */

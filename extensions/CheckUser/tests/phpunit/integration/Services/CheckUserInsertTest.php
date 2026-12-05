@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\Services;
 
 use MediaWiki\Config\ServiceOptions;
@@ -378,6 +380,7 @@ class CheckUserInsertTest extends MediaWikiIntegrationTestCase {
 			$this->getServiceContainer()->getJobQueueGroup(),
 			$this->getServiceContainer()->getRecentChangeLookup(),
 			$this->getServiceContainer()->get( 'SuggestedInvestigationsSignalMatchService' ),
+			$this->getServiceContainer()->get( 'SuggestedInvestigationsTrigger' ),
 			LoggerFactory::getInstance( 'CheckUser' )
 		);
 		if ( $table === 'cu_changes' ) {
@@ -628,7 +631,7 @@ class CheckUserInsertTest extends MediaWikiIntegrationTestCase {
 		$actualJob = null;
 		$mockJobQueueGroup = $this->createMock( JobQueueGroup::class );
 		$mockJobQueueGroup->expects( $this->atLeastOnce() )
-			->method( 'push' )
+			->method( 'lazyPush' )
 			->willReturnCallback( function ( $job ) use ( &$actualJob ) {
 				if ( $job->getType() === SuggestedInvestigationsMatchSignalsAgainstUserJob::TYPE ) {
 					if ( $actualJob === null ) {
@@ -686,8 +689,9 @@ class CheckUserInsertTest extends MediaWikiIntegrationTestCase {
 			->assertFieldValue( $logId );
 	}
 
-	private function updateCheckUserData( array $rcAttribs, string $table, array $fields, array &$expectedRow ): void {
-		$this->commonTestsUpdateCheckUserData( $rcAttribs, $fields, $expectedRow );
+	private function updateCheckUserData( array $rcAttribs, string $table, array $fields, array $expectedRow ): void {
+		$this->commonTestsUpdateCheckUserData( $rcAttribs );
+		$expectedRow = $this->convertTimestampInExpectedRowToDbFormat( $fields, $expectedRow );
 		$this->newSelectQueryBuilder()
 			->select( $fields )
 			->from( $table )
@@ -696,8 +700,7 @@ class CheckUserInsertTest extends MediaWikiIntegrationTestCase {
 
 	/** @dataProvider provideUpdateCheckUserDataNoSave */
 	public function testUpdateCheckUserDataNoSave( array $rcAttribs ) {
-		$expectedRow = [];
-		$this->commonTestsUpdateCheckUserData( $rcAttribs, [], $expectedRow );
+		$this->commonTestsUpdateCheckUserData( $rcAttribs );
 		$this->assertRowCount(
 			0,
 			'cu_changes',
@@ -792,12 +795,6 @@ class CheckUserInsertTest extends MediaWikiIntegrationTestCase {
 		$rcAttribs['rc_logid'] = $logId;
 		$fields[] = 'cule_log_id';
 		$expectedRow[] = $logId;
-		// Pass the expected timestamp through IReadableTimestamp::timestamp to ensure it is in the right format
-		// for the current DB type (T366590).
-		if ( in_array( 'cule_timestamp', $fields ) ) {
-			$keyForTimestamp = array_search( 'cule_timestamp', $fields );
-			$expectedRow[$keyForTimestamp] = $this->getDb()->timestamp( $expectedRow[$keyForTimestamp] );
-		}
 		$this->updateCheckUserData( $rcAttribs, $table, $fields, $expectedRow );
 	}
 

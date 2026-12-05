@@ -3,9 +3,29 @@
  *
  * @module mediawiki.special.createaccount
  */
-const HtmlformChecker = require( './HtmlformChecker.js' );
 const HtmlformCheckerV2 = require( './HtmlformCheckerV2.js' );
 const mountUsernamePolicyPopover = require( './username-policy-popover.js' );
+const SignupValidatorFactory = require( './validators.js' );
+
+/**
+ * Minerva: wire “Choose carefully” (username policy popover).
+ *
+ * @param $root
+ * @memberof module:mediawiki.special.createaccount
+ */
+function bootstrapUsernamePolicyPopover( $root ) {
+	const usernameHelpButton = $root.find( '#mw-username-help' ).get( 0 );
+	if ( !usernameHelpButton ) {
+		return;
+	}
+
+	function onUsernameHelpClick( ev ) {
+		ev.preventDefault();
+		usernameHelpButton.removeEventListener( 'click', onUsernameHelpClick, true );
+		mountUsernamePolicyPopover( usernameHelpButton );
+	}
+	usernameHelpButton.addEventListener( 'click', onUsernameHelpClick, true );
+}
 
 // When sending password by email, hide the password input fields.
 $( () => {
@@ -37,164 +57,76 @@ $( () => {
 } );
 
 // Check if the username is invalid or already taken; show username normalisation warning
-mw.hook( 'htmlform.enhance' ).add( ( $root ) => {
+// Attach password hide functionality
+mw.hook( 'htmlform.enhance' ).add( async ( $root ) => {
 	const $usernameInput = $root.find( '#wpName2' ),
 		$passwordInput = $root.find( '#wpPassword2' ),
+		$confirmPasswordInput = $root.find( '#wpRetype' ),
 		$emailInput = $root.find( '#wpEmail' ),
-		$realNameInput = $root.find( '#wpRealName' ),
-		api = new mw.Api();
+		$realNameInput = $root.find( '#wpRealName' );
 
-	function checkUsername( username, signal ) {
-		// Leading/trailing/multiple whitespace characters are always stripped in usernames,
-		// this should not require a warning. We do warn about underscores.
-		username = username.replace( / +/g, ' ' ).trim();
-
-		return api.get( {
-			action: 'query',
-			list: 'users',
-			ususers: username,
-			usprop: 'cancreate',
-			formatversion: 2,
-			errorformat: 'html',
-			errorsuselocal: true,
-			uselang: mw.config.get( 'wgUserLanguage' )
-		}, { signal } )
-			.then( ( resp ) => {
-				const userinfo = resp.query.users[ 0 ];
-
-				if ( resp.query.users.length !== 1 || userinfo.invalid ) {
-					mw.track( 'specialCreateAccount.validationErrors', [ 'no_user_name' ] );
-					return {
-						valid: false,
-						messages: [ mw.message( 'noname' ).parseDom() ],
-						type: 'error'
-					};
-				} else if ( userinfo.userid !== undefined ) {
-					mw.track( 'specialCreateAccount.validationErrors', [ 'user_exists' ] );
-					return {
-						valid: false,
-						messages: [ mw.message( 'userexists' ).parseDom() ],
-						type: 'warning'
-					};
-				} else if ( !userinfo.cancreate ) {
-					const canCreateError = userinfo.cancreateerror || [];
-					mw.track(
-						'specialCreateAccount.validationErrors',
-						canCreateError.map( ( m ) => m.code.replace( '-', '_' ) )
-					);
-					return {
-						valid: false,
-						messages: canCreateError.map( ( m ) => m.html ),
-						type: 'error'
-					};
-				} else if ( userinfo.name !== username ) {
-					return {
-						valid: true,
-						messages: [ mw.message( 'createacct-normalization', username, userinfo.name ).parseDom() ],
-						type: 'success'
-					};
-				} else {
-					return {
-						valid: true,
-						messages: [ mw.message( 'available-username' ).parseDom() ],
-						type: 'success'
-					};
-				}
-			} );
-	}
-
-	function checkPassword( _password, signal ) {
-		if ( $usernameInput.val().trim() === '' ) {
-			return $.Deferred().resolve( { valid: true, messages: [] } );
+	$usernameInput.on( 'input', () => {
+		const originalCaretPosition = $usernameInput[ 0 ].selectionStart;
+		const originalUsername = $usernameInput.val();
+		const fixedUsername = fixUsername( originalUsername );
+		if ( fixedUsername === originalUsername ) {
+			return;
 		}
+		const newCaretPosition = Math.max( 0,
+			originalCaretPosition - ( originalUsername.length - fixedUsername.length )
+		);
+		$usernameInput.val( fixedUsername );
+		$usernameInput[ 0 ].setSelectionRange(
+			newCaretPosition,
+			newCaretPosition
+		);
+	} );
 
-		mw.track( 'stats.mediawiki_signup_validatepassword_total' );
-
-		return api.post( {
-			action: 'validatepassword',
-			user: $usernameInput.val(),
-			password: $passwordInput.val(),
-			email: $emailInput.val() || '',
-			realname: $realNameInput.val() || '',
-			formatversion: 2,
-			errorformat: 'html',
-			errorsuselocal: true,
-			uselang: mw.config.get( 'wgUserLanguage' )
-		}, { signal } )
-			.then( ( resp ) => {
-				const pwinfo = resp.validatepassword || {};
-				const validityMessages = pwinfo.validitymessages || [];
-				const valid = pwinfo.validity === 'Good';
-
-				mw.track(
-					'specialCreateAccount.validationErrors',
-					validityMessages.map( ( m ) => m.code )
-				);
-
-				return {
-					valid,
-					messages: validityMessages.map( ( m ) => m.html ),
-					type: valid ? 'success' : 'warning'
-				};
-			} );
+	function fixUsername( username ) {
+		username = username.replace( /_/g, ' ' );
+		// trim leading spaces, replace with trimStart() once T419142 is done
+		username = username.replace( /^\s+/, '' );
+		// Note that this has some minor differences from MediaWiki-core's normalization
+		// but is expected to be fully compatible
+		username = username.charAt( 0 ).toUpperCase() + username.slice( 1 );
+		return username;
 	}
 
-	function attachCheckers( CheckerFn ) {
-		const usernameChecker = new CheckerFn( $usernameInput, checkUsername, { feedback: true } );
+	function attachCheckers() {
+		const checkerFactory = new SignupValidatorFactory( new mw.Api() );
+		const checkUsername = checkerFactory.getUsernameChecker( $usernameInput[ 0 ] );
+		const usernameChecker = new HtmlformCheckerV2( $usernameInput, checkUsername, { feedback: true } );
 		usernameChecker.attach();
 
-		const passwordChecker = new CheckerFn( $passwordInput, checkPassword );
+		const checkPassword = checkerFactory.getPasswordChecker(
+			$passwordInput[ 0 ],
+			$usernameInput[ 0 ],
+			$emailInput[ 0 ],
+			$realNameInput[ 0 ]
+		);
+		const passwordChecker = new HtmlformCheckerV2( $passwordInput, checkPassword );
 		passwordChecker.attach( $usernameInput.add( $emailInput ).add( $realNameInput ) );
+
+		const checkConfirmPassword = checkerFactory.getConfirmPasswordChecker(
+			$passwordInput[ 0 ],
+			$confirmPasswordInput[ 0 ]
+		);
+		const confirmPasswordChecker = new HtmlformCheckerV2( $confirmPasswordInput, checkConfirmPassword );
+		confirmPasswordChecker.attach( $passwordInput );
 	}
 
-	const experimentPromise = mw.loader.using( [
-		'ext.testKitchen'
-	] )
-		.then( () => mw.testKitchen.getExperiment( 'we-1-8-account-creation-form-v2' ) )
-		.catch( ( error ) => {
-			mw.log( 'Error loading ext.testKitchen module:', error );
-			return null;
+	function attachPasswordRevealFunctionality() {
+		Array.from( document.querySelectorAll( '#userlogin2 #wpPassword2, #userlogin2 #wpRetype' ) ).forEach( ( passwordInput ) => {
+			const iconElement = Array.from( passwordInput.parentElement.children ).find(
+				( element ) => element.classList.contains( 'mw-password-reveal-icon' )
+			);
+			iconElement.addEventListener( 'click', () => {
+				passwordInput.type = passwordInput.type === 'password' ? 'text' : 'password';
+			} );
 		} );
-
-	if ( mw.config.get( 'skin' ) === 'minerva' ) {
-		experimentPromise.then( ( experiment ) => {
-			if ( !( experiment && experiment.isAssignedGroup( 'treatment' ) ) ) {
-				attachCheckers( HtmlformChecker );
-				return;
-			}
-			attachCheckers( HtmlformCheckerV2 );
-		} );
-	} else {
-		// Experiment is just for Minerva, skip enrollment checks
-		attachCheckers( HtmlformChecker );
 	}
 
+	attachCheckers();
+	attachPasswordRevealFunctionality();
+	bootstrapUsernamePolicyPopover( $root );
 } );
-
-/**
- * Minerva: wire “Choose carefully” (username policy popover).
- *
- * @memberof module:mediawiki.special.createaccount
- */
-function bootstrapUsernamePolicyPopover() {
-	if ( mw.config.get( 'skin' ) !== 'minerva' ) {
-		return;
-	}
-	const chooseCarefullyLink = document.querySelector(
-		'a.mw-createaccount-username-policy-choose-carefully'
-	);
-	if ( !chooseCarefullyLink ) {
-		return;
-	}
-	chooseCarefullyLink.removeAttribute( 'target' );
-	chooseCarefullyLink.setAttribute( 'href', '#' );
-
-	function onChooseCarefullyClick( ev ) {
-		ev.preventDefault();
-		chooseCarefullyLink.removeEventListener( 'click', onChooseCarefullyClick, true );
-		mountUsernamePolicyPopover( chooseCarefullyLink, { openOnMount: true } );
-	}
-	chooseCarefullyLink.addEventListener( 'click', onChooseCarefullyClick, true );
-}
-
-$( bootstrapUsernamePolicyPopover );

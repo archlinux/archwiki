@@ -72,7 +72,7 @@ OO.mixinClass( ve.ce.View, OO.EventEmitter );
  * @static
  * @property {boolean|Function}
  * @param {string} attribute
- * @return {boolean} Attibute is allowed
+ * @return {boolean} Attribute is allowed
  * @inheritable
  */
 ve.ce.View.static.renderHtmlAttributes = function ( attribute ) {
@@ -109,7 +109,7 @@ ve.ce.View.prototype.getModelHtmlDocument = function () {
 ve.ce.View.prototype.initialize = function () {
 	if ( this.model.element && this.model.element.originalDomElementsHash !== undefined ) {
 		// Render attributes from original DOM elements
-		ve.dm.Converter.static.renderHtmlAttributeList(
+		ve.dm.DomFromModelConverter.static.renderHtmlAttributeList(
 			this.model.getOriginalDomElements(),
 			this.$element,
 			this.constructor.static.renderHtmlAttributes,

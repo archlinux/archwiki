@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\Services;
 
 use MediaWiki\CommentStore\CommentStoreComment;
@@ -19,7 +21,6 @@ use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Revision\MutableRevisionRecord;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\RevisionStoreFactory;
-use MediaWiki\Revision\SlotRecord;
 use MediaWikiIntegrationTestCase;
 use PHPUnit\Framework\MockObject\MockObject;
 use Wikimedia\Timestamp\ConvertibleTimestamp;
@@ -269,7 +270,7 @@ class CheckUserExpiredIdsLookupServiceTest extends MediaWikiIntegrationTestCase 
 		self::$revisionIDs = [];
 
 		foreach ( $data as $content => $timestamp ) {
-			$record = $this->insertRevisionToTestPage( $content, $timestamp );
+			$record = $this->insertRevisionToTestPage( $content, (string)$timestamp );
 
 			self::$revisions[ $content ] = $record;
 			self::$revisionIDs[] = $record->getId();
@@ -382,12 +383,11 @@ class CheckUserExpiredIdsLookupServiceTest extends MediaWikiIntegrationTestCase 
 	private function getNewRevisionForTestPage(
 		string $content
 	): MutableRevisionRecord {
-		$revision = new MutableRevisionRecord( $this->wikiPage->getTitle() );
-		$revision->setPageId( $this->wikiPage->getId() );
-		$revision->setContent(
-			SlotRecord::MAIN,
+		$revision = MutableRevisionRecord::newFromContent(
+			$this->wikiPage->getTitle(),
 			new WikitextContent( $content )
 		);
+		$revision->setPageId( $this->wikiPage->getId() );
 
 		return $revision;
 	}

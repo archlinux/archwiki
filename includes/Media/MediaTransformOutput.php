@@ -122,6 +122,17 @@ abstract class MediaTransformOutput {
 	}
 
 	/**
+	 * Return extra attributes that should be present on the media
+	 * tag in the HTML.  Takes the same option array as ::toHtml()
+	 * (and should be used by the implementation of ::toHtml()).
+	 * @param array $options See options parameter of ::toHtml()
+	 * @return array An attribute array
+	 */
+	public function getAttribs( array $options = [] ): array {
+		return [];
+	}
+
+	/**
 	 * Fetch HTML for this transform output
 	 *
 	 * @param array $options Associative array of options. Boolean options
@@ -240,11 +251,12 @@ abstract class MediaTransformOutput {
 	/**
 	 * Stream the file if there were no errors
 	 *
-	 * @deprecated since 1.26, use streamFileWithStatus
+	 * @deprecated since 1.26, use streamFileWithStatus; hard-deprecated since 1.47
 	 * @param array $headers Additional HTTP headers to send on success
 	 * @return bool Success
 	 */
 	public function streamFile( $headers = [] ) {
+		wfDeprecated( __METHOD__, '1.26' );
 		return $this->streamFileWithStatus( $headers )->isOK();
 	}
 

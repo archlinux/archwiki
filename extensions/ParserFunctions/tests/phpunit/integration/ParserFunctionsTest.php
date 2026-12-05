@@ -3,7 +3,6 @@
 namespace MediaWiki\Extension\ParserFunctions\Tests;
 
 use MediaWiki\MainConfigNames;
-use MediaWiki\Page\WikiPage;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Parser\ParserOutputLinkTypes;
@@ -34,7 +33,10 @@ class ParserFunctionsTest extends \MediaWikiIntegrationTestCase {
 		$parserOutput = $this->parse( 'Source' );
 
 		// Confirm that the parse worked
-		$this->assertSame( "<p>no\n</p>", $parserOutput->getRawText() );
+		$this->assertMatchesRegularExpression(
+			'/<p[^>]*>(<span[^>]*>)?no(<\/span>)?\s*<\/p>/',
+			$parserOutput->getContentHolderText()
+		);
 		$linkInfos = $parserOutput->getLinkList( ParserOutputLinkTypes::EXISTENCE );
 		$linkStrings = [];
 		foreach ( $linkInfos as $link ) {
@@ -78,7 +80,10 @@ class ParserFunctionsTest extends \MediaWikiIntegrationTestCase {
 		// The parser cache should now be invalidated
 		$statsHelper->consumeAllFormatted();
 		$parserOutput = $this->parse( 'Source' );
-		$this->assertEquals( "<p>yes\n</p>", $parserOutput->getRawText() );
+		$this->assertMatchesRegularExpression(
+			'/<p[^>]*>(<span[^>]*>)?yes(<\/span>)?\s*<\/p>/',
+			$parserOutput->getContentHolderText()
+		);
 		$this->assertSame( 1,
 			$statsHelper->count( 'parseroutputaccess_cache_total{type=miss}' )
 		);
@@ -143,11 +148,12 @@ class ParserFunctionsTest extends \MediaWikiIntegrationTestCase {
 	}
 
 	private function parse( string $title ): ParserOutput {
-		$parserOutputAccess = $this->getServiceContainer()->getParserOutputAccess();
+		$services = $this->getServiceContainer();
+		$parserOutputAccess = $services->getParserOutputAccess();
 		$parserOutputAccess->clearLocalCache();
 		$parserOptions = ParserOptions::newFromAnon();
 		$status = $parserOutputAccess->getParserOutput(
-			new WikiPage( Title::newFromText( $title ) ),
+			$services->getWikiPageFactory()->newFromTitle( Title::newFromText( $title ) ),
 			$parserOptions
 		);
 		$this->assertStatusGood( $status );

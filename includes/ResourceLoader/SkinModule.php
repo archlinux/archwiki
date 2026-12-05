@@ -9,7 +9,7 @@ use InvalidArgumentException;
 use MediaWiki\Config\Config;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Output\OutputPage;
-use MediaWiki\Request\WebRequest;
+use MediaWiki\Preferences\DefaultPreferencesFactory;
 use Wikimedia\Minify\CSSMin;
 
 /**
@@ -113,6 +113,7 @@ class SkinModule extends FileModule {
 	 *     Styling rules for the table of contents.
 	 *
 	 * NOTE: The order of the keys defines the order in which the styles are output.
+	 * NOTE: content-media-legacy should not be used by skins.
 	 */
 	private const FEATURE_FILES = [
 		'accessibility' => [
@@ -127,8 +128,28 @@ class SkinModule extends FileModule {
 			// Reserves whitespace for the logo in a pseudo element.
 			'print' => [ 'resources/src/mediawiki.skinning/logo-print.less' ],
 		],
-		// Placeholder for dynamic definition in getFeatureFilePaths()
-		'content-media' => [],
+		'content-media' => [
+			'all' => [
+				'resources/src/mediawiki.skinning/content.media-common.less',
+			],
+			'screen' => [
+				'resources/src/mediawiki.skinning/content.media-screen.less',
+			],
+			'print' => [
+				'resources/src/mediawiki.skinning/content.media-print.less',
+			],
+		],
+		'content-media-legacy' => [
+			'all' => [
+				'resources/src/mediawiki.skinning/content.thumbnails-common.less',
+			],
+			'screen' => [
+				'resources/src/mediawiki.skinning/content.thumbnails-screen.less',
+			],
+			'print' => [
+				'resources/src/mediawiki.skinning/content.thumbnails-print.less',
+			],
+		],
 		'content-media-dark' => [
 			'screen' => [ 'resources/src/mediawiki.skinning/content.media-dark.less' ],
 		],
@@ -230,10 +251,15 @@ class SkinModule extends FileModule {
 		'logo',
 	];
 
-	private const LESS_MESSAGES = [
+	private const TOC_LESS_MESSAGES = [
 		// `toc` feature, used in screen.less
 		'hidetoc',
 		'showtoc',
+	];
+
+	private const SECTION_LESS_MESSAGES = [
+		// `interface-edit-section-links` feature
+		'pipe-separator',
 	];
 
 	/**
@@ -254,7 +280,7 @@ class SkinModule extends FileModule {
 	 *
 	 * @param string|null $localBasePath
 	 * @param string|null $remoteBasePath
-	 * @see Additonal options at $wgResourceModules
+	 * @see Additional options at $wgResourceModules
 	 */
 	public function __construct(
 		array $options = [],
@@ -262,7 +288,7 @@ class SkinModule extends FileModule {
 		$remoteBasePath = null
 	) {
 		$features = $options['features'] ?? self::DEFAULT_FEATURES_ABSENT;
-		$listMode = array_keys( $features ) === range( 0, count( $features ) - 1 );
+		$listMode = $features && array_is_list( $features );
 
 		$messages = '';
 		// NOTE: Compatibility is only applied when features are provided
@@ -291,7 +317,13 @@ class SkinModule extends FileModule {
 		if ( in_array( 'toc', $this->features ) ) {
 			$options['lessMessages'] = array_merge(
 				$options['lessMessages'] ?? [],
-				self::LESS_MESSAGES
+				self::TOC_LESS_MESSAGES
+			);
+		}
+		if ( in_array( 'interface-edit-section-links', $this->features ) ) {
+			$options['lessMessages'] = array_merge(
+				$options['lessMessages'] ?? [],
+				self::SECTION_LESS_MESSAGES
 			);
 		}
 
@@ -397,41 +429,6 @@ class SkinModule extends FileModule {
 						);
 					}
 				}
-
-				if ( $feature === 'content-media' ) {
-					if ( $this->getConfig()->get( MainConfigNames::UseLegacyMediaStyles ) ) {
-						$featureFilePaths['all'][] = new FilePath(
-							'resources/src/mediawiki.skinning/content.thumbnails-common.less',
-							$defaultLocalBasePath,
-							$defaultRemoteBasePath
-						);
-						$featureFilePaths['screen'][] = new FilePath(
-							'resources/src/mediawiki.skinning/content.thumbnails-screen.less',
-							$defaultLocalBasePath,
-							$defaultRemoteBasePath
-						);
-						$featureFilePaths['print'][] = new FilePath(
-							'resources/src/mediawiki.skinning/content.thumbnails-print.less',
-							$defaultLocalBasePath,
-							$defaultRemoteBasePath
-						);
-					}
-					$featureFilePaths['all'][] = new FilePath(
-						'resources/src/mediawiki.skinning/content.media-common.less',
-						$defaultLocalBasePath,
-						$defaultRemoteBasePath
-					);
-					$featureFilePaths['screen'][] = new FilePath(
-						'resources/src/mediawiki.skinning/content.media-screen.less',
-						$defaultLocalBasePath,
-						$defaultRemoteBasePath
-					);
-					$featureFilePaths['print'][] = new FilePath(
-						'resources/src/mediawiki.skinning/content.media-print.less',
-						$defaultLocalBasePath,
-						$defaultRemoteBasePath
-					);
-				}
 			}
 		}
 		return $featureFilePaths;
@@ -443,13 +440,11 @@ class SkinModule extends FileModule {
 	 *
 	 * @param array $featureStyles
 	 * @param array $parentStyles
-	 * @param WebRequest $request
-	 *
 	 * @return array
 	 */
-	private function combineFeatureAndParentStyles( $featureStyles, $parentStyles, $request ) {
-		$combinedFeatureStyles = ResourceLoader::makeCombinedStyles( $featureStyles, $request );
-		$combinedParentStyles = ResourceLoader::makeCombinedStyles( $parentStyles, $request );
+	private function combineFeatureAndParentStyles( $featureStyles, $parentStyles ) {
+		$combinedFeatureStyles = ResourceLoader::makeCombinedStyles( $featureStyles );
+		$combinedParentStyles = ResourceLoader::makeCombinedStyles( $parentStyles );
 		$combinedStyles = array_merge( $combinedFeatureStyles, $combinedParentStyles );
 		return [ '' => $combinedStyles ];
 	}
@@ -512,52 +507,33 @@ class SkinModule extends FileModule {
 		$isAccessibilityEnabled = in_array( 'accessibility', $this->features );
 
 		$config = $this->getConfig();
-		$limits = $config->get( 'ThumbLimits' );
+		$limits = $config->get( MainConfigNames::ThumbLimits );
 
-		// Note this is currently restricted to Parsoid.
-		// @todo: Pending feedback on T375981 it can be extended to legacy parser as well.
 		// @todo: these may be converted to em units at later point in project (pending feedback)
 		// @todo: This may be moved to a dedicated module later on to group user customizations
 		// (for example the underline user preference currently residing in `content-links` feature.
 		if ( $isAccessibilityEnabled ) {
-			$smallSize = max( 180, min( $limits ) );
-			$defaultSize = $limits[
-				$config->get( 'DefaultUserOptions' )[ 'thumbsize' ]
-			];
-			$largeSize = max( $limits );
-			$imgSelectors = [
-				'.mw-parser-output[data-mw-parsoid-version] .mw-default-size img' .
-				'[ width="' . $defaultSize . '" ]',
-				'.mw-parser-output[data-mw-parsoid-version] .mw-default-size img.mw-file-upright',
-			];
-			// Restrict to width='$defaultSize' to prevent upscaling images which were
-			// originally smaller than the default thumbnail size (T417828)
-			foreach ( $imgSelectors as $imgSelector ) {
-				$featureStyles['all'][] = $imgSelector .
-					' { height: auto; width: ' . self::makeThumbCalc( $defaultSize ) .
-						'; width: ' . self::makeThumbCalc( $defaultSize, true ) . '; }';
-				$featureStyles['all'][] = 'html.skin-theme-clientpref-thumb-small ' .
-					$imgSelector . ' { width: ' . self::makeThumbCalc( $smallSize ) .
-						'; width: ' . self::makeThumbCalc( $smallSize, true ) . '; }';
-				$featureStyles['all'][] = 'html.skin-theme-clientpref-thumb-large ' .
-					$imgSelector . ' { width: ' . self::makeThumbCalc( $largeSize ) .
-						'; width: ' . self::makeThumbCalc( $largeSize, true ) . '; }';
-			}
+			[ $smallSize, $defaultSize, $largeSize ] = DefaultPreferencesFactory::getNormalizedThumbSizes(
+				$config->get( MainConfigNames::ThumbLimits ),
+				$config->get( MainConfigNames::DefaultUserOptions )
+			);
+			$featureStyles['all'][] = <<<CSS
+:root {
+	--image-size-small: {$smallSize}px;
+	--image-size-standard: {$defaultSize}px;
+	--image-size-large: {$largeSize}px;
+	--image-size-user: var( --image-size-standard );
+}
+html.skin-thumbsize-clientpref-small {
+	--image-size-user: var( --image-size-small );
+}
+html.skin-thumbsize-clientpref-large {
+	--image-size-user: var( --image-size-large );
+}
+CSS;
 		}
 
-		return $this->combineFeatureAndParentStyles( $featureStyles, $parentStyles, $context->getRequest() );
-	}
-
-	/**
-	 * @param int $size
-	 * @param bool $round apply the CSS round function. This is not supported in
-	 *   some recent browsers e.g. Firefox 115esr.
-	 *   See https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/round.
-	 * @return string
-	 */
-	private static function makeThumbCalc( int $size, bool $round = false ) {
-		$val = $size . 'px * var( --mw-file-upright, 1 )';
-		return $round ? 'calc( round( ' . $val . ', 10px ) )' : 'calc(' . $val . ')';
+		return $this->combineFeatureAndParentStyles( $featureStyles, $parentStyles );
 	}
 
 	public function getPreloadLinks( Context $context ): array {
@@ -755,8 +731,14 @@ class SkinModule extends FileModule {
 	 */
 	protected function getLessVars( Context $context ) {
 		$lessVars = parent::getLessVars( $context );
-		$logos = self::getAvailableLogos( $this->getConfig(), $context->getLanguage() );
+		$config = $this->getConfig();
+		$logos = self::getAvailableLogos( $config, $context->getLanguage() );
+		[ $smallSize, $defaultSize, $largeSize ] = DefaultPreferencesFactory::getNormalizedThumbSizes(
+			$config->get( MainConfigNames::ThumbLimits ),
+			$config->get( MainConfigNames::DefaultUserOptions )
+		);
 
+		$lessVars[ 'image-size-standard' ] = $defaultSize;
 		if ( isset( $logos['wordmark'] ) ) {
 			$logo = $logos['wordmark'];
 			$lessVars[ 'logo-enabled' ] = true;
@@ -772,8 +754,11 @@ class SkinModule extends FileModule {
 	/** @inheritDoc */
 	public function getDefinitionSummary( Context $context ) {
 		$summary = parent::getDefinitionSummary( $context );
+		$config = $this->getConfig();
 		$summary[] = [
-			'logos' => self::getAvailableLogos( $this->getConfig(), $context->getLanguage() ),
+			'csslastmodified' => '2026-06-22',
+			'thumblimits' => $config->get( MainConfigNames::ThumbLimits ),
+			'logos' => self::getAvailableLogos( $config, $context->getLanguage() ),
 		];
 		return $summary;
 	}

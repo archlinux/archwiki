@@ -8,7 +8,6 @@ namespace MediaWiki\Media;
 
 use InvalidArgumentException;
 use MediaWiki\Context\IContextSource;
-use MediaWiki\Context\RequestContext;
 use MediaWiki\FileRepo\File\File;
 use MediaWiki\FileRepo\File\LocalFile;
 use MediaWiki\HookContainer\HookRunner;
@@ -79,7 +78,7 @@ abstract class MediaHandler {
 	/**
 	 * Get an associative array mapping magic word IDs to parameter names.
 	 * Will be used by the parser to identify parameters.
-	 * @return string[]
+	 * @return array<string,string>
 	 */
 	abstract public function getParamMap();
 
@@ -216,6 +215,30 @@ abstract class MediaHandler {
 	}
 
 	/**
+	 * Emit warnings for overriding a deprecated method.
+	 *
+	 * Use getSizeAndMetadata().
+	 *
+	 * @internal
+	 */
+	public function emitSubclassDeprecations() {
+		if ( $this->hasMostDerivedMethod( 'getMetadata' ) ) {
+			wfDeprecatedMsg(
+				static::class . ' overrides MediaHandler::getMetadata, ' .
+				'this was deprecated in MediaWiki 1.37',
+				'1.37'
+			);
+		}
+		if ( $this->hasMostDerivedMethod( 'getImageSize' ) ) {
+			wfDeprecatedMsg(
+				static::class . ' overrides MediaHandler::getImageSize, ' .
+				'this was deprecated in MediaWiki 1.37',
+				'1.37'
+			);
+		}
+	}
+
+	/**
 	 * Get the metadata array and the image size, with b/c fallback.
 	 *
 	 * The legacy methods will be used if useLegacyMetadata() returns true or
@@ -280,7 +303,7 @@ abstract class MediaHandler {
 		}
 		if ( $blob !== false ) {
 			// phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
-			$metadata = @unserialize( $blob );
+			$metadata = @unserialize( $blob, [ 'allowed_classes' => false ] );
 			if ( $metadata === false ) {
 				// Unserialize error
 				$metadata = [ '_error' => $blob ];
@@ -624,7 +647,7 @@ abstract class MediaHandler {
 	 *
 	 * @param File $image
 	 * @param int $page What page to get dimensions of
-	 * @return array|false
+	 * @return array{width: int, height: int}|false
 	 */
 	public function getPageDimensions( File $image, $page ) {
 		return false;
@@ -696,7 +719,7 @@ abstract class MediaHandler {
 	 *
 	 * @param File $image
 	 * @param IContextSource|false $context
-	 * @return array|false
+	 * @return array<string,array[]>|false
 	 */
 	public function formatMetadata( $image, $context = false ) {
 		return false;
@@ -712,7 +735,7 @@ abstract class MediaHandler {
 	 *
 	 * @param array $metadataArray
 	 * @param IContextSource|false $context
-	 * @return array[] Array for use displaying metadata.
+	 * @return array<string,array[]> Array for use displaying metadata.
 	 */
 	protected function formatMetadataHelper( $metadataArray, $context = false ) {
 		$result = [
@@ -867,15 +890,10 @@ abstract class MediaHandler {
 	 * Used instead of getShortDesc if there is no handler registered for file.
 	 *
 	 * @param File $file
-	 * @param ?Language $lang
+	 * @param Language $lang
 	 * @return string HTML
 	 */
-	public static function getGeneralShortDesc( $file, ?Language $lang = null ) {
-		if ( $lang === null ) {
-			wfDeprecatedMsg( 'Calling MediaHandler::getGeneralShortDesc without a lang parameter ' .
-				'was deprecated in MediaWiki 1.46', '1.46' );
-			$lang = RequestContext::getMain()->getLanguage();
-		}
+	public static function getGeneralShortDesc( $file, Language $lang ) {
 		return htmlspecialchars( $lang->formatSize( $file->getSize() ), ENT_QUOTES );
 	}
 
@@ -883,15 +901,10 @@ abstract class MediaHandler {
 	 * Used instead of getLongDesc if there is no handler registered for file.
 	 *
 	 * @param File $file
-	 * @param ?Language $lang
+	 * @param Language $lang
 	 * @return string HTML
 	 */
-	public static function getGeneralLongDesc( $file, ?Language $lang = null ) {
-		if ( $lang === null ) {
-			wfDeprecatedMsg( 'Calling MediaHandler::getGeneralLongDesc without a lang parameter ' .
-				'was deprecated in MediaWiki 1.46', '1.46' );
-			$lang = RequestContext::getMain()->getLanguage();
-		}
+	public static function getGeneralLongDesc( $file, Language $lang ) {
 		return wfMessage( 'file-info' )
 			->sizeParams( $file->getSize() )
 			->params( '<span class="mime-type">' . $file->getMimeType() . '</span>' )

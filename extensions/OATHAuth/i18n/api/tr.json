@@ -2,8 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"BaRaN6161 TURK",
-			"MuratTheTurkish",
-			"SaldırganSincap"
+			"MuratTheTurkish"
 		]
 	},
 	"apihelp-query+oath-summary": "Bir kullanıcı için iki faktörlü kimlik doğrulamanın (OATH) etkin olup olmadığını kontrol edin.",

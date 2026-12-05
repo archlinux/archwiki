@@ -151,6 +151,7 @@
 	"checkuser-userinfocard-joined-unknowndate": "{{GENDER:$1|Datum registracije}}: 2005. ili ranije",
 	"checkuser-userinfocard-active-wikis-label": "Aktivnost na wikijima",
 	"checkuser-userinfocard-active-blocks-from-all-wikis": "Aktivne blokade na svim wikijima: $1",
+	"checkuser-userinfocard-active-blocks-from-all-wikis-with-local": "Aktivne blokade na svim wikijima: $1 (ovdje: $2)",
 	"checkuser-userinfocard-past-blocks": "Prethodne blokade: $1",
 	"checkuser-userinfocard-global-edits": "Globalne izmjene: $1",
 	"checkuser-userinfocard-local-edits": "Lokalne izmjene: $1 (vraćeno: $2)",

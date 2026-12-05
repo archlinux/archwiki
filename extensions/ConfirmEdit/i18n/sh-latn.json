@@ -32,5 +32,6 @@
 	"confirmedit-preview-content": "Sadržaj",
 	"confirmedit-preview-valid": "važeća",
 	"confirmedit-preview-invalid": "neispravna",
-	"abusefilter-edit-action-showcaptcha": "Zahtijevaj CAPTCHA potvrdu za izvršenje radnje"
+	"abusefilter-edit-action-showcaptcha": "Zahtijevaj CAPTCHA potvrdu za izvršenje radnje",
+	"abusefilter-edit-action-showcaptcha-help": "Biranjem ove opcije utjecat ćete na korisnike koji su inače izuzeti od CAPTCHA-e."
 }

@@ -365,9 +365,8 @@ class OldLocalFile extends LocalFile {
 
 	/**
 	 * Returns bitfield value
-	 * @return int
 	 */
-	public function getVisibility() {
+	public function getVisibility(): int {
 		$this->load();
 
 		return (int)$this->deleted;
@@ -491,6 +490,21 @@ class OldLocalFile extends LocalFile {
 		$dbw->endAtomic( __METHOD__ );
 
 		return true;
+	}
+
+	/**
+	 * Whether this file has a database record in the file metadata tables.
+	 *
+	 * Unlike exists(), this returns true even when the file blob is missing
+	 * from storage (i.e. the archive name is empty). exists() returns false
+	 * for such "lost" files, but hasDbRecord() returns true because the
+	 * metadata was loaded from the database.
+	 *
+	 * @since 1.47
+	 * @return bool
+	 */
+	public function hasDbRecord(): bool {
+		return parent::exists();
 	}
 
 	/**

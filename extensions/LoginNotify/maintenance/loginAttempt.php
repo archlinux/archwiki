@@ -1,12 +1,13 @@
 <?php
+declare( strict_types=1 );
 
 namespace LoginNotify\Maintenance;
 
 use LoginNotify\Hooks\HookRunner;
 use MediaWiki\Auth\AuthenticationResponse;
+use MediaWiki\Context\RequestContext;
 use MediaWiki\Language\RawMessage;
 use MediaWiki\Maintenance\Maintenance;
-use MediaWiki\MediaWikiServices;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\User\UserFactory;
 
@@ -48,26 +49,26 @@ class LoginAttempt extends Maintenance {
 	 * Registers a failed or successful login attempt for a given user
 	 */
 	public function execute() {
-		global $wgRequest;
-
 		$username = $this->getArg( 0 );
 		$success = $this->getArg( 1, false ) === 'true';
 		$ip = $this->getArg( 2, '127.0.0.1' );
 		$ua = $this->getArg( 3, 'Login attempt by LoginNotify maintenance script' );
 		$reps = intval( $this->getArg( 4, 1 ) );
 
-		$wgRequest = new FauxRequest();
-		$wgRequest->setIP( $ip );
-		$wgRequest->setHeader( 'User-Agent', $ua );
+		$request = new FauxRequest();
+		$request->setIP( $ip );
+		$request->setHeader( 'User-Agent', $ua );
+		RequestContext::getMain()->setRequest( $request );
 
-		$user = $this->getServiceContainer()->getUserFactory()
+		$services = $this->getServiceContainer();
+		$user = $services->getUserFactory()
 			->newFromName( $username, UserFactory::RIGOR_USABLE );
 		if ( !$user || !$user->isRegistered() ) {
 			$this->output( "User {$username} does not exist!\n" );
 			return;
 		}
 
-		$hookRunner = new HookRunner( MediaWikiServices::getInstance()->getHookContainer() );
+		$hookRunner = new HookRunner( $services->getHookContainer() );
 		for ( $i = 0; $i < $reps; $i++ ) {
 			if ( $success ) {
 				$res = AuthenticationResponse::newPass( $username );

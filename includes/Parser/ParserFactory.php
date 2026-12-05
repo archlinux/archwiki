@@ -9,13 +9,16 @@ namespace MediaWiki\Parser;
 
 use MediaWiki\Category\TrackingCategories;
 use MediaWiki\Config\ServiceOptions;
+use MediaWiki\FileRepo\RepoGroup;
 use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\Http\HttpRequestFactory;
 use MediaWiki\Language\Language;
 use MediaWiki\Language\LanguageConverterFactory;
+use MediaWiki\Language\LanguageFactory;
 use MediaWiki\Language\LanguageNameUtils;
 use MediaWiki\Linker\LinkRendererFactory;
 use MediaWiki\Page\File\BadFileLookup;
+use MediaWiki\Page\LinkAlwaysKnownLookup;
 use MediaWiki\Preferences\SignatureValidatorFactory;
 use MediaWiki\SpecialPage\SpecialPageFactory;
 use MediaWiki\Tidy\TidyDriverBase;
@@ -60,6 +63,8 @@ class ParserFactory {
 		private readonly NamespaceInfo $nsInfo,
 		private readonly LoggerInterface $logger,
 		private readonly BadFileLookup $badFileLookup,
+		private readonly RepoGroup $repoGroup,
+		private readonly LanguageFactory $languageFactory,
 		private readonly LanguageConverterFactory $languageConverterFactory,
 		private readonly LanguageNameUtils $languageNameUtils,
 		private readonly HookContainer $hookContainer,
@@ -72,6 +77,7 @@ class ParserFactory {
 		private readonly TrackingCategories $trackingCategories,
 		private readonly SignatureValidatorFactory $signatureValidatorFactory,
 		private readonly UserNameUtils $userNameUtils,
+		private readonly LinkAlwaysKnownLookup $linkAlwaysKnownLookup,
 	) {
 		$svcOptions->assertRequiredOptions( Parser::CONSTRUCTOR_OPTIONS );
 
@@ -102,6 +108,8 @@ class ParserFactory {
 				$this->nsInfo,
 				$this->logger,
 				$this->badFileLookup,
+				$this->repoGroup,
+				$this->languageFactory,
 				$this->languageConverterFactory,
 				$this->languageNameUtils,
 				$this->hookContainer,
@@ -113,7 +121,8 @@ class ParserFactory {
 				$this->httpRequestFactory,
 				$this->trackingCategories,
 				$this->signatureValidatorFactory,
-				$this->userNameUtils
+				$this->userNameUtils,
+				$this->linkAlwaysKnownLookup,
 			);
 		} finally {
 			self::$inParserFactory--;

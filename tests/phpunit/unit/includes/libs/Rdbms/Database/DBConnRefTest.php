@@ -84,7 +84,7 @@ class DBConnRefTest extends TestCase {
 
 	/**
 	 * Test that bumping the modification counter causes the wrapped connection
-	 * to be discarded and re-aquired.
+	 * to be discarded and re-acquired.
 	 */
 	public function testModCount() {
 		$lb = $this->getLoadBalancerMock();
@@ -226,7 +226,6 @@ class DBConnRefTest extends TestCase {
 			[ 'upsert', [ 'table', [ 'a' => 1 ], [ 'a' ], [ 'a = a + 1' ] ] ],
 			[ 'lock', [ 'k', 'method' ] ],
 			[ 'unlock', [ 'k', 'method' ] ],
-			[ 'getScopedLockAndFlush', [ 'k', 'method', 1 ] ]
 		];
 	}
 }

@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Investigate;
 
 use MediaWiki\CommentStore\CommentStore;
@@ -686,10 +688,6 @@ class SpecialInvestigate extends FormSpecialPage {
 			];
 		}
 
-		// if ( $this->par === $timelineTab ) {
-			// @TODO Add filters specific to the timeline tab.
-		// }
-
 		return $fields;
 	}
 
@@ -816,6 +814,7 @@ class SpecialInvestigate extends FormSpecialPage {
 	}
 
 	/**
+	 * @codeCoverageIgnore Merely declarative
 	 * @inheritDoc
 	 */
 	protected function getGroupName() {

@@ -1,17 +1,33 @@
 /**
  * Dialog Module for wikiEditor
  *
+ * @namespace dialogsModule
  * @memberof module:ext.wikiEditor
  */
 const dialogsModule = {
 
 	/**
 	 * API accessible functions
+	 *
+	 * @namespace api
+	 * @memberof module:ext.wikiEditor.dialogsModule
 	 */
-	api: {
+	api: /** @lends module:ext.wikiEditor.dialogsModule.api */ {
+		/**
+		 * Adds a new dialog module to the wikiEditor
+		 *
+		 * @param {Object} context Context object of editor to add dialog to
+		 * @param {Object} data Configuration object for the dialog module
+		 */
 		addDialog: function ( context, data ) {
 			dialogsModule.fn.create( context, data );
 		},
+		/**
+		 * Opens a dialog, creating it first if it does not already exist
+		 *
+		 * @param {Object} context Context object of editor containing the dialog
+		 * @param {string} module Name of the dialog module to open
+		 */
 		openDialog: function ( context, module ) {
 			if ( module in dialogsModule.modules ) {
 				const mod = dialogsModule.modules[ module ];
@@ -29,6 +45,12 @@ const dialogsModule = {
 				$dialog.dialog( 'open' );
 			}
 		},
+		/**
+		 * Closes an open dialog
+		 *
+		 * @param {Object} context Context object of editor containing the dialog
+		 * @param {string} module Name of the dialog module to close
+		 */
 		closeDialog: function ( context, module ) {
 			if ( module in dialogsModule.modules ) {
 				$( '#' + dialogsModule.modules[ module ].id ).dialog( 'close' );
@@ -38,11 +60,15 @@ const dialogsModule = {
 
 	/**
 	 * Internally used functions
+	 *
+	 * @namespace fn
+	 * @memberof module:ext.wikiEditor.dialogsModule
 	 */
-	fn: {
+	fn: /** @lends module:ext.wikiEditor.dialogsModule.fn */ {
 		/**
 		 * Creates a dialog module within a wikiEditor
 		 *
+		 * @internal
 		 * @param {Object} context Context object of editor to create module in
 		 * @param {Object} config Configuration object to create module from
 		 */
@@ -81,6 +107,7 @@ const dialogsModule = {
 		/**
 		 * Build the actual dialog. This done on-demand rather than in create()
 		 *
+		 * @internal
 		 * @param {Object} context Context object of editor dialog belongs to
 		 * @param {Object} module Dialog module object
 		 * @param {string} name Dialog name (key in dialogsModule.modules)
@@ -103,7 +130,7 @@ const dialogsModule = {
 			// foo = { mw.msg( 'bar' ): baz }
 			configuration.newButtons = {};
 			for ( const msg in configuration.buttons ) {
-				// eslint-disable-next-line mediawiki/msg-doc
+
 				configuration.newButtons[ mw.msg( msg ) ] = configuration.buttons[ msg ];
 			}
 			configuration.buttons = configuration.newButtons;

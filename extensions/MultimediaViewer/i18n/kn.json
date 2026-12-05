@@ -9,7 +9,6 @@
 		]
 	},
 	"multimediaviewer-desc": "ಚಿಕ್ಕ ಚಿತ್ರವನ್ನು ಪೂರ್ತಿ ಪರದೆಗೆ ದೊಡ್ಡದು ಮಾಡಿ",
-	"multimediaviewer-optin-pref": "ಬಹುಮಾಧ್ಯಮ ವೀಕ್ಷಣೆಯ ಹೊಸ ಅನುಭವವನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಿ",
 	"multimediaviewer-file-page": "ಸಂಬಂಧಪಟ್ಟ ಫೈಲ್ ಪುಟಕ್ಕೆ ಹೋಗಿ",
 	"multimediaviewer-repository-local": "ಹೆಚ್ಚಿನ ವಿವರಗಳು",
 	"multimediaviewer-datetime-created": "$1 ರಂದು ತಯಾರಿಸಿದ್ದು",
@@ -42,5 +41,6 @@
 	"multimediaviewer-description-page-button-text": "ಈ ಫೈಲಿನ ಕುರಿತ ಹೆಚ್ಚಿನ ವಿವರಗಳು",
 	"multimediaviewer-description-page-popup-text": "ಈ ಫೈಲಿನ ಕುರಿತ ಹೆಚ್ಚಿನ ವಿವರಗಳು $1 ರಲ್ಲಿ",
 	"multimediaviewer-commons-subtitle": "ಸ್ವತಂತ್ರ ಮಾಧ್ಯಮ ಕಣಜ",
-	"multimediaviewer-view-expanded": "ಹಿಗ್ಗಿದ ವೀಕ್ಷಣೆ"
+	"multimediaviewer-view-expanded": "ಹಿಗ್ಗಿದ ವೀಕ್ಷಣೆ",
+	"multimediaviewer-optin-pref": "ಬಹುಮಾಧ್ಯಮ ವೀಕ್ಷಣೆಯ ಹೊಸ ಅನುಭವವನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಿ"
 }

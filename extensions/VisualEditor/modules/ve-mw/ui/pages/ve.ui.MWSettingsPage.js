@@ -9,7 +9,7 @@
  * MediaWiki meta dialog settings page.
  *
  * @class
- * @extends OO.ui.PageLayout
+ * @extends ve.ui.MWMetaPage
  *
  * @constructor
  * @param {string} name Unique symbolic name of page
@@ -136,7 +136,7 @@ ve.ui.MWSettingsPage = function VeUiMWSettingsPage( name, config ) {
 		metaItemCheckbox.fieldLayout = new OO.ui.FieldLayout(
 			new OO.ui.CheckboxInputWidget(),
 			// See above for classes
-			// eslint-disable-next-line mediawiki/class-doc
+
 			{
 				$overlay: config.$overlay,
 				classes: metaItemCheckbox.classes,
@@ -153,7 +153,11 @@ ve.ui.MWSettingsPage = function VeUiMWSettingsPage( name, config ) {
 
 /* Inheritance */
 
-OO.inheritClass( ve.ui.MWSettingsPage, OO.ui.PageLayout );
+OO.inheritClass( ve.ui.MWSettingsPage, ve.ui.MWMetaPage );
+
+/* Static Properties */
+
+ve.ui.MWSettingsPage.static.name = 'settings';
 
 /* Allow extra meta item checkboxes to be added by extensions etc. */
 ve.ui.MWSettingsPage.static.extraMetaCheckboxes = [];
@@ -221,9 +225,9 @@ ve.ui.MWSettingsPage.prototype.onEnableRedirectChange = function ( value ) {
 };
 
 /**
- * @return {boolean} Whether redirect link is valid.
+ * @return {boolean} Whether the redirect link is valid.
  */
-ve.ui.MWSettingsPage.prototype.checkValidRedirect = function () {
+ve.ui.MWSettingsPage.prototype.isValid = function () {
 	if ( this.enableRedirectInput.isSelected() ) {
 		const title = this.redirectTargetInput.getValue();
 
@@ -273,13 +277,7 @@ ve.ui.MWSettingsPage.prototype.getMetaItem = function ( name ) {
 };
 
 /**
- * Setup settings page.
- *
- * @param {ve.dm.SurfaceFragment} fragment Surface fragment
- * @param {Object} config
- * @param {Object} [config.data] Dialog setup data
- * @param {boolean} [config.isReadOnly=false] Dialog is in read-only mode
- * @return {jQuery.Promise}
+ * @inheritdoc
  */
 ve.ui.MWSettingsPage.prototype.setup = function ( fragment, config ) {
 	this.fragment = fragment;
@@ -321,9 +319,7 @@ ve.ui.MWSettingsPage.prototype.setup = function ( fragment, config ) {
 };
 
 /**
- * Tear down settings page.
- *
- * @param {Object} [data] Dialog tear down data
+ * @inheritdoc
  */
 ve.ui.MWSettingsPage.prototype.teardown = function ( data = {} ) {
 	if ( data.action !== 'done' ) {
@@ -415,3 +411,7 @@ ve.ui.MWSettingsPage.prototype.getFieldsets = function () {
 		this.settingsFieldset
 	];
 };
+
+/* Registration */
+
+ve.ui.mwMetaDialogPageFactory.register( ve.ui.MWSettingsPage );

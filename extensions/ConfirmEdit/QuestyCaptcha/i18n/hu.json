@@ -1,9 +1,9 @@
 {
 	"@metadata": {
 		"authors": [
+			"Dj",
 			"Glanthor Reviol",
-			"Tacsipacsi",
-			"Dj"
+			"Tacsipacsi"
 		]
 	},
 	"questycaptcha-desc": "Questy CAPTCHA-generátor a ConfirmEdit kiterjesztéshez",

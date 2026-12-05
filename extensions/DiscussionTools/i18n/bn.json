@@ -3,6 +3,7 @@
 		"authors": [
 			"Aishik Rehman",
 			"Ankan",
+			"Bodhisattwa",
 			"Borhan",
 			"Ed g2s",
 			"Kupulak",
@@ -12,8 +13,7 @@
 			"Yahya",
 			"ZI Jony",
 			"আজিজ",
-			"আফতাবুজ্জামান",
-			"Bodhisattwa"
+			"আফতাবুজ্জামান"
 		]
 	},
 	"discussiontools": "আলোচনা সরঞ্জাম",
@@ -100,6 +100,7 @@
 	"discussiontools-pageframe-latestcomment-notopic": "সাম্প্রতিক মন্তব্য: $2 কর্তৃক $1",
 	"discussiontools-pagetitle-newtopic": "নতুন আলোচনা যোগ করছেন: $1",
 	"discussiontools-pagetitle-reply": "উত্তর দিচ্ছেন: $1",
+	"discussiontools-permalink-button": "লিঙ্ক অনুলিপি করুন",
 	"discussiontools-permalink-comment-copied": "মন্তব্যের লিঙ্ক ক্লিপবোর্ডে অনুলিপি করা হয়েছে।",
 	"discussiontools-postedit-confirmation-published": "আপনার মন্তব্য প্রকাশিত হয়েছে।",
 	"discussiontools-postedit-confirmation-topicadded": "আপনার আলোচনা যোগ হয়েছে।",

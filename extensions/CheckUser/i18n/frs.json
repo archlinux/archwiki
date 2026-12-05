@@ -3,5 +3,6 @@
 		"authors": [
 			"VanModers"
 		]
-	}
+	},
+	"checkuser-cidr-mixed-address-families": "D'r kan kiin mäinsóóem berek bereekent worden: Däi liest undholt soo wal IPv4- as ook IPv6-adressen."
 }

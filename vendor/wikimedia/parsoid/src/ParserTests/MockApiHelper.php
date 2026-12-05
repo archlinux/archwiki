@@ -815,6 +815,16 @@ class MockApiHelper extends ApiHelper {
 			}
 		}
 
+		if ( !( $mediatype === 'AUDIO' || $mediatype === 'VIDEO' ) ) {
+			$info['thumbattribs'] = [
+				// Just to preserve the order these are set in the core array
+				'src' => '',
+				'decoding' => 'async',
+				// Configured with $wgNativeImageLazyLoading but the default is true
+				'loading' => 'lazy',
+			];
+		}
+
 		if ( isset( $props['derivatives'] ) ) {
 			$info['derivatives'] = [
 				[
@@ -850,6 +860,7 @@ class MockApiHelper extends ApiHelper {
 		'magiclink-tracking-isbn' => 'Pages using ISBN magic links',
 		'magiclink-tracking-pmid' => 'Pages using PMID magic links',
 		'hidden-category-category' => 'Hidden categories',
+		'media-limit-reached' => 'Pages where media limit was reached',
 	];
 
 	private function processQuery( array $params ): array {
@@ -926,9 +937,22 @@ class MockApiHelper extends ApiHelper {
 				$normalizeTitle = $this->normalizeTitle;
 				$key = $normalizeTitle( $t );
 				$definedInPt = isset( $this->articleCache[$key] );
-				if ( in_array( $t, self::MISSING_TITLES, true ) ||
-					 !$definedInPt ) {
+				$explicitlyMissing = in_array(
+					$t,
+					self::MISSING_TITLES,
+					true
+				);
+
+				// A file can be known through the file repository even when
+				// there is no local file-description page.
+				$fileName = self::FNAMES[$key] ?? null;
+				$knownFile = $fileName !== null &&
+					isset( self::FILE_PROPS[$fileName] );
+				if ( $explicitlyMissing || !$definedInPt ) {
 					$props['missing'] = true;
+				}
+				if ( !$explicitlyMissing && !$definedInPt && $knownFile ) {
+					$props['known'] = true;
 				}
 				if ( in_array( $t, self::SPECIAL_TITLES, true ) ) {
 					$props['special'] = true;

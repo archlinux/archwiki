@@ -1,6 +1,7 @@
 <?php
 namespace MediaWiki\Tests\Logging;
 
+use MediaWiki\Api\ApiResult;
 use MediaWiki\Cache\GenderCache;
 use MediaWiki\Config\ServiceOptions;
 use MediaWiki\Context\RequestContext;
@@ -8,7 +9,6 @@ use MediaWiki\Linker\LinkRenderer;
 use MediaWiki\Linker\LinkTarget;
 use MediaWiki\Linker\UserLinkRenderer;
 use MediaWiki\Logging\LogEntryBase;
-use MediaWiki\Logging\LogPage;
 use MediaWiki\Page\ExistingPageRecord;
 use MediaWiki\Page\LinkCache;
 use MediaWiki\Page\PageStore;
@@ -16,7 +16,7 @@ use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\User\UserFactory;
 use MediaWikiLangTestCase;
 use Wikimedia\IPUtils;
-use Wikimedia\Rdbms\ILoadBalancer;
+use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Stats\StatsFactory;
 use Wikimedia\TestingAccessWrapper;
 
@@ -51,11 +51,12 @@ abstract class LogFormatterTestCase extends MediaWikiLangTestCase {
 			$services->getTempUserDetailsLookup(),
 			$services->getUserIdentityLookup(),
 			$services->getUserNameUtils(),
+			$services->getUrlUtils(),
 			new ServiceOptions(
 				LinkRenderer::CONSTRUCTOR_OPTIONS,
 				$services->getMainConfig(),
-				[ 'renderForComment' => false ]
-			)
+			),
+			renderForComment: false,
 		);
 		// Then create a mock LinkRenderer that proxies makeLink calls to the original LinkRenderer, but assumes
 		// that all links are known to bypass DB access in Title::exists().
@@ -93,7 +94,7 @@ abstract class LogFormatterTestCase extends MediaWikiLangTestCase {
 			->onlyMethods( [ 'getPageByName' ] )
 			->setConstructorArgs( [
 				new ServiceOptions( PageStore::CONSTRUCTOR_OPTIONS, $services->getMainConfig() ),
-				$this->createNoOpMock( ILoadBalancer::class ),
+				$this->createNoOpMock( IConnectionProvider::class ),
 				$services->getNamespaceInfo(),
 				$services->getTitleParser(),
 				null,
@@ -164,9 +165,24 @@ abstract class LogFormatterTestCase extends MediaWikiLangTestCase {
 		return isset( $extra['legacy'] ) && $extra['legacy'];
 	}
 
+	/**
+	 * Encode parameters using the legacy format, which is no longer used for
+	 * insertion but may still exist in the database.
+	 *
+	 * @param array $params
+	 * @return string
+	 */
+	protected static function encodeLegacy( $params ) {
+		return implode( "\n", $params );
+	}
+
 	protected function expandDatabaseRow( $data, $legacy ) {
+		// This imitates a row returned by DatabaseLogEntry::newSelectQueryBuilder
+		// via LoggingSelectQueryBuilder. This is missing a bunch of fields that
+		// haven't yet been needed by tests. Add as needed.
 		return [
 			// no log_id because no insert in database
+			'user_id' => $data['user'] ?? 42,
 			'log_type' => $data['type'],
 			'log_action' => $data['action'],
 			'log_timestamp' => $data['timestamp'] ?? wfTimestampNow(),
@@ -179,7 +195,7 @@ abstract class LogFormatterTestCase extends MediaWikiLangTestCase {
 			'log_comment_text' => $data['comment'] ?? '',
 			'log_comment_data' => null,
 			'log_params' => $legacy
-				? LogPage::makeParamBlob( $data['params'] )
+				? self::encodeLegacy( $data['params'] )
 				: LogEntryBase::makeParamBlob( $data['params'] ),
 			'log_deleted' => $data['deleted'] ?? 0,
 		];
@@ -193,8 +209,8 @@ abstract class LogFormatterTestCase extends MediaWikiLangTestCase {
 
 	protected static function removeApiMetaData( $val ) {
 		if ( is_array( $val ) ) {
-			unset( $val['_element'] );
-			unset( $val['_type'] );
+			unset( $val[ApiResult::META_INDEXED_TAG_NAME] );
+			unset( $val[ApiResult::META_TYPE] );
 			foreach ( $val as $key => $value ) {
 				$val[$key] = self::removeApiMetaData( $value );
 			}

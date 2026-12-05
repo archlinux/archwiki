@@ -15,6 +15,7 @@ use MediaWiki\Request\WebRequest;
 use MediaWiki\User\User;
 use MediaWiki\User\UserRigorOptions;
 use MediaWiki\Utils\UrlUtils;
+use Wikimedia\Message\MessageValue;
 use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 /**
@@ -341,6 +342,30 @@ class CookieSessionProvider extends SessionProvider {
 			$cookies[] = $this->getJwtCookieOptions()['prefix'] . $this->jwtSessionCookieHelper::JWT_COOKIE_NAME;
 		}
 		return $cookies;
+	}
+
+	/** @inheritDoc */
+	public function getOpenApiSecuritySchemes(): array {
+		return [
+			'Session' => [
+				'type' => 'apiKey',
+				'in' => 'cookie',
+				'name' => $this->params['sessionName'],
+				'description' => new MessageValue( 'sessionprovider-cookie-openapi-description-session' ),
+			],
+			'UserID' => [
+				'type' => 'apiKey',
+				'in' => 'cookie',
+				'name' => $this->cookieOptions['prefix'] . 'UserID',
+				'description' => new MessageValue( 'sessionprovider-cookie-openapi-description-userid' ),
+			],
+			'Token' => [
+				'type' => 'apiKey',
+				'in' => 'cookie',
+				'name' => $this->cookieOptions['prefix'] . 'Token',
+				'description' => new MessageValue( 'sessionprovider-cookie-openapi-description-token' ),
+			],
+		];
 	}
 
 	/** @inheritDoc */

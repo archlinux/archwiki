@@ -17,6 +17,7 @@ use MediaWiki\MediaWikiServices;
 use MediaWiki\Shell\Shell;
 use RuntimeException;
 use Wikimedia\FileBackend\FileBackend;
+use Wikimedia\Http\HttpHeader;
 use Wikimedia\Minify\CSSMin;
 
 /**
@@ -284,7 +285,7 @@ class Image {
 		}
 
 		if ( $this->getExtension() !== 'svg' ) {
-			return file_get_contents( $path );
+			return $this->readFile( $path );
 		}
 
 		if ( $variant && isset( $this->variants[$variant] ) ) {
@@ -293,7 +294,7 @@ class Image {
 			$defaultColor = $this->defaultColor;
 			$data = $defaultColor ?
 				$this->variantize( [ 'color' => $defaultColor ], $context ) :
-				file_get_contents( $path );
+				$this->readFile( $path );
 		}
 
 		if ( $format === 'rasterized' ) {
@@ -305,6 +306,19 @@ class Image {
 		}
 
 		return $data;
+	}
+
+	/**
+	 * @param string $path
+	 * @return string
+	 * @throws RuntimeException if the file cannot be read or is empty
+	 */
+	private function readFile( string $path ): string {
+		$content = file_get_contents( $path );
+		if ( $content === false || $content === '' ) {
+			throw new RuntimeException( "File '$path' could not be read or is empty" );
+		}
+		return $content;
 	}
 
 	/**
@@ -320,10 +334,10 @@ class Image {
 		$mime = $this->getMimeType( $format );
 		$filename = $this->getName() . '.' . $this->getExtension( $format );
 
-		header( 'Content-Type: ' . $mime );
-		header( 'Content-Disposition: ' .
+		HttpHeader::send( 'Content-Type: ' . $mime );
+		HttpHeader::send( 'Content-Disposition: ' .
 			FileBackend::makeContentDisposition( 'inline', $filename ) );
-		header( 'Access-Control-Allow-Origin: *' );
+		HttpHeader::send( 'Access-Control-Allow-Origin: *' );
 	}
 
 	/**
@@ -335,7 +349,7 @@ class Image {
 	 */
 	protected function variantize( array $variantConf, Context $context ) {
 		$dom = new DOMDocument;
-		$dom->loadXML( file_get_contents( $this->getPath( $context ) ) );
+		$dom->loadXML( $this->readFile( $this->getPath( $context ) ) );
 		$root = $dom->documentElement;
 		$titleNode = null;
 		$wrapper = $dom->createElementNS( 'http://www.w3.org/2000/svg', 'g' );

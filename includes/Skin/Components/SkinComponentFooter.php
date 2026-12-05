@@ -19,8 +19,42 @@ class SkinComponentFooter implements SkinComponent {
 	/** @var SkinComponentRegistryContext */
 	private $skinContext;
 
+	/** @var array|null Cached template data to avoid redundant computation */
+	private $cachedTemplateData;
+
+	/**
+	 * Extra footer items injected via the SkinTemplateNavigation::Universal
+	 * hook for legacy skins that have not opted into footer menus.
+	 * Keyed by section name ('info', 'places').
+	 *
+	 * @var array<string,array>
+	 */
+	private $extraItems = [];
+
 	public function __construct( SkinComponentRegistryContext $skinContext ) {
 		$this->skinContext = $skinContext;
+	}
+
+	/**
+	 * Add extra items to a footer section.
+	 *
+	 * Used by SkinTemplate to pass items that were added via the
+	 * SkinTemplateNavigation::Universal hook but need to appear in
+	 * the footer for legacy skins (T426358).
+	 *
+	 * @internal for use by SkinTemplate only
+	 * @since 1.47
+	 * @param string $section Footer section name ('info', 'places', or 'icons')
+	 * @param array $items Associative array of item key => item data
+	 */
+	public function addItem( string $section, array $items ): void {
+		$this->extraItems[$section] = array_merge(
+			$this->extraItems[$section] ?? [],
+			$items
+		);
+		// Data changed, invalidate the cache so the next
+		// getTemplateData() call rebuilds with new items.
+		$this->cachedTemplateData = null;
 	}
 
 	/**
@@ -44,6 +78,15 @@ class SkinComponentFooter implements SkinComponent {
 				];
 			}
 		}
+
+		// Merge extra items added via SkinTemplateNavigation::Universal hook
+		// for legacy skins that have not opted into footer menus (T426358).
+		foreach ( $this->extraItems as $section => $items ) {
+			foreach ( $items as $key => $item ) {
+				$data[$section][$key] = $item;
+			}
+		}
+
 		return $data;
 	}
 
@@ -51,6 +94,10 @@ class SkinComponentFooter implements SkinComponent {
 	 * @inheritDoc
 	 */
 	public function getTemplateData(): array {
+		if ( $this->cachedTemplateData ) {
+			return $this->cachedTemplateData;
+		}
+
 		$footerData = $this->getTemplateDataFooter();
 
 		// Create the menu components from the footer data.
@@ -75,11 +122,12 @@ class SkinComponentFooter implements SkinComponent {
 			'data-icons' => $this->getFooterIcons(),
 		] );
 
-		return [
+		$this->cachedTemplateData = [
 			'data-info' => $footerMenuData['data-info'],
 			'data-places' => $footerMenuData['data-places'],
 			'data-icons' => $footerMenuData['data-icons']
 		];
+		return $this->cachedTemplateData;
 	}
 
 	/**
@@ -107,6 +155,7 @@ class SkinComponentFooter implements SkinComponent {
 			&& $out->isArticle()
 			&& $out->isRevisionCurrent()
 			&& $maxCredits !== 0;
+		$titleIsKnown = $title && $title->isKnown();
 
 		/** @var CreditsAction $action */
 		if ( $useCredits ) {
@@ -118,13 +167,15 @@ class SkinComponentFooter implements SkinComponent {
 		return [
 			'lastmod' => !$useCredits ? $this->lastModified() : null,
 			'numberofwatchingusers' => null,
-			'credits' => $useCredits && $action ?
-				$action->getCredits( $maxCredits, $showCreditsIfMax ) : null,
+			'credits' => $useCredits && $action ? $action->getCredits( $maxCredits, $showCreditsIfMax ) : null,
 			'renderedwith' => $this->renderedWith(),
-			// Copyright is often rendered as a block in skins and
-			// should thus be last, after the inline elements.
-			'copyright' => $titleExists &&
-			$out->showsCopyright() ? $this->getCopyright() : null,
+			// (T184960) The copyright line is the site licence and is page-independent, so it only needs the page to be
+			// "known" rather than to have a stored revision. This lets pages that opt in via OutputPage::setCopyright()
+			// show it even without a local revision, e.g. always-known special pages, or dynamic/remote content such as
+			// File: pages fetched from Commons. Credits and last-modified keep the stricter exists() gate, as they read
+			// real revision data.
+			// Note: Copyright is often rendered as a block in skins and should thus be last, after the inline elements.
+			'copyright' => $titleIsKnown && $out->showsCopyright() ? $this->getCopyright() : null,
 		];
 	}
 
@@ -384,7 +435,7 @@ class SkinComponentFooter implements SkinComponent {
 	private function lastModified() {
 		$skinContext = $this->skinContext;
 		$out = $skinContext->getOutput();
-		$timestamp = $out->getRevisionTimestamp();
+		$timestamp = $out->getMetadata()->getRevisionTimestamp();
 
 		// No cached timestamp, load it from the database
 		// TODO: This code shouldn't be necessary, revision ID should always be available

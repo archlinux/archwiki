@@ -13,9 +13,9 @@ use MediaWiki\Maintenance\Maintenance;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
+use MediaWiki\Shell\Shell;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
-use Wikimedia\Rdbms\Database;
 
 // @codeCoverageIgnoreStart
 require_once __DIR__ . '/Maintenance.php';
@@ -66,8 +66,7 @@ class CleanupSpam extends Maintenance {
 			$this->output( "Finding spam on " . count( $wgLocalDatabases ) . " wikis\n" );
 			$found = false;
 			foreach ( $wgLocalDatabases as $wikiId ) {
-				/** @var Database $dbr */
-				$dbr = $this->getDB( DB_REPLICA, [], $wikiId );
+				$dbr = $this->getReplicaDB( $wikiId );
 
 				foreach ( $protConds as $conds ) {
 					$count = $dbr->newSelectQueryBuilder()
@@ -78,7 +77,7 @@ class CleanupSpam extends Maintenance {
 						->fetchField();
 					if ( $count ) {
 						$found = true;
-						$cmd = wfShellWikiCmd(
+						$cmd = Shell::makeScriptCommand(
 							MW_INSTALL_PATH . '/maintenance/cleanupSpam.php',
 							[ '--wiki', $wikiId, $spec ]
 						);

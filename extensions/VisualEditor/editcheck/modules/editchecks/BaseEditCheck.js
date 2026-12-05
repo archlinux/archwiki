@@ -14,7 +14,9 @@
  */
 mw.editcheck.BaseEditCheck = function MWBaseEditCheck( controller, config, includeSuggestions ) {
 	this.controller = controller;
-	this.config = ve.extendObject( {}, this.constructor.static.defaultConfig, config );
+	// Config from EditCheckFactory#buildConfig already includes the defaults, so this merge does
+	// not change it. The merge is necessary for callers that give a partial config.
+	this.config = mw.editcheck.mergeConfigs( this.constructor.static.defaultConfig, config );
 	this.includeSuggestions = includeSuggestions;
 };
 
@@ -39,17 +41,21 @@ mw.editcheck.BaseEditCheck.static.choices = [
 	}
 ];
 
+// Choices that represent declining to act rather than making a change
+mw.editcheck.BaseEditCheck.static.dismissalActions = [ 'dismiss', 'reject', 'keep' ];
+
 mw.editcheck.BaseEditCheck.static.defaultConfig = {
-	account: false, // 'loggedin', 'loggedout', anything non-truthy means allow either
-	maximumEditcount: 100,
-	minimumEditcount: 0,
+	account: false, // 'loggedin', 'loggedout', false means allow either
+	maximumEditCount: 100,
+	minimumEditCount: 0,
 	ignoreSections: [],
 	ignoreLeadSection: false,
 	includeSections: true, // any non-array means to include all; array of names means to include only those
 	ignoreDisambiguationPages: false,
 	ignoreQuotedContent: false,
 	showAsCheck: true,
-	showAsSuggestion: true
+	showAsSuggestion: true,
+	extraNamespaces: {} // keyed with namespace names, value is whether they're enabled
 };
 
 mw.editcheck.BaseEditCheck.static.title = null;
@@ -69,6 +75,13 @@ mw.editcheck.BaseEditCheck.static.description = null;
 mw.editcheck.BaseEditCheck.static.footer = null;
 
 /**
+ * Footer icon of the edit check
+ *
+ * @type {string}
+ */
+mw.editcheck.BaseEditCheck.static.footerIcon = null;
+
+/**
  * Prompt message of the edit check
  *
  * @type {jQuery|string|Function|OO.ui.HtmlSnippet}
@@ -76,15 +89,38 @@ mw.editcheck.BaseEditCheck.static.footer = null;
 mw.editcheck.BaseEditCheck.static.prompt = null;
 
 /**
- * Success message of the edit check
+ * Action config for each action mode other than the default, keyed by mode
  *
- * TODO: Add a default success message?
+ * Special:EditChecks uses this to show each mode.
+ *
+ * @type {Object.<string,Object>}
+ */
+mw.editcheck.BaseEditCheck.static.actionModes = {};
+
+/**
+ * Message that describes the change that will have been made
+ * should this action be considered successfully completed
  *
  * @type {jQuery|string|Function|OO.ui.HtmlSnippet}
  */
-mw.editcheck.BaseEditCheck.static.success = null;
+mw.editcheck.BaseEditCheck.static.successResult = null;
+
+/**
+ * Whether this check's actions keep their configured type regardless of
+ * suggestion status, instead of EditCheckAction#getType overriding it to
+ * 'progressive' for suggestions
+ *
+ * Used in the case of the 'success' styling being added to SystemMessage EditChecks
+ *
+ * @type {boolean}
+ */
+mw.editcheck.BaseEditCheck.static.fixedType = false;
 
 mw.editcheck.BaseEditCheck.static.canBeStale = false;
+
+// System checks should be excluded from suggestion counts,
+// editChecksArePossible, and other misc bookkeeping
+mw.editcheck.BaseEditCheck.static.isSystemCheck = false;
 
 /**
  * Takes focus from the surface to show the check as soon as it is detected (on mobile)
@@ -97,6 +133,26 @@ mw.editcheck.BaseEditCheck.static.canBeStale = false;
 mw.editcheck.BaseEditCheck.static.takesFocus = false;
 
 /* Static methods */
+
+/**
+ * Get the value of a config option for the current mode (check or suggestion)
+ *
+ * @param {string|number|boolean|Object} configValue Config value which might be a scalar or an object with checkMode and/or suggestionMode
+ * @param {boolean} suggestion Whether we are checking for suggestion mode
+ * @return {string|number|boolean} Config value for the current mode, or false if not set
+ */
+mw.editcheck.BaseEditCheck.static.getModeConfigValue = function ( configValue, suggestion ) {
+	if ( typeof configValue === 'object' ) {
+		if ( suggestion ) {
+			return Object.prototype.hasOwnProperty.call( configValue, 'suggestionMode' ) ? configValue.suggestionMode : false;
+		} else {
+			return Object.prototype.hasOwnProperty.call( configValue, 'checkMode' ) ? configValue.checkMode : false;
+		}
+	}
+
+	// Legacy scalar values only apply in check mode.
+	return suggestion ? false : configValue;
+};
 
 /**
  * Find out if any conditions in the provided config are met
@@ -112,33 +168,70 @@ mw.editcheck.BaseEditCheck.static.doesConfigMatch = function ( config, documentM
 		return false;
 	}
 
-	// Skip account status checks when in suggestion mode or when forceEnable is set
+	// Skip account status checks when forceEnable is set
 	// (forceEnable should only bypass account configs, not ones that are integral to the check working as intended, such as category)
-	if ( !suggestion && !mw.editcheck.forceEnable ) {
+	if ( !mw.editcheck.forceEnable ) {
+		const account = this.getModeConfigValue( config.account, suggestion );
+		const maximumEditCount = this.getModeConfigValue( config.maximumEditCount, suggestion );
+		const minimumEditCount = this.getModeConfigValue( config.minimumEditCount, suggestion );
+
 		// account status:
 		// loggedin, loggedout, or any-other-value meaning 'both'
 		// we'll count temporary users as "logged out" by using isNamed here
-		if ( config.account === 'loggedout' && mw.user.isNamed() ) {
+		if ( account === 'loggedout' && mw.user.isNamed() ) {
 			return false;
 		}
-		if ( config.account === 'loggedin' && !mw.user.isNamed() ) {
+		if ( account === 'loggedin' && !mw.user.isNamed() ) {
 			return false;
 		}
+		const userEditCount = mw.config.get( 'wgUserEditCount', 0 );
 		// some checks are only shown for newer users
-		if ( config.maximumEditcount && mw.config.get( 'wgUserEditCount', 0 ) > config.maximumEditcount ) {
+		if ( maximumEditCount !== false && userEditCount > maximumEditCount ) {
 			return false;
 		}
 		// and some checks are only shown for more experienced users
-		if ( config.minimumEditcount && mw.config.get( 'wgUserEditCount', 0 ) < config.minimumEditcount ) {
+		if ( minimumEditCount !== false && userEditCount < minimumEditCount ) {
 			return false;
 		}
 	}
 	if ( documentModel ) {
 		if ( config.inCategory || config.notInCategory ) {
-			// wgCategories is populated at load time, so won't reflect
-			// changes during the edit session but it does include
-			// categories added by templates.
-			const categories = mw.config.get( 'wgCategories' ) || [];
+			const categories = documentModel.getOrInsertCachedData( () => {
+				// Find inline categories
+				const categoryTitles = documentModel.getMetaList().getItemsInGroup( 'mwCategory' )
+					.map( ( metaItem ) => metaItem.element.attributes.category );
+
+				// Also check for template-generated categories
+				const candidateElements = [];
+				documentModel.getNodesByType( 'mwTransclusionInline' ).concat(
+					documentModel.getNodesByType( 'mwTransclusionBlock' )
+				).forEach( ( node ) => {
+					const domElements = node.fetchGeneratedContents() || [];
+					domElements.forEach( ( domElement ) => {
+						if ( ve.dm.MWCategoryMetaItem.static.matchTagNames.includes( domElement.tagName.toLowerCase() ) ) {
+							candidateElements.push( domElement );
+						}
+						candidateElements.push( ...domElement.querySelectorAll( ve.dm.MWCategoryMetaItem.static.matchTagNames.join( ',' ) ) );
+					} );
+				} );
+				candidateElements.forEach( ( domElement ) => {
+					if ( ve.dm.modelRegistry.matchElement( domElement ) === 'mwCategory' ) {
+						const targetData = mw.libs.ve.getTargetDataFromHref(
+							domElement.getAttribute( 'href' ),
+							documentModel.getHtmlDocument()
+						);
+						if ( targetData.isInternal ) {
+							// Remove the sort key
+							categoryTitles.push( targetData.title.split( '#' )[ 0 ] );
+						}
+					}
+				} );
+
+				return categoryTitles.map( ( category ) => {
+					const title = mw.Title.newFromText( category );
+					return title ? title.getMainText() : category;
+				} );
+			}, 'editcheck-categories' );
 
 			const normalizeTitle = ( title ) => {
 				const mwTitle = mw.Title.newFromText( title );
@@ -210,6 +303,15 @@ mw.editcheck.BaseEditCheck.prototype.getName = function () {
  */
 mw.editcheck.BaseEditCheck.prototype.canBeStale = function () {
 	return this.constructor.static.canBeStale;
+};
+
+/**
+ * Check whether this check is a system utility check
+ *
+ * @return {boolean}
+ */
+mw.editcheck.BaseEditCheck.prototype.isSystemCheck = function () {
+	return this.constructor.static.isSystemCheck;
 };
 
 /**
@@ -285,6 +387,16 @@ mw.editcheck.BaseEditCheck.prototype.getFooter = function () {
 };
 
 /**
+ * Get the footer icon of the check, if any
+ *
+ * @param {mw.editcheck.EditCheckAction} action
+ * @return {string|undefined}
+ */
+mw.editcheck.BaseEditCheck.prototype.getFooterIcon = function () {
+	return this.constructor.static.footerIcon || undefined;
+};
+
+/**
  * @param {mw.editcheck.EditCheckAction} action
  * @return {jQuery|string|Function|OO.ui.HtmlSnippet}
  */
@@ -311,8 +423,7 @@ mw.editcheck.BaseEditCheck.prototype.takesFocus = function () {
  * @return {boolean} Whether the check should be shown
  */
 mw.editcheck.BaseEditCheck.prototype.canBeShown = function ( documentModel = undefined, suggestion = false ) {
-	// All checks are only in the main namespace for now
-	if ( mw.config.get( 'wgNamespaceNumber' ) !== mw.config.get( 'wgNamespaceIds' )[ '' ] ) {
+	if ( !this.inAllowedNamespace() ) {
 		return false;
 	}
 	// Disambiguation page check
@@ -323,6 +434,32 @@ mw.editcheck.BaseEditCheck.prototype.canBeShown = function ( documentModel = und
 		return false;
 	}
 	return true;
+};
+
+/**
+ * Check whether the current page is in an allowed namespace
+ *
+ * "Allowed" means the main namespace, or any namespace whose name is listed
+ * in config.extraNamespaces.
+ *
+ * @return {boolean}
+ */
+mw.editcheck.BaseEditCheck.prototype.inAllowedNamespace = function () {
+	const currentNamespace = mw.config.get( 'wgNamespaceNumber' );
+	const namespaces = mw.config.get( 'wgNamespaceIds' ); // { "name": id }
+	// Checks are always allowed in the main namespace
+	if ( currentNamespace === namespaces[ '' ] ) {
+		return true;
+	}
+	if ( this.config.extraNamespaces ) {
+		for ( const [ namespaceName, enabled ] of Object.entries( this.config.extraNamespaces ) ) {
+			const normalizedName = namespaceName.toLowerCase().replace( / /g, '_' );
+			if ( enabled && namespaces[ normalizedName ] === currentNamespace ) {
+				return true;
+			}
+		}
+	}
+	return false;
 };
 
 /**
@@ -339,15 +476,15 @@ mw.editcheck.BaseEditCheck.prototype.getModifiedContentRanges = function ( docum
  * Get annotation ranges where at least some content has been modified
  *
  * @param {ve.dm.Document} documentModel
+ * @param {ve.Range[]} modifiedContentRanges Modified content ranges for the whole document
  * @param {string[]} [names] Names of annotations to filter for
+ * @param {ve.dm.ContentBranchNode} [scopeNode] Node to check within
  * @return {ve.dm.LinearData.AnnotationRange[]} Annotation ranges, containing an annotation and its range
  */
-mw.editcheck.BaseEditCheck.prototype.getModifiedAnnotationRanges = function ( documentModel, names ) {
-	const modified = this.getModifiedContentRanges( documentModel );
-
-	return documentModel.getDocumentNode().getAnnotationRanges().filter(
+mw.editcheck.BaseEditCheck.prototype.getModifiedAnnotationRanges = function ( documentModel, modifiedContentRanges, names, scopeNode ) {
+	return ( scopeNode || documentModel.getDocumentNode() ).getAnnotationRanges().filter(
 		// Try to apply fastest filters first
-		( annRange ) => modified.some( ( modifiedRange ) => modifiedRange.containsRange( annRange.range ) ) &&
+		( annRange ) => mw.editcheck.rangesContainRange( modifiedContentRanges, annRange.range ) &&
 			( !names || names.includes( annRange.annotation.name ) ) &&
 			!this.isDismissedRange( annRange.range ) &&
 			// isRangeInValidSection is relatively expensive, so check last
@@ -385,7 +522,7 @@ mw.editcheck.BaseEditCheck.prototype.getModifiedContentBranchNodes = function ( 
  * Find nodes that were added during the edit session
  *
  * @param {ve.dm.Document} documentModel
- * @param {string} [type] Type of nodes to find, or all nodes if false
+ * @param {string|Function} [type] Node type name or node constructor to find, or all nodes if false
  * @return {ve.dm.Node[]}
  */
 mw.editcheck.BaseEditCheck.prototype.getAddedNodes = function ( documentModel, type ) {
@@ -403,11 +540,16 @@ mw.editcheck.BaseEditCheck.prototype.getAddedNodes = function ( documentModel, t
 			nodes.forEach( ( node ) => {
 				if ( !type || node.node.getType() === type ) {
 					matchedNodes.push( node.node );
+				} else if ( type instanceof Function ) {
+					const nodeType = node.node.constructor;
+					if ( nodeType === type || nodeType.prototype instanceof type ) {
+						matchedNodes.push( node.node );
+					}
 				}
 			} );
 		} );
 		return matchedNodes;
-	}, `editcheck-addednodes-${ JSON.stringify( [ this.includeSuggestions, type ] ) }` );
+	}, 'editcheck-addednodes', this.includeSuggestions, type );
 };
 
 /**
@@ -437,6 +579,7 @@ mw.editcheck.BaseEditCheck.prototype.getModifiedRanges = function ( documentMode
 	if ( !this.includeSuggestions && !documentModel.completeHistory.getLength() ) {
 		return [];
 	}
+	const flagKeys = [ this.includeSuggestions, coveredNodesOnly, onlyContentRanges, onlyPureInsertions ];
 	return documentModel.getOrInsertCachedData( () => {
 		let candidates = [];
 		if ( this.includeSuggestions ) {
@@ -501,9 +644,8 @@ mw.editcheck.BaseEditCheck.prototype.getModifiedRanges = function ( documentMode
 			}
 		} );
 		return ranges;
-	}, `editcheck-modifiedranges-${
-		JSON.stringify( [ this.includeSuggestions, coveredNodesOnly, onlyContentRanges, onlyPureInsertions ] )
-	}` ).filter( ( range ) => this.isRangeValid( range, documentModel ) );
+	}, 'editcheck-modifiedranges', ...flagKeys )
+		.filter( ( range ) => this.isRangeValid( range, documentModel ) );
 };
 
 /**
@@ -612,12 +754,14 @@ mw.editcheck.BaseEditCheck.prototype.getHeadingsFromDocument = function ( docume
  */
 mw.editcheck.BaseEditCheck.prototype.isRangeInValidSection = function ( range, documentModel, config ) {
 	config = config || this.config;
-	const ignoreSections = config.ignoreSections || [];
+	let ignoreSections = config.ignoreSections || [];
 	const includeSections = config.includeSections;
 	const shouldIncludeSections = Array.isArray( includeSections );
-	if ( config.ignoreLeadSection ) {
-		// backwards compatibility
-		ignoreSections.push( '' );
+	if ( config.ignoreLeadSection && !ignoreSections.includes( '' ) ) {
+		// backwards compatibility.
+		// Copy the array, because config.ignoreSections is shared between check
+		// instances. (T435714)
+		ignoreSections = ignoreSections.concat( [ '' ] );
 	}
 	if ( ignoreSections.length === 0 && !shouldIncludeSections ) {
 		// No restrictions, so skip the rest
@@ -644,7 +788,7 @@ mw.editcheck.BaseEditCheck.prototype.isRangeInValidSection = function ( range, d
 		return !shouldIncludeSections;
 	}
 
-	const compare = new Intl.Collator( documentModel.getLang(), { sensitivity: 'accent' } ).compare;
+	const compare = this.constructor.static.getSectionCollator( documentModel.getLang() ).compare;
 
 	// Climb the heirarchy bottom-up and return the first time we find an
 	// ignored or excluded section
@@ -660,6 +804,24 @@ mw.editcheck.BaseEditCheck.prototype.isRangeInValidSection = function ( range, d
 
 	// Nothing matched, so return true only if we weren't restricting to specific sections
 	return !shouldIncludeSections;
+};
+
+// Construction of an Intl.Collator is expensive, so keep one for each language.
+mw.editcheck.BaseEditCheck.static.sectionCollators = new Map();
+
+/**
+ * Get a collator to compare section names
+ *
+ * @static
+ * @param {string} lang Language code
+ * @return {Intl.Collator}
+ */
+mw.editcheck.BaseEditCheck.static.getSectionCollator = function ( lang ) {
+	const collators = mw.editcheck.BaseEditCheck.static.sectionCollators;
+	if ( !collators.has( lang ) ) {
+		collators.set( lang, new Intl.Collator( lang, { sensitivity: 'accent' } ) );
+	}
+	return collators.get( lang );
 };
 
 mw.editcheck.BaseEditCheck.static.quoteGroupings = new Map( [
@@ -710,11 +872,12 @@ mw.editcheck.BaseEditCheck.prototype.isOffsetQuoted = function ( offset, documen
 	// of templates that count as unbalanced quotes.
 	// Fetch to offset+1 because we want inclusive.
 	const data = documentModel.data;
+	const dataString = new ve.dm.DataString( data.getData() );
 	const quotes = new Map();
 	for ( let i = closestBlockNode.getRange().start; i < offset + 1; i++ ) {
-		if ( !data.isElementData( i ) ) {
+		const character = dataString.read( i );
+		if ( character ) {
 			let quote = false;
-			const character = data.getCharacterData( i );
 			if ( character === '\'' ) {
 				// The single non-curly quote requires extra work to be distinguished from an apostrophe
 				if (
@@ -725,9 +888,9 @@ mw.editcheck.BaseEditCheck.prototype.isOffsetQuoted = function ( offset, documen
 					// somewhat-complicated things here to look back and
 					// decide whether this is a break, so it actually does
 					// need the entire data -- just [previous,item] would not work.
-					unicodeJS.wordbreak.isBreak( new ve.dm.DataString( data.getData() ), i )
+					unicodeJS.wordbreak.isBreak( dataString, i )
 				) {
-					const previousCharacter = data.getCharacterData( i - 1 );
+					const previousCharacter = dataString.read( i - 1 );
 					if (
 						previousCharacter && mw.config.get( 'wgContentLanguage' ) === 'en' &&
 						previousCharacter === 's' && ( quotes.get( '\'' ) || 0 ) % 2 === 0
@@ -758,6 +921,9 @@ mw.editcheck.BaseEditCheck.prototype.isOffsetQuoted = function ( offset, documen
  * @param {mw.editCheck.EditCheckAction} action
  */
 mw.editcheck.BaseEditCheck.prototype.dismiss = function ( action ) {
+	// A dismissal always wins over an earlier #intendComplete, e.g. from a
+	// cancellable workflow that didn't get explicitly cancelled.
+	action.cancelComplete();
 	this.tag( 'dismissed', action );
 };
 
@@ -778,14 +944,60 @@ mw.editcheck.BaseEditCheck.prototype.tag = function ( tag, action ) {
 		taggedIds[ name ][ tag ] = taggedIds[ name ][ tag ] || new Set();
 		taggedIds[ name ][ tag ].add( action.id );
 	} else {
-		const taggedFragments = this.controller.taggedFragments;
-		taggedFragments[ name ] = taggedFragments[ name ] || {};
-		taggedFragments[ name ][ tag ] = taggedFragments[ name ][ tag ] || [];
-		taggedFragments[ name ][ tag ].push(
-			// Exclude insertions so we don't accidentally block unrelated changes:
-			...action.fragments.map( ( fragment ) => fragment.clone().setExcludeInsertions( true ) )
-		);
+		this.tagFragments( tag, action.fragments, false, name );
 	}
+};
+
+/**
+ * Tag a set of fragments
+ *
+ * @param {string} tag
+ * @param {ve.dm.SurfaceFragment[]} fragments
+ * @param {boolean} [ephemeral] Clear the tag once the selection leaves the tagged range
+ * @param {string} [name] Tag namespace; defaults to this check's name
+ * @param {boolean} [includeInsertions=false] Grow the tagged range when content is inserted at its edges
+ */
+mw.editcheck.BaseEditCheck.prototype.tagFragments = function ( tag, fragments, ephemeral, name, includeInsertions ) {
+	if ( !name ) {
+		name = this.constructor.static.name;
+	}
+	const taggedFragments = this.controller.taggedFragments;
+	taggedFragments[ name ] = taggedFragments[ name ] || {};
+	taggedFragments[ name ][ tag ] = taggedFragments[ name ][ tag ] || [];
+	fragments.forEach( ( fragment ) => {
+		// By default, exclude insertions so we don't accidentally block unrelated changes:
+		const clone = fragment.clone().setExcludeInsertions( !includeInsertions );
+		taggedFragments[ name ][ tag ].push( clone );
+		if ( ephemeral ) {
+			this.controller.registerEphemeralTag( name, tag, clone );
+		}
+	} );
+};
+
+/**
+ * Remove a tag from the tagged fragments that cover any of a set of fragments
+ *
+ * @param {string} tag
+ * @param {ve.dm.SurfaceFragment[]} fragments
+ * @param {string} [name] Tag namespace; defaults to this check's name
+ */
+mw.editcheck.BaseEditCheck.prototype.untagFragments = function ( tag, fragments, name ) {
+	if ( !name ) {
+		name = this.constructor.static.name;
+	}
+	const tags = this.controller.taggedFragments[ name ];
+	if ( !tags || !tags[ tag ] ) {
+		return;
+	}
+	const ranges = fragments.map( ( fragment ) => fragment.getSelection().getCoveringRange() );
+	tags[ tag ] = tags[ tag ].filter( ( taggedFragment ) => {
+		const taggedRange = taggedFragment.getSelection().getCoveringRange();
+		if ( taggedRange && ranges.some( ( range ) => range && taggedRange.containsRange( range ) ) ) {
+			this.controller.unregisterEphemeralTag( taggedFragment );
+			return false;
+		}
+		return true;
+	} );
 };
 
 /**
@@ -882,13 +1094,4 @@ mw.editcheck.BaseEditCheck.prototype.isTaggedId = function ( tag, id ) {
 	}
 	const ids = tags[ tag ];
 	return !!ids && ids.has( id );
-};
-
-/**
- * Show a success notification
- *
- * @param {string} [message] Message to show; defaults to static.success
- */
-mw.editcheck.BaseEditCheck.prototype.showSuccess = function ( message ) {
-	mw.notify( message || this.constructor.static.success, { type: 'success' } );
 };

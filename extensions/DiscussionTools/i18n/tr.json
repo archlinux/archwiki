@@ -6,6 +6,7 @@
 			"Can",
 			"Cobija",
 			"Erdemkose",
+			"Gadir",
 			"Hedda",
 			"Incelemeelemani",
 			"Jelican9",
@@ -21,8 +22,7 @@
 			"Sezgin İbiş",
 			"ToprakM",
 			"Victor Trevor",
-			"Vito Genovese",
-			"Gadir"
+			"Vito Genovese"
 		]
 	},
 	"discussiontools": "Tartışma araçları",
@@ -109,6 +109,7 @@
 	"discussiontools-pageframe-latestcomment-notopic": "Son yorum: $2 tarafından $1",
 	"discussiontools-pagetitle-newtopic": "$1 sayfasında yeni bir konu başlatılıyor",
 	"discussiontools-pagetitle-reply": "$1 sayfasında yanıt veriliyor",
+	"discussiontools-permalink-button": "Bağlantıyı kopyala",
 	"discussiontools-permalink-comment-copied": "Yorumun bağlantısı panoya kopyalandı.",
 	"discussiontools-postedit-confirmation-published": "Yorumunuz yayımlandı.",
 	"discussiontools-postedit-confirmation-topicadded": "Konunuz eklendi.",

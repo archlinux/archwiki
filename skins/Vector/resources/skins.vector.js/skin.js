@@ -8,6 +8,7 @@ const languageButton = require( './languageButton.js' ),
 	watchstar = require( './watchstar.js' ).init,
 	setupIntersectionObservers = require( './setupIntersectionObservers.js' ),
 	menuTabs = require( './menuTabs.js' ),
+	pageToolbar = require( './pageToolbar.js' ),
 	userPreferences = require( './userPreferences.js' ),
 	{ isNightModeGadgetEnabled, disableNightModeForGadget, alterExclusionMessage, removeBetaNotice } = require( './disableNightModeIfGadget.js' ),
 	teleportTarget = /** @type {HTMLElement} */require( /** @type {string} */ ( 'mediawiki.page.ready' ) ).teleportTarget;
@@ -76,11 +77,6 @@ function main( window ) {
 		] ).then( () => {
 			const clientPreferences = require( /** @type {string} */ ( 'skins.vector.clientPreferences' ) );
 			const clientPreferenceConfig = ( require( './clientPreferences.json' ) );
-			// Can be removed once wgVectorNightMode is removed.
-			if ( document.documentElement.classList.contains( 'vector-feature-night-mode-disabled' ) ) {
-				// @ts-ignore issues relating to delete operator are not relevant here.
-				delete clientPreferenceConfig[ 'skin-theme' ];
-			}
 
 			// while we're in beta, temporarily check if the night mode gadget is installed and
 			// disable our night mode if so
@@ -104,38 +100,9 @@ function main( window ) {
 	// tab menu to a dropdown.
 	menuTabs();
 	tables();
+	pageToolbar();
 }
 
-/**
- * @param {Window} window
- * @return {void}
- */
-function init( window ) {
-	const now = mw.now();
-	// This is the earliest time we can run JS for users (and bucket anonymous
-	// users for A/B tests).
-	// Where the browser supports it, for a 10% sample of users
-	// we record a value to give us a sense of the expected delay in running A/B tests or
-	// disabling JS features. This will inform us on various things including what to expect
-	// with regards to delay while running A/B tests to anonymous users.
-	// When EventLogging is not available this will reject.
-	// This code can be removed by the end of the Desktop improvements project.
-	// https://www.mediawiki.org/wiki/Desktop_improvements
-	mw.loader.using( 'ext.eventLogging' ).then( () => {
-		if (
-			mw.eventLog &&
-			mw.eventLog.eventInSample( 100 /* 1 in 100 */ ) &&
-			window.performance &&
-			window.performance.timing &&
-			window.performance.timing.navigationStart
-		) {
-			mw.track( 'timing.Vector.ready', now - window.performance.timing.navigationStart ); // milliseconds
-			mw.track( 'stats.mediawiki_Vector_ready_seconds', now - window.performance.timing.navigationStart ); // milliseconds
-		}
-	} );
-}
-
-init( window );
 if ( document.readyState === 'interactive' || document.readyState === 'complete' ) {
 	main( window );
 } else {

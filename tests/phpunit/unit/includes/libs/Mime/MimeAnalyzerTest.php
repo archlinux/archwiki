@@ -72,8 +72,6 @@ class MimeAnalyzerTest extends TestCase {
 				'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ],
 			[ 'djvu', 'image/x-djvu', 'image/vnd.djvu' ],
 			[ 'wav', 'audio/wav', 'audio/wav' ],
-			[ 'odt', 'application/vnd.oasis.opendocument',
-				'application/vnd.oasis.opendocument.text' ],
 
 			// XXX: It's probably wrong (as in: confusing and error-prone) for
 			//   ::improveTypeFromExtension to return null (T253483).
@@ -130,6 +128,16 @@ class MimeAnalyzerTest extends TestCase {
 		yield 'JPEG XL bitstream' => [ 'jpegxl-bitstream.jxl', 'jxl', 'image/jxl' ];
 
 		yield 'JPEG XL iso' => [ 'jpegxl-iso.jxl', 'jxl', 'image/jxl' ];
+
+		// ZIP-based containers must not be misdetected as EPUB at the head scan.
+		// The PK local-file-header magic was removed; detection now reads the
+		// container's mimetype entry (T435578).
+		yield 'ODT detected from mimetype entry, not EPUB' => [
+			'lo6-empty.odt', 'odt', 'application/vnd.oasis.opendocument.text'
+		];
+		yield 'EPUB detected from mimetype entry' => [
+			'minimal-epub.epub', 'epub', 'application/epub+zip'
+		];
 	}
 
 	/**
@@ -149,9 +157,17 @@ class MimeAnalyzerTest extends TestCase {
 				'type-at-end.docx',
 				'application/x-opc+zip'
 			],
-			'Typical ODT gives fake generic type' => [
+			'Typical ODT reads its mimetype entry' => [
 				'lo6-empty.odt',
-				'application/vnd.oasis.opendocument'
+				'application/vnd.oasis.opendocument.text'
+			],
+			'EPUB reads its mimetype entry' => [
+				'minimal-epub.epub',
+				'application/epub+zip'
+			],
+			'Plain ZIP is just application/zip' => [
+				'plain.zip',
+				'application/zip'
 			],
 			'Ye olde GIFAR vulnerability' => [
 				'gifar.gif',
@@ -173,6 +189,51 @@ class MimeAnalyzerTest extends TestCase {
 			$expected,
 			$this->mimeAnalyzer->detectZipTypeFromFile( $file )
 		);
+	}
+
+	/**
+	 * Build a ZIP with stored entries, each [ name, content ]
+	 */
+	private static function buildStoredZip( array $entries ): string {
+		$local = '';
+		$central = '';
+		foreach ( $entries as [ $name, $content ] ) {
+			$offset = strlen( $local );
+			$crc = crc32( $content );
+			$size = strlen( $content );
+			$local .= pack( 'VvvvvvVVVvv', 0x04034b50, 10, 0, 0, 0, 0, $crc, $size, $size,
+				strlen( $name ), 0 ) . $name . $content;
+			$central .= pack( 'VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 10, 0, 0, 0, 0, $crc, $size,
+				$size, strlen( $name ), 0, 0, 0, 0, 0, $offset ) . $name;
+		}
+		return $local . $central . pack( 'VvvvvVVv', 0x06054b50, 0, 0, count( $entries ),
+			count( $entries ), strlen( $central ), strlen( $local ), 0 );
+	}
+
+	public static function provideZipMimetypeEntry() {
+		yield 'ODF text' => [ 'application/vnd.oasis.opendocument.text', 'application/vnd.oasis.opendocument.text' ];
+		yield 'ODF template' => [ "application/vnd.oasis.opendocument.text-template\n",
+			'application/vnd.oasis.opendocument.text-template' ];
+		yield 'EPUB' => [ 'application/epub+zip', 'application/epub+zip' ];
+		yield 'CRLF header injection' => [
+			"application/vnd.oasis.opendocument.x\r\nX-Object-Manifest: c/p", 'application/zip' ];
+		yield 'second type after comma' => [
+			'application/vnd.oasis.opendocument.text,text/html', 'application/zip' ];
+		yield 'parameter' => [ 'application/vnd.oasis.opendocument.text; x=y', 'application/zip' ];
+		yield 'empty entry' => [ '', 'application/zip' ];
+		yield 'unknown subtype' => [ 'application/vnd.oasis.opendocument.x', 'application/vnd.oasis.opendocument.x' ];
+		yield 'oversized entry' => [
+			'application/vnd.oasis.opendocument.text' . str_repeat( ' ', 1000 ), 'application/zip' ];
+	}
+
+	/**
+	 * @dataProvider provideZipMimetypeEntry
+	 */
+	public function testZipMimetypeEntryMustBeExactType( string $content, string $expected ) {
+		$file = fopen( 'php://memory', 'w+' );
+		fwrite( $file, self::buildStoredZip( [ [ 'mimetype', $content ], [ 'content.xml', '<x/>' ] ] ) );
+		rewind( $file );
+		$this->assertSame( $expected, $this->mimeAnalyzer->detectZipTypeFromFile( $file ) );
 	}
 
 	public static function providePngZipConfusion() {

@@ -12,8 +12,10 @@ use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\User\TempUser\TempUserConfig;
+use MediaWiki\WikiMap\WikiMap;
 use RuntimeException;
 use stdClass;
+use Wikimedia\Rdbms\DBAccessObjectUtils;
 use Wikimedia\Rdbms\IDatabase;
 use Wikimedia\Rdbms\IDBAccessObject;
 use Wikimedia\Rdbms\ILBFactory;
@@ -266,10 +268,12 @@ class UserFactory implements UserRigorOptions {
 	}
 
 	/**
-	 * Factory method to fetch the user for a given email confirmation code, replacing User::newFromConfirmationCode
+	 * Factory method to fetch the user for a given email confirmation code.
 	 *
 	 * This code is generated when an account is created or its e-mail address has changed.
-	 * If the code is invalid or has expired, returns null.
+	 *
+	 * Returns the user if the code is still valid (not expired)
+	 * or if it has already been used to confirm the email.
 	 *
 	 * @since 1.35
 	 */
@@ -277,17 +281,17 @@ class UserFactory implements UserRigorOptions {
 		string $confirmationCode,
 		int $flags = IDBAccessObject::READ_NORMAL
 	): ?User {
-		if ( ( $flags & IDBAccessObject::READ_LATEST ) === IDBAccessObject::READ_LATEST ) {
-			$db = $this->loadBalancer->getConnection( DB_PRIMARY );
-		} else {
-			$db = $this->loadBalancer->getConnection( DB_REPLICA );
-		}
+		$db = DBAccessObjectUtils::getDBFromRecency( $this->loadBalancerFactory, $flags );
 
 		$id = $db->newSelectQueryBuilder()
 			->select( 'user_id' )
 			->from( 'user' )
 			->where( [ 'user_email_token' => md5( $confirmationCode ) ] )
-			->andWhere( $db->expr( 'user_email_token_expires', '>', $db->timestamp() ) )
+			->andWhere(
+				// Accept if not expired, or if the same token was already used to confirm the email
+				$db->expr( 'user_email_token_expires', '>', $db->timestamp() )
+					->or( 'user_email_authenticated', '!=', null )
+			)
 			->recency( $flags )
 			->caller( __METHOD__ )->fetchField();
 
@@ -387,7 +391,13 @@ class UserFactory implements UserRigorOptions {
 	 * @return IDatabase
 	 */
 	private function getUserTableConnection( $mode, $wikiId ): IDatabase {
-		if ( is_string( $wikiId ) && $this->loadBalancerFactory->getLocalDomainID() === $wikiId ) {
+		if (
+			is_string( $wikiId ) &&
+			(
+				$this->loadBalancerFactory->getLocalDomainID() === $wikiId ||
+				WikiMap::getWikiIdFromDbDomain( $this->loadBalancerFactory->getLocalDomainID() ) === $wikiId
+			)
+		) {
 			$wikiId = UserIdentity::LOCAL;
 		}
 

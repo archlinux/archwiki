@@ -6,7 +6,6 @@ namespace Wikimedia\Parsoid\ParserTests;
 use Closure;
 use Psr\Log\LoggerInterface;
 use Wikimedia\Assert\Assert;
-use Wikimedia\Bcp47Code\Bcp47CodeValue;
 use Wikimedia\Parsoid\Config\Api\DataAccess;
 use Wikimedia\Parsoid\Config\Api\PageConfig;
 use Wikimedia\Parsoid\Config\Env;
@@ -15,6 +14,7 @@ use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Core\SelectiveUpdateData;
 use Wikimedia\Parsoid\DOM\Document;
 use Wikimedia\Parsoid\DOM\Element;
+use Wikimedia\Parsoid\DOM\Node;
 use Wikimedia\Parsoid\Ext\ParsoidExtensionAPI;
 use Wikimedia\Parsoid\Mocks\MockPageConfig;
 use Wikimedia\Parsoid\Mocks\MockPageContent;
@@ -383,7 +383,16 @@ class TestRunner {
 				!DOMDataUtils::isPreparedAndLoaded( $doc ),
 				"doc should not be prepared and loaded already"
 		);
-		DOMDataUtils::prepareAndLoadDoc( $doc );
+		DOMDataUtils::prepareAndLoadDoc( $doc, $env->getSiteConfig() );
+
+		// Introduce randomized getTemp() calls on the edited DOM
+		// on 10% of the nodes. See T409675 for why this exists.
+		// These getTemp() calls shouldn't change test results at all.
+		 DOMUtils::visitDOM( DOMCompat::getBody( $doc ), static function ( Node $node ) {
+			if ( $node instanceof Element && ( rand( 1, 100 ) < 10 ) ) {
+				DOMDataUtils::getDataParsoid( $node )->getTemp();
+			}
+		 } );
 
 		$env->setupTopLevelDoc( $doc );
 		$extApi = new ParsoidExtensionAPI( $env );
@@ -400,7 +409,7 @@ class TestRunner {
 		$test->time = [];
 		$testOpts = $test->options;
 		if ( $testOpts['langconv'] ?? null ) {
-			// Variant conversion is moving to core
+			// Variant conversion has moved to core
 			return;
 		}
 
@@ -409,24 +418,6 @@ class TestRunner {
 
 		// Page language matches "wiki language" (which is set by
 		// the item 'language' option).
-
-		// Variant conversion is disabled by default
-		$this->envOptions['wtVariantLanguage'] = null;
-		$this->envOptions['htmlVariantLanguage'] = null;
-		// The test can explicitly opt-in to variant conversion with the
-		// 'langconv' option.
-		if ( $testOpts['langconv'] ?? null ) {
-			// Preferred option names, which are also specified in bcp-47 codes
-			// (Note that test options names are lowercased by the reader.)
-			if ( $testOpts['wtvariantlanguage'] ?? false ) {
-				$this->envOptions['wtVariantLanguage'] =
-					new Bcp47CodeValue( $testOpts['wtvariantlanguage'] );
-			}
-			if ( $testOpts['htmlvariantlanguage'] ?? false ) {
-				$this->envOptions['htmlVariantLanguage'] =
-					new Bcp47CodeValue( $testOpts['htmlvariantlanguage'] );
-			}
-		}
 
 		$env = $this->newEnv( $test, $test->wikitext ?? '' );
 
@@ -625,8 +616,10 @@ class TestRunner {
 				$propList = [ $propList ];
 			}
 			foreach ( $propList as $prop ) {
-				$after[] = "property[$prop]=" .
-					( $output->getPageProperty( $prop ) ?? '' );
+				if ( $output->getPageProperty( $prop ) !== null ) {
+					$after[] = "property[$prop]=" .
+						$output->getPageProperty( $prop );
+				}
 			}
 		}
 		if ( isset( $opts['showflags'] ) ) {
@@ -680,6 +673,7 @@ class TestRunner {
 			$test->sections['metadata/parsoid+standalone'] ??
 			// specific results for parsoid
 			$test->sections['metadata/parsoid'] ??
+			$test->sections['metadata/standalone'] ??
 			// generic for all parsers (even standalone)
 			$test->sections['metadata'] ??
 			// missing (== use legacy combined output format)
@@ -1129,6 +1123,13 @@ class TestRunner {
 			);
 		}
 
+		if ( isset( $test->config['wgParsoidMaximumImages'] ) ) {
+			$this->siteConfig->setWt2htmlLimit(
+				'image',
+				(int)$test->config['wgParsoidMaximumImages']
+			);
+		}
+
 		$this->siteConfig->v3pf = $test->config['wgParsoidExperimentalParserFunctionOutput'] ?? false;
 
 		// Process test-specific options
@@ -1148,11 +1149,11 @@ class TestRunner {
 				$this->siteConfig->enableSubpagesForNS( 0 );
 			}
 
-			$allowedPrefixes = [ '' ]; // all allowed
+			$allowedPrefixes = [];
 			if ( isset( $testOpts['wgallowexternalimages'] ) &&
-				!preg_match( '/^(1|true|)$/D', $testOpts['wgallowexternalimages'] )
+				preg_match( '/^(1|true|)$/D', $testOpts['wgallowexternalimages'] )
 			) {
-				$allowedPrefixes = [];
+				$allowedPrefixes = [ '' ]; // all allowed
 			}
 			$this->siteConfig->allowedExternalImagePrefixes = $allowedPrefixes;
 

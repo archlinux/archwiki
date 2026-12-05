@@ -11,6 +11,7 @@ use MediaWiki\MainConfigNames;
 use MediaWiki\Message\Message;
 use MediaWiki\Permissions\PermissionManager;
 use MediaWiki\RenameUser\RenameUserFactory;
+use MediaWiki\RenameUser\RenameuserSQL;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Status\Status;
 use MediaWiki\Status\StatusFormatter;
@@ -264,6 +265,11 @@ class SpecialRenameUser extends SpecialPage {
 				SpecialPage::getTitleFor( 'Log', 'block' )->getFullURL( [ 'page' => $oldName ] )
 			];
 		}
+		$dbr = $this->dbConns->getReplicaDatabase();
+		$newUser = $this->userFactory->newFromName( $newName, $this->userFactory::RIGOR_CREATABLE );
+		if ( RenameuserSQL::isPreviouslyRenamedAccount( $newUser->getName(), $dbr ) ) {
+			$warnings[] = 'renameuser-warning-previously-renamed-account';
+		}
 		$this->getHookRunner()->onRenameUserWarning( $oldName, $newName, $warnings );
 		return $warnings;
 	}
@@ -402,8 +408,10 @@ class SpecialRenameUser extends SpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialRenameUser::class, 'SpecialRenameuser' );
+// @codeCoverageIgnoreEnd

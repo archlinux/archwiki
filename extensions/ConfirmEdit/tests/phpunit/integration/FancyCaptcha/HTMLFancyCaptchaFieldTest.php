@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\Tests\Integration\FancyCaptcha;
 
 use MediaWiki\Context\DerivativeContext;
@@ -51,7 +53,7 @@ class HTMLFancyCaptchaFieldTest extends MediaWikiIntegrationTestCase {
 		}
 		$params['class'] = HTMLFancyCaptchaField::class;
 		$form = new HTMLForm( [ 'captchaWord' => $params ], $context );
-		$form->setTitle( Title::newFromText( 'Foo' ) );
+		$form->setTitle( Title::makeTitle( NS_MAIN, 'Foo' ) );
 		$form->prepareForm();
 		return $form;
 	}

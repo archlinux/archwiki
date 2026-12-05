@@ -92,5 +92,8 @@
 	"checkuser-global-contributions-search-form-wrapper": "वैश्विक योगदान खोजथिन",
 	"checkuser-global-contributions-results-title": "$1 लागि वैश्विक योगदान",
 	"checkuser-global-contributions-page-when-no-namespace-translation-available": "नामस्थान[$1]:$2",
-	"checkuser-ip-auto-reveal-on-dialog-default-action": "निरस्त करथिन"
+	"checkuser-ip-auto-reveal-on-dialog-default-action": "निरस्त करथिन",
+	"checkuser-suggestedinvestigations-queue-view-all": "सब",
+	"checkuser-suggestedinvestigations-queue-view-all-edited": "सब (सम्पादित)",
+	"checkuser-suggestedinvestigations-queue-view-all-filter-dialog-title": "फिल्टर"
 }

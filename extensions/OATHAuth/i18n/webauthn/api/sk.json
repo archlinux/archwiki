@@ -12,6 +12,7 @@
 	"apierror-oathauth-webauthn-module-missing": "Modul WebAuthn nie je dostupný.",
 	"apierror-oathauth-webauthn-missing-credential": "Neboli poskytnuté žiadne údaje poverenia.",
 	"apierror-oathauth-webauthn-invalid-credential": "Údaje poverenia sú neplatné alebo poškodené.",
+	"apierror-oathauth-webauthn-new-creds-disabled": "Nové poverenia WebAuthn nemožno vytvoriť, pretože server túto funkciu vypol.",
 	"apihelp-oathauth-webauthn-paramvalue-func-register": "Zaregistrovať nové poverenie WebAuthn pre aktuálneho používateľa.",
 	"apihelp-oathauth-webauthn-param-credential": "Odpoveď poverenia WebAuthn z prehliadača zakódovaná v JSON.",
 	"apihelp-oathauth-webauthn-param-friendlyname": "Zrozumiteľný názov nového poverenia."

@@ -2,7 +2,7 @@
 /**
  * MediaWiki math extension
  *
- * @copyright 2002-2012 Tomasz Wegrzanowski, Brion Vibber, Moritz Schubotz and other MediaWiki
+ * @copyright 2002-2012 Tomasz Wegrzanowski, Brooke Vibber, Moritz Schubotz and other MediaWiki
  * contributors
  * @license GPL-2.0-or-later
  *
@@ -12,14 +12,13 @@
 
 namespace MediaWiki\Extension\Math;
 
-use LogicException;
 use MediaWiki\Html\Html;
 
 /**
  * Takes LaTeX fragments and outputs the source directly to the browser
  *
  * @author Tomasz Wegrzanowski
- * @author Brion Vibber
+ * @author Brooke Vibber
  * @author Moritz Schubotz
  * @ingroup Parser
  */
@@ -36,10 +35,9 @@ class MathSource extends MathRenderer {
 	/**
 	 * Renders TeX by outputting it to the browser in a span tag
 	 *
-	 * @param bool $svg
 	 * @return string span tag with TeX
 	 */
-	public function getHtmlOutput( bool $svg = true ): string {
+	public function getHtmlOutput(): string {
 		# No need to render or parse anything more!
 		# New lines are replaced with spaces, which avoids confusing our parser (bugs 23190, 22818)
 		if ( $this->getMathStyle() == 'display' ) {
@@ -59,14 +57,6 @@ class MathSource extends MathRenderer {
 			),
 			'$ ' . str_replace( "\n", " ", $this->getTex() ) . ' $'
 		);
-	}
-
-	/**
-	 * @throws LogicException always
-	 * @return never
-	 */
-	protected function getMathTableName() {
-		throw new LogicException( 'in math source mode no database caching should happen' );
 	}
 
 	/**

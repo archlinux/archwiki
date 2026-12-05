@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace MediaWiki\Tests;
 
+use Closure;
 use MediaWiki\Api\ApiMain;
 use MediaWiki\Api\ApiQuery;
 use MediaWiki\Auth\PreAuthenticationProvider;
@@ -18,6 +19,8 @@ use MediaWiki\Request\FauxRequest;
 use MediaWiki\Rest\Handler;
 use MediaWiki\Tests\Api\ApiTestContext;
 use MediaWikiIntegrationTestCase;
+use ReflectionClass;
+use ReflectionFunction;
 use Wikimedia\Http\MultiHttpClient;
 use Wikimedia\Rdbms\IDatabase;
 use Wikimedia\Rdbms\ILoadBalancer;
@@ -41,6 +44,9 @@ use Wikimedia\Rdbms\LBFactory;
  * * No HTTP or database connections are made during initialization.
  *   Opening connections already when an object is created,
  *   not only when it is used, is a potential performance issue.
+ * * The constructor or factory has a parameter for each listed service.
+ *   PHP ignores surplus arguments without an error. But the service
+ *   container still creates each listed service, and nothing uses it.
  * * Optionally: Each specification's list of services is sorted.
  *   Prescribing an automatically testable order frees the developer
  *   from having to think about the most logical order for any services.
@@ -83,12 +89,6 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 	protected static bool $testJobClasses = false;
 
 	/**
-	 * @var bool If true, tests that RestRoutes can be constructed.
-	 * @todo Remove this once no extension needs it.
-	 */
-	protected static bool $testRestRoutes = true;
-
-	/**
 	 * @var array[] Cache for extension.json, shared between all tests.
 	 * Maps {@link $extensionJsonPath} values to parsed extension.json contents.
 	 */
@@ -122,6 +122,7 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 		$objectFactory->createObject( $specification, [
 			'allowClassName' => true,
 		] );
+		$this->assertNoUnusedArguments( $specification );
 		$this->assertTrue( true );
 	}
 
@@ -164,6 +165,76 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 		}
 	}
 
+	/**
+	 * Test that each handler registered under "Hooks" actually implements the
+	 * hook it is registered for.
+	 *
+	 * For handlers referencing a "HookHandlers" entry with a known class, this
+	 * asserts that the class has the corresponding on<Hook>() method, using the
+	 * same name normalization as HookContainer. For legacy callable handlers,
+	 * it asserts that the callable is valid.
+	 *
+	 * This guards against dangling registrations, e.g. when a handler method is
+	 * removed but its "Hooks" entry is left behind: testHookHandler() only
+	 * constructs the handler class, so such a registration would otherwise go
+	 * unnoticed until the hook fires at runtime.
+	 *
+	 * @dataProvider provideHookNamesAndHandlers
+	 */
+	public function testHookImplementedByHandler( string $hookName, string $handler ): void {
+		$hookHandlers = self::getExtensionJson()['HookHandlers'] ?? [];
+		// Mirror HookContainer::getHookMethodName().
+		$method = 'on' . strtr( $hookName, ':\\-', '___' );
+
+		if ( array_key_exists( $handler, $hookHandlers ) ) {
+			$object = MediaWikiServices::getInstance()->getObjectFactory()
+				->createObject( $hookHandlers[$handler], [ 'allowClassName' => true ] );
+			$class = get_class( $object );
+			$this->assertTrue(
+				method_exists( $object, $method ),
+				"Handler '$handler' ($class) is registered for hook '$hookName' " .
+				"but does not implement $class::$method()."
+			);
+		} else {
+			// Legacy callable handler, e.g. "Class::method".
+			$this->assertIsCallable( $handler,
+				"Hook '$hookName' is registered with a handler that is not callable." );
+		}
+	}
+
+	public static function provideHookNamesAndHandlers(): iterable {
+		$extensionJson = self::getExtensionJson();
+		$hookHandlers = $extensionJson['HookHandlers'] ?? [];
+
+		// Handlers depending on an optional extension that is not loaded are filtered
+		// out by (subclass overrides of) provideHookHandlerNames(); constructing such
+		// a handler would fatal because it implements an interface from the missing
+		// extension. Honour the same filtering here.
+		$testableHandlers = [];
+		foreach ( static::provideHookHandlerNames() as [ $hookHandlerName ] ) {
+			$testableHandlers[$hookHandlerName] = true;
+		}
+
+		foreach ( $extensionJson['Hooks'] ?? [] as $hookName => $handlers ) {
+			$handlers = (array)$handlers;
+			if ( isset( $handlers['handler'] ) ) {
+				$handlers = [ $handlers ];
+			}
+
+			foreach ( $handlers as $index => $handler ) {
+				if ( is_array( $handler ) && isset( $handler['handler'] ) ) {
+					$handler = $handler['handler'];
+				}
+
+				if ( array_key_exists( $handler, $hookHandlers ) && !isset( $testableHandlers[$handler] ) ) {
+					continue;
+				}
+
+				yield "$hookName/$index" => [ $hookName, $handler ];
+			}
+		}
+	}
+
 	/** @dataProvider provideContentModelIDs */
 	public function testContentHandler( string $contentModelID ): void {
 		$specification = self::getExtensionJson()['ContentHandlers'][$contentModelID];
@@ -174,6 +245,7 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 			'allowClassName' => true,
 			'extraArgs' => [ $contentModelID ],
 		] );
+		$this->assertNoUnusedArguments( $specification, [ $contentModelID ] );
 		$this->assertTrue( true );
 	}
 
@@ -187,10 +259,12 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 	public function testApiModule( string $moduleName ): void {
 		$specification = self::getExtensionJson()['APIModules'][$moduleName];
 		$objectFactory = MediaWikiServices::getInstance()->getObjectFactory();
+		$extraArgs = [ $this->mockApiMain(), 'modulename' ];
 		$objectFactory->createObject( $specification, [
 			'allowClassName' => true,
-			'extraArgs' => [ $this->mockApiMain(), 'modulename' ],
+			'extraArgs' => $extraArgs,
 		] );
+		$this->assertNoUnusedArguments( $specification, $extraArgs );
 		$this->assertTrue( true );
 	}
 
@@ -204,10 +278,12 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 	public function testApiQueryModule( string $moduleList, string $moduleName ): void {
 		$specification = self::getExtensionJson()[$moduleList][$moduleName];
 		$objectFactory = MediaWikiServices::getInstance()->getObjectFactory();
+		$extraArgs = [ $this->mockApiQuery(), 'query' ];
 		$objectFactory->createObject( $specification, [
 			'allowClassName' => true,
-			'extraArgs' => [ $this->mockApiQuery(), 'query' ],
+			'extraArgs' => $extraArgs,
 		] );
+		$this->assertNoUnusedArguments( $specification, $extraArgs );
 		$this->assertTrue( true );
 	}
 
@@ -227,6 +303,7 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 		$objectFactory->createObject( $specification, [
 			'allowClassName' => true,
 		] );
+		$this->assertNoUnusedArguments( $specification );
 		$this->assertTrue( true );
 	}
 
@@ -243,6 +320,7 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 		$objectFactory->createObject( $specification, [
 			'assertClass' => $providerClass,
 		] );
+		$this->assertNoUnusedArguments( $specification );
 		$this->assertTrue( true );
 	}
 
@@ -267,6 +345,7 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 		$specification = self::getExtensionJson()['SessionProviders'][$providerName];
 		$objectFactory = MediaWikiServices::getInstance()->getObjectFactory();
 		$objectFactory->createObject( $specification );
+		$this->assertNoUnusedArguments( $specification );
 		$this->assertTrue( true );
 	}
 
@@ -322,6 +401,7 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 		$objectFactory = MediaWikiServices::getInstance()->getObjectFactory();
 		$domainEventIngress = $objectFactory->createObject( $eventIngressSpecification );
 		$this->assertInstanceOf( DomainEventIngress::class, $domainEventIngress );
+		$this->assertNoUnusedArguments( $eventIngressSpecification );
 	}
 
 	public static function provideDomainEventIngresses() {
@@ -335,20 +415,13 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 		$objectFactory = MediaWikiServices::getInstance()->getObjectFactory();
 		$restHandler = $objectFactory->createObject( $restRouteSpecification );
 		$this->assertInstanceOf( Handler::class, $restHandler );
-	}
-
-	private static function doProvideRestRoutes() {
-		foreach ( self::getExtensionJson()['RestRoutes'] ?? [] as $specification ) {
-			yield [ $specification ];
-		}
+		$this->assertNoUnusedArguments( $restRouteSpecification );
 	}
 
 	public static function provideRestRoutes() {
-		if ( !static::$testRestRoutes ) {
-			return [];
+		foreach ( self::getExtensionJson()['RestRoutes'] ?? [] as $specification ) {
+			yield [ $specification ];
 		}
-
-		yield from self::doProvideRestRoutes();
 	}
 
 	/** @dataProvider provideServicesLists */
@@ -422,9 +495,50 @@ abstract class ExtensionJsonTestBase extends MediaWikiIntegrationTestCase {
 			yield "DomainEventIngresses/$index" => $domainEventIngressSpecification;
 		}
 
-		foreach ( self::doProvideRestRoutes() as $index => $restRoute ) {
+		foreach ( self::provideRestRoutes() as $index => $restRoute ) {
 			yield "RestRoutes/$index" => $restRoute;
 		}
+	}
+
+	/**
+	 * Assert that the factory or constructor of an object specification
+	 * has a parameter for each argument that ObjectFactory gives to it.
+	 *
+	 * @param array|string|callable $specification
+	 * @param array $extraArgs The extraArgs that the caller gives to ObjectFactory
+	 */
+	private function assertNoUnusedArguments( $specification, array $extraArgs = [] ): void {
+		if (
+			!is_array( $specification ) ||
+			is_callable( $specification ) ||
+			!empty( $specification['spec_is_arg'] )
+		) {
+			return;
+		}
+
+		if ( isset( $specification['factory'] ) ) {
+			$callee = new ReflectionFunction( Closure::fromCallable( $specification['factory'] ) );
+			$calleeName = is_string( $specification['factory'] ) ? $specification['factory'] . '()' : 'The factory';
+		} else {
+			$callee = ( new ReflectionClass( $specification['class'] ) )->getConstructor();
+			$calleeName = $specification['class'] . '::__construct()';
+		}
+		if ( $callee && $callee->isVariadic() ) {
+			return;
+		}
+
+		// Use the same argument order as ObjectFactory::getObjectFromSpec().
+		$arguments = array_merge(
+			array_map( static fn ( $index ) => "extraArgs[$index]", array_keys( $extraArgs ) ),
+			$specification['services'] ?? [],
+			$specification['optional_services'] ?? [],
+			array_map( static fn ( $index ) => "args[$index]", array_keys( $specification['args'] ?? [] ) )
+		);
+		$parameterCount = $callee ? $callee->getNumberOfParameters() : 0;
+		$this->assertSame( [], array_slice( $arguments, $parameterCount ),
+			"$calleeName has $parameterCount parameter(s), but ObjectFactory gives it " .
+			count( $arguments ) . ' argument(s). Remove the unused services or args from the specification.'
+		);
 	}
 
 	private function disallowDBAccess() {

@@ -229,7 +229,7 @@ class ThumbnailEntryPointTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public function testNoThumbName() {
-		// Make sure no handler is set, so that File::generateThumbName() returns null
+		// Make sure no handler is set, so that File::generateThumbName() returns false
 		$factory = $this->createNoOpMock( MediaHandlerFactory::class, [ 'getHandler' ] );
 		$factory->method( 'getHandler' )->willReturn( null );
 		$this->setService( 'MediaHandlerFactory', $factory );
@@ -360,9 +360,7 @@ class ThumbnailEntryPointTest extends MediaWikiIntegrationTestCase {
 
 	public static function provideThumbNameParam() {
 		yield [ '12px-Test.png' ];
-		yield [ 'page123456-12px-xyz' ];
-		yield [ '12px-xyz' ];
-		yield [ 'xyzzy', 400 ];
+		yield [ 'xyzzy', 404 ];
 	}
 
 	/**
@@ -600,7 +598,18 @@ class ThumbnailEntryPointTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( '', $output );
 	}
 
-	public function testStreamTempFile() {
+	public static function provideStreamTempFile() {
+		return [
+			'without key' => [ false ],
+			'with key' => [ true ]
+		];
+	}
+
+	/** @dataProvider provideStreamTempFile */
+	public function testStreamTempFile( $withKey ) {
+		if ( $withKey ) {
+			$this->installTestRepoGroup( [ 'thumbProxySecret' => 'snowball' ] );
+		}
 		$user = $this->getTestUser()->getUser();
 		$stash = new UploadStash( $this->getTestRepo(), $user );
 		$file = $stash->stashFile( self::IMAGES_DIR . '/adobergb.jpg' );
@@ -612,16 +621,23 @@ class ThumbnailEntryPointTest extends MediaWikiIntegrationTestCase {
 				'temp' => 'yes',
 			]
 		);
+		if ( $withKey ) {
+			$env->getFauxRequest()->setHeader( 'X-Swift-Secret', 'snowball' );
+		}
 		$entryPoint = $this->getEntryPoint( $env );
 
 		$entryPoint->run();
 		$output = $entryPoint->getCapturedOutput();
 
-		$env->assertStatusCode( 200 );
-		$this->assertThumbnail(
-			[ 'magic' => self::JPEG_MAGIC, 'width' => 12, ],
-			$output
-		);
+		if ( $withKey ) {
+			$env->assertStatusCode( 200 );
+			$this->assertThumbnail(
+				[ 'magic' => self::JPEG_MAGIC, 'width' => 12, ],
+				$output
+			);
+		} else {
+			$env->assertStatusCode( 403 );
+		}
 	}
 
 	public function testRedirect() {
@@ -664,21 +680,21 @@ class ThumbnailEntryPointTest extends MediaWikiIntegrationTestCase {
 		);
 
 		$this->assertStringContainsString(
-			'(badtitletext)',
+			"The source file name '___' is not a valid title.",
 			$output
 		);
 	}
 
 	public static function provideOldFileWithBadTitle() {
-		yield 'invalid title' => [ '_/_' ];
-		yield 'valid title without timestamp' => [ 'Test.png' ];
-		yield 'invalid title with timestamp' => [ '20200101002233!_/_' ];
+		yield 'invalid title' => [ '_/_', 'is not in the expected' ];
+		yield 'valid title without timestamp' => [ 'Test.png', 'is not in the expected' ];
+		yield 'invalid title with timestamp' => [ '20200101002233!_/_', 'is not a valid title.' ];
 	}
 
 	/**
 	 * @dataProvider provideOldFileWithBadTitle
 	 */
-	public function testOldFileWithBadTitle( $badTitle ) {
+	public function testOldFileWithBadTitle( $badTitle, $expectedError ) {
 		$env = $this->makeEnvironment( [
 			'f' => $badTitle,
 			'width' => 12,
@@ -695,10 +711,7 @@ class ThumbnailEntryPointTest extends MediaWikiIntegrationTestCase {
 			'Content-Type'
 		);
 
-		$this->assertStringContainsString(
-			'(badtitletext)',
-			$output
-		);
+		$this->assertStringContainsString( $expectedError, $output );
 	}
 
 	public function testTooMuchWidth() {
@@ -849,6 +862,32 @@ class ThumbnailEntryPointTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
+	 * @dataProvider provideLangParam
+	 */
+	public function testLangParam( string $lang, int $responseStatus, ?string $errorMessage ) {
+		$env = $this->makeEnvironment( [
+			'f' => 'Test.png',
+			'width' => '12',
+			'lang' => $lang,
+		] );
+		$entryPoint = $this->getEntryPoint( $env );
+		$entryPoint->run();
+		$output = $entryPoint->getCapturedOutput();
+		$env->assertStatusCode( $responseStatus );
+		if ( $responseStatus !== 200 ) {
+			$this->assertStringContainsString( $errorMessage, $output );
+		}
+	}
+
+	public static function provideLangParam(): array {
+		return [
+			[ 'en-gb', 200, null ],
+			[ '', 200, null ],
+			[ 'en%20gb', 400, 'language code is not well-formed' ],
+		];
+	}
+
+	/**
 	 * @param array $props
 	 * @param string $output binary data
 	 */
@@ -870,4 +909,38 @@ class ThumbnailEntryPointTest extends MediaWikiIntegrationTestCase {
 		}
 	}
 
+	public function testFailureLimitReturns429(): void {
+		// Set up a test file.
+		$file = $this->getTestRepo()->newFile( 'Test.png' );
+		$this->assertTrue( $file->exists() );
+		$width = self::$uniqueWidth++;
+		$params = [ 'width' => $width ];
+		$thumbName = $file->thumbName( $params );
+
+		// Force the cache to report the requisite number of failures (it's hardcoded as 4),
+		// so the error is triggered on the next request.
+		$cache = $this->getServiceContainer()->getObjectCacheFactory()->getLocalClusterInstance();
+		$attemptFailureEpoch = 1;
+		$this->overrideConfigValue( MainConfigNames::AttemptFailureEpoch, $attemptFailureEpoch );
+		$key = $cache->makeKey(
+			'attempt-failures',
+			$attemptFailureEpoch,
+			$file->getRepo()->getName(),
+			$file->getSha1(),
+			md5( $thumbName )
+		);
+		$cache->set( $key, 4, $cache::TTL_HOUR );
+
+		// Make a thumb request for the file.
+		$env = $this->makeEnvironment( [ 'f' => 'Test.png', 'width' => $width, 'uselang' => 'qqx' ] );
+		$entryPoint = $this->getEntryPoint( $env );
+		$entryPoint->run();
+		$output = $entryPoint->getCapturedOutput();
+
+		$this->assertStringContainsString(
+			'thumbnail_image-failure-limit: 4',
+			$output
+		);
+		$env->assertStatusCode( 429, $output );
+	}
 }

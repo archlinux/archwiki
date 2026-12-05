@@ -21,6 +21,7 @@
 			"Khalilulahi",
 			"Koavf",
 			"Lamma64",
+			"M Bash Ne",
 			"Mladanali",
 			"Mojaam",
 			"Muhammad Idriss Criteria",
@@ -29,8 +30,7 @@
 			"Umar2z",
 			"Uncle Bash007",
 			"Yusuf Sa'adu",
-			"아라",
-			"M Bash Ne"
+			"아라"
 		]
 	},
 	"pagecategories": "{{PLURAL:$1|Rukuni|Rukunoni}}",
@@ -314,7 +314,6 @@
 	"userlogin-resetpassword-link": "Ka manta lambobin sirrinka?",
 	"userlogin-helplink2": "Taimaka da shigowa",
 	"createacct-emailrequired": "adireshin i-mel",
-	"createacct-emailoptional": "adireshin i-mel (zaɓi)",
 	"createacct-email-ph": "shiga adireshinka i-mel",
 	"createacct-another-email-ph": "shiga adireshin i-mel",
 	"createacct-realname": "Suna na hakika (zaɓi)",
@@ -322,10 +321,6 @@
 	"createacct-another-submit": "Ƙirƙiri Asusu",
 	"createacct-continue-submit": "Ci gaba da ƙirƙirar asusu",
 	"createacct-another-continue-submit": "Ci gaba da ƙirƙirar asusu",
-	"createacct-benefit-heading": "Mutane {{GENDER:|irinka|irinki}} ne suka yi {{SITENAME}}.",
-	"createacct-benefit-text1": "$2 {{PLURAL:$1|gyara|gyararraki}}",
-	"createacct-benefit-text2": "$2 {{PLURAL:$1|shafi|shafuka}}",
-	"createacct-benefit-text3": "$2 na kusa {{PLURAL:$1|mai bada gudunmuwa|masu bada gudunmuwa}}",
 	"badretype": "Lambobin sirrin da kasa basu yi daidai ba.",
 	"loginerror": "Kuskure shiga",
 	"mailmypassword": "Sake lambarsirri",

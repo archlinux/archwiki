@@ -11,7 +11,6 @@
 		]
 	},
 	"multimediaviewer-desc": "ขยายรูปขนาดย่อให้มีขนาดใหญ่ขึ้นในอินเทอร์เฟซเต็มหน้าจอ",
-	"multimediaviewer-optin-pref": "เปิดใช้งาน<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About ตัวแสดงสื่อ]</span>",
 	"multimediaviewer-file-page": "ไปยังหน้าไฟล์ที่ตรงกัน",
 	"multimediaviewer-repository-local": "ดูรายละเอียดเพิ่มเติม",
 	"multimediaviewer-datetime-created": "สร้างเมื่อ: $1",
@@ -22,8 +21,6 @@
 	"multimediaviewer-metadata-error": "ไม่สามารถโหลดรายละเอียดภาพ (ข้อผิดพลาด: $1)",
 	"multimediaviewer-file-not-found-error": "ขออภัย ไม่สามารถแสดงไฟล์ $1 ได้เนื่องจากไม่มีอยู่ในหน้าปัจจุบัน",
 	"multimediaviewer-thumbnail-error": "ขออภัย ไม่สามารถแสดงไฟล์นี้ได้",
-	"multimediaviewer-thumbnail-error-description": "ดูเหมือนว่าอาจมีปัญหาทางเทคนิค คุณสามารถ$1ได้หากยังมีปัญหาอยู่ ข้อผิดพลาด: $2",
-	"multimediaviewer-thumbnail-error-retry": "ลองใหม่",
 	"multimediaviewer-license-cc-pd": "สาธารณสมบัติ",
 	"multimediaviewer-license-pd": "สาธารณสมบัติ",
 	"multimediaviewer-license-default": "ดูสัญญาอนุญาต",
@@ -92,14 +89,6 @@
 	"multimediaviewer-reuse-warning-generic": "ตรวจสอบ[$1 รายละเอียด]ก่อนใช้",
 	"multimediaviewer-attr-plain": "ธรรมดา",
 	"multimediaviewer-attr-html": "เอชทีเอ็มแอล",
-	"multimediaviewer-disable-confirmation-header": "คุณได้ปิดใช้งานตัวแสดงสื่อแล้ว",
-	"multimediaviewer-disable-confirmation-text": "ครั้งต่อไปที่คุณกดภาพขนาดย่อบน $1 คุณจะดูรายละเอียดไฟล์ทั้งหมดได้โดยตรง",
-	"multimediaviewer-enable-dialog-header": "เปิดใช้งานตัวแสดงสื่อหรือไม่?",
-	"multimediaviewer-enable-text-header": "เปิดใช้งานคุณสมบัติตัวแสดงสื่อนี้สำหรับไฟล์ทั้งหมดตามค่าเริ่มต้น",
-	"multimediaviewer-enable-submit-button": "เปิดใช้งานตัวแสดงสื่อ",
-	"multimediaviewer-enable-confirmation-header": "คุณได้เปิดใช้งานตัวแสดงสื่อสำหรับไฟล์ทั้งหมดแล้ว",
-	"multimediaviewer-enable-confirmation-text": "ครั้งต่อไปที่คุณกดภาพขนาดย่อบน $1 ตัวแสดงสื่อจะถูกนำมาใช้",
-	"multimediaviewer-enable-alert": "ตัวแสดงสื่อถูกปิดใช้งาน",
-	"multimediaviewer-disable-info-title": "คุณได้ปิดใช้งานตัวแสดงสื่อแล้ว",
+	"multimediaviewer-optin-pref": "เปิดใช้งาน<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About ตัวแสดงสื่อ]</span>",
 	"multimediaviewer-loading": "กำลังโหลดตัวแสดงสื่อ"
 }

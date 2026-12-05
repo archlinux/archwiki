@@ -248,10 +248,10 @@ function initNewTopicsSubscription() {
 
 	if ( mw.config.get( 'skin' ) === 'minerva' ) {
 		// eslint-disable-next-line no-jquery/no-global-selector
-		$button = $( '.menu__item--page-actions-overflow-t-page-subscribe' );
-		$label = $button.find( '.toggle-list-item__label' );
+		$button = $( '#ca-dt-page-subscribe' );
+		$label = $button.find( 'span:not( .minerva-icon )' );
 		$icon = $button.find( '.minerva-icon' );
-		// HACK: We can't set data-mw-subscribed intially in Minerva, so work it out from the icon
+		// HACK: We can't set data-mw-subscribed initially in Minerva, so work it out from the icon
 		// eslint-disable-next-line no-jquery/no-class-state
 		const initialState = $icon.hasClass( 'minerva-icon--bell' ) ? STATE_SUBSCRIBED : STATE_UNSUBSCRIBED;
 		$button.attr( 'data-mw-subscribed', String( initialState ) );
@@ -289,8 +289,9 @@ function initSpecialTopicSubscriptions() {
 		const data = button.getData();
 		let subscribedState = STATE_SUBSCRIBED;
 
-		button.on( 'click', () => {
+		button.on( 'click', ( ev ) => {
 			button.setDisabled( true );
+			mw.hook( 'ext.wikimediaEvents.webUIClick.event' ).fire( ev );
 			changeSubscription( data.title, data.item, !subscribedState )
 				.then( ( result ) => {
 					button.setLabel( mw.msg(

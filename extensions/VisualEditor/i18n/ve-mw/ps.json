@@ -6,9 +6,9 @@
 			"Amjad Khan",
 			"Baloch Khan",
 			"Irus",
+			"باران",
 			"شاه زمان پټان",
-			"عثمان منصور انصاري",
-			"باران"
+			"عثمان منصور انصاري"
 		]
 	},
 	"collabpad-doctitle": "گډون‌پاڼه: $1",
@@ -186,6 +186,7 @@
 	"visualeditor-fullpage-switch-label": "بشپړ مخ سمول",
 	"visualeditor-generating-wikitext-progress": "ويکي‌ليک پنځول",
 	"visualeditor-languages-tool": "ژبې",
+	"visualeditor-linkcompletion-header": "تړونی ورټومبل:",
 	"visualeditor-linkinspector-button-link-external": "باندنی وېبځی",
 	"visualeditor-linkinspector-button-link-internal": "دننني مخونه پلټل",
 	"visualeditor-linkinspector-convert-link-isbn": "ISBN تړنې ته ور اړول",
@@ -276,8 +277,12 @@
 	"visualeditor-savedialog-title-save": "بدلونونه مو خوندي کړئ",
 	"visualeditor-section-body-placeholder": "نوې برخه",
 	"visualeditor-section-title-placeholder": "سکالو",
+	"visualeditor-sourceswitch-popup-title": "ايا تاسو پوهېږئ چې د سمون بله لار هم شته؟",
+	"visualeditor-sourceswitch-popup-dismiss": "اوس نه",
+	"visualeditor-sourceswitch-popup-trysource": "سرچينې سمون کارولو هڅه وکړئ",
 	"visualeditor-settings-tool": "مخ اوڼنې",
 	"visualeditor-special-characters-group-other": "اکثر کارېدونکی",
+	"visualeditor-templatecompletion-header": "کينډۍ ټومبل:",
 	"visualeditor-templatesused-tool": "کارول شوې کينډۍ",
 	"visualeditor-title-error": "ناسم سرليک.",
 	"visualeditor-tooltip-non-breaking-space": "نه ماتېدونکی واټن",

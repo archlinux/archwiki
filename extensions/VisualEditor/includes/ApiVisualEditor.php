@@ -32,6 +32,7 @@ use MediaWiki\Linker\LinkRenderer;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
+use MediaWiki\Message\Message;
 use MediaWiki\Page\Article;
 use MediaWiki\Page\LinkBatchFactory;
 use MediaWiki\Page\PageReference;
@@ -296,13 +297,10 @@ class ApiVisualEditor extends ApiBase {
 							new DerivativeRequest(
 								$context->getRequest(),
 								$apiParams,
-								/* was posted? */ true
+								wasPosted: true
 							)
 						);
-						$api = new ApiMain(
-							$context,
-							/* enable write? */ true
-						);
+						$api = new ApiMain( $context, enableWrite: true );
 						$api->execute();
 						$result = $api->getResult()->getResultData();
 						$pid = $title->getArticleID();
@@ -420,13 +418,15 @@ class ApiVisualEditor extends ApiBase {
 				}
 
 				// HACK: Build a fake EditPage so we can get checkboxes from it
+				$context = new DerivativeContext( $this->getContext() );
 				// Deliberately omitting ,0 so oldid comes from request
 				$article = new Article( $title );
+				$article->setContext( $context );
 				$editPage = new EditPage( $article );
 				$req = $this->getRequest();
 				$req->setVal( 'format', $editPage->contentFormat );
-				// By reference for some reason (T54466)
-				$editPage->importFormData( $req );
+				$context->setRequest( $req );
+				$editPage->importFormData();
 				$states = [
 					'minor' => $this->userOptionsLookup->getOption( $user, 'minordefault' ) && $title->exists(),
 					'watch' => $this->userOptionsLookup->getOption( $user, 'watchdefault' ) ||
@@ -441,32 +441,10 @@ class ApiVisualEditor extends ApiBase {
 						$checkboxesMessagesList[] = "accesskey-{$options['tooltip']}";
 						$checkboxesMessagesList[] = "tooltip-{$options['tooltip']}";
 					}
-					if ( isset( $options['title-message'] ) ) {
-						$checkboxesMessagesList[] = $options['title-message'];
-						if ( !is_string( $options['title-message'] ) ) {
-							// Extract only the key. Any parameters are included in the fake message definition
-							// passed via $checkboxesMessages. (This changes $checkboxesDef by reference.)
-							$options['title-message'] = $this->msg( $options['title-message'] )->getKey();
-						}
-					}
-					$checkboxesMessagesList[] = $options['label-message'];
-					if ( !is_string( $options['label-message'] ) ) {
-						// Extract only the key. Any parameters are included in the fake message definition
-						// passed via $checkboxesMessages. (This changes $checkboxesDef by reference.)
-						$options['label-message'] = $this->msg( $options['label-message'] )->getKey();
-					}
-					if ( isset( $options['help-message'] ) ) {
-						$checkboxesMessagesList[] = $options['help-message'];
-						if ( !is_string( $options['help-message'] ) ) {
-							$options['help-message'] = $this->msg( $options['help-message'] )->getKey();
-						}
-					}
-					if ( isset( $options['placeholder-message'] ) ) {
-						$checkboxesMessagesList[] = $options['placeholder-message'];
-						if ( !is_string( $options['placeholder-message'] ) ) {
-							$options['placeholder-message'] = $this->msg( $options['placeholder-message'] )->getKey();
-						}
-					}
+					$this->updateCheckboxOptionsMessage( 'title-message', $options, $checkboxesMessagesList );
+					$this->updateCheckboxOptionsMessage( 'label-message', $options, $checkboxesMessagesList );
+					$this->updateCheckboxOptionsMessage( 'help-message', $options, $checkboxesMessagesList );
+					$this->updateCheckboxOptionsMessage( 'placeholder-message', $options, $checkboxesMessagesList );
 				}
 				$checkboxesMessages = [];
 				foreach ( $checkboxesMessagesList as $messageSpecifier ) {
@@ -585,6 +563,38 @@ class ApiVisualEditor extends ApiBase {
 		}
 
 		$this->getResult()->addValue( null, $this->getModuleName(), $result );
+	}
+
+	/**
+	 * Update a checkbox's messages (label, placeholder, help, etc.) based on
+	 * the structure of the config and whether the message is disabled or not.
+	 *
+	 * @param string $optionKey
+	 * @param array<string,string|Message> &$options Map from internal keys to messages, which may
+	 *   be string message keys or Message objects. The latter will be converted to the former.
+	 * @param list<string|Message> &$checkboxesMessagesList List of messages that are actually used,
+	 *   as string message keys or Message objects
+	 */
+	private function updateCheckboxOptionsMessage(
+		string $optionKey,
+		array &$options,
+		array &$checkboxesMessagesList
+	): void {
+		if ( !isset( $options[$optionKey] ) ) {
+			return;
+		}
+		// $options[$optionKey] may be a string or a Message object; convert to string
+		$message = $this->msg( $options[$optionKey] );
+		if ( !is_string( $options[$optionKey] ) ) {
+			$options[$optionKey] = $message->getKey();
+		}
+		if ( $message->isDisabled() ) {
+			// Remove the message if it's disabled, so it isn't sent to the frontend unnecessarily.
+			unset( $options[$optionKey] );
+		} else {
+			// Otherwise, add it to the list of messages in use.
+			$checkboxesMessagesList[] = $message;
+		}
 	}
 
 	/**

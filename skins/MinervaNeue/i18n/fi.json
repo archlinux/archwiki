@@ -64,13 +64,16 @@
 	"minerva-page-actions-overflow": "Lisää",
 	"minerva-page-actions-language-switcher": "Kielet",
 	"minerva-page-actions-history": "Historia",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 kieli|$1 kieltä}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 keskustelu|$1 keskustelua}}",
+	"minerva-page-tags-talkpage-generic": "keskustelut",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue Keskustelu]",
 	"minerva-skin-desc": "Responsiivinen mobiililaitteille suunniteltu ulkoasu",
 	"skin-minerva-issue-learn-more": "Lisätietoja",
 	"skin-minerva-mobile-option-MinervaShowCategories": "Luokat",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Näytä sivun luokat",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Valitettavasti tulosten ryhmittely sivun mukaan ei ole käytettävissä mobiilisivustolla. Jos haluat käyttää ryhmittele sivun mukaan -ominaisuutta, siirry työpöytäsivustolle.",
-	"skin-minerva-night-mode-unavailable": "Sivu saatavilla vain vaaleassa väriteemassa.",
 	"minerva.css": "/* Tämä sivu sisältää MinervaNeue-ulkoasua muuttavia tyylejä. */",
-	"minerva.js": "/* Tämän sivun JavaScript-koodi liitetään MinervaNeue-tyyliin */"
+	"minerva.js": "/* Tämän sivun JavaScript-koodi liitetään MinervaNeue-tyyliin */",
+	"minimal-minerva-lead-section-read-more": "Lisätietoja"
 }

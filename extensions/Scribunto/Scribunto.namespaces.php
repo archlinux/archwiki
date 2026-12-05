@@ -355,6 +355,11 @@ $namespaceNames['it'] = [
 	829 => 'Discussioni_modulo',
 ];
 
+$namespaceNames['isv'] = [
+	828 => 'Modul',
+	829 => 'Besěda_modula',
+];
+
 $namespaceNames['ja'] = [
 	828 => 'モジュール',
 	829 => 'モジュール・トーク',
@@ -424,6 +429,11 @@ $namespaceNames['lfn'] = [
 	829 => 'Modulo_Discute',
 ];
 
+$namespaceNames['lkt'] = [
+	828 => 'Wógligleya_tȟáŋka',
+	829 => 'Wógligleya_tȟáŋka_wóakhiye',
+];
+
 $namespaceNames['lmo'] = [
 	828 => 'Mòdul',
 	829 => 'Ciciarada_Mòdul',
@@ -437,6 +447,16 @@ $namespaceNames['lrc'] = [
 $namespaceNames['lv'] = [
 	828 => 'Modulis',
 	829 => 'Moduļa_diskusija',
+];
+
+$namespaceNames['mag'] = [
+	828 => 'घटक',
+	829 => 'घटक_वार्ता',
+];
+
+$namespaceAliases['mag'] = [
+	'मॉड्यूल' => 828,
+	'मॉड्यूल_वार्ता' => 829,
 ];
 
 $namespaceNames['mai'] = [

@@ -21,35 +21,36 @@
 namespace MediaWiki\Minerva\Skins;
 
 use MediaWiki\Cache\GenderCache;
-use MediaWiki\Extension\TestKitchen\Sdk\ExperimentManager;
 use MediaWiki\Html\Html;
 use MediaWiki\Language\Language;
 use MediaWiki\Linker\LinkRenderer;
 use MediaWiki\Linker\LinkTarget;
 use MediaWiki\Minerva\LanguagesHelper;
 use MediaWiki\Minerva\Menu\Definitions;
+use MediaWiki\Minerva\Menu\Entries\LanguageSelectorEntry;
 use MediaWiki\Minerva\Menu\Main\AdvancedMainMenuBuilder;
 use MediaWiki\Minerva\Menu\Main\DefaultMainMenuBuilder;
 use MediaWiki\Minerva\Menu\Main\MainMenuDirector;
 use MediaWiki\Minerva\Menu\PageActions\PageActions;
+use MediaWiki\Minerva\Menu\PageActions\ToolbarBuilder;
 use MediaWiki\Minerva\Menu\User\AdvancedUserMenuBuilder;
-use MediaWiki\Minerva\Menu\User\DefaultUserMenuBuilder;
 use MediaWiki\Minerva\Menu\User\UserMenuDirector;
 use MediaWiki\Minerva\Permissions\IMinervaPagePermissions;
 use MediaWiki\Minerva\Permissions\MinervaPagePermissions;
 use MediaWiki\Minerva\SkinOptions;
+use MediaWiki\Page\WikiPageFactory;
+use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Revision\RevisionLookup;
 use MediaWiki\Skin\SkinMustache;
 use MediaWiki\Skin\SkinTemplate;
-use MediaWiki\Skins\Vector\ConfigHelper;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\NamespaceInfo;
 use MediaWiki\Title\Title;
 use MediaWiki\User\Options\UserOptionsManager;
 use MediaWiki\User\UserIdentityUtils;
 use MediaWiki\Utils\MWTimestamp;
-use SpecialMobileHistory;
+use Wikimedia\HtmlArmor\HtmlArmor;
 
 /**
  * Minerva: Born from the godhead of Jupiter with weapons!
@@ -70,7 +71,6 @@ class SkinMinerva extends SkinMustache {
 	private readonly Definitions $definitions;
 	private readonly IMinervaPagePermissions $permissions;
 	private readonly SkinUserPageHelper $skinUserPageHelper;
-	private readonly FeaturesHelper $featuresHelper;
 
 	/**
 	 * @param GenderCache $genderCache
@@ -85,9 +85,7 @@ class SkinMinerva extends SkinMustache {
 	 * @param RevisionLookup $revisionLookup
 	 * @param UserIdentityUtils $userIdentityUtils
 	 * @param UserOptionsManager $userOptionsManager
-	 * @param ExtensionRegistry $extensionRegistry
-	 * @param ConfigHelper|null $configHelper
-	 * @param ExperimentManager|null $experimentManager
+	 * @param WikiPageFactory $wikiPageFactory
 	 * @param array $options
 	 */
 	public function __construct(
@@ -103,9 +101,7 @@ class SkinMinerva extends SkinMustache {
 		private readonly RevisionLookup $revisionLookup,
 		private readonly UserIdentityUtils $userIdentityUtils,
 		private readonly UserOptionsManager $userOptionsManager,
-		private readonly ExtensionRegistry $extensionRegistry,
-		private readonly ?ConfigHelper $configHelper,
-		private readonly ?ExperimentManager $experimentManager,
+		private readonly WikiPageFactory $wikiPageFactory,
 		$options = [],
 	) {
 		parent::__construct( $options );
@@ -116,7 +112,6 @@ class SkinMinerva extends SkinMustache {
 		$this->skinUserPageHelper = $skinUserPageHelper
 			->setContext( $this->getContext() )
 			->setTitle( $this->getTitle() );
-		$this->featuresHelper = new FeaturesHelper( $configHelper );
 	}
 
 	private function hasPageActions(): bool {
@@ -146,7 +141,139 @@ class SkinMinerva extends SkinMustache {
 
 		$pageActionsDirector = $this->pageActions->getPageActionsDirector( $this->getContext() );
 		$sidebar = $this->buildSidebar();
-		return $pageActionsDirector->buildMenu( $sidebar['TOOLBOX'], $actions, $views );
+
+		// Promote the primary subscribe item
+		$primarySubscribeActionKey = ToolbarBuilder::findPrimarySubscribeAction( $views, $actions );
+		// Don't render the "view" action.
+		unset( $views[ 'view' ] );
+
+		// Remove history if permissions do not allow it
+		// We hide history link for logged out users (the last modified bar is used
+		// as the entry point instead)
+		if ( !$this->permissions->isAllowed( IMinervaPagePermissions::HISTORY ) ) {
+			unset( $views['history'] );
+		}
+
+		// reorder
+		$sortedViews = [];
+		foreach ( [ $primarySubscribeActionKey, 'history' ] as $key ) {
+			if ( isset( $views[ $key ] ) ) {
+				$sortedViews[ $key ] = $views[ $key ];
+				unset( $views[ $key ] );
+			}
+			if ( isset( $actions[ $key ] ) ) {
+				$sortedViews[ $key ] = $actions[ $key ];
+				unset( $actions[ $key ] );
+			}
+		}
+		$sortedViews += $views;
+		return $pageActionsDirector->buildMenu(
+			$sidebar['TOOLBOX'],
+			$actions,
+			$sortedViews
+		);
+	}
+
+	/**
+	 * Returns tags for the page, if any.
+	 *
+	 * @return array|null
+	 */
+	private function getPageTags(): ?array {
+		if ( !$this->skinOptions->get( SkinOptions::MINIMAL ) ) {
+			return null;
+		}
+
+		// TODO: this certainly merits refactoring, but until this
+		// experiment has proven successful, it's too early to build out
+		// a comprehensive thing where other extensions could  potentially
+		// plug into, we have yet to even figure out what kind of
+		// information could appear in other namespaces, wikis, etc.
+
+		$tags = [];
+
+		// X languages
+		$languages = $this->languagesHelper->getLanguagesAndVariants(
+			$this->getContext()->getOutput(),
+			$this->getTitle()
+		);
+		$hasLanguages = count( $languages ) > 0;
+		if ( $this->permissions->isAllowed( IMinervaPagePermissions::SWITCH_LANGUAGE ) ) {
+			$entry = new LanguageSelectorEntry(
+				$this->getTitle(),
+				$hasLanguages,
+				$this->getContext(),
+				true
+			);
+			$component = $entry->getComponents()[0];
+			// LanguageSelectorEntry exposes the href via `array-attributes`
+			// (shaped for the Button template). Repackage it into a `link`
+			// object; the InfoChip template renders it as a focusable
+			// <a role="button"> (isButton adds the role). The link data must be
+			// nested rather than top-level: InfoChip builds the <a> inside a
+			// `{{#link}}` block, and Mustache template resolves href/isButton
+			// as direct properties of that pushed context.
+			$href = false;
+			$arrayAttributes = [];
+			foreach ( $component['array-attributes'] ?? [] as $attr ) {
+				if ( $attr['key'] === 'href' ) {
+					$href = $attr['value'];
+				} else {
+					$arrayAttributes[] = $attr;
+				}
+			}
+			$tags[] = array_merge(
+				$component,
+				[
+					'link' => [ 'href' => $href, 'isButton' => true ],
+					'array-attributes' => $arrayAttributes,
+					'status' => 'progressive',
+					'label' => $hasLanguages ?
+						wfMessage( 'minerva-page-tags-language-switcher' )
+							->numParams( count( $languages ) ) :
+						$component['label'],
+					'data-icon' => ( $component['data-icon'] ?? [] ) +
+						[ 'size' => 'small' ],
+				]
+			);
+		}
+
+		// X discussions (talk page topics)
+		$talkTitle = $this->getTitle()->getTalkPageIfDefined();
+		if (
+			$talkTitle &&
+			$this->skinOptions->get( SkinOptions::TALK_AT_TOP ) &&
+			$this->permissions->isTalkAllowed()
+		) {
+			// TODO: We're going to reach into another page's output, which
+			// might have unwanted performance implications. If we want
+			// to iterate on this post-experiment, this would need to be
+			// addressed!
+			$wikiPage = $this->wikiPageFactory->newFromTitle( $talkTitle );
+			$parserOptions = ParserOptions::newFromAnon();
+			$parserOutput = $wikiPage->getParserOutput( $parserOptions );
+			if ( $parserOutput ) {
+				$tocInfo = $parserOutput->getExtensionData( 'DiscussionTools-tocInfo' );
+				if ( is_array( $tocInfo ) ) {
+					$topicCount = count( $tocInfo );
+				} else {
+					$tocData = $parserOutput->getTOCData();
+					$topicCount = $tocData ? count( $tocData->getSections() ) : 0;
+				}
+			} else {
+				$topicCount = 0;
+			}
+			$tags[] = [
+				'link' => [ 'href' => $talkTitle->getLocalURL() ],
+				'label' => ( ExtensionRegistry::getInstance()->isLoaded( 'DiscussionTools' ) || $topicCount > 0 ) ?
+					wfMessage( 'minerva-page-tags-talkpage' )->numParams( $topicCount ) :
+					wfMessage( 'minerva-page-tags-talkpage-generic' ),
+				'status' => 'progressive',
+				'data-icon' => [ 'icon' => 'speechBubbles', 'size' => 'small' ],
+			];
+		}
+
+		return $tags ? [ 'items' => $tags ] : null;
 	}
 
 	/**
@@ -246,8 +373,7 @@ class SkinMinerva extends SkinMustache {
 		$usermessage = $data['html-user-message'] ?? '';
 		if ( $usermessage ) {
 			$data['html-user-message'] = Html::warningBox(
-				'<span class="minerva-icon minerva-icon--userTalk-warning"></span>&nbsp;'
-					. $usermessage,
+				$usermessage,
 				'minerva-anon-talk-message'
 			);
 		}
@@ -299,9 +425,20 @@ class SkinMinerva extends SkinMustache {
 			],
 			'data-minerva-main-menu' => $this->getMainMenu()->getMenuData(
 				$navUserMenu,
-				$this->buildSidebar(),
-				$this->shouldShowAccountMenuItems()
+				$this->buildSidebar()
 			)['items'],
+			'data-minerva-badge-container' => [
+				'array-attributes' => [
+					[
+						'key' => 'id',
+						'value' => 'minerva-badge',
+					],
+				],
+				'data-icon' => [
+					'icon' => 'badge',
+					'label' => 'badge',
+				],
+			],
 			// Refer to https://phabricator.wikimedia.org/T388036#10608151 for the following line:
 			'data-donation-banner' => $this->skinOptions->get( SkinOptions::SHOW_DONATE_BANNER ) &&
 				$this->getUser()->isAnon() ? $this->getDonateBannerData() : null,
@@ -312,6 +449,7 @@ class SkinMinerva extends SkinMustache {
 			] : null,
 			'data-minerva-tabs' => $this->getTabsData( $associatedPagesPortletData, $associatedPages['id'] ?? null ),
 			'data-minerva-page-actions' => $this->getPageActions( $actions, $views ),
+			'data-minerva-page-tags' => $this->getPageTags(),
 			'data-minerva-secondary-actions' => $this->getSecondaryActions( $associatedPagesPortletData ),
 			'html-minerva-subject-link' => $this->getSubjectPage(),
 			'data-minerva-history-link' => $this->getHistoryLink( $this->getTitle() ),
@@ -432,25 +570,9 @@ class SkinMinerva extends SkinMustache {
 				$showDonateLink,
 				$this->getUser(),
 				$this->definitions,
-				$this->userIdentityUtils,
-				$this->skinOptions->get( SkinOptions::PERSONAL_MENU )
+				$this->userIdentityUtils
 			);
 		return new MainMenuDirector( $builder );
-	}
-
-	/**
-	 * Determine if the user should view an account menu and a main menu create account button
-	 * for the WE 1.8 Mobile Account Menu experiment.
-	 *
-	 * @return bool
-	 */
-	private function shouldShowAccountMenuItems(): bool {
-		$shouldShowAccountMenuItems = false;
-		if ( $this->extensionRegistry->isLoaded( 'TestKitchen' ) ) {
-			$experiment = $this->experimentManager->getExperiment( 'we-1-8-mobile-account-menu' );
-			$shouldShowAccountMenuItems = $experiment->isAssignedGroup( 'treatment' );
-		}
-		return $shouldShowAccountMenuItems;
 	}
 
 	/**
@@ -462,25 +584,15 @@ class SkinMinerva extends SkinMustache {
 	private function getPersonalToolsMenu( array $personalUrls ): ?string {
 		// MinervaAdvancedMainMenu/MAIN_MENU_EXPANDED is enabled for AMC users only
 		$isAMC = $this->skinOptions->get( SkinOptions::MAIN_MENU_EXPANDED );
-		$hasPersonalMenu = $this->skinOptions->get( SkinOptions::PERSONAL_MENU );
-		if ( $hasPersonalMenu && !$isAMC ) {
+		if ( !$isAMC ) {
 			unset( $personalUrls['sandbox'], $personalUrls['mytalk'] );
 		}
 
-		// TODO remove after experiment concludes, T418053
-		$shouldShowAccountMenuItems = $this->shouldShowAccountMenuItems();
-		if ( $shouldShowAccountMenuItems && !$hasPersonalMenu ) {
-			$personalUrls["createaccount"]["icon"] = "userAvatar";
-		}
-
-		$displaysUserIcon = $hasPersonalMenu || $shouldShowAccountMenuItems;
-		$builder = $displaysUserIcon ?
-			new AdvancedUserMenuBuilder(
+		$builder = new AdvancedUserMenuBuilder(
 				$this->getContext(),
 				$this->getUser(),
 				$this->definitions
-			) :
-			new DefaultUserMenuBuilder();
+		);
 
 		$userMenuDirector = new UserMenuDirector(
 			$builder,
@@ -535,9 +647,17 @@ class SkinMinerva extends SkinMustache {
 	final protected function doEditSectionLinksHTML( array $links, Language $lang ): string {
 		$transformedLinks = [];
 		foreach ( $links as $key => $link ) {
+			$icon = $link['icon'] ?? null;
+			// Temporarily drop the share button from section links
+			// https://phabricator.wikimedia.org/T18691
+			// Don't remove until A/B test in https://phabricator.wikimedia.org/T431514
+			// has been concluded.
+			if ( $icon === 'share' ) {
+				continue;
+			}
 			$transformedLinks[] = $link + [
 				'data-icon' => [
-					'icon' => $link['icon'],
+					'icon' => $icon,
 				],
 			];
 		}
@@ -590,42 +710,24 @@ class SkinMinerva extends SkinMustache {
 	/**
 	 * Provides skin-specific modifications to the HTML element attributes
 	 *
-	 * Currently only used for adding the night mode class
+	 * Adds the night mode / theme class based on user preference,
+	 * with an optional query parameter override for testing.
 	 */
 	public function getHtmlElementAttributes(): array {
 		$attributes = parent::getHtmlElementAttributes();
 
-		// check to see if night mode is enabled via query params or by config
-		$webRequest = $this->getRequest();
-		$forceNightMode = $webRequest->getRawVal( 'minervanightmode' );
+		$user = $this->getUser();
+		$value = $this->userOptionsManager->getOption( $user, 'minerva-theme' );
 
-		// get skin config of night mode to check what is execluded
-		$nightModeConfig = $this->getConfig()->get( 'MinervaNightModeOptions' );
-		$shouldDisableNightMode = $this->featuresHelper->shouldDisableNightMode( $nightModeConfig,
-			$webRequest,
-			$this->getTitle()
-		);
-
-		if (
-			$this->skinOptions->get( SkinOptions::NIGHT_MODE ) || $forceNightMode !== null
-		) {
-			$user = $this->getUser();
-			$value = $this->userOptionsManager->getOption( $user, 'minerva-theme' );
-
-			// if forcing a (valid) setting via query params, take priority over the user option
-			if ( $forceNightMode !== null && in_array( $forceNightMode, [ '1', '0', '2', 'day', 'night', 'os' ] ) ) {
-				$value = self::resolveNightModeQueryValue( $forceNightMode );
-			}
-
-			// For T356653 add a class to the page to allow the client to detect we've
-			// intentionally disabled night mode.
-			if ( $shouldDisableNightMode ) {
-				$attributes[ 'class' ] .= ' skin-night-mode-page-disabled';
-				return $attributes;
-			}
-
-			$attributes[ 'class' ] .= " skin-theme-clientpref-$value";
+		// Class for badges client side preference, e.g. donor badge. Refer to T425445.
+		$attributes[ 'class' ] .= ' minerva-badge-clientpref-0';
+		// Allow overriding via ?minervanightmode= for testing purposes
+		$forceNightMode = $this->getRequest()->getRawVal( 'minervanightmode' );
+		if ( $forceNightMode !== null && in_array( $forceNightMode, [ '1', '0', '2', 'day', 'night', 'os' ] ) ) {
+			$value = self::resolveNightModeQueryValue( $forceNightMode );
 		}
+
+		$attributes[ 'class' ] .= " skin-theme-clientpref-$value";
 
 		return $attributes;
 	}
@@ -680,25 +782,13 @@ class SkinMinerva extends SkinMustache {
 	}
 
 	/**
-	 * Checks if the Special:History page is being used.
-	 * @param Title $title The Title object of the page being viewed
-	 * @return bool
-	 */
-	private function shouldUseSpecialHistory( Title $title ): bool {
-		return ExtensionRegistry::getInstance()->isLoaded( 'MobileFrontend' ) &&
-			SpecialMobileHistory::shouldUseSpecialHistory( $title, $this->getUser() );
-	}
-
-	/**
 	 * Get the URL for the history page for the given title using Special:History
 	 * when available.
 	 * @param Title $title The Title object of the page being viewed
 	 * @return string
 	 */
 	protected function getHistoryUrl( Title $title ): string {
-		return $this->shouldUseSpecialHistory( $title ) ?
-			SpecialPage::getTitleFor( 'History', $title->getPrefixedText() )->getLocalURL() :
-			$title->getLocalURL( [ 'action' => 'history' ] );
+		return $title->getLocalURL( [ 'action' => 'history' ] );
 	}
 
 	/**
@@ -729,7 +819,7 @@ class SkinMinerva extends SkinMustache {
 			$historyLink = $this->getGenericHistoryLink( $title );
 		} else {
 			// Get rev_timestamp of current revision (preloaded by MediaWiki core)
-			$timestamp = $out->getRevisionTimestamp();
+			$timestamp = $out->getMetadata()->getRevisionTimestamp();
 			if ( !$timestamp ) {
 				# No cached timestamp, load it from the database
 				$timestamp = $this->revisionLookup->getTimestampFromId( $out->getRevisionId() );
@@ -843,14 +933,16 @@ class SkinMinerva extends SkinMustache {
 	 * @return string HTML for header
 	 */
 	private function getUserPageHeadingHtml(): string {
-		// The heading is just the username without namespace
-		return Html::element( 'h1',
+		// The heading is the title without namespace. Use the main part of the
+		// display title, so that {{DISPLAYTITLE}} is respected (T423028).
+		[ , , $mainTitle ] = $this->getOutput()->getDisplayTitleParts();
+		return Html::rawElement( 'h1',
 			// These IDs and classes should match Skin::getTemplateData
 			[
 				'id' => 'firstHeading',
 				'class' => 'firstHeading mw-first-heading mw-minerva-user-heading',
 			],
-			$this->skinUserPageHelper->getPageUser()->getName()
+			HtmlArmor::getHtml( $mainTitle )
 		);
 	}
 
@@ -863,7 +955,7 @@ class SkinMinerva extends SkinMustache {
 	 */
 	protected function prepareBanners( string $siteNotice ): array {
 		$banners = [];
-		if ( $siteNotice && $this->getConfig()->get( 'MinervaEnableSiteNotice' ) ) {
+		if ( $siteNotice ) {
 			$banners[] = $siteNotice;
 		} else {
 			$banners[] = '<div id="siteNotice"></div>';
@@ -884,7 +976,8 @@ class SkinMinerva extends SkinMustache {
 			],
 			'tag-name' => 'a',
 			'isButton' => true,
-			'classes' => 'language-selector button',
+			// ULS binds a delegated click handler on mw-interlanguage-selector.
+			'classes' => 'language-selector button mw-interlanguage-selector',
 			'label' => $this->msg( 'mobile-frontend-language-article-heading' )->text()
 		];
 	}
@@ -977,7 +1070,7 @@ class SkinMinerva extends SkinMustache {
 
 	/**
 	 * Returns the javascript entry modules to load. Only modules that need to
-	 * be overriden or added conditionally should be placed here.
+	 * be overridden or added conditionally should be placed here.
 	 */
 	public function getDefaultModules(): array {
 		$modules = parent::getDefaultModules();
@@ -1002,10 +1095,8 @@ class SkinMinerva extends SkinMustache {
 			] );
 		}
 
-		// TODO remove after experiment concludes, T418053
-		$shouldShowAccountMenuItems = $this->shouldShowAccountMenuItems();
-		$modules['styles']['skin.page'] = $this->getPageSpecificStyles( $shouldShowAccountMenuItems );
-		$modules['styles']['skin.features'] = $this->getFeatureSpecificStyles( $shouldShowAccountMenuItems );
+		$modules['styles']['skin.page'] = $this->getPageSpecificStyles();
+		$modules['styles']['skin.features'] = $this->getFeatureSpecificStyles();
 
 		return $modules;
 	}
@@ -1017,7 +1108,7 @@ class SkinMinerva extends SkinMustache {
 	 * Any styles returned by this method are loaded on the critical rendering path as linked
 	 * stylesheets. I.e., they are required to load on the client before first paint.
 	 */
-	protected function getPageSpecificStyles( bool $shouldShowAccountMenuItems ): array {
+	protected function getPageSpecificStyles(): array {
 		$styles = [];
 		$title = $this->getTitle();
 
@@ -1031,27 +1122,6 @@ class SkinMinerva extends SkinMustache {
 			$styles[] = 'skins.minerva.loggedin.styles';
 		}
 
-		// When any of these features are enabled in production
-		// remove the if condition
-		// and move the associated Less file inside 'skins.minerva.amc.styles'
-		// into a more appropriate module.
-		if (
-			// T356117 - enable on all special pages - some special pages e.g. Special:Contribute have tabs.
-			$title->isSpecialPage() ||
-			( $this->isHistoryPage() && !$this->shouldUseSpecialHistory( $title ) ) ||
-			$this->skinOptions->get( SkinOptions::PERSONAL_MENU ) ||
-			$shouldShowAccountMenuItems ||
-			$this->skinOptions->get( SkinOptions::TALK_AT_TOP ) ||
-			$this->skinOptions->get( SkinOptions::HISTORY_IN_PAGE_ACTIONS ) ||
-			$this->skinOptions->get( SkinOptions::TOOLBAR_SUBMENU )
-		) {
-			// SkinOptions::PERSONAL_MENU + SkinOptions::TOOLBAR_SUBMENU uses ToggleList
-			// when $shouldShowAccountMenuItems is true, the user menu uses ToggleList
-			// SkinOptions::TALK_AT_TOP uses tabs.less
-			// SkinOptions::HISTORY_IN_PAGE_ACTIONS + SkinOptions::TOOLBAR_SUBMENU uses pageactions.less
-			$styles[] = 'skins.minerva.amc.styles';
-		}
-
 		return $styles;
 	}
 
@@ -1062,38 +1132,25 @@ class SkinMinerva extends SkinMustache {
 	 *  Any styles returned by this method are loaded on the critical rendering path as linked
 	 *  stylesheets. I.e., they are required to load on the client before first paint.
 	 */
-	protected function getFeatureSpecificStyles( bool $shouldShowAccountMenuItems ): array {
+	protected function getFeatureSpecificStyles(): array {
 		$styles = [];
 
 		if ( $this->hasCategoryLinks() ) {
 			$styles[] = 'skins.minerva.categories.styles';
 		}
 
-		if ( $this->skinOptions->get( SkinOptions::PERSONAL_MENU ) ) {
-			// If ever enabled as the default, please remove the duplicate icons
-			// inside skins.minerva.mainMenu.icons. See comment for MAIN_MENU_EXPANDED
-			$styles[] = 'skins.minerva.personalMenu.icons';
-		}
-
+		// The overflow icon is enabled for ALL users.
+		$styles[] = 'skins.minerva.icons';
 		if (
 			$this->skinOptions->get( SkinOptions::MAIN_MENU_EXPANDED )
 		) {
-			// If ever enabled as the default, please review skins.minerva.mainMenu.icons
-			// and remove any unneeded icons
+			// If ever enabled as the default, please merge with
+			// skins.minerva.icons
 			$styles[] = 'skins.minerva.mainMenu.advanced.icons';
 		}
 
-		if (
-			$this->skinOptions->get( SkinOptions::PERSONAL_MENU ) ||
-			$shouldShowAccountMenuItems ||
-			$this->skinOptions->get( SkinOptions::TOOLBAR_SUBMENU )
-		) {
-			// SkinOptions::PERSONAL_MENU requires the `userTalk` icon.
-			// SkinOptions::TOOLBAR_SUBMENU requires the rest of the icons including `overflow`.
-			// when $shouldShowAccountMenuItems is true, the menu requires the `userAvatarOutline` icon.
-			// Note `skins.minerva.overflow.icons` is pulled down by skins.minerva.scripts but the menu can
-			// work without JS.
-			$styles[] = 'skins.minerva.overflow.icons';
+		if ( $this->skinOptions->get( SkinOptions::MINIMAL ) ) {
+			$styles[] = 'skins.minerva.minimal.styles';
 		}
 
 		return $styles;

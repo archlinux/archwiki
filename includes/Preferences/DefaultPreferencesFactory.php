@@ -271,7 +271,7 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 			// text, skip all of them.
 			if ( ( isset( $params['type'] ) && $params['type'] === 'info' ) ||
 				// Checking old alias for compatibility with unchanged extensions
-				( isset( $params['class'] ) && $params['class'] === \HTMLInfoField::class ) ||
+				( isset( $params['class'] ) && $params['class'] === 'HTMLInfoField' ) ||
 				( isset( $params['class'] ) && $params['class'] === HTMLInfoField::class )
 			) {
 				unset( $descriptor[$name] );
@@ -398,7 +398,7 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 		// Handling for multiselect preferences
 		if ( ( isset( $info['type'] ) && $info['type'] == 'multiselect' ) ||
 			// Checking old alias for compatibility with unchanged extensions
-			( isset( $info['class'] ) && $info['class'] === \HTMLMultiSelectField::class ) ||
+			( isset( $info['class'] ) && $info['class'] === 'HTMLMultiSelectField' ) ||
 			( isset( $info['class'] ) && $info['class'] === HTMLMultiSelectField::class )
 		) {
 			$options = HTMLFormField::flattenOptions( $info['options-messages'] ?? $info['options'] );
@@ -415,7 +415,7 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 		// Handling for checkmatrix preferences
 		if ( ( isset( $info['type'] ) && $info['type'] == 'checkmatrix' ) ||
 			// Checking old alias for compatibility with unchanged extensions
-			( isset( $info['class'] ) && $info['class'] === \HTMLCheckMatrix::class ) ||
+			( isset( $info['class'] ) && $info['class'] === 'HTMLCheckMatrix' ) ||
 			( isset( $info['class'] ) && $info['class'] === HTMLCheckMatrix::class )
 		) {
 			$columns = HTMLFormField::flattenOptions( $info['columns'] );
@@ -554,7 +554,7 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 					? $context->msg( 'prefs-help-yourpassword',
 						'[[#mw-prefsection-personal-email|{{int:prefs-email}}]]' )->parse()
 					: '',
-				'section' => 'personal/info',
+				'section' => 'personal/accountsecurity',
 			];
 		}
 		// Only show prefershttps if secure login is turned on
@@ -942,22 +942,11 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 				'options' => $this->generateSkinOptions( $user, $context, $validSkinNames ),
 				'section' => 'rendering/skin',
 			];
-			$hideCond = [ 'AND' ];
-			foreach ( $validSkinNames as $skinName => $_ ) {
-				$options = $this->skinFactory->getSkinOptions( $skinName );
-				if ( $options['responsive'] ?? false ) {
-					$hideCond[] = [ '!==', 'skin', $skinName ];
-				}
-			}
-			if ( $hideCond === [ 'AND' ] ) {
-				$hideCond = [];
-			}
 			$defaultPreferences['skin-responsive'] = [
 				'type' => 'check',
 				'label-message' => 'prefs-skin-responsive',
 				'section' => 'rendering/skin/skin-prefs',
 				'help-message' => 'prefs-help-skin-responsive',
-				'hide-if' => $hideCond,
 			];
 		}
 
@@ -1019,12 +1008,31 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 			'label-message' => 'imagemaxsize',
 			'section' => 'rendering/files',
 		];
+		$sizes = self::getNormalizedThumbSizes(
+			$this->options->get( MainConfigNames::ThumbLimits ),
+			$this->userOptionsManager->getDefaultOptions()
+		);
 		$defaultPreferences['thumbsize'] = [
 			'type' => 'select',
 			'options' => $this->getThumbSizes( $context ),
 			'label-message' => 'thumbsize',
+			'help' => $context->msg( 'thumbsize-help' )->params( $sizes[ 1 ] ),
 			'section' => 'rendering/files',
 		];
+		$user = $context->getUser();
+		$limits = $this->options->get( MainConfigNames::ThumbLimits );
+		$currentSize = $limits[ $this->userOptionsManager->getOption( $user, 'thumbsize' ) ];
+		// Correct legacy values in next save (can be removed once T376152 is resolved)
+		if ( !in_array( $currentSize, $sizes ) ) {
+			// using a non-standard preference so map to the closest.
+			$closestSize = $limits[1];
+			if ( $currentSize < $limits[0] ) {
+				$closestSize = $limits[0];
+			} elseif ( $currentSize > $limits[1] ) {
+				$closestSize = $limits[2];
+			}
+			$defaultPreferences['thumbsize']['default'] = array_search( $closestSize, $limits );
+		}
 	}
 
 	/**
@@ -1622,9 +1630,9 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 				'label-message' => 'search-thumbnail-extra-namespaces-label',
 				'help-message' => $context->msg(
 					'search-thumbnail-extra-namespaces-message',
-					$context->getLanguage()->listToText( $extraThumbNamespacesFormatted ),
+					Message::listParam( $extraThumbNamespacesFormatted ),
 					count( $extraThumbNamespacesFormatted ),
-					$context->getLanguage()->listToText( $defaultThumbNamespacesFormatted ),
+					Message::listParam( $defaultThumbNamespacesFormatted ),
 					count( $defaultThumbNamespacesFormatted )
 				),
 			];
@@ -1881,19 +1889,42 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 	}
 
 	/**
+	 * Normalizes thumbnail options (which can support more than 3 values) to min, default and max values
+	 * for correspondance with user preferences options available to the user (small, regular, large).
+	 *
+	 * Note, for now, this requires that the small size is at least 180px to smoothness the transition to three
+	 * thumbnail sizes. Numbers below 180px are historical artifacts and we do not want users on Wikimedia sites to
+	 * ever receive thumbnails that small. This is temporary until migrations on Wikimedia sites have occurred and must
+	 * be removed before the 1.48 release so third parties are not impacted by the change and can make their own
+	 * decisions.
+	 *
+	 * @internal only for use outside this class by ResourceLoader/SkinModule
+	 * @param array $limits as defined in $wgThumbLimits
+	 * @param array $defaultUserOptions
+	 * @return array of three thumbnail sizes representing small, medium, large
+	 */
+	public static function getNormalizedThumbSizes( array $limits, array $defaultUserOptions ) {
+		$smallSize = max( 180, min( $limits ) );
+		$defaultIndex = $defaultUserOptions[ 'thumbsize' ] ?? 0;
+		$defaultSize = $limits[ $defaultIndex ];
+		$largeSize = max( $limits );
+		return [ $smallSize, $defaultSize, $largeSize ];
+	}
+
+	/**
 	 * @param MessageLocalizer $l10n
 	 * @return array
 	 */
 	protected function getThumbSizes( MessageLocalizer $l10n ) {
-		$ret = [];
-		$pixels = $l10n->msg( 'unit-pixel' )->text();
+		$config = $this->options;
+		$limits = $config->get( MainConfigNames::ThumbLimits );
+		$sizes = self::getNormalizedThumbSizes( $limits, $this->userOptionsManager->getDefaultOptions() );
 
-		foreach ( $this->options->get( MainConfigNames::ThumbLimits ) as $index => $size ) {
-			$display = $size . $pixels;
-			$ret[$display] = $index;
-		}
-
-		return $ret;
+		return [
+			$l10n->msg( 'thumbsize-small' )->text() => array_search( $sizes[ 0 ], $limits ),
+			$l10n->msg( 'thumbsize-regular' )->text() => array_search( $sizes[ 1 ], $limits ),
+			$l10n->msg( 'thumbsize-large' )->text() => array_search( $sizes[ 2 ], $limits ),
+		];
 	}
 
 	/**
@@ -2165,7 +2196,9 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 
 			$urlOptions += $form->getExtraSuccessRedirectParameters();
 
-			$url = $form->getTitle()->getFullURL( $urlOptions );
+			$url = $form->getTitle()->createFragmentTarget(
+				$form->getRequest()->getVal( 'returntoanchor' ) ?? ''
+			)->getFullURL( $urlOptions );
 
 			// Set session data for the success message
 			$context->getRequest()->getSession()->set( 'specialPreferencesSaveSuccess', 1 );
@@ -2203,7 +2236,7 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 		foreach ( $prefs as $name => $info ) {
 			if ( ( isset( $info['type'] ) && $info['type'] == 'multiselect' ) ||
 				// Checking old alias for compatibility with unchanged extensions
-				( isset( $info['class'] ) && $info['class'] === \HTMLMultiSelectField::class ) ||
+				( isset( $info['class'] ) && $info['class'] === 'HTMLMultiSelectField' ) ||
 				( isset( $info['class'] ) && $info['class'] === HTMLMultiSelectField::class )
 			) {
 				$opts = HTMLFormField::flattenOptions( $info['options'] ?? $info['options-messages'] );
@@ -2220,7 +2253,7 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 		foreach ( $prefs as $name => $info ) {
 			if ( ( isset( $info['type'] ) && $info['type'] == 'checkmatrix' ) ||
 				// Checking old alias for compatibility with unchanged extensions
-				( isset( $info['class'] ) && $info['class'] === \HTMLCheckMatrix::class ) ||
+				( isset( $info['class'] ) && $info['class'] === 'HTMLCheckMatrix' ) ||
 				( isset( $info['class'] ) && $info['class'] === HTMLCheckMatrix::class )
 			) {
 				$columns = HTMLFormField::flattenOptions( $info['columns'] );
@@ -2249,7 +2282,7 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 				$mapping[$key] = 'special';
 			} elseif ( str_starts_with( $key, 'userjs-' ) ) {
 				$mapping[$key] = 'userjs';
-			} elseif ( str_starts_with( $key, UserOptionsLookup::LOCAL_EXCEPTION_SUFFIX ) ) {
+			} elseif ( str_ends_with( $key, UserOptionsLookup::LOCAL_EXCEPTION_SUFFIX ) ) {
 				$mapping[$key] = 'local-exception';
 			} else {
 				$mapping[$key] = 'unused';
@@ -2264,8 +2297,9 @@ class DefaultPreferencesFactory implements PreferencesFactory {
 			'registered',
 			'registered-multiselect',
 			'registered-checkmatrix',
-			'userjs',
 			'special',
+			'userjs',
+			'local-exception',
 			'unused'
 		];
 	}

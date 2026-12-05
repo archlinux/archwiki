@@ -6,16 +6,15 @@ namespace MediaWiki\Extension\Math\WikiTexVC\Nodes;
 
 use Generator;
 use InvalidArgumentException;
-use MediaWiki\Extension\Math\WikiTexVC\MMLmappings\TexConstants\Tag;
 use MediaWiki\Extension\Math\WikiTexVC\MMLmappings\TexConstants\TexClass;
 use MediaWiki\Extension\Math\WikiTexVC\MMLmappings\Util\MMLParsingUtil;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLarray;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLbase;
-use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmi;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmo;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmrow;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmstyle;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmsup;
+use MediaWiki\Extension\Math\WikiTexVC\Render\RenderContext;
 use MediaWiki\Extension\Math\WikiTexVC\TexUtil;
 
 class TexArray extends TexNode implements \ArrayAccess, \IteratorAggregate {
@@ -44,23 +43,6 @@ class TexArray extends TexNode implements \ArrayAccess, \IteratorAggregate {
 
 		self::checkInput( $nargs );
 		parent::__construct( ...$nargs );
-	}
-
-	public function checkForStyleArgs( TexNode $node ): ?array {
-		if ( $node instanceof Literal ) {
-			$name = trim( $node->getArg() );
-			switch ( $name ) {
-				case "\\displaystyle":
-					return [ "displaystyle" => "true", "scriptlevel" => "0" ];
-				case "\\scriptstyle":
-					return [ "displaystyle" => "false", "scriptlevel" => "1" ];
-				case "\\scriptscriptstyle":
-					return [ "displaystyle" => "false", "scriptlevel" => "2" ];
-				case "\\textstyle":
-					return [ "displaystyle" => "false", "scriptlevel" => "0" ];
-			}
-		}
-		return null;
 	}
 
 	/**
@@ -104,62 +86,51 @@ class TexArray extends TexNode implements \ArrayAccess, \IteratorAggregate {
 		if ( $nextNode instanceof Literal ||
 			$nextNode instanceof DQ ||
 			$nextNode instanceof UQ ||
-			$nextNode instanceof FQ ) {
+			$nextNode instanceof FQ ||
+			$nextNode instanceof Fun1 ||
+			( $nextNode instanceof TexArray && $nextNode->isCurly() ) ) {
 			return $nextNode;
 		}
 		return null;
 	}
 
 	public function checkForLimits( TexNode $currentNode, ?TexNode $nextNode ): array {
-		// Preceding 'lim' in example: "\\lim_{x \\to 2}"
-		if ( ( $currentNode instanceof DQ || $currentNode instanceof FQ )
-			&& ( $currentNode->containsFunc( "\\lim" ) ||
-				$currentNode->containsFunc( '\\varinjlim' ) ) ) {
-
-			if ( $currentNode->getBase() instanceof TexArray ) {
-				return [ $currentNode->getBase()->getArgs()[0], false ];
-			} else {
-				return [ $currentNode->getBase(), false ];
-			}
+		// An Op atom followed by \limits or \nolimits with scripts, e.g. "\iint\limits_D".
+		// TeX's math_limit_switch: swh:1:cnt:62374028b2c5947fdcec6462027d6a37d1bd8444;lines=22026-22031
+		if ( TexUtil::getInstance()->op_limits( $currentNode->getFname() ?? '' ) &&
+			$nextNode instanceof FQ &&
+			in_array( $nextNode->getBase()->getFname(), [ '\\limits', '\\nolimits' ], true )
+		) {
+			return [ $currentNode, true ];
 		}
+		return [ null, false ];
+	}
 
-		/** Find cases which have preceding Literals with nullary_macro-type operators i.e.:
-		 * "\iint\limits_D \, dx\,dy"
-		 */
-		$tu = TexUtil::getInstance();
-
-		// Check whether the current node is a possible preceding literal
-		if ( !(
-		// logically superfluous brackets were inserted to improve readability
-		( $currentNode instanceof Literal &&
-				// Check if the current node is a nullary macro such as \iint, \sum, \prod, etc.
-				( $tu->nullary_macro( trim( $currentNode->getArg() ) )
-				// or a limit operator
-				|| ( trim( $currentNode->getArg() ) == "\\lim" ) ) ) ||
-		// or the special case of \operatorname
-		( $currentNode instanceof Fun1nb && $currentNode->getFname() == "\\operatorname" ) ||
-		// special case of latex_function_names
-		( $currentNode instanceof TexArray && $currentNode->getLength() === 2 &&
-			$currentNode->first() instanceof Literal &&
-			// the parser adds a space after the function name (regardless of the user input
-			$currentNode->second() instanceof Literal &&
-			// @phan-suppress-next-line PhanUndeclaredMethod
-			$currentNode->second()->getArg() === " " &&
-			// @phan-suppress-next-line PhanUndeclaredMethod
-			$tu->latex_function_names( $currentNode->first()->getArg() )
-		) ) ) {
-			return [ null, false ];
+	/**
+	 * Classify the token after \dots, which is all amsmath's \mdots@@ looks at.
+	 * 'dotsb', 'dotsi' and 'dotso' are the amsmath variants. 'rightdelim' is \dotso
+	 * before a token accepted by \rightdelim@, which appends \,.
+	 * @see swh:1:cnt:e05c33e5d589cd1cb1ab6d74840bb02ea6f08273;lines=1080-1253
+	 * @return string|null null if $currentNode is not \dots
+	 */
+	public function checkForDots( TexNode $currentNode, ?TexNode $nextNode, bool $beforeRight ): ?string {
+		if ( !( $currentNode instanceof Literal && trim( $currentNode->getArg() ) === '\\dots' ) ) {
+			return null;
 		}
-
-		// Check whether the next node is a possible limits construct
-		if ( !( ( $nextNode instanceof DQ || $nextNode instanceof FQ || $nextNode instanceof UQ )
-			&& $nextNode->getBase() instanceof Literal
-			&& ( $nextNode->containsFunc( "\\limits" ) || $nextNode->containsFunc( "\\nolimits" ) )
-			) ) {
-			return [ null, false ];
-
+		if ( $nextNode === null ) {
+			return $beforeRight ? 'rightdelim' : 'dotso';
 		}
-		return [ $currentNode, true ];
+		if ( $nextNode instanceof DQ || $nextNode instanceof FQ || $nextNode instanceof UQ ) {
+			$nextNode = $nextNode->getBase();
+		}
+		if ( $nextNode instanceof Literal ) {
+			$token = $nextNode->getArg();
+		} elseif ( $nextNode instanceof Big || $nextNode instanceof Fun1 || $nextNode instanceof Fun2 ) {
+			$token = $nextNode->getFname();
+		} else {
+			return 'dotso';
+		}
+		return TexUtil::getInstance()->dots_lookahead( trim( $token ) ) ?: 'dotso';
 	}
 
 	public function checkForNot( TexNode $currentNode ): bool {
@@ -169,35 +140,58 @@ class TexArray extends TexNode implements \ArrayAccess, \IteratorAggregate {
 		return false;
 	}
 
-	public function checkForDerivatives( int $start, array $args ): int {
+	/**
+	 * Count consecutive apostrophe shorthand nodes following the current node.
+	 * @param int $start
+	 * @param list<TexNode> $args
+	 * @return int
+	 */
+	private function countFollowingPrimes( int $start, array $args ): int {
 		$ctr = 0;
-		$started = false;
-		foreach ( $args as $key => $arg ) {
-			if ( !$started ) {
-				if ( $key == $start ) {
-					$started = true;
-				}
-				continue;
-			}
-			if ( $arg instanceof Literal && $arg->getArg() === "'" ) {
-				$ctr++;
-			} else {
-				break;
-			}
+		$next = $args[$start + 1] ?? null;
+		while ( $next instanceof Literal && $next->getArg() === "'" ) {
+			$ctr++;
+			$next = $args[$start + $ctr + 1] ?? null;
 		}
 		return $ctr;
+	}
+
+	/** Number of \prime in the superscript of $node if it holds nothing else, otherwise 0 */
+	private function countPrimeSuperscript( TexNode $node ): int {
+		if ( !( $node instanceof FQ ) || $node instanceof DQ ) {
+			return 0;
+		}
+		return $this->countExplicitPrimes( $node->getUp() );
+	}
+
+	/**
+	 * Count \prime commands in a pure explicit-prime superscript.
+	 * Return zero if the superscript contains anything else.
+	 */
+	private function countExplicitPrimes( TexNode $node ): int {
+		if ( $node instanceof Literal ) {
+			return trim( $node->getArg() ) === '\\prime' ? 1 : 0;
+		}
+		if ( !( $node instanceof self ) || $node->isEmpty() ) {
+			return 0;
+		}
+
+		$count = 0;
+		foreach ( $node->getArgs() as $child ) {
+			$childCount = $this->countExplicitPrimes( $child );
+			if ( $childCount === 0 ) {
+				return 0;
+			}
+			$count += $childCount;
+		}
+		return $count;
 	}
 
 	public function checkForNamedFctArgs( TexNode $currentNode, ?TexNode $nextNode ): array {
 		// Check if current node is named function
 		$hasNamedFct = false;
-		if ( $currentNode instanceof TexArray && count( $currentNode->args ) == 2 ) {
-			$tu = TexUtil::getInstance();
-			$currentNodeContent = $currentNode[0];
-			if ( $currentNodeContent instanceof Literal &&
-				$tu->latex_function_names( $currentNodeContent->getArg() ) ) {
-				$hasNamedFct = true;
-			}
+		if ( $currentNode instanceof Literal ) {
+			$hasNamedFct = (bool)TexUtil::getInstance()->latex_function_names( trim( $currentNode->getArg() ) );
 		} elseif ( $currentNode instanceof Fun1nb && $currentNode->getFname() === '\\operatorname' ) {
 			$hasNamedFct = true;
 		}
@@ -215,157 +209,50 @@ class TexArray extends TexNode implements \ArrayAccess, \IteratorAggregate {
 		return [ $hasNamedFct, $hasValidParameters ];
 	}
 
-	private function squashLiterals( array &$arguments ): void {
-		$tmp = '';
-		foreach ( $this->args as $arg ) {
-			if ( !( $arg instanceof Literal ) ) {
-				unset( $arguments[ Tag::CLASSTAG  ] );
-				return;
-			}
-			// Don't squash if there is a macro in the literal
-			if ( preg_match( "/[\\\\]/", $arg->getArg() ) ) {
-				unset( $arguments[ Tag::CLASSTAG  ] );
-				return;
-			}
-			$tmp .= $arg->getArg();
+	/** @inheritDoc */
+	public function argContext( TexNode $arg, RenderContext $ctx, array $links = [], ?array $colors = null
+	): RenderContext {
+		if ( !$links && ( $colors === null || $colors === $ctx->colorDefinitions ) ) {
+			// Most nodes are members of a group without links to their neighbours
+			return $ctx->forGroupMember();
 		}
-		$this->args = [ new Literal( $tmp ) ];
-		$this->curly = false;
-	}
-
-	private function squashNumbers(): void {
-		$lastNumber = false;
-		foreach ( $this->args as $key => $arg ) {
-			// Handle the special case of comma as a decimal separator
-			// e.g., 3{,}14}
-			if (
-				$lastNumber !== false &&
-				$arg instanceof TexArray &&
-				$arg->isCurly() &&
-				!$arg->isEmpty() &&
-				$arg->args[0] instanceof Literal &&
-				trim( $arg->args[0]->getArg() ) === ","
-			) {
-				$this->args[$lastNumber]->appendText( ',' );
-				unset( $this->args[$key] );
-				continue;
-			}
-			if ( !( $arg instanceof Literal ) || !preg_match( "/^[0-9.]$/", $arg->getArg() ) ) {
-				$lastNumber = false;
-				continue;
-			}
-			if ( $lastNumber !== false ) {
-				$this->args[$lastNumber]->appendText( $arg->getArg() );
-				unset( $this->args[$key] );
-			} else {
-				$lastNumber = $key;
-			}
-		}
+		// \operatorname squashes the literals of its groups
+		return $ctx->forArgument( $ctx->style, $ctx->font, squashLiterals: $ctx->squashLiterals,
+			colorDefinitions: $colors, links: $links );
 	}
 
 	/** @inheritDoc */
-	public function toMMLTree( $arguments = [], &$state = [] ): MMLbase {
-		// Everything here is for parsing displaystyle, probably refactored to WikiTexVC grammar later
-		$mmlStyles = [ new MMLmrow() ]; // need root node to hold child nodes
-		$currentColor = null;
-
-		if ( array_key_exists( 'squashLiterals', $state ) ) {
-			$this->squashLiterals( $arguments );
+	public function toMMLTree( RenderContext $ctx = new RenderContext() ): MMLbase {
+		$args = array_values( $this->args );
+		$curly = $this->curly;
+		$squashed = false;
+		if ( $ctx->squashLiterals ) {
+			$literal = $this->toOneLiteral();
+			if ( $literal ) {
+				$args = [ $literal ];
+				$curly = false;
+				$squashed = true;
+			}
 		}
-		$this->squashNumbers();
-		$skip = 0;
-		foreach ( $this->args  as $key => $current ) {
-			$next = next( $this->args );
-			if ( $skip > 0 ) {
-				$skip--;
-				continue;
-			}
-			$next = $next === false ? null : $next;
-			// Check for sideset
-			$foundSideset = $this->checkForSideset( $current, $next );
-			if ( $foundSideset ) {
-				$state["sideset"] = $foundSideset;
-				// Skipping the succeeding Literal
-				$skip++;
-			}
+		$args = self::squashNumbers( $args );
 
-			// Check for limits
-			$foundLimits = $this->checkForLimits( $current, $next );
-			if ( $foundLimits[0] ) {
-				$state["limits"] = $foundLimits[0];
-				if ( $foundLimits[1] ) {
-					continue;
-				}
-			}
-
-			// Check for Not
-			$foundNot = $this->checkForNot( $current );
-			if ( $foundNot ) {
-				$state["not"] = true;
-				continue;
-			}
-
-			// Check for derivatives
-			$foundDeriv = $this->checkForDerivatives( $key, $this->args );
-			if ( $foundDeriv > 0 ) {
-				$skip += $foundDeriv;
-				$state["deriv"] = $foundDeriv;
-			}
-
-			// Check if there is a new color definition and add it to state
-			$foundColorDef = $this->checkForColorDefinition( $current );
-			if ( $foundColorDef ) {
-				$state["colorDefinitions"][$foundColorDef["name"]] = $foundColorDef;
-				continue;
-			}
-			// Pass preceding color info to state
-			$foundColor = $this->checkForColor( $current );
-			if ( $foundColor[0] ) {
-				$currentColor = $foundColor[1];
-				// Skipping the color element itself for rendering
-				continue;
-			}
-			$styleArguments = $this->checkForStyleArgs( $current );
-
-			$foundNamedFct = $this->checkForNamedFctArgs( $current, $next );
-			if ( $foundNamedFct[0] ) {
-				$state["foundNamedFct"] = $foundNamedFct;
-			}
-
-			if ( $styleArguments ) {
-				$state["styleargs"] = $styleArguments;
-				$mmlStyles[] = new MMLmstyle( "", $styleArguments );
-				if ( $next instanceof TexNode && $next->isCurly() ) {
-					// Wrap with style-tags when the next element is a Curly which determines start and end tag.
-					$content = $this->createMMLwithContext( $currentColor, $next, $state, $arguments );
-					$currentContainer = end( $mmlStyles );
-					$currentContainer->addChild( $content );
-					unset( $state["styleargs"] );
-					$skip++;
-				}
-			} else {
-				// Start the style indicator in cases like \textstyle abc
-				$currentContent = $this->createMMLwithContext( $currentColor, $current, $state, $arguments );
-				$currentContainer = end( $mmlStyles );
-				$currentContainer->addChild( $currentContent );
-			}
-
-			unset( $state['foundNamedFct'] );
-			unset( $state['not'] );
-			unset( $state['limits'] );
+		$output = [];
+		foreach ( $this->linkArgs( $args, $ctx, $ctx->negated && !$squashed ) as $item ) {
+			$output[] = $this->renderPlanItem( $ctx, $item );
 		}
 
-		while ( count( $mmlStyles ) > 1 ) {
-			$container = array_pop( $mmlStyles );
-			$parent = end( $mmlStyles );
-			$parent->addChild( $container );
-		}
-		$output = $mmlStyles[0]->getChildren();
-		if ( $this->curly && $this->getLength() > 1 ) {
+		// A math style declaration counts as a member of its group, as when it was a nullary macro.
+		$first = $args[0] ?? null;
+		$mathStyle = $first instanceof Declaration && $first->setsMathStyle() && $first->getArg()->getLength() > 0;
+		$length = count( $args );
+		if ( $curly && ( $length > 1 || $mathStyle ) ) {
 			return new MMLmrow( TexClass::ORD, [], ...$output );
 		}
 		// Bug: T417592
-		if ( $this->curly && $this->getLength() === 1 && ( $output[0] ?? null ) instanceof MMLmo ) {
+		// TeX makes a group an Ord atom, so a lone operator such as {\sum} gets no space around it.
+		// TeX's math_group: swh:1:cnt:62374028b2c5947fdcec6462027d6a37d1bd8444;lines=22330-22342
+		// MathML Core gives an mo outside its operator dictionary 0.2778em on each side instead.
+		if ( $curly && $length === 1 && ( $output[0] ?? null ) instanceof MMLmo ) {
 			$output[0]->setAttribute( 'lspace', '0' );
 			$output[0]->setAttribute( 'rspace', '0' );
 		}
@@ -373,26 +260,152 @@ class TexArray extends TexNode implements \ArrayAccess, \IteratorAggregate {
 	}
 
 	/**
-	 * @param string|null $currentColor
-	 * @param TexNode $currentNode
-	 * @param array &$state
-	 * @param array $arguments
-	 * @return MMLbase|string|null
+	 * Settles what depends on the neighbours of each argument: \not, \limits, \sideset, \dots,
+	 * primes, colors and named functions.
+	 *
+	 * @param TexNode[] $args
+	 * @param RenderContext $ctx context of this group
+	 * @param bool $negateFirst \not came before the group, so its first node is negated
+	 * @return list<array{?TexNode,?TexNode,?string,int,array,array}> node in the group, node to render,
+	 *  color, primes, colors defined, and the links of the node to render
 	 */
-	private function createMMLwithContext( ?string $currentColor, TexNode $currentNode, array &$state,
-										   array $arguments ) {
-		$ret = $currentNode->toMMLTree( $arguments, $state );
-		$ret = $this->addNot( $state, $ret );
-		$ret = $this->addDerivativesContext( $state, $ret );
+	private function linkArgs( array $args, RenderContext $ctx, bool $negateFirst ): array {
+		$plan = [];
+		$colors = $ctx->colorDefinitions;
+		$currentColor = null;
+		$negate = false;
+		$primes = 0;
+		$skip = 0;
+		$limitsBase = null;
+		foreach ( $args as $i => $current ) {
+			$next = $args[$i + 1] ?? null;
+			if ( $skip > 0 ) {
+				$skip--;
+				continue;
+			}
+			$explicitPrimeCount = $this->countPrimeSuperscript( $current );
+			$rendered = $explicitPrimeCount && $current instanceof UQ ? $current->getBase() : $current;
+			$links = [];
+			if ( $limitsBase ) {
+				$links['limitsBase'] = $limitsBase;
+				$limitsBase = null;
+			}
+
+			$foundSideset = $this->checkForSideset( $rendered, $next );
+			if ( $foundSideset ) {
+				$links['sidesetOperator'] = $foundSideset;
+				// Skipping the succeeding operator
+				$skip++;
+			}
+			if ( $this->checkForLimits( $rendered, $next )[0] && $next ) {
+				$limitsBase = $rendered;
+				continue;
+			}
+			$dotsVariant = $this->checkForDots( $rendered, $next, $ctx->beforeRight );
+			if ( $dotsVariant !== null ) {
+				$links['dotsVariant'] = $dotsVariant;
+			}
+			if ( $this->checkForNot( $rendered ) ) {
+				$negate = true;
+				continue;
+			}
+
+			// A prime without a base, as in {\displaystyle '}, is ^\prime on an empty base, as in TeX.
+			if ( $plan === [] && $rendered instanceof Literal && $rendered->getArg() === "'" ) {
+				$count = 1 + $this->countFollowingPrimes( $i, $args );
+				$skip += $count - 1;
+				$plan[] = [ null, null, null, $count, $colors, [] ];
+				continue;
+			}
+
+			// Apostrophes are following nodes, while explicit primes were part of the
+			// superscript node that is replaced when rendering.
+			$primeCount = $explicitPrimeCount ?: $this->countFollowingPrimes( $i, $args );
+			if ( $primeCount > 0 ) {
+				if ( $explicitPrimeCount === 0 ) {
+					$skip += $primeCount;
+				}
+				$primes = $primeCount;
+			}
+
+			$foundColorDef = $this->checkForColorDefinition( $rendered );
+			if ( $foundColorDef ) {
+				$colors[$foundColorDef["name"]] = $foundColorDef;
+				continue;
+			}
+			$foundColor = $this->checkForColor( $rendered );
+			if ( $foundColor[0] ) {
+				$currentColor = $foundColor[1];
+				// Skipping the color element itself for rendering
+				continue;
+			}
+			// An explicit prime intervenes between the named function and its argument,
+			// just like the apostrophe shorthand before it is normalized.
+			[ $namedFunction, $hasArgument ] =
+				$this->checkForNamedFctArgs( $rendered, $explicitPrimeCount > 0 ? null : $next );
+			if ( $namedFunction ) {
+				// Only the links that are set, so that most members share one context, see argContext()
+				$links['namedFunction'] = true;
+				$links['namedFunctionHasArgument'] = $hasArgument;
+			}
+			// \not before the group negates its first node, unless that is replaced when rendering
+			if ( $negate || ( $negateFirst && $i === 0 && $rendered === $current ) ) {
+				$links['negated'] = true;
+				$negate = false;
+			}
+			$plan[] = [ $current, $rendered, $currentColor, $primes, $colors, $links ];
+			$primes = 0;
+		}
+		return $plan;
+	}
+
+	/**
+	 * @param RenderContext $ctx context of this group
+	 * @param array{?TexNode,?TexNode,?string,int,array,array} $item see linkArgs()
+	 * @return MMLbase
+	 */
+	private function renderPlanItem( RenderContext $ctx, array $item ): MMLbase {
+		[ $current, $rendered, $currentColor, $primes, $colors, $links ] = $item;
+		if ( $current === null || $rendered === null ) {
+			return self::addPrimeContext( new MMLmrow(), $primes );
+		}
+		// In a group the first node is negated, see linkArgs()
+		$negated = $links['negated'] ?? false;
+		$negatesGroup = $negated && $rendered instanceof TexArray
+			&& ( $rendered->getArgs()[0] ?? null ) instanceof TexNode;
+
+		if ( $rendered !== $current ) {
+			// The base of a superscript of primes, as in f^\prime
+			$node = $rendered;
+			$nodeCtx = $current->argContext( $rendered, $this->argContext( $current, $ctx, [], $colors ), $links );
+		} elseif ( $current instanceof FQ && $this->countPrimeSuperscript( $current ) > 0 ) {
+			// Scripts whose superscript is only primes, as in f_x^\prime, lose the superscript
+			$node = new DQ( $current->getBase(), $current->getDown() );
+			$nodeCtx = $this->argContext( $current, $ctx,
+				[ 'negated' => $negated, 'limitsBase' => $links['limitsBase'] ?? null ], $colors );
+		} else {
+			$node = $current;
+			$nodeCtx = $this->argContext( $current, $ctx, $links, $colors );
+		}
+
+		$ret = $node->toMMLTree( $nodeCtx );
+		if ( $node instanceof TexArray && $node->isCurly() && $node->getLength() === 0 ) {
+			// Only {} itself: TeX makes it an empty Ord atom
+			// TeX's math_group: swh:1:cnt:62374028b2c5947fdcec6462027d6a37d1bd8444;lines=22330-22342
+			$ret = new MMLmrow( TexClass::ORD );
+		}
+		if ( $negated && !$negatesGroup ) {
+			$ret = $this->addNot( $ret );
+		}
+		$ret = self::addPrimeContext( $ret, $primes,
+			( $links['namedFunction'] ?? false ) && !( $links['namedFunctionHasArgument'] ?? false )
+				&& $node === $rendered );
 
 		if ( $currentColor ) {
-			if ( array_key_exists( "colorDefinitions", $state )
-				&& is_array( $state["colorDefinitions"] )
-				&& array_key_exists( $currentColor, $state["colorDefinitions"] ?? [] )
-				&& is_array( $state["colorDefinitions"][$currentColor] )
-				&& array_key_exists( "hex", $state["colorDefinitions"][$currentColor] )
+			if ( is_array( $colors[$currentColor] ?? null )
+				&& array_key_exists( "hex", $colors[$currentColor] )
 			) {
-				$displayedColor = $state["colorDefinitions"][$currentColor]["hex"];
+				$displayedColor = $colors[$currentColor]["hex"];
 
 			} else {
 				$resColor = TexUtil::getInstance()->color( ucfirst( $currentColor ) );
@@ -404,58 +417,101 @@ class TexArray extends TexNode implements \ArrayAccess, \IteratorAggregate {
 	}
 
 	/**
-	 * Applies the TeX \not overlay to the returned operator node.
-	 *
-	 * When the parser state contains the 'not' flag and the current result is an <mo> leaf,
-	 * this appends U+0338 (COMBINING LONG SOLIDUS OVERLAY) to the operator's text, producing
-	 * the MathML representation of "not" operators.
-	 *
-	 * Otherwise, returns the original node unchanged.
+	 * The letters of this group merged into one literal, as \operatorname and the text macros set them;
+	 * null if a member is no plain letter
 	 */
-	public function addNot( array $state, MMLbase|string|null $ret ): MMLbase|string|null {
-		// $state['not'] is set when a preceding \not token was encountered.
-		if ( !( $state['not'] ?? false ) || !( $ret instanceof MMLmo ) ) {
+	public function toOneLiteral(): ?Literal {
+		$tmp = '';
+		foreach ( $this->args as $arg ) {
+			// Don't squash if there is a macro in the literal
+			if ( !( $arg instanceof Literal ) || preg_match( "/[\\\\]/", $arg->getArg() ) ) {
+				return null;
+			}
+			$tmp .= $arg->getArg();
+		}
+		return new Literal( $tmp );
+	}
+
+	/**
+	 * Merges the digits of a number into one literal
+	 * @param TexNode[] $args
+	 * @return TexNode[]
+	 */
+	private static function squashNumbers( array $args ): array {
+		$out = [];
+		$lastNumber = null;
+		$number = '';
+		foreach ( $args as $arg ) {
+			// Handle the special case of comma as a decimal separator
+			// e.g., 3{,}14}
+			if (
+				$lastNumber !== null &&
+				$arg instanceof TexArray &&
+				$arg->isCurly() &&
+				!$arg->isEmpty() &&
+				self::isComma( $arg->getArgs()[0] )
+			) {
+				$number .= ',';
+				$out[$lastNumber] = new Literal( $number );
+				continue;
+			}
+			if ( !( $arg instanceof Literal ) || !preg_match( "/^[0-9.]$/", $arg->getArg() ) ) {
+				$lastNumber = null;
+				$out[] = $arg;
+				continue;
+			}
+			if ( $lastNumber !== null ) {
+				$number .= $arg->getArg();
+				$out[$lastNumber] = new Literal( $number );
+			} else {
+				$lastNumber = count( $out );
+				$number = $arg->getArg();
+				$out[] = $arg;
+			}
+		}
+		return $out;
+	}
+
+	private static function isComma( TexNode $node ): bool {
+		return $node instanceof Literal && trim( $node->getArg() ) === ",";
+	}
+
+	/**
+	 * Applies the TeX \not overlay to an operator: appends U+0338 (COMBINING LONG SOLIDUS OVERLAY)
+	 * to the text of an <mo>, and leaves any other node unchanged.
+	 */
+	public function addNot( MMLbase $ret ): MMLbase {
+		if ( !( $ret instanceof MMLmo ) ) {
 			return $ret;
 		}
-		unset( $state['not'] );
-
 		return $ret->setText( $ret->getText() . '&#x338;' );
 	}
 
 	/**
-	 * If derivative was recognized, add the corresponding derivative math operator
-	 * to the mml and wrap with msup element.
-	 * @param array &$state state indicator which indicates derivative
-	 * @param mixed $mml mathml input
-	 * @return MMLbase|string|null mml with additional mml-elements for derivatives
+	 * Wraps $mml in an msup with $primeCount primes, followed by an apply function for a named
+	 * function without an argument.
 	 */
-	public function addDerivativesContext( array &$state, $mml ) {
-		$ret = null;
-		if ( array_key_exists( "deriv", $state ) && $state["deriv"] > 0 ) {
-
-			if ( $state["deriv"] == 1 ) {
-				$derInfo = "&#x2032;";
-			} elseif ( $state["deriv"] == 2 ) {
-				$derInfo = "&#x2033;";
-			} elseif ( $state["deriv"] == 3 ) {
-				$derInfo = "&#x2034;";
-			} elseif ( $state["deriv"] == 4 ) {
-				$derInfo = "&#x2057;";
-			} else {
-				$derInfo = str_repeat( "&#x2032;", $state["deriv"] );
-			}
-			unset( $state["deriv"] );
-			if ( is_string( $mml ) ) {
-				$mml = new MMLmi( $mml );
-			} elseif ( $mml === null || $mml->isEmpty() ) {
-				$mml = new MMLmrow();
-			}
-			$ret = MMLmsup::newSubtree( $mml, new MMLmo( "", [], $derInfo ) );
-			if ( ( $state['foundNamedFct'][0] ?? false ) && !( $state['foundNamedFct'][1] ?? true ) ) {
-				return new MMLarray( $ret, MMLParsingUtil::renderApplyFunction() );
-			}
+	public static function addPrimeContext( MMLbase $mml, int $primeCount, bool $applyFunction = false ): MMLbase {
+		if ( $primeCount <= 0 ) {
+			return $mml;
 		}
-		return $ret ?? $mml;
+		if ( $mml->isEmpty() ) {
+			$mml = new MMLmrow();
+		}
+		$ret = MMLmsup::newSubtree( $mml, new MMLmo( "", [], self::getPrimeContent( $primeCount ) ) );
+		if ( $applyFunction ) {
+			return new MMLarray( $ret, MMLParsingUtil::renderApplyFunction() );
+		}
+		return $ret;
+	}
+
+	private static function getPrimeContent( int $primeCount ): string {
+		return match ( $primeCount ) {
+			2 => '&#x2033;',
+			3 => '&#x2034;',
+			4 => '&#x2057;',
+			default => str_repeat( '&#x2032;', $primeCount ),
+		};
 	}
 
 	/** @inheritDoc */

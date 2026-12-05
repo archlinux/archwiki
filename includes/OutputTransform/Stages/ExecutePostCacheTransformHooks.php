@@ -21,9 +21,11 @@ class ExecutePostCacheTransformHooks extends ContentTextTransformStage {
 	private HookRunner $hookRunner;
 
 	public function __construct(
-		ServiceOptions $options, LoggerInterface $logger, HookContainer $hookContainer
+		ServiceOptions $options,
+		LoggerInterface $logger,
+		HookContainer $hookContainer
 	) {
-		parent::__construct( $options, $logger );
+		parent::__construct( $options, $logger, transformBodyOnly: true );
 		$this->hookRunner = new HookRunner( $hookContainer );
 		$this->hookContainer = $hookContainer;
 	}

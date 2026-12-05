@@ -1,10 +1,10 @@
 {
 	"@metadata": {
 		"authors": [
+			"Albinfo",
 			"Gion",
 			"Gion-andri",
-			"Kazu89",
-			"Albinfo"
+			"Kazu89"
 		]
 	},
 	"preferences": "Preferenzas",
@@ -87,6 +87,9 @@
 	"prefs-files": "Datotecas",
 	"imagemaxsize": "Grondezza maximala da maletgs:<br />''(per paginas da descripziun da datotecas)''",
 	"thumbsize": "Grondezza dals maletgs da prevista:",
+	"thumbsize-small": "Pitschen",
+	"thumbsize-regular": "Standard",
+	"thumbsize-large": "Grond",
 	"prefs-diffs": "Cumparegliaziun da versiuns",
 	"tog-diffonly": "Betg mussar il cuntegn da la pagina sut differenzas tranter versiuns",
 	"tog-norollbackdiff": "Betg mussar las differenzas suenter revocar",

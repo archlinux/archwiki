@@ -32,7 +32,6 @@ use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Revision\MutableRevisionRecord;
 use MediaWiki\Revision\RenderedRevision;
 use MediaWiki\Revision\RevisionRecord;
-use MediaWiki\Revision\SlotRecord;
 use MediaWikiIntegrationTestCase;
 use Wikimedia\Stats\StatsFactory;
 
@@ -92,13 +91,7 @@ class LintUpdateTest extends MediaWikiIntegrationTestCase {
 		] + $contentHandlers );
 
 		$page = $this->getExistingTestPage();
-		$rev = new MutableRevisionRecord( $page );
-		$rev->setSlot(
-			SlotRecord::newUnsaved(
-				SlotRecord::MAIN,
-				new JavascriptContent( '{}' )
-			)
-		);
+		$rev = MutableRevisionRecord::newFromContent( $page, new JavascriptContent( '{}' ) );
 		// Clear the local cache in the ParserOutputAccess
 		$this->resetServices();
 
@@ -113,16 +106,9 @@ class LintUpdateTest extends MediaWikiIntegrationTestCase {
 	public function testSkipOld() {
 		// This may use the "real" wikitext content handler
 		$page = $this->getExistingTestPage();
-		$rev = new MutableRevisionRecord( $page );
-		$rev->setSlot(
-			SlotRecord::newUnsaved(
-				SlotRecord::MAIN,
-				new WikitextContent( 'bla bla' )
-			)
-		);
-
-		// make it not the current revision
-		$rev->setId( $page->getLatest() - 1 );
+		$rev = MutableRevisionRecord::newFromContent( $page, new WikitextContent( 'bla bla' ) )
+			 // make it not the current revision
+			->setId( $page->getLatest() - 1 );
 		$newRev = $this->newRenderedRevision( $page, $rev );
 
 		// Ok, now set up a mock content handler for the remainder
@@ -146,12 +132,16 @@ class LintUpdateTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
-	 * Assert that a LintUpdate is triggered on edit through the RevisionDataUpdates
-	 * hook, and in turn triggers the ParserLogLinterData hook via Parsoid.
+	 * Assert that an edit triggers the ParserLogLinterData hook via Parsoid
+	 * exactly once. With the legacy parser, the LintUpdate does the Parsoid
+	 * parse. With Parsoid, the canonical parse does it, and the LintUpdate
+	 * does not parse again.
 	 *
 	 * @covers \MediaWiki\Linter\Hooks::onRevisionDataUpdates
+	 * @dataProvider provideUseParsoidParser
 	 */
-	public function testPageEditIntegration() {
+	public function testPageEditIntegration( bool $useParsoidParser ) {
+		$this->overrideConfigValue( MainConfigNames::UseParsoidParser, $useParsoidParser );
 		// Clear the local cache in the ParserOutputAccess
 		$this->resetServices();
 
@@ -160,12 +150,88 @@ class LintUpdateTest extends MediaWikiIntegrationTestCase {
 			$hookCalled++;
 		}, false );
 
-		$status = $this->editPage( 'JustSomePage', new WikitextContent( 'hello world' ) );
+		$this->editPage( 'JustSomePage', new WikitextContent( 'hello world' ) );
 
 		$this->assertSame( 1, $hookCalled );
+	}
 
-		$page = $this->getServiceContainer()->getWikiPageFactory()
-			->newFromTitle( $status->getNewRevision()->getPage() );
+	/**
+	 * Assert that an edit sends lints when the output was rendered before
+	 * the save. Parsoid does not send the lints of that output, because the
+	 * revision ID is not known. Core reuses the output after the save.
+	 * TemplateData and the edit stash render before the save.
+	 *
+	 * @covers \MediaWiki\Linter\Hooks::onRevisionDataUpdates
+	 * @dataProvider provideUseParsoidParser
+	 */
+	public function testPageEditIntegrationRenderBeforeSave( bool $useParsoidParser ) {
+		$this->overrideConfigValue( MainConfigNames::UseParsoidParser, $useParsoidParser );
+		// Clear the local cache in the ParserOutputAccess
+		$this->resetServices();
+
+		$this->setTemporaryHook( 'MultiContentSave', static function ( RenderedRevision $rrev ) {
+			$rrev->getRevisionParserOutput( [ 'generate-html' => false ] );
+		}, false );
+		$linted = [];
+		$this->setTemporaryHook( 'ParserLogLinterData', static function (
+			string $title, int $revId, array $data
+		) use ( &$linted ) {
+			$linted[] = $data;
+		}, false );
+
+		$this->editPage( 'JustSomePage', new WikitextContent( '<b>hello world' ) );
+
+		$this->assertCount( 1, $linted );
+		$this->assertContains( 'missing-end-tag', array_column( $linted[0], 'type' ) );
+	}
+
+	/**
+	 * Assert that a RefreshLinksJob does not parse again for the lints
+	 * after an edit that reused output from before the save. The
+	 * LintUpdate of the edit puts its output in the parser cache, and
+	 * the job uses that output.
+	 *
+	 * @covers \MediaWiki\Linter\Hooks::onRevisionDataUpdates
+	 */
+	public function testRefreshLinksJobAfterRenderBeforeSave() {
+		$this->overrideConfigValues( [
+			MainConfigNames::UseParsoidParser => true,
+			MainConfigNames::UseParsoidLinksUpdate => true,
+			MainConfigNames::ParserCacheType => CACHE_HASH,
+		] );
+		$page = $this->getExistingTestPage();
+		// Clear the local cache in the ParserOutputAccess
+		$this->resetServices();
+
+		$this->setTemporaryHook( 'MultiContentSave', static function ( RenderedRevision $rrev ) {
+			$rrev->getRevisionParserOutput( [ 'generate-html' => false ] );
+		}, false );
+		$hookCalled = 0;
+		$this->setTemporaryHook( 'ParserLogLinterData', static function () use ( &$hookCalled ) {
+			$hookCalled++;
+		}, false );
+
+		$rootJobTimestamp = wfTimestampNow();
+		$this->editPage( $page, new WikitextContent( '<b>hello world' ) );
+		$this->assertSame( 1, $hookCalled, 'edit' );
+
+		// The job usually runs in a different process. Thus it gets
+		// the output from the parser cache, not from the local cache.
+		$this->getServiceContainer()->getParserOutputAccess()->clearLocalCache();
+		$hookCalled = 0;
+		$job = new RefreshLinksJob( $page, [
+			'rootJobTimestamp' => $rootJobTimestamp,
+			'isOpportunistic' => true,
+		] );
+		$job->run();
+		$this->assertSame( 0, $hookCalled, 'RefreshLinksJob' );
+	}
+
+	public static function provideUseParsoidParser(): array {
+		return [
+			'Legacy parser' => [ false ],
+			'Parsoid parser' => [ true ],
+		];
 	}
 
 	/**
@@ -174,8 +240,10 @@ class LintUpdateTest extends MediaWikiIntegrationTestCase {
 	 * hook via Parsoid.
 	 *
 	 * @covers \MediaWiki\Linter\Hooks::onRevisionDataUpdates
+	 * @dataProvider provideUseParsoidLinksUpdate
 	 */
-	public function testRefreshLinksJobIntegration() {
+	public function testRefreshLinksJobIntegration( bool $useParsoidLinksUpdate ) {
+		$this->overrideConfigValue( MainConfigNames::UseParsoidLinksUpdate, $useParsoidLinksUpdate );
 		// NOTE: This performs an edit, so do it before installing the temp hook below!
 		$page = $this->getExistingTestPage();
 		// Clear the local cache in the ParserOutputAccess
@@ -191,12 +259,23 @@ class LintUpdateTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( 1, $hookCalled );
 	}
 
+	public static function provideUseParsoidLinksUpdate(): array {
+		return [
+			'Parsoid links update' => [ true ],
+			'Legacy links update' => [ false ],
+		];
+	}
+
 	private function newRenderedRevision( ?WikiPage $page = null, ?RevisionRecord $rev = null ) {
 		$page = $this->getExistingTestPage();
 		$title = $page->getTitle();
 
 		$rev ??= $this->getServiceContainer()->getRevisionLookup()->getRevisionByTitle( $title );
 		$pOpt = $page->makeParserOptions( 'canonical' );
+
+		$parserOutput = new ParserOutput( 'testing' );
+		// Since ParserOutput is constructed with a legacy string
+		$pOpt->setUseParsoid( false );
 
 		$rrev = new RenderedRevision(
 			$rev,
@@ -206,7 +285,7 @@ class LintUpdateTest extends MediaWikiIntegrationTestCase {
 			}
 		);
 
-		$rrev->setRevisionParserOutput( new ParserOutput( 'testing' ) );
+		$rrev->setRevisionParserOutput( $parserOutput );
 		// Clear the local cache in the ParserOutputAccess
 		$this->resetServices();
 

@@ -38,20 +38,8 @@ class LogPager extends ReverseChronologicalPager {
 	/** @var string Events limited to those by performer when set */
 	private $performer = '';
 
-	/**
-	 * @var string Events limited to those about this page when set.
-	 *  Only exists to support deprecated method getPage().
-	 */
-	private $page = '';
-
-	/** @var bool */
-	private $pattern = false;
-
 	/** @var string */
 	private $typeCGI = '';
-
-	/** @var string */
-	private $action = '';
 
 	/** @var bool */
 	private $performerRestrictionsEnforced = false;
@@ -115,9 +103,9 @@ class LogPager extends ReverseChronologicalPager {
 		$this->actorNormalization = $actorNormalization ?? $services->getActorNormalization();
 		$this->logFormatterFactory = $logFormatterFactory ?? $services->getLogFormatterFactory();
 
-		$this->limitLogId( $logId ); // set before types per T269761
-		$this->limitType( $types ); // also excludes hidden types
-		$this->limitFilterTypes();
+		$isSingleLogId = $this->limitLogId( $logId ); // set before types per T269761
+		$this->limitType( $types, $isSingleLogId ); // also excludes hidden types
+		$this->limitFilterTypes( $isSingleLogId );
 		$this->limitPerformer( $performer );
 		$this->limitTitles( $pages, $pattern );
 		$this->limitAction( $action );
@@ -138,8 +126,8 @@ class LogPager extends ReverseChronologicalPager {
 		return $query;
 	}
 
-	private function limitFilterTypes() {
-		if ( $this->hasEqualsClause( 'log_id' ) ) { // T220834
+	private function limitFilterTypes( bool $isSingleLogId ) {
+		if ( $isSingleLogId ) { // T220834
 			return;
 		}
 		$filterTypes = $this->getFilterParams();
@@ -184,8 +172,9 @@ class LogPager extends ReverseChronologicalPager {
 	 *
 	 * @param string|array $types Log types ('upload', 'delete', etc);
 	 *   empty string means no restriction
+	 * @param bool $isSingleLogId
 	 */
-	private function limitType( $types ) {
+	private function limitType( $types, $isSingleLogId ) {
 		$restrictions = $this->getConfig()->get( MainConfigNames::LogRestrictions );
 		// If $types is not an array, make it an array
 		$types = ( $types === '' ) ? [] : (array)$types;
@@ -210,7 +199,7 @@ class LogPager extends ReverseChronologicalPager {
 		// Exception: if we are showing only a single log entry based on the log id,
 		// we don't require that "specific request" so that the links-in-logs feature
 		// works. See T269761
-		$audience = ( $types || $this->hasEqualsClause( 'log_id' ) ) ? 'user' : 'public';
+		$audience = ( $types || $isSingleLogId ) ? 'user' : 'public';
 		$hideLogs = LogEventsList::getExcludeClause( $this->mDb, $audience, $this->getAuthority() );
 		if ( $hideLogs !== false ) {
 			$this->mConds[] = $hideLogs;
@@ -275,18 +264,46 @@ class LogPager extends ReverseChronologicalPager {
 					continue;
 				}
 			}
-			$titleFormatter = MediaWikiServices::getInstance()->getTitleFormatter();
-			$this->page = $titleFormatter->getPrefixedDBkey( $page );
-			$orConds[] = $this->mDb->makeList(
-				$this->getTitleConds( $page, $pattern ),
-				ISQLPlatform::LIST_AND
-			);
+			$pageConds = $this->getWildcardUserRightsConds( $page );
+			if ( !$pageConds ) {
+				$pageConds = $this->getTitleConds( $page, $pattern );
+			}
+			$orConds[] = $this->mDb->makeList( $pageConds, ISQLPlatform::LIST_AND );
 		}
 		if ( $orConds ) {
 			$this->mConds[] = $this->mDb->makeList( $orConds, ISQLPlatform::LIST_OR );
-			$this->pattern = $pattern;
 			$this->enforceActionRestrictions();
 		}
+	}
+
+	private function getWildcardUserRightsConds( PageReference $page ): array {
+		$interwikiDelimiter = $this->getConfig()->get( MainConfigNames::UserrightsInterwikiDelimiter );
+
+		if ( $this->types != [ 'rights' ] ) {
+			return [];
+		}
+		$parts = explode( $interwikiDelimiter, $page->getDBkey() );
+		if ( count( $parts ) != 2 ) {
+			return [];
+		}
+		[ $name, $database ] = array_map( 'trim', $parts );
+		if ( !str_contains( $database, '*' ) ) {
+			return [];
+		}
+
+		$params = [ $name . $interwikiDelimiter ];
+		$databaseParts = explode( '*', $database );
+		$databasePartCount = count( $databaseParts );
+		foreach ( $databaseParts as $i => $databasepart ) {
+			$params[] = $databasepart;
+			if ( $i < $databasePartCount - 1 ) {
+				$params[] = $this->mDb->anyString();
+			}
+		}
+		return [
+			'log_namespace' => $page->getNamespace(),
+			$this->mDb->expr( 'log_title', IExpression::LIKE, new LikeValue( ...$params ) ),
+		];
 	}
 
 	/**
@@ -298,21 +315,6 @@ class LogPager extends ReverseChronologicalPager {
 	 */
 	private function getTitleConds( $page, $pattern ) {
 		$conds = [];
-		$ns = $page->getNamespace();
-		$db = $this->mDb;
-
-		$interwikiDelimiter = $this->getConfig()->get( MainConfigNames::UserrightsInterwikiDelimiter );
-
-		$doUserRightsLogLike = false;
-		if ( $this->types == [ 'rights' ] ) {
-			$parts = explode( $interwikiDelimiter, $page->getDBkey() );
-			if ( count( $parts ) == 2 ) {
-				[ $name, $database ] = array_map( 'trim', $parts );
-				if ( str_contains( $database, '*' ) ) {
-					$doUserRightsLogLike = true;
-				}
-			}
-		}
 
 		/**
 		 * Using the (log_namespace, log_title, log_timestamp) index with a
@@ -327,25 +329,12 @@ class LogPager extends ReverseChronologicalPager {
 		 * log entries for even the busiest pages, so it can be safely scanned
 		 * in full to satisfy an impossible condition on user or similar.
 		 */
-		$conds['log_namespace'] = $ns;
-		if ( $doUserRightsLogLike ) {
-			// @phan-suppress-next-line PhanPossiblyUndeclaredVariable $name is set when reached here
-			$params = [ $name . $interwikiDelimiter ];
-			// @phan-suppress-next-line PhanPossiblyUndeclaredVariable $database is set when reached here
-			$databaseParts = explode( '*', $database );
-			$databasePartCount = count( $databaseParts );
-			foreach ( $databaseParts as $i => $databasepart ) {
-				$params[] = $databasepart;
-				if ( $i < $databasePartCount - 1 ) {
-					$params[] = $db->anyString();
-				}
-			}
-			$conds[] = $db->expr( 'log_title', IExpression::LIKE, new LikeValue( ...$params ) );
-		} elseif ( $pattern ) {
-			$conds[] = $db->expr(
+		$conds['log_namespace'] = $page->getNamespace();
+		if ( $pattern ) {
+			$conds[] = $this->mDb->expr(
 				'log_title',
 				IExpression::LIKE,
-				new LikeValue( $page->getDBkey(), $db->anyString() )
+				new LikeValue( $page->getDBkey(), $this->mDb->anyString() )
 			);
 		} else {
 			$conds['log_title'] = $page->getDBkey();
@@ -371,7 +360,6 @@ class LogPager extends ReverseChronologicalPager {
 			if ( $action !== '' && isset( $actions[$type][$action] ) ) {
 				// add condition to query
 				$this->mConds['log_action'] = $actions[$type][$action];
-				$this->action = $action;
 			}
 		}
 	}
@@ -379,12 +367,14 @@ class LogPager extends ReverseChronologicalPager {
 	/**
 	 * Limit to the (single) specified log ID.
 	 * @param int $logId The log entry ID.
+	 * @return bool Whether the limit was applied
 	 */
 	protected function limitLogId( $logId ) {
 		if ( !$logId ) {
-			return;
+			return false;
 		}
 		$this->mConds['log_id'] = $logId;
+		return true;
 	}
 
 	/**
@@ -437,9 +427,10 @@ class LogPager extends ReverseChronologicalPager {
 		}
 
 		# Add ChangeTags filter query
-		MediaWikiServices::getInstance()->getChangeTagsStore()->modifyDisplayQueryBuilder(
+		MediaWikiServices::getInstance()->getChangeTagsStore()->addTagsToDisplayQuery(
 			$queryBuilder,
 			'logging',
+			$this->getAuthority(),
 			$this->mTagFilter,
 			$this->mTagInvert
 		);
@@ -498,92 +489,12 @@ class LogPager extends ReverseChronologicalPager {
 	}
 
 	/**
-	 * @deprecated since 1.45
-	 * @return array
-	 */
-	public function getType() {
-		wfDeprecated( __METHOD__, '1.45' );
-		return $this->types;
-	}
-
-	/**
 	 * Guaranteed to either return a valid title string or a Zero-Length String
 	 *
 	 * @return string
 	 */
 	public function getPerformer() {
 		return $this->performer;
-	}
-
-	/**
-	 * @deprecated since 1.45
-	 * @return string
-	 */
-	public function getPage() {
-		wfDeprecated( __METHOD__, '1.45' );
-		return $this->page;
-	}
-
-	/**
-	 * @deprecated since 1.45
-	 * @return bool
-	 */
-	public function getPattern() {
-		wfDeprecated( __METHOD__, '1.45' );
-		return $this->pattern;
-	}
-
-	/**
-	 * @deprecated since 1.45
-	 * @return int
-	 */
-	public function getYear() {
-		wfDeprecated( __METHOD__, '1.45' );
-		return $this->mYear;
-	}
-
-	/**
-	 * @deprecated since 1.45
-	 * @return int
-	 */
-	public function getMonth() {
-		wfDeprecated( __METHOD__, '1.45' );
-		return $this->mMonth;
-	}
-
-	/**
-	 * @deprecated since 1.45
-	 * @return int
-	 */
-	public function getDay() {
-		wfDeprecated( __METHOD__, '1.45' );
-		return $this->mDay;
-	}
-
-	/**
-	 * @deprecated since 1.45
-	 * @return string
-	 */
-	public function getTagFilter() {
-		return $this->mTagFilter;
-	}
-
-	/**
-	 * @deprecated since 1.45
-	 * @return bool
-	 */
-	public function getTagInvert() {
-		wfDeprecated( __METHOD__, '1.45' );
-		return $this->mTagInvert;
-	}
-
-	/**
-	 * @deprecated since 1.45
-	 * @return string
-	 */
-	public function getAction() {
-		wfDeprecated( __METHOD__, '1.45' );
-		return $this->action;
 	}
 
 	/**

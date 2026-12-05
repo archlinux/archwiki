@@ -24,7 +24,6 @@ use MediaWiki\Edit\PreparedEdit;
 use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\HookContainer\HookRunner;
 use MediaWiki\JobQueue\JobQueueGroup;
-use MediaWiki\JobQueue\Jobs\ParsoidCachePrewarmJob;
 use MediaWiki\Language\Language;
 use MediaWiki\Logging\LogPage;
 use MediaWiki\MainConfigNames;
@@ -35,7 +34,6 @@ use MediaWiki\Page\ParserOutputAccess;
 use MediaWiki\Page\ProperPageIdentity;
 use MediaWiki\Page\WikiPage;
 use MediaWiki\Page\WikiPageFactory;
-use MediaWiki\Parser\ParserCache;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Revision\MutableRevisionRecord;
@@ -90,15 +88,16 @@ use Wikimedia\Timestamp\TimestampFormat as TS;
  */
 class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 
+	public const array CONSTRUCTOR_OPTIONS = [
+		MainConfigNames::ArticleCountMethod,
+		MainConfigNames::ParsoidCacheConfig,
+		MainConfigNames::UseRCPatrol,
+	];
+
 	private ?UserIdentity $user = null;
 	private readonly WikiPage $wikiPage;
 	private readonly HookRunner $hookRunner;
 	private LoggerInterface $logger;
-
-	/**
-	 * @var string|null see $wgArticleCountMethod
-	 */
-	private ?string $articleCountMethod;
 
 	/**
 	 * Stores (most of) the $options parameter of prepareUpdate().
@@ -201,16 +200,13 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 		],
 	];
 
-	private readonly bool $warmParsoidParserCache;
-	private readonly bool $useRcPatrol;
-
 	public function __construct(
-		ServiceOptions $options,
+		private readonly ServiceOptions $serviceOptions,
 		PageIdentity $page,
 		private readonly RevisionStore $revisionStore,
 		private readonly RevisionRenderer $revisionRenderer,
 		private readonly SlotRoleRegistry $slotRoleRegistry,
-		private readonly ParserCache $parserCache,
+		private readonly ParserOutputAccess $parserOutputAccess,
 		private readonly JobQueueGroup $jobQueueGroup,
 		private readonly Language $contLang,
 		private readonly ILBFactory $loadbalancerFactory,
@@ -224,17 +220,14 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 		WikiPageFactory $wikiPageFactory,
 		private readonly ChangeTagsStore $changeTagsStore,
 	) {
+		$this->serviceOptions->assertRequiredOptions( self::CONSTRUCTOR_OPTIONS );
+
 		// TODO: Remove this cast eventually
 		$this->wikiPage = $wikiPageFactory->newFromTitle( $page );
 
 		$this->hookRunner = new HookRunner( $hookContainer );
 
 		$this->logger = new NullLogger();
-
-		$this->warmParsoidParserCache = $options
-			->get( MainConfigNames::ParsoidCacheConfig )['WarmParsoidParserCache'];
-		$this->useRcPatrol = $options
-			->get( MainConfigNames::UseRCPatrol ) ?? false;
 	}
 
 	public function setLogger( LoggerInterface $logger ): void {
@@ -396,14 +389,6 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 		}
 
 		$this->forceEmptyRevision = $forceEmptyRevision;
-	}
-
-	/**
-	 * @param string|null $articleCountMethod "any" or "link".
-	 * @see $wgArticleCountMethod
-	 */
-	public function setArticleCountMethod( ?string $articleCountMethod ) {
-		$this->articleCountMethod = $articleCountMethod;
 	}
 
 	/**
@@ -635,7 +620,7 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 
 		$hasLinks = null;
 
-		if ( $this->articleCountMethod === 'link' ) {
+		if ( $this->serviceOptions->get( MainConfigNames::ArticleCountMethod ) === 'link' ) {
 			// NOTE: it would be more appropriate to determine for each slot separately
 			// whether it has links, and use that information with that slot's
 			// isCountable() method. However, that would break parity with
@@ -849,21 +834,27 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 			// TODO: this should happen when stashing the ParserOutput, not now!
 			$output->setCacheTime( $stashedEdit->timestamp );
 
+			// FIXME(T439926): Ideally we would have stored the ParserOptions
+			// associated with the ParserOutput to be passed here
 			$renderHints['known-revision-output'] = $output;
+			// $renderHints['known-revision-options'] = $stashedEdit->options;
 
 			$this->logger->debug( __METHOD__ . ': using stashed edit output...' );
 		}
 
 		$renderHints['generate-html'] = $this->shouldGenerateHTMLOnEdit();
+		// The canonical output drives the links update; see $wgUseParsoidLinksUpdate.
+		$renderHints['for-links-update'] = true;
 
 		[ $causeAction, ] = $this->getCauseForTracing();
 		$renderHints['causeAction'] = $causeAction;
 
-			// NOTE: we want a canonical rendering, so don't pass $this->user or ParserOptions
+		// NOTE: we want a canonical rendering, so don't pass $this->user or ParserOptions
 		// NOTE: the revision is either new or current, so we can bypass audience checks.
 		$this->renderedRevision = $this->revisionRenderer->getRenderedRevision(
 			$this->revision,
-			null,
+			// @phan-suppress-next-line PhanCoalescingAlwaysNull
+			$renderHints['known-revision-options'] ?? null,
 			null,
 			$renderHints
 		);
@@ -1070,6 +1061,13 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 	 *    matched the $rev and $options. This mechanism is intended as a temporary stop-gap,
 	 *    for the time until caches have been changed to store RenderedRevision states instead
 	 *    of ParserOutput objects. (default: null) (since 1.33)
+	 *  - 'known-revision-options': ParserOptions object associated with the known-revision-output.
+	 *    If neither is given, the revision is rendered with canonical ParserOptions,
+	 *    using the parser selected by $wgUseParsoidLinksUpdate if for-links-update is set.
+	 *  - for-links-update: whether the canonical rendering is for a links update, in which
+	 *    case the parser is selected by $wgUseParsoidLinksUpdate. This only applies when
+	 *    the revision has not been rendered yet and neither known-revision-output nor
+	 *    known-revision-options is given. (default: true) (since 1.47)
 	 *  - editResult: EditResult object created during the update. Required to perform reverted
 	 *    tag update using RevertedTagUpdateJob. (default: null) (since 1.36)
 	 */
@@ -1234,18 +1232,26 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 		// Prune any output that depends on the revision ID.
 		if ( $this->renderedRevision ) {
 			$this->renderedRevision->updateRevision( $revision );
+			if ( isset( $options['known-revision-output'] ) ) {
+				$this->renderedRevision->setRevisionParserOutput(
+					$options['known-revision-output'],
+					$options['known-revision-options'] ?? null
+				);
+			}
 		} else {
 			[ $causeAction, ] = $this->getCauseForTracing();
 			// NOTE: we want a canonical rendering, so don't pass $this->user or ParserOptions
 			// NOTE: the revision is either new or current, so we can bypass audience checks.
 			$this->renderedRevision = $this->revisionRenderer->getRenderedRevision(
 				$this->revision,
-				null,
+				$options['known-revision-options'] ?? null,
 				null,
 				[
 					'use-master' => $this->usePrimary(),
 					'audience' => RevisionRecord::RAW,
 					'known-revision-output' => $options['known-revision-output'] ?? null,
+					// The canonical output drives the links update; see $wgUseParsoidLinksUpdate.
+					'for-links-update' => $options['for-links-update'] ?? true,
 					'causeAction' => $causeAction
 				]
 			);
@@ -1254,7 +1260,7 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 			// we could try to get the ParserOutput from the parser cache.
 		}
 
-		// TODO: optionally get ParserOutput from the ParserCache here.
+		// TODO: optionally get ParserOutput from the ParserOutputAccess here.
 		// Move the logic used by RefreshLinksJob here!
 	}
 
@@ -1310,6 +1316,9 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 		return $this->getRenderedRevision()->getRevisionParserOutput();
 	}
 
+	/**
+	 * @inheritDoc
+	 */
 	public function getCanonicalParserOptions(): ParserOptions {
 		return $this->getRenderedRevision()->getOptions();
 	}
@@ -1529,7 +1538,7 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 			// This drives RevertedTagUpdateManager::approveRevertedTagForRevision.
 			// It is only needed if RCPatrolling is enabled and the edit is a revert.
 			// Skip in other cases to avoid flooding the cache, see T386217 and T388573.
-			if ( $editResult->isRevert() && $this->useRcPatrol ) {
+			if ( $editResult->isRevert() && $this->serviceOptions->get( MainConfigNames::UseRCPatrol ) ) {
 				$this->editResultCache->set(
 					$this->revision->getId(),
 					$editResult
@@ -1751,9 +1760,6 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 
 		$triggeringUser = $this->options['triggeringUser'] ?? $this->user;
 		[ $causeAction, $causeAgent ] = $this->getCauseForTracing();
-		if ( isset( $options['known-revision-output'] ) ) {
-			$this->getRenderedRevision()->setRevisionParserOutput( $options['known-revision-output'] );
-		}
 
 		// Bundle all of the data updates into a single deferred update wrapper so that
 		// any failure will cause at most one refreshLinks job to be enqueued by
@@ -1800,26 +1806,11 @@ class DerivedPageDataUpdater implements LoggerAwareInterface, PreparedUpdate {
 		// unnecessary reparse.
 		$timestamp = $this->options['newrev'] ? $this->revision->getTimestamp()
 			: $output->getCacheTime();
-		$this->parserCache->save(
-			$output, $wikiPage, $this->getCanonicalParserOptions(),
-			$timestamp, $this->revision->getId()
+
+		$this->parserOutputAccess->saveToCache(
+			$this->getCanonicalParserOptions(), $output, $wikiPage, $this->revision,
+			options: [], cacheTime: $timestamp
 		);
-
-		// If we enable cache warming with parsoid outputs, let's do it at the same
-		// time we're populating the parser cache with pre-generated HTML.
-		// Use OPT_FORCE_PARSE to avoid a useless cache lookup.
-		if ( $this->warmParsoidParserCache ) {
-			$cacheWarmingParams = $this->getCauseForTracing();
-			$cacheWarmingParams['options'] = ParserOutputAccess::OPT_FORCE_PARSE;
-
-			$this->jobQueueGroup->lazyPush(
-				ParsoidCachePrewarmJob::newSpec(
-					$this->revision->getId(),
-					$wikiPage->toPageRecord(),
-					$cacheWarmingParams
-				)
-			);
-		}
 	}
 
 }

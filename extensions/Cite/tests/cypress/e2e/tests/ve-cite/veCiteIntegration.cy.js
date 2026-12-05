@@ -2,40 +2,47 @@ require( '@cypress/skip-test/support' );
 import * as helper from './../../utils/functions.helper.js';
 import * as veHelper from './../../utils/ve.helper.js';
 
-const title = helper.getTestString( 'CiteTest-title' );
+const refText1 = 'Citation #1';
+const refTextNew = 'Citation #1 NEW';
+const refText2 = 'Citation #2';
 
-const refText1 = 'This is citation #1 for reference #1 and #2';
-const refText2 = 'This is citation #2 for reference #3';
+const wikiText = `# <ref name="foo">${ refText1 }</ref>\n` +
+	'# <ref name="foo" />\n' +
+	`# <ref>${ refText2 }</ref>`;
 
-const wikiText = `This is reference #1: <ref name="a">${ refText1 }</ref><br> ` +
-	'This is reference #2 <ref name="a" /><br>' +
-	`This is reference #3 <ref>${ refText2 }</ref><br>` +
-	'<references />';
+const wikiTextEdited = `# <ref name="foo">${ refTextNew }</ref>\n` +
+	'# <ref name="foo" />\n' +
+	`# <ref>${ refText2 }</ref>`;
+
+const resuedWikiText = `# <ref name="foo">${ refText1 }</ref>\n` +
+	'# <ref name="foo" />\n' +
+	`# <ref name=":1">${ refText2 }</ref><ref name=":1" />`;
 
 let usesCitoid;
 
-describe( 'Visual Editor Cite Integration', () => {
+describe( 'VisualEditor Cite', () => {
 	before( () => {
 		veHelper.checkModuleDependencies().then( ( deps ) => {
 			cy.skipOn( !deps.visualEditor );
 			usesCitoid = deps.citoid;
 		} );
-
-		helper.editPage( title, wikiText );
 	} );
 
 	beforeEach( () => {
-		helper.visitTitle( title );
-		helper.waitForMWLoader();
+		cy.session( 've-cite-integration', () => {
+			cy.clearCookies();
+			veHelper.setVECookiesToDisableDialogs();
+		} );
 
-		veHelper.setVECookiesToDisableDialogs();
+		const title = helper.getTestString( 'CiteTest-title' );
+		helper.editPage( title, wikiText );
 		veHelper.openVEForEditingReferences( title, usesCitoid );
 	} );
 
-	it( 'should edit and verify reference content in Visual Editor', () => {
-		veHelper.getVEFootnoteMarker( 'a', 1, 1 ).click();
+	it( 'should be able to edit and verify reference content in Visual Editor', () => {
+		veHelper.getVEFootnoteMarker( 'foo', 1, 1 ).click();
 
-		// Popup appears containing ref content
+		// Context popup appears containing ref content
 		veHelper.getVEReferenceContextItem()
 			.should( 'be.visible' )
 			.should( 'contain.text', refText1 );
@@ -47,9 +54,32 @@ describe( 'Visual Editor Cite Integration', () => {
 		veHelper.getVEReferenceEditDialog()
 			.should( 'be.visible' )
 			.should( 'contain.text', refText1 );
+
+		cy.get( '.ve-ui-mwReferenceEditPanel .ve-ce-documentNode' )
+			.type( ' NEW' );
+
+		// Click the "Apply" button in the edit dialog
+		cy.get( '.ve-ui-mwReferenceDialog .oo-ui-processDialog-actions-primary .oo-ui-buttonElement-button' ).click();
+
+		// Use the save dialog
+		veHelper.saveEdits();
+
+		// Switch to WikiText Editor
+		cy.get( '#p-views #ca-edit' ).click();
+
+		// Assert that the Wikitext contains Main+Details Ref with updated details content
+		cy.get( 'textarea[name="wpTextbox1"]' )
+			.should( 'contain.value', wikiTextEdited );
 	} );
 
-	it( 'should display existing references in the Cite re-use dialog', () => {
+	// temporary skip tests for changes in the autoname numbering T431544
+	it( 'should be able to reuse existing references via the reuse dialog', () => {
+		// Currently there are 3 refs in the article
+		veHelper.getRefsFromArticleSection().should( 'have.length', 3 );
+
+		// Place cursor next to ref #2 in order to add reuse next to it
+		cy.contains( '.ve-ui-surface .mw-reflink-text', '[2]' ).type( '{rightarrow}' );
+
 		if ( usesCitoid ) {
 			veHelper.openVECitoidReuseDialog();
 
@@ -57,8 +87,8 @@ describe( 'Visual Editor Cite Integration', () => {
 			veHelper.openVECiteReuseDialog();
 		}
 
-		// Assert reference content for the first reference
-		veHelper.getCiteReuseDialogRefResultName( 1 ).should( 'have.text', 'a' );
+		// Assert reference content and name for the first reference
+		veHelper.getCiteReuseDialogRefResultName( 1 ).should( 'have.text', 'foo' );
 		veHelper.getCiteReuseDialogRefResultCitation( 1 ).should( 'have.text', '[1]' );
 		veHelper.getCiteReuseDialogRefText( 1 ).should( 'have.text', refText1 );
 
@@ -67,6 +97,22 @@ describe( 'Visual Editor Cite Integration', () => {
 		veHelper.getCiteReuseDialogRefResultCitation( 2 ).should( 'have.text', '[2]' );
 		veHelper.getCiteReuseDialogRefText( 2 ).should( 'have.text', refText2 );
 
-	} );
+		// Reuse the second reference
+		veHelper.getCiteReuseDialogRefResult( 2 ).click();
 
+		// Now there are 4 refs in the article
+		veHelper.getRefsFromArticleSection().should( 'have.length', 4 );
+
+		// The context dialog on the second reference shows it's being used twice
+		cy.contains( '.ve-ui-surface .mw-reflink-text', '[2]' ).click();
+		cy.get( '.oo-ui-popupWidget-popup .ve-ui-mwReferenceContextItem-reuse' )
+			.should( 'have.text', 'Used twice' );
+
+		// Switch to WikiText Editor
+		cy.get( '#p-views #ca-edit' ).click();
+
+		// Assert that the Wikitext contains Main+Details Ref with updated details content
+		cy.get( 'textarea[name="wpTextbox1"]' )
+			.should( 'contain.value', resuedWikiText );
+	} );
 } );

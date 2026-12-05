@@ -9,7 +9,6 @@ use MediaWiki\OutputTransform\ContentDOMTransformStage;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Parser\ParserOutputFlags;
-use MediaWiki\Parser\Sanitizer;
 use MediaWiki\Skin\Skin;
 use MediaWiki\Title\TitleFactory;
 use Psr\Log\LoggerInterface;
@@ -18,7 +17,6 @@ use Wikimedia\Parsoid\DOM\DocumentFragment;
 use Wikimedia\Parsoid\DOM\Element;
 use Wikimedia\Parsoid\DOM\Node;
 use Wikimedia\Parsoid\Utils\DOMCompat;
-use Wikimedia\Parsoid\Utils\DOMDataUtils;
 use Wikimedia\Parsoid\Utils\DOMTraverser;
 use Wikimedia\Parsoid\Utils\DOMUtils;
 use Wikimedia\Parsoid\Utils\WTUtils;
@@ -28,13 +26,13 @@ use Wikimedia\Parsoid\Utils\WTUtils;
  * @internal
  */
 class HandleParsoidSectionLinks extends ContentDOMTransformStage {
-	private TitleFactory $titleFactory;
 
 	public function __construct(
-		ServiceOptions $options, LoggerInterface $logger, TitleFactory $titleFactory
+		ServiceOptions $options,
+		LoggerInterface $logger,
+		private TitleFactory $titleFactory
 	) {
-		parent::__construct( $options, $logger );
-		$this->titleFactory = $titleFactory;
+		parent::__construct( $options, $logger, transformBodyOnly: true );
 	}
 
 	public function shouldRun( ParserOutput $po, ParserOptions $popts, array $options = [] ): bool {
@@ -48,27 +46,12 @@ class HandleParsoidSectionLinks extends ContentDOMTransformStage {
 	 * In the Parsoid default future, we might prefer only checking for stx=html.
 	 */
 	private static function isHtmlHeading( Element $h ): bool {
-		// FIXME(T100856): stx info probably shouldn't be in data-parsoid
-		if ( !WTUtils::isLiteralHTMLNode( $h ) ) {
+		if ( $h->hasAttribute( 'data-mw-wikitext' ) ) {
 			return false;
 		}
-
-		foreach ( $h->attributes as $attr ) {
-			// Condition matches DiscussionTool's CommentFormatter::handleHeading
-			if (
-				!in_array( $attr->name, [ 'id', 'data-object-id', 'about', 'typeof' ], true ) &&
-				!Sanitizer::isReservedDataAttribute( $attr->name )
-			) {
-				return true;
-			}
-		}
-
-		// Id is ignored above since it's a special case, make use of metadata
-		// to determine if it came from wikitext
-		if ( DOMDataUtils::getDataParsoid( $h )->reusedId ?? false ) {
-			return true;
-		}
-		return false;
+		// FIXME(T100856): stx info probably shouldn't be in data-parsoid
+		// but keep these here until the parser cache turns over.
+		return WTUtils::isLiteralHTMLNode( $h );
 	}
 
 	public function transformDOM(
@@ -90,7 +73,7 @@ class HandleParsoidSectionLinks extends ContentDOMTransformStage {
 		// adding a <span> with the section edit link
 		// inside that <div>
 		//
-		// If COLLAPSIBLE_SECTIONS is set, then we also wrap a <div>
+		// If ::getCollapsibleSections() is set, then we also wrap a <div>
 		// around the section *contents*.
 		$toc = $po->getTOCData();
 		$sections = ( $toc !== null ) ? $toc->getSections() : [];
@@ -131,6 +114,8 @@ class HandleParsoidSectionLinks extends ContentDOMTransformStage {
 				// Do not add the wrapper if the heading has attributes added using HTML syntax (T353489).
 				return true;
 			}
+			// Ensure the data-mw-wikitext marker doesn't leak into the output
+			$node->removeAttribute( 'data-mw-wikitext' );
 			if ( !isset( $sectionMap[$id] ) ) {
 				return true;
 			}
@@ -140,6 +125,7 @@ class HandleParsoidSectionLinks extends ContentDOMTransformStage {
 		} );
 		$traverser->traverse( null, $df );
 
+		/* TEMPORARILY DISABLE: T428849
 		foreach ( $sectionMap as $id => $sectionInfo ) {
 			if ( !$sectionInfo['processed'] ) {
 				$this->logger->error(
@@ -148,6 +134,8 @@ class HandleParsoidSectionLinks extends ContentDOMTransformStage {
 				);
 			}
 		}
+		*/
+
 		return $df;
 	}
 
@@ -213,7 +201,7 @@ class HandleParsoidSectionLinks extends ContentDOMTransformStage {
 
 		// Reuse existing wrapper if present.
 		$maybeWrapper = $h->parentNode;
-		'@phan-var \Wikimedia\Parsoid\DOM\Element $maybeWrapper';
+		'@phan-var Element $maybeWrapper';
 		if (
 			DOMUtils::nodeName( $maybeWrapper ) === 'div' &&
 			DOMCompat::getClassList( $maybeWrapper )->contains( 'mw-heading' )
@@ -245,8 +233,12 @@ class HandleParsoidSectionLinks extends ContentDOMTransformStage {
 			$div->insertBefore( $h, $divFirstChild );
 		}
 		// Create collapsible section wrapper if requested.
-		if ( $po->getOutputFlag( ParserOutputFlags::COLLAPSIBLE_SECTIONS ) ) {
+		if ( $popts->getCollapsibleSections() ) {
+			$po->setOutputFlag( ParserOutputFlags::COLLAPSIBLE_SECTIONS );
 			$contentsDiv = $df->ownerDocument->createElement( 'div' );
+			DOMCompat::getClassList( $contentsDiv )->add(
+				'mw-collapsible-content'
+			);
 			while ( $div->nextSibling !== null ) {
 				$contentsDiv->appendChild( $div->nextSibling );
 			}

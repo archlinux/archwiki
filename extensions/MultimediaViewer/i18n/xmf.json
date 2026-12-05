@@ -4,7 +4,6 @@
 			"Narazeni"
 		]
 	},
-	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About მედია-მიშმაჯინეშ]</span> ჩართება",
 	"multimediaviewer-file-page": "მანგური ფაილიშ ხასჷლაშა გინულა",
 	"multimediaviewer-repository-local": "კილიშკილი ინფორმაცია",
 	"multimediaviewer-datetime-created": "გიჭყჷ: $1",
@@ -14,7 +13,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 დო $2",
 	"multimediaviewer-metadata-error": "სურათიშ ინოხარგუაქ ვემიხუჯინჷ (ჩილათა: $1)",
 	"multimediaviewer-thumbnail-error": "სანარღოთ, ატე ფაილიშ ძირაფა ვეშილებე",
-	"multimediaviewer-thumbnail-error-retry": "გომაჟირაფა",
 	"multimediaviewer-license-cc-pd": "ჯარალობური დორხველუა",
 	"multimediaviewer-license-pd": "ჯარალობური დორხველუა",
 	"multimediaviewer-license-default": "ლიცენზიაშ ძირაფა",
@@ -22,5 +20,6 @@
 	"multimediaviewer-permission-link": "პიჯალეფიშ ძირაფა",
 	"multimediaviewer-permission-link-hide": "პიჯალეფიშ ინოკიჩუა",
 	"multimediaviewer-permission-viewmore": "უმოსიშ ძირაფა",
-	"multimediaviewer-geolocation": "ორენიː $1"
+	"multimediaviewer-geolocation": "ორენიː $1",
+	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About მედია-მიშმაჯინეშ]</span> ჩართება"
 }

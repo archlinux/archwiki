@@ -6,6 +6,7 @@ use MediaWiki\Collation\CollationFactory;
 use MediaWiki\CommentStore\CommentStore;
 use MediaWiki\Content\ContentHandler;
 use MediaWiki\Content\IContentHandlerFactory;
+use MediaWiki\EditPage\DataStashTrait;
 use MediaWiki\EditPage\SpamChecker;
 use MediaWiki\Exception\ErrorPageError;
 use MediaWiki\Exception\PermissionsError;
@@ -24,11 +25,13 @@ use MediaWiki\Search\SearchEngineFactory;
 use MediaWiki\SpecialPage\FormSpecialPage;
 use MediaWiki\Status\Status;
 use MediaWiki\Title\Title;
+use StatusValue;
 
 /**
  * @ingroup SpecialPage
  */
 class SpecialChangeContentModel extends FormSpecialPage {
+	use DataStashTrait;
 
 	public function __construct(
 		private readonly IContentHandlerFactory $contentHandlerFactory,
@@ -66,16 +69,64 @@ class SpecialChangeContentModel extends FormSpecialPage {
 
 	private string $newContentModel;
 
+	private ?array $stashedData = null;
+
+	private bool $reauthInProgress = false;
+
+	private ?string $reauthOperation = null;
+
+	protected function getTitle(): Title {
+		return $this->title
+			? $this->getPageTitle( $this->title->getPrefixedText() )
+			: $this->getPageTitle();
+	}
+
+	private function getStashKeyForTitle( Title $title ): string {
+		return $this->getName() . ':' . $title->getPrefixedDBkey();
+	}
+
+	protected function handleRetrievedData( array $data ): void {
+		$this->stashedData = $data;
+	}
+
 	/** @inheritDoc */
 	protected function setParameter( $par ) {
 		$par = $this->getRequest()->getVal( 'pagetitle', $par );
 		$title = Title::newFromText( $par );
-		if ( $title ) {
+		if ( $title && $title->canExist() ) {
 			$this->title = $title;
 			$this->par = $title->getPrefixedText();
 		} else {
-			$this->par = '';
+			// Let the title field report pages that can't exist, such as special pages (T444618)
+			$this->par = $title ? $title->getPrefixedText() : '';
 		}
+	}
+
+	/** @inheritDoc */
+	public function execute( $par ) {
+		$this->setParameter( $par );
+		if ( $this->title ) {
+			$this->setStashKey( $this->getStashKeyForTitle( $this->title ) );
+			if ( $this->retrieveStashedData() ) {
+				$this->setHeaders();
+				$this->outputHeader();
+				$this->checkExecutePermissions( $this->getUser() );
+
+				$result = $this->onSubmit( $this->stashedData );
+				if ( $this->reauthInProgress ) {
+					return;
+				}
+				$this->destroyStashedData();
+				if ( $result === true || ( $result instanceof StatusValue && $result->isGood() ) ) {
+					$this->onSuccess();
+				} else {
+					$this->getForm()->prepareForm()->displayForm( $result );
+				}
+				return;
+			}
+		}
+
+		parent::execute( $par );
 	}
 
 	/** @inheritDoc */
@@ -108,6 +159,10 @@ class SpecialChangeContentModel extends FormSpecialPage {
 				$form->setSubmitTextMsg( 'changecontentmodel-create-submit' );
 			}
 			$this->getOutput()->addBacklinkSubtitle( $this->title );
+
+			if ( $this->reauthOperation !== null ) {
+				$form->setSubmitLockIcon();
+			}
 		} else {
 			$form->setFormIdentifier( 'titleform' );
 			// T120576
@@ -120,7 +175,16 @@ class SpecialChangeContentModel extends FormSpecialPage {
 		$user = $this->getUser();
 		if ( $this->title ) {
 			$perm = $this->title->exists() ? 'editcontentmodel' : 'createwithcontentmodel';
-			$this->permissionManager->throwPermissionErrors( $perm, $user, $this->title );
+			$status = $this->permissionManager->getPermissionStatus(
+				$perm,
+				$user,
+				$this->title,
+				PermissionManager::RIGOR_FULL
+			);
+			if ( $status->hasMessagesExcept() ) {
+				throw new PermissionsError( $perm, $status );
+			}
+			$this->reauthOperation = $status->getReauthOperation();
 		} elseif ( !$this->permissionManager->userHasAnyRight( $user, 'editcontentmodel', 'createwithcontentmodel' ) ) {
 			// The intended use case of this special page is to change the content model of an existing page
 			// nothing stops you from creating a new page with it but that's a hack so display the permission error
@@ -262,6 +326,7 @@ class SpecialChangeContentModel extends FormSpecialPage {
 
 	/** @inheritDoc */
 	public function onSubmit( array $data ) {
+		$this->reauthInProgress = false;
 		$this->title = Title::newFromText( $data['pagetitle'] );
 		$this->titleExisted = $this->title->exists();
 		$this->oldContentModel = $this->title->getContentModel();
@@ -276,6 +341,13 @@ class SpecialChangeContentModel extends FormSpecialPage {
 
 		$permissionStatus = $changer->authorizeChange();
 		if ( !$permissionStatus->isGood() ) {
+			if ( $permissionStatus->getReauthOperation() !== null ) {
+				$this->setStashKey( $this->getStashKeyForTitle( $this->title ) );
+				$queryParams = $this->stashDataOnPost();
+				$this->doReauthRedirect( $permissionStatus, $queryParams, 'changecontentmodel' );
+				$this->reauthInProgress = true;
+				return false;
+			}
 			$out = $this->getOutput();
 			$wikitext = $out->formatPermissionStatus( $permissionStatus );
 			// Hack to get our wikitext parsed
@@ -327,5 +399,7 @@ class SpecialChangeContentModel extends FormSpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( SpecialChangeContentModel::class, 'SpecialChangeContentModel' );
+// @codeCoverageIgnoreEnd

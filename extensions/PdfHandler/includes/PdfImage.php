@@ -21,6 +21,7 @@
 namespace MediaWiki\Extension\PdfHandler;
 
 use MediaWiki\Config\Config;
+use MediaWiki\FileRepo\File\File;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Media\BitmapMetadataHandler;
@@ -34,23 +35,39 @@ use Wikimedia\XMPReader\Reader as XMPReader;
  */
 class PdfImage {
 
-	/**
-	 * @var string
-	 */
-	private $mFilename;
+	private string $mFilename;
 
 	private Config $config;
+
+	private ?File $file;
 
 	public const ITEMS_FOR_PAGE_SIZE = [ 'Pages', 'pages', 'Page size', 'Page rot' ];
 
 	/**
-	 * @param string $filename
+	 * @param string $filename Local filesystem path to the PDF.
 	 * @param Config $config
+	 * @param File|null $file When provided, addToShellboxCommand() is used instead of
+	 *   inputFileFromFile(), allowing backends such as SwiftFileBackend with TempURL
+	 *   support to pass a reference to Shellbox rather than uploading the file body.
 	 */
-	public function __construct( $filename, Config $config ) {
+	public function __construct( string $filename, Config $config, ?File $file = null ) {
 		$this->mFilename = $filename;
 		$this->config = $config;
+		$this->file = $file;
 	}
+
+	/**
+	 * Shell exit codes that indicate a transient failure (timeout, OOM kill,
+	 * SIGTERM) rather than pdfinfo rejecting the file. Callers should retry.
+	 */
+	private const TRANSIENT_EXIT_CODES = [
+		// GNU coreutils timeout
+		124,
+		// SIGKILL (commonly OOM)
+		137,
+		// SIGTERM
+		143,
+	];
 
 	/**
 	 * @return bool
@@ -117,12 +134,11 @@ class PdfImage {
 			->firejailDefaultSeccomp()
 			->routeName( 'pdfhandler-metadata' );
 
-		$result = $command
+		$command
 			->params( $shellboxShell, 'scripts/retrieveMetaData.sh' )
 			->inputFileFromFile(
 				'scripts/retrieveMetaData.sh',
 				__DIR__ . '/../scripts/retrieveMetaData.sh' )
-			->inputFileFromFile( 'file.pdf', $this->mFilename )
 			->outputFileToString( 'meta' )
 			->outputFileToString( 'pages' )
 			->outputFileToString( 'text' )
@@ -130,20 +146,47 @@ class PdfImage {
 			->environment( [
 				'PDFHANDLER_INFO' => $pdfInfo,
 				'PDFHANDLER_TOTEXT' => $pdftoText,
-			] )
-			->execute();
+			] );
+
+		if ( $this->file !== null ) {
+			$status = $this->file->addToShellboxCommand( $command, 'file.pdf' );
+			if ( !$status->isOK() ) {
+				throw new PdfMetadataException(
+					'PDF file shellbox url unavailable, metadata cannot be retrieved for {file}: {status}',
+					[ 'file' => $this->file->getName(), 'status' => (string)$status ]
+				);
+			}
+		} else {
+			$command->inputFileFromFile( 'file.pdf', $this->mFilename );
+		}
+
+		$result = $command->execute();
 
 		// Record in statsd
 		MediaWikiServices::getInstance()->getStatsFactory()
 			->getCounter( 'pdfhandler_shell_retrievemetadata_total' )
-			->copyToStatsdAt( 'pdfhandler.shell.retrieve_meta_data' )
 			->increment();
 
-		// Metadata retrieval is allowed to fail, but we'd like to know why
-		if ( $result->getExitCode() != 0 ) {
-			wfDebug( __METHOD__ . ': retrieveMetaData.sh' .
-			"\n\nExitcode: " . $result->getExitCode() . "\n\n"
-			. $result->getStderr() );
+		$exitCode = $result->getExitCode();
+		if ( $exitCode !== 0 ) {
+			LoggerFactory::getInstance( 'PdfHandler' )->warning(
+				'retrieveMetaData.sh failed',
+				[
+					'exitCode' => $exitCode,
+					'stderr' => $result->getStderr(),
+				]
+			);
+
+			// Discard any partial output: a killed pdfinfo can leave Pages: N
+			// with only some pages described, which then renders as 0x0 (T420341).
+			if ( in_array( $exitCode, self::TRANSIENT_EXIT_CODES, true ) ) {
+				// Empty metadata → METADATA_BAD → LocalFile retries later.
+				return [];
+			}
+
+			// Permanent failure (pdfinfo rejected the file). Record an error
+			// marker so isFileMetadataValid() stops retrying forever.
+			return [ 'error' => "pdfinfo exited with code {$exitCode}" ];
 		}
 
 		$resultMeta = $result->getFileContents( 'meta' );
@@ -162,14 +205,15 @@ class PdfImage {
 			? (int)trim( $result->getFileContents( 'text_exit_code' ) )
 			: 1;
 		$txt = $result->getFileContents( 'text' );
-		if ( $retval == 0 && strlen( $txt ) ) {
+		if ( $retval === 0 && $txt != '' ) {
 			$txt = str_replace( "\r\n", "\n", $txt );
 			$pages = explode( "\f", $txt );
-			foreach ( $pages as $page => $pageText ) {
-				// Get rid of invalid UTF-8, strip control characters
-				// Note we need to do this per page, as \f page feed would be stripped.
-				$pages[$page] = Validator::cleanUp( $pageText );
-			}
+			// Get rid of invalid UTF-8, strip control characters
+			// Note we need to do this per page, as \f page feed would be stripped.
+			$pages = array_filter(
+				array_map( static fn ( string $p ) => Validator::cleanUp( $p ), $pages ),
+				static fn ( string $t ) => $t !== ''
+			);
 			$data['text'] = $pages;
 		}
 

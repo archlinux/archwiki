@@ -1168,7 +1168,7 @@ class SQLPlatform implements ISQLPlatform {
 	}
 
 	/**
-	 * Get the database identifer and prefixed table name identifier for a table
+	 * Get the database identifier and prefixed table name identifier for a table
 	 *
 	 * The table name is assumed to be relative to the current DB domain
 	 *
@@ -2122,14 +2122,6 @@ class SQLPlatform implements ISQLPlatform {
 	 * @return string
 	 */
 	public function lockSQLText( $lockName, $timeout ) {
-		throw new RuntimeException( 'locking must be implemented in subclasses' );
-	}
-
-	/**
-	 * @param string $lockName
-	 * @return string
-	 */
-	public function lockIsFreeSQLText( $lockName ) {
 		throw new RuntimeException( 'locking must be implemented in subclasses' );
 	}
 

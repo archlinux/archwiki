@@ -7,7 +7,6 @@
 		]
 	},
 	"multimediaviewer-desc": "পূৰ্ণাঙ্গ স্ক্ৰীণৰ ইণ্টাৰফেছত ক্ষুদ্ৰ প্ৰতিকৃতিবোৰ ডাঙৰ আকাৰত প্ৰসাৰিত কৰক",
-	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About মিডিয়া ভিউৱাৰ]</span> সক্ষম কৰক",
 	"multimediaviewer-file-page": "সংশ্লিষ্ট ফাইল পৃষ্ঠালৈ যাওক",
 	"multimediaviewer-repository-local": "অধিক সবিশেষ",
 	"multimediaviewer-datetime-created": "সৃষ্টিৰ সময়: $1",
@@ -17,8 +16,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 আৰু $2",
 	"multimediaviewer-metadata-error": "চিত্ৰৰ বিৱৰণ ল'ড কৰিব পৰা নগ'ল (ত্ৰুটি: $1)",
 	"multimediaviewer-thumbnail-error": "দুঃখিত, ফাইলটো প্ৰদৰ্শিত কৰিব পৰা নাযাব",
-	"multimediaviewer-thumbnail-error-description": "এটা কাৰিকৰী সমস্যা হৈছে যেন লাগিছে। আপুনি $1 কৰিব পাৰে। ত্ৰুটি: $2",
-	"multimediaviewer-thumbnail-error-retry": "পুনৰ চেষ্টা",
 	"multimediaviewer-license-cc-pd": "ৰাজহুৱা ডমেইন",
 	"multimediaviewer-license-pd": "ৰাজহুৱা ডমেইন",
 	"multimediaviewer-license-default": "অনুজ্ঞাপত্ৰ চাওক",
@@ -80,9 +77,5 @@
 	"multimediaviewer-reuse-warning-nonfree": "এই ফাইলটোৰ মুক্ত অনুজ্ঞাপত্ৰ নাই।",
 	"multimediaviewer-attr-plain": "সাধাৰণ",
 	"multimediaviewer-attr-html": "এইচটিএমএল",
-	"multimediaviewer-disable-confirmation-header": "আপুনি মিডিয়া ভিউৱাৰ নিষ্ক্ৰিয় কৰিছে",
-	"multimediaviewer-enable-dialog-header": "মিডিয়া ভিউৱাৰ সক্ৰিয় কৰিবনে?",
-	"multimediaviewer-enable-submit-button": "মিডিয়া ভিউৱাৰ সক্ৰিয় কৰক",
-	"multimediaviewer-enable-alert": "মিডিয়া ভিউৱাৰ এতিয়া নিষ্ক্ৰিয়",
-	"multimediaviewer-disable-info-title": "আপুনি মিডিয়া ভিউৱাৰ নিষ্ক্ৰিয় কৰিছে"
+	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About মিডিয়া ভিউৱাৰ]</span> সক্ষম কৰক"
 }

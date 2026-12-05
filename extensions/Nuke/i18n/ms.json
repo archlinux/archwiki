@@ -52,6 +52,8 @@
 	"nuke-searchnotice-minmorethanmax": "Saiz minimum dalam bait melebihi saiz maksimum dalam bait, jadi mana-mana laman sekalipun tidak dapat memenuhi kriteria ini.",
 	"nuke-searchnotice-negmax": "Saiz maksimum dalam bait adalah kurang daripada sifar, yang akan diabaikan.",
 	"nuke-searchnotice-negmin": "Saiz minimum dalam bait adalah kurang daripada sifar, yang akan diabaikan.",
+	"nuke-searchnotice-min-exceeds-max": "Saiz minimum dalam bait melebihi saiz laman maksimum yang dibenarkan.",
+	"nuke-searchnotice-max-exceeds-max": "Saiz maksimum dalam bait melebihi saiz laman maksimum yang dibenarkan.",
 	"nuke-noselected": "Untuk meneruskan, pilih laman yang akan dibariskan untuk penghapusan.",
 	"nuke-associated-limited": "Sesetengah laman tidak dapat disenaraikan kerana memasukkan laman yang berkaitan dengannya (laman perbincangan, lencongan) akan melebihi had yang ditetapkan.",
 	"nuke-viewchanges": "sejarah",

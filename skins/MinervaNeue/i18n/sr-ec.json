@@ -53,6 +53,9 @@
 	"minerva-page-actions-overflow": "Више",
 	"minerva-page-actions-language-switcher": "Језици",
 	"minerva-page-actions-history": "Историја",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 језик|$1 језика}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 разговор|$1 разговора}}",
+	"minerva-page-tags-talkpage-generic": "разговор",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue Дискусија]",
 	"skinname-minerva": "Минерва (ново)",
 	"minerva-skin-desc": "Одзивна тема првенствено за употребу на мобилним уређајима",
@@ -60,7 +63,7 @@
 	"skin-minerva-mobile-option-MinervaShowCategories": "Категорије",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Приказује категорије страница",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Груписање резултата по страници није доступно на мобилним уређајима. Ако желите да користите функцију, посетите сајт за рачунаре.",
-	"skin-minerva-night-mode-unavailable": "Страница доступна само у светлој теми.",
 	"minerva.css": "/* CSS постављен овде учитаће се свим корисницима Минерва (ново) теме */",
-	"minerva.js": "/* JavaScript постављен овде учитаће се свим корисницима Минерва (ново) теме */"
+	"minerva.js": "/* JavaScript постављен овде учитаће се свим корисницима Минерва (ново) теме */",
+	"minimal-minerva-lead-section-read-more": "Учитај још"
 }

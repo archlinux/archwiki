@@ -4,6 +4,9 @@
 // smaller and will start horizontal scrolling instead.
 @min-width-supported: unit( ( 300px / @font-size-browser ), em );
 
+// Defines the breakpoint at which the page tools dropdown is shown.
+@min-width-breakpoint-page-tools-dropdown: @max-width-breakpoint-mobile;
+
 // Sizing calculation primitives.
 @font-size-root: 100%;
 @font-size-browser: 16; // Assumed browser default of `16px`
@@ -57,9 +60,8 @@
 @line-height-nav-personal: unit( ( 14 / @font-size-browser / @font-size-nav-personal ) ); // Equals `1.667`.
 
 // Tabs
-@padding-horizontal-tabs: 8px;
-@padding-top-tabs: 12px;
-@padding-vertical-tabs: @padding-top-tabs 0 7px 0;
+@spacing-horizontal-tabs: 8px;
+@height-tab-underline: 2px;
 
 // Content boxes
 @border-radius-content-box: 4px;

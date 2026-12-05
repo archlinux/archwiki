@@ -44,6 +44,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "These pages have multiple unclosed formatting tags",
 	"linter-category-obsolete-tag": "Obsolete HTML tags",
 	"linter-category-obsolete-tag-desc": "These pages use obsolete HTML tags.",
+	"linter-category-pre-expansion": "A template is used inside a wikitext-format pre extension tag",
+	"linter-category-pre-expansion-desc": "These pages have a wikitext-format pre extension tag expanding templates.",
 	"linter-category-pwrap-bug-workaround": "Paragraph wrapping bug workaround",
 	"linter-category-pwrap-bug-workaround-desc": "These pages have a paragraph wrapping bug that could be worked around.",
 	"linter-category-self-closed-tag": "Self-closed tags",
@@ -123,5 +125,6 @@
 	"category-by-template": "Transclusions containing lint errors: $1",
 	"category-by-template-view": "View transclusions that contain these lint errors.",
 	"category-by-template-desc": "Transclusions of these pages contain '''[[Special:LintErrors/$1|$1]]''' lint errors.  ''Note that some transclusions might show up on this list because of the arguments passed into the transclusion and not the transclusion source.''",
-	"linter-template-errors-index-desc": "These are lists of transclusions of pages containing lint errors.  ''Note that some transclusions might show up on these lists because of the arguments passed into the transclusion and not the transclusion source.''"
+	"linter-template-errors-index-desc": "These are lists of transclusions of pages containing lint errors.  ''Note that some transclusions might show up on these lists because of the arguments passed into the transclusion and not the transclusion source.''",
+	"linter-template-errors-pages-link": "pages"
 }

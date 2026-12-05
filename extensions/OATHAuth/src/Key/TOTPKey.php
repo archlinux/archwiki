@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 /**
  * @license GPL-2.0-or-later
@@ -15,7 +16,6 @@ use MediaWiki\Extension\OATHAuth\OATHAuthServices;
 use MediaWiki\Extension\OATHAuth\OATHUser;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MediaWikiServices;
-use Psr\Log\LoggerInterface;
 use UnexpectedValueException;
 use Wikimedia\ObjectCache\EmptyBagOStuff;
 use Wikimedia\Timestamp\ConvertibleTimestamp;
@@ -29,8 +29,13 @@ use Wikimedia\Timestamp\TimestampFormat;
  * @ingroup Extensions
  */
 class TOTPKey extends AuthKey {
+
+	public const int VERSION = 1;
+
 	/** TOTP binary secret */
 	private array $secret;
+
+	public bool $forceReEncrypt = false;
 
 	public static function newFromRandom(): TOTPKey {
 		return new self(
@@ -46,8 +51,22 @@ class TOTPKey extends AuthKey {
 	/**
 	 * @see T408225, T401393
 	 */
-	private static function removeBase32Padding( string $paddedBase32String ): string {
+	public static function removeBase32Padding( string $paddedBase32String ): string {
 		return rtrim( $paddedBase32String, '=' );
+	}
+
+	public static function addBase32Padding( string $unpaddedBase32String ): string {
+		// Remove any existing padding if it exists
+		$unpaddedBase32String = self::removeBase32Padding( $unpaddedBase32String );
+
+		// If it's already 8 characters, we don't need to do anything
+		$remainder = strlen( $unpaddedBase32String ) % 8;
+		if ( $remainder === 0 ) {
+			return $unpaddedBase32String;
+		}
+
+		// Pad to make to a multiple of 8 as necessary
+		return $unpaddedBase32String . str_repeat( '=', 8 - $remainder );
 	}
 
 	/**
@@ -55,12 +74,16 @@ class TOTPKey extends AuthKey {
 	 * @return TOTPKey|null on invalid data
 	 * @throws UnexpectedValueException When encryption is not configured but db is encrypted
 	 */
-	public static function newFromArray( array $data ) {
+	public static function newFromArray( array $data, bool $fromMaintenanceScript = false ) {
 		if ( !isset( $data['secret'] ) ) {
 			return null;
 		}
 
-		if ( isset( $data['nonce'] ) ) {
+		if (
+			( !$fromMaintenanceScript && isset( $data['version'] ) && $data['format'] === 'encrypted' ) ||
+			// If we're being called from a maintenance script, allow the old format.
+			( $fromMaintenanceScript && isset( $data['nonce'] ) )
+		) {
 			$encryptionHelper = self::getEncryptionHelper();
 			if ( !$encryptionHelper->isEnabled() ) {
 				// @codeCoverageIgnoreStart
@@ -110,11 +133,6 @@ class TOTPKey extends AuthKey {
 		return $this->secret['secret'];
 	}
 
-	public function setEncryptedSecretAndNonce( string $encryptedSecret, string $nonce ) {
-		$this->secret['encrypted_secret'] = $encryptedSecret;
-		$this->secret['nonce'] = $nonce;
-	}
-
 	public function getEncryptedSecretAndNonce(): array {
 		return [
 			$this->secret['encrypted_secret'],
@@ -148,7 +166,7 @@ class TOTPKey extends AuthKey {
 		$lastWindow = (int)$store->get( $key );
 
 		$results = HOTP::generateByTimeWindow(
-			Base32::decode( $this->secret['secret'] ),
+			Base32::decode( self::addBase32Padding( $this->secret['secret'] ) ),
 			$this->secret['period'],
 			-$wgOATHAuthWindowRadius,
 			$wgOATHAuthWindowRadius,
@@ -160,8 +178,6 @@ class TOTPKey extends AuthKey {
 
 		$clientIP = RequestContext::getMain()->getRequest()->getIP();
 
-		$logger = $this->getLogger();
-
 		// Check to see if the user's given token is in the list of tokens generated
 		// for the time window.
 		foreach ( $results as $window => $result ) {
@@ -171,10 +187,11 @@ class TOTPKey extends AuthKey {
 
 			$lastWindow = $window;
 
-			$logger->info( 'OATHAuth user {user} entered a valid OTP from {clientip}', [
-				'user' => $user->getAccount(),
-				'clientip' => $clientIP,
-			] );
+			LoggerFactory::getInstance( 'authentication' )
+				->info( 'OATHAuth user {user} entered a valid OTP from {clientip}', [
+					'user' => $user->getAccount(),
+					'clientip' => $clientIP,
+				] );
 
 			$store->set(
 				$key,
@@ -193,33 +210,37 @@ class TOTPKey extends AuthKey {
 		return TOTP::MODULE_NAME;
 	}
 
-	/**
-	 * @return LoggerInterface
-	 */
-	private function getLogger(): LoggerInterface {
-		return LoggerFactory::getInstance( 'authentication' );
-	}
-
 	public function jsonSerialize(): array {
-		$encryptedData = $this->getEncryptedSecretAndNonce();
 		$encryptionHelper = self::getEncryptionHelper();
-		if ( $encryptionHelper->isEnabled() && in_array( '', $encryptedData ) ) {
-			$data = $encryptionHelper->encrypt( $this->getSecret() );
-			$this->setEncryptedSecretAndNonce( $data['secret'], $data['nonce'] );
-		} elseif ( $encryptionHelper->isEnabled() ) {
-			$data = [
-				'secret' => $encryptedData[0],
-				'nonce' => $encryptedData[1]
-			];
+		if ( $encryptionHelper->isEnabled() ) {
+			$encryptedData = $this->getEncryptedSecretAndNonce();
+			if ( $this->forceReEncrypt || in_array( '', $encryptedData ) ) {
+				$data = $encryptionHelper->encrypt( $this->getSecret() );
+				$this->secret['encrypted_secret'] = $data['secret'];
+				$this->secret['nonce'] = $data['nonce'];
+			} else {
+				// Don't re-encrypt if unnecessary
+				$data = [
+					'secret' => $encryptedData[0],
+					'nonce' => $encryptedData[1]
+				];
+			}
+
+			$data['format'] = 'encrypted';
 		} else {
-			$data = [ 'secret' => $this->getSecret() ];
+			$data = [
+				'secret' => $this->getSecret(),
+				'format' => 'unencrypted',
+			];
 		}
 
 		$data['friendly_name'] = $this->getFriendlyName();
+		$data['version'] = self::VERSION;
 		return $data;
 	}
 
 	private static function getEncryptionHelper(): EncryptionHelper {
-		return OATHAuthServices::getInstance()->getEncryptionHelper();
+		return OATHAuthServices::getInstance( MediaWikiServices::getInstance() )
+			->getEncryptionHelper();
 	}
 }

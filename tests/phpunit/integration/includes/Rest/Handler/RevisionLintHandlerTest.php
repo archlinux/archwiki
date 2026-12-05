@@ -38,13 +38,17 @@ class RevisionLintHandlerTest extends MediaWikiIntegrationTestCase {
 	 * @return RevisionLintHandler
 	 */
 	private function newHandler( ?Parsoid $parsoid = null ): RevisionLintHandler {
-		return $this->newRevisionLintHandler( null, $parsoid );
+		return $this->newRevisionLintHandler( $parsoid );
 	}
 
 	public function testExecuteWillNotLogErrors() {
 		$this->overrideConfigValue( MainConfigNames::ParsoidSettings, [
 			'linting' => true
 		] );
+
+		// Create the page before you set the hook. The parser can log lints
+		// when it saves the page. This test examines only the REST request.
+		$page = $this->getExistingTestPage( 'LintEndpointTestPage/with/slashes' );
 
 		$mockHandler = $this->createMock( ParserLogLinterDataHook::class );
 		$mockHandler->expects( $this->never() )
@@ -55,7 +59,6 @@ class RevisionLintHandlerTest extends MediaWikiIntegrationTestCase {
 			$mockHandler
 		);
 
-		$page = $this->getExistingTestPage( 'LintEndpointTestPage/with/slashes' );
 		$this->executeRevisionLintRequest( $page->getLatest() );
 	}
 

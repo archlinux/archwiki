@@ -103,14 +103,14 @@
 						},
 						"callback": {
 							"type": [ "string", "array" ],
-							"description": "A PHP method to call for the file contents"
+							"description": "A PHP method which will return either a FilePath or the file contents as a string or as an array that's JSON-serializable. Called from FileModule with the arguments ( Context $context, Config $config, $callbackParam )."
 						},
 						"callbackParam": {
 							"description": "A value to be passed as the third parameter to the callback and versionCallback"
 						},
 						"versionCallback": {
 							"type": [ "string", "array" ],
-							"description": "A PHP method which will return either a FilePath or the definition summary for the file"
+							"description": "A PHP method which will return either a FilePath or definition summary for the file (ideally an array of hashes, see Module::getDefinitionSummary). Called from FileModule with the arguments ( Context $context, Config $config, $callbackParam )."
 						},
 						"config": {
 							"oneOf": [
@@ -204,6 +204,7 @@
 				"api",
 				"antispam",
 				"editor",
+				"wikifamily",
 				"media",
 				"parserhook",
 				"semantic",
@@ -497,7 +498,7 @@
 				"array",
 				"string"
 			],
-			"description": "A function to be called right after MediaWiki processes this file"
+			"description": "A function to be called right after MediaWiki's ExtensionRegistry processes this extension.json file. Will be called with the arguments ( array $credits, SettingsBuilder $settings )."
 		},
 		"ExtensionFunctions": {
 			"type": [
@@ -560,7 +561,33 @@
 		},
 		"JobClasses": {
 			"type": "object",
-			"description": "Job types this extension implements (mapping of job type to class name or factory function)"
+			"description": "Job types this extension implements (mapping of job type to class name or factory function)",
+			"patternProperties": {
+				".*": {
+					"oneOf": [
+						{
+							"type": "string",
+							"description": "Class name of a Job class."
+						},
+						{
+							"type": "object",
+							"properties": {
+								"needsPage": {
+									"type": "boolean",
+									"description": "Job class does not require a Title as constructor argument"
+								},
+								"factory": { "description": "See the ObjectFactorySpec definition" },
+								"class": { "description": "See the ObjectFactorySpec definition" },
+								"args": { "description": "See the ObjectFactorySpec definition" },
+								"services": { "description": "See the ObjectFactorySpec definition" },
+								"optional_services": { "description": "See the ObjectFactorySpec definition" }
+							},
+							"allOf": [ { "$ref": "#/definitions/ObjectFactorySpec" } ],
+							"additionalProperties": false
+						}
+					]
+				}
+			}
 		},
 		"NotificationMiddleware": {
 			"type": "array",
@@ -580,6 +607,23 @@
 							"type": "string"
 						}
 					},
+					"factory": { "description": "See the ObjectFactorySpec definition" },
+					"class": { "description": "See the ObjectFactorySpec definition" },
+					"args": { "description": "See the ObjectFactorySpec definition" },
+					"services": { "description": "See the ObjectFactorySpec definition" },
+					"optional_services": { "description": "See the ObjectFactorySpec definition" }
+				},
+				"allOf": [
+					{ "$ref": "#/definitions/ObjectFactorySpec" }
+				]
+			}
+		},
+		"CodeHighlightProviders": {
+			"type": "array",
+			"description": "List of code highlighting providers (specs for ObjectFactory). The class should implement the CodeHighlighter interface.",
+			"items": {
+				"type": "object",
+				"properties": {
 					"factory": { "description": "See the ObjectFactorySpec definition" },
 					"class": { "description": "See the ObjectFactorySpec definition" },
 					"args": { "description": "See the ObjectFactorySpec definition" },
@@ -1154,11 +1198,11 @@
 		},
 		"SkinOOUIThemes": {
 			"type": "object",
-			"description": "Map of skin names to OOUI themes to use. Same format as MediaWiki\\ResourceLoader\\OOUIModule::$builtinSkinThemeMap."
+			"description": "Map of skin names to OOUI themes to use. Same format as MediaWiki\\ResourceLoader\\OOUIModule::BUILTIN_SKIN_THEME_MAP."
 		},
 		"OOUIThemePaths": {
 			"type": "object",
-			"description": "Map of custom OOUI theme names to paths to load them from. Same format as MediaWiki\\ResourceLoader\\OOUIModule::$builtinThemePaths.",
+			"description": "Map of custom OOUI theme names to paths to load them from. Same format as MediaWiki\\ResourceLoader\\OOUIModule::BUILTIN_THEME_PATHS.",
 			"patternProperties": {
 				"^[A-Za-z]+$": {
 					"type": "object",
@@ -1277,15 +1321,93 @@
 			"properties": {
 				"preauth": {
 					"type": "object",
-					"description": "Pre-authentication providers"
+					"description": "Pre-authentication providers",
+					"patternProperties": {
+						".*": {
+							"oneOf": [
+								{
+									"type": "string",
+									"description": "Class name of a pre-authentication authentication provider class."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"sort": {
+											"type": "integer",
+											"description": "Providers are stably sorted by this value to define execution order"
+										},
+										"factory": { "description": "See the ObjectFactorySpec definition" },
+										"class": { "description": "See the ObjectFactorySpec definition" },
+										"args": { "description": "See the ObjectFactorySpec definition" },
+										"services": { "description": "See the ObjectFactorySpec definition" },
+										"optional_services": { "description": "See the ObjectFactorySpec definition" }
+									},
+									"allOf": [ { "$ref": "#/definitions/ObjectFactorySpec" } ],
+									"additionalProperties": false
+								}
+							]
+						}
+					}
 				},
 				"primaryauth": {
 					"type": "object",
-					"description": "Primary authentication providers"
+					"description": "Primary authentication providers",
+					"patternProperties": {
+						".*": {
+							"oneOf": [
+								{
+									"type": "string",
+									"description": "Class name of a primary authentication provider class."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"sort": {
+											"type": "integer",
+											"description": "Providers are stably sorted by this value to define execution order"
+										},
+										"factory": { "description": "See the ObjectFactorySpec definition" },
+										"class": { "description": "See the ObjectFactorySpec definition" },
+										"args": { "description": "See the ObjectFactorySpec definition" },
+										"services": { "description": "See the ObjectFactorySpec definition" },
+										"optional_services": { "description": "See the ObjectFactorySpec definition" }
+									},
+									"allOf": [ { "$ref": "#/definitions/ObjectFactorySpec" } ],
+									"additionalProperties": false
+								}
+							]
+						}
+					}
 				},
 				"secondaryauth": {
 					"type": "object",
-					"description": "Secondary authentication providers"
+					"description": "Secondary authentication providers",
+					"patternProperties": {
+						".*": {
+							"oneOf": [
+								{
+									"type": "string",
+									"description": "Class name of a secondary authentication provider class."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"sort": {
+											"type": "integer",
+											"description": "Providers are stably sorted by this value to define execution order"
+										},
+										"factory": { "description": "See the ObjectFactorySpec definition" },
+										"class": { "description": "See the ObjectFactorySpec definition" },
+										"args": { "description": "See the ObjectFactorySpec definition" },
+										"services": { "description": "See the ObjectFactorySpec definition" },
+										"optional_services": { "description": "See the ObjectFactorySpec definition" }
+									},
+									"allOf": [ { "$ref": "#/definitions/ObjectFactorySpec" } ],
+									"additionalProperties": false
+								}
+							]
+						}
+					}
 				}
 			}
 		},
@@ -1666,6 +1788,26 @@
 				}
 			}
 		},
+		"ShadowPageProviders": {
+			"type": "array",
+			"description": "Providers for fallback content when displaying nonexistent pages",
+			"items": {
+				"type": "object",
+				"properties": {
+					"namespace": {
+						"type": "integer",
+						"description": "Handle only this namespace ID"
+					},
+					"factory": { "description": "See the ObjectFactorySpec definition" },
+					"class": { "description": "See the ObjectFactorySpec definition" },
+					"args": { "description": "See the ObjectFactorySpec definition" },
+					"services": { "description": "See the ObjectFactorySpec definition" },
+					"optional_services": { "description": "See the ObjectFactorySpec definition" }
+				},
+				"allOf": [ { "$ref": "#/definitions/ObjectFactorySpec" } ],
+				"additionalProperties": false
+			}
+		},
 
 		"$comment": "----------------------------------------------------------------------",
 		"$comment": "Logging",
@@ -1719,7 +1861,7 @@
 		"$comment": "----------------------------------------------------------------------",
 		"DatabaseVirtualDomains": {
 			"type": "array",
-			"description": "Names of virtual domains that are used to get a db connection.",
+			"description": "Names of virtual domains that are used to get a db connection. As of 1.47, this field has no effect.",
 			"items": {
 				"type": "string"
 			}

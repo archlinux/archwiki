@@ -49,6 +49,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "Estas páxinas teñen múltiples etiquetas de formato sen peche",
 	"linter-category-obsolete-tag": "Etiquetas HTML obsoletas",
 	"linter-category-obsolete-tag-desc": "Estas páxinas usan etiquetas HTML obsoletas.",
+	"linter-category-pre-expansion": "Úsase un modelo dentro dunha expansión de etiquetas previo ao formato de texto wiki",
+	"linter-category-pre-expansion-desc": "Estas páxinas teñen modelos de expansión de etiquetas previos ao formato de texto wiki.",
 	"linter-category-pwrap-bug-workaround": "Solución de erros de axuste de parágrafo",
 	"linter-category-pwrap-bug-workaround-desc": "Estas páxinas teñen un erro de axuste de parágrafo que podería evitarse.",
 	"linter-category-self-closed-tag": "Etiquetas auto-pechadas",
@@ -127,5 +129,6 @@
 	"category-by-template": "Transclusións que conteñen erros de Lint: $1",
 	"category-by-template-view": "Ver as transclusións que conteñen estes erros de Lint.",
 	"category-by-template-desc": "As transclusións destas páxinas conteñen '''[[Special:LintErrors/$1|$1]]''' erros de Lint. ''Ten en conta que algunhas transclusións poden aparecer nesta lista debido aos argumentos pasados á transclusión e non á fonte da transclusión.''",
-	"linter-template-errors-index-desc": "Estas son listas de transclusións de páxinas que conteñen erros de Lint. ''Ten en conta que algunhas transclusións poden aparecer nestas listas debido aos argumentos pasados á transclusión e non á fonte da transclusión.''"
+	"linter-template-errors-index-desc": "Estas son listas de transclusións de páxinas que conteñen erros de Lint. ''Ten en conta que algunhas transclusións poden aparecer nestas listas debido aos argumentos pasados á transclusión e non á fonte da transclusión.''",
+	"linter-template-errors-pages-link": "páxinas"
 }

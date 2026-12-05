@@ -182,18 +182,6 @@ class Hooks implements
 					$special->msg( 'skin-minerva-recentchanges-warning-enhanced-not-supported' )->parse()
 				) );
 			}
-		} else {
-			// Add default notice message to Special:UserLogin and Special:UserCreate
-			// if no warning or notice message is set.
-			if (
-				!$request->getCheck( 'warning' ) &&
-				!$request->getCheck( 'notice' ) &&
-				!$special->getUser()->isRegistered() &&
-				!$request->wasPosted() &&
-				!$loginHelper->isDisplayModePopup()
-			) {
-				$request->setVal( 'notice', 'mobile-frontend-generic-login-new' );
-			}
 		}
 	}
 
@@ -229,6 +217,9 @@ class Hooks implements
 			$vars += [
 				'wgMinervaABSamplingRate' => $config->get( 'MinervaABSamplingRate' ),
 				'wgMinervaReadOnly' => $this->configuredReadOnlyMode->isReadOnly(),
+				// The lead section's truncation feature is client-side,
+				// so expose the config flag to the client.
+				'wgMinervaTruncateLeadSection' => $config->get( 'MinervaTruncateLeadSection' ),
 			];
 		}
 	}
@@ -250,6 +241,11 @@ class Hooks implements
 		if ( $isMinerva && $this->skinOptions->get( SkinOptions::HISTORY_IN_PAGE_ACTIONS ) ) {
 			// Class is used when page actions is modified to contain more elements
 			$classes .= ' minerva--history-page-action-enabled';
+		}
+
+		if ( $isMinerva && $this->skinOptions->get( SkinOptions::MINIMAL ) ) {
+			// Class is used when page actions is modified to contain more elements
+			$classes .= ' minerva--minimal';
 		}
 
 		if ( $isMinerva ) {

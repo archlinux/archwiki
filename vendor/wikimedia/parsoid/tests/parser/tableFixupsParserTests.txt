@@ -172,7 +172,7 @@ Table cell attribute merging edge cases
 <td> class="foo" | foobar baz
 </td></tr>
 <tr>
-<td><span class="mw-default-size" typeof="mw:File"><a href="/wiki/File:Foobar.jpg" class="mw-file-description"><img src="http://example.com/images/3/3a/Foobar.jpg" decoding="async" width="1941" height="220" class="mw-file-element" /></a></span> class="foo" | foobar baz
+<td><span class="mw-default-size" typeof="mw:File"><a href="/wiki/File:Foobar.jpg" class="mw-file-description"><img src="http://example.com/images/3/3a/Foobar.jpg" decoding="async" loading="lazy" width="1941" height="220" class="mw-file-element" /></a></span> class="foo" | foobar baz
 </td></tr></tbody></table>
 !! html/parsoid
 <table>
@@ -186,7 +186,7 @@ Table cell attribute merging edge cases
 <tr data-parsoid='{"startTagSrc":"|-"}'>
 <td><link rel="mw:PageProp/Category" href="./Category:No_Merging_Here" about="#mwt5" typeof="mw:Transclusion" data-mw='{"parts":[{"template":{"target":{"wt":"td_attrs_and_content","href":"./Template:Td_attrs_and_content"},"params":{"1":{"wt":"[[Category:No Merging Here]] class=\"foo\""}},"i":0}}]}'/><span about="#mwt5"> class="foo" | foobar</span> baz</td></tr>
 <tr data-parsoid='{"startTagSrc":"|-"}'>
-<td><span class="mw-default-size" typeof="mw:Transclusion mw:File" about="#mwt6" data-parsoid='{"optList":[],"pi":[[{"k":"1","named":true}]]}' data-mw='{"parts":[{"template":{"target":{"wt":"td_attrs_and_content","href":"./Template:Td_attrs_and_content"},"params":{"1":{"wt":"[[File:Foobar.jpg]] class=\"foo\""}},"i":0}}]}'><a href="./File:Foobar.jpg" class="mw-file-description"><img resource="./File:Foobar.jpg" src="http://example.com/images/3/3a/Foobar.jpg" decoding="async" data-file-width="1941" data-file-height="220" data-file-type="bitmap" height="220" width="1941" class="mw-file-element"/></a></span><span about="#mwt6"> class="foo" | foobar</span> baz</td></tr>
+<td><span class="mw-default-size" typeof="mw:Transclusion mw:File" about="#mwt6" data-parsoid='{"optList":[],"pi":[[{"k":"1","named":true}]]}' data-mw='{"parts":[{"template":{"target":{"wt":"td_attrs_and_content","href":"./Template:Td_attrs_and_content"},"params":{"1":{"wt":"[[File:Foobar.jpg]] class=\"foo\""}},"i":0}}]}'><a href="./File:Foobar.jpg" class="mw-file-description"><img resource="./File:Foobar.jpg" src="http://example.com/images/3/3a/Foobar.jpg" decoding="async" loading="lazy" data-file-width="1941" data-file-height="220" data-file-type="bitmap" height="220" width="1941" class="mw-file-element"/></a></span><span about="#mwt6"> class="foo" | foobar</span> baz</td></tr>
 </tbody></table>
 !! end
 
@@ -543,9 +543,6 @@ Ensure td-cell-type is switched to th when the first cell in a row is a <th>
 </tbody></table>
 !! end
 
-# NOTE: the whitespace in "! class='x'" is important
-# because "!!class='x'" and ""!! class='x'"" parse differently.
-# That seems like a bug in legacy (which Parsoid replicates).
 !! test
 2. table-fixups th-th cell-combining: cell=attrs
 !! wikitext
@@ -562,6 +559,198 @@ Ensure td-cell-type is switched to th when the first cell in a row is a <th>
 <tbody><tr><th class="x" about="#mwt1" typeof="mw:Transclusion" data-parsoid='{"firstWikitextNode":"TH","pi":[[{"k":"1","named":true}]]}' data-mw='{"parts":["!",{"template":{"target":{"wt":"1x","href":"./Template:1x"},"params":{"1":{"wt":"! class=\"x\"{{!}}y"}},"i":0}}]}'>y</th></tr>
 </tbody></table>
 
+!! end
+
+## Interesting td-th combination scenarios
+!! test
+1. table-fixups td-th cell-combining: prev=no-attrs,cell=no-attrs,single-bang
+!! wikitext
+{|
+|a{{1x|!b}}
+|}
+!! html/php
+<table>
+<tbody><tr>
+<td>a!b
+</td></tr></tbody></table>
+!! html/parsoid+integrated
+<table>
+<tbody><tr><td data-mw='{"parts":["|a",{"template":{"target":{"wt":"1x","href":"./Template:1x"},"params":{"1":{"wt":"!b"}},"i":0}}]}' typeof="mw:Transclusion">a!b</td></tr>
+</tbody></table>
+!! end
+
+!! test
+2. table-fixups td-th cell-combining: prev=no-attrs,cell=no-attrs,double-bang
+!! wikitext
+{|
+|a{{1x|!!b}}
+|}
+!! html/php
+<table>
+<tbody><tr>
+<td>a!!b
+</td></tr></tbody></table>
+!! html/parsoid+integrated
+<table>
+<tbody><tr><td about="#mwt1" typeof="mw:Transclusion" data-mw='{"parts":["|a",{"template":{"target":{"wt":"1x","href":"./Template:1x"},"params":{"1":{"wt":"!!b"}},"i":0}}]}'>a!!b</td></tr>
+</tbody></table>
+!! end
+
+!! test
+3. table-fixups td-th cell-combining: prev=attrs, cell=attrs,single-bang,single-pipe
+!! wikitext
+{|
+|title='a'{{1x|1=! class='b'{{!}}c}}
+|}
+!! html/php
+<table>
+<tbody><tr>
+<td title="a" class="b">c
+</td></tr></tbody></table>
+!! html/parsoid+integrated
+<table>
+<tbody><tr><td class="b" about="#mwt1" data-mw='{"parts":["|title=&apos;a&apos;",{"template":{"target":{"wt":"1x","href":"./Template:1x"},"params":{"1":{"wt":"! class=&apos;b&apos;{{!}}c"}},"i":0}}]}' title="a" typeof="mw:Transclusion" >c</td></tr>
+</tbody></table>
+!! end
+
+!! test
+4. table-fixups td-th cell-combining: prev=attrs, cell=attrs,double-bang,single-pipe
+!! wikitext
+{|
+|title='a'{{1x|1=!! class='b'{{!}}c}}
+|}
+!! html/php
+<table>
+<tbody><tr>
+<td title="a" class="b">c
+</td></tr></tbody></table>
+!! html/parsoid+integrated
+<table>
+<tbody><tr><td class="b" about="#mwt1" data-mw='{"parts":["|title=&apos;a&apos;",{"template":{"target":{"wt":"1x","href":"./Template:1x"},"params":{"1":{"wt":"!! class=&apos;b&apos;{{!}}c"}},"i":0}}]}' title="a" typeof="mw:Transclusion" >c</td></tr>
+</tbody></table>
+!! end
+
+!! test
+5. table-fixups td-th cell-combining: prev=attrs, cell=attrs,single-bang,double-pipe
+!! wikitext
+{|
+|title='a'{{1x|1=! class='b'{{!}}{{!}}c}}
+|}
+!! html/php
+<table>
+<tbody><tr>
+<td>title='a'! class='b'</td>
+<td>c
+</td></tr></tbody></table>
+!! html/parsoid+integrated
+<table>
+<tbody><tr><td about="#mwt1" data-mw='{"parts":["|title=&apos;a&apos;",{"template":{"target":{"wt":"1x","href":"./Template:1x"},"params":{"1":{"wt":"! class=&apos;b&apos;{{!}}{{!}}c"}},"i":0}}]}' typeof="mw:Transclusion" >title='a'! class='b'</td><td about="#mwt1">c</td></tr>
+</tbody></table>
+!! end
+
+!! article
+Template:one-bang-th-cell
+!! text
+!b
+!! endarticle
+
+## FIXME: To prevent the "!!" from being parsed as a parser tests file directive,
+## we need the leading comment.
+!! article
+Template:two-bangs-th-cell
+!! text
+<!--cmt-->!!b
+!! endarticle
+
+!! test
+1. Edge cases related to td-th cell merging
+!! options
+parsoid=wt2html
+!! wikitext
+{|
+|-
+| a
+<!--x-->!b
+|-
+| a
+<!--x-->{{one-bang-th-cell}}
+|-
+| a <!--x-->{{one-bang-th-cell}}
+|}
+!! html/php
+<table>
+
+<tbody><tr>
+<td>a
+</td>
+<th>b
+</th></tr>
+<tr>
+<td>a
+</td>
+<th>b
+</th></tr>
+<tr>
+<td>a !b
+</td></tr></tbody></table>
+!! html/parsoid
+<table>
+<tbody><tr>
+<td>a
+<!--x--></td><th>b</th></tr>
+<tr>
+<td>a
+<!--x--></td><th about="#mwt1" typeof="mw:Transclusion" data-mw='{"parts":[{"template":{"target":{"wt":"one-bang-th-cell","href":"./Template:One-bang-th-cell"},"params":{},"i":0}}]}'>b</th></tr>
+<tr>
+<td about="#mwt2" typeof="mw:Transclusion" data-mw='{"parts":["| a &lt;!--x-->",{"template":{"target":{"wt":"one-bang-th-cell","href":"./Template:One-bang-th-cell"},"params":{},"i":0}}]}'>a <!--x-->!b</td></tr>
+</tbody></table>
+!! end
+
+## NOTE: this test also passes standalone mode, but the difference is that
+## the <!--cmt--> from above becomes part of the output, and there is no benefit
+## to adding a separate html/parsoid+standalone section to test in standalone mode.
+!! test
+2. Edge cases related to td-th cell merging
+!! options
+parsoid=wt2html
+!! wikitext
+{|
+|-
+| a
+<!--x-->!!b
+|-
+| a
+<!--x-->{{two-bangs-th-cell}}
+|-
+| a <!--x-->{{two-bangs-th-cell}}
+|}
+!! html/php
+<table>
+
+<tbody><tr>
+<td>a
+</td>
+<th>!b
+</th></tr>
+<tr>
+<td>a
+</td>
+<th>!b
+</th></tr>
+<tr>
+<td>a&#160;!!b
+</td></tr></tbody></table>
+!! html/parsoid+integrated
+<table>
+<tbody><tr>
+<td>a
+<!--x--></td><th>!b</th></tr>
+<tr>
+<td>a
+<!--x--></td><th about="#mwt1" typeof="mw:Transclusion" data-mw='{"parts":[{"template":{"target":{"wt":"two-bangs-th-cell","href":"./Template:Two-bangs-th-cell"},"params":{},"i":0}}]}'>!b</th></tr>
+<tr>
+<td about="#mwt2" typeof="mw:Transclusion" data-mw='{"parts":["| a &lt;!--x-->",{"template":{"target":{"wt":"two-bangs-th-cell","href":"./Template:Two-bangs-th-cell"},"params":{},"i":0}}]}'>a <!--x-->!!b</td></tr>
+</tbody></table>
 !! end
 
 !! test
@@ -862,6 +1051,42 @@ parsoid=wt2html
 </tr>
 </tbody>
 </table>
+!! end
+
+!! article
+Template:TblOpen
+!! text
+{|
+!! endarticle
+
+!! article
+Template:Foo
+!! text
+[[Foo]] bar
+!! endarticle
+
+## The input arg is a bunch of characters picked to trigger UTF-8 errors
+## before the patch that added this test. Do not edit the template name
+## or any part of the test since the crash is sensitive to UTF-8 byte offsets.
+## Given that, it is possible that some future code change might make
+## this test useless if source offset computation changes.
+!! test
+Regression test: Don't attempt tplwrap on templated content and cause UTF-8 crashers
+!! options
+parsoid=wt2html
+!! wikitext
+{{TblOpen}}
+|class={{Foo|Рмодбн}} |
+|}
+!! html/php
+<table>
+<tbody><tr>
+<td>class=<a href="/index.php?title=Foo&amp;action=edit&amp;redlink=1" class="new" title="Foo (page does not exist)">Foo</a> bar |
+</td></tr></tbody></table>
+!! html/parsoid
+<table about="#mwt1" typeof="mw:Transclusion" data-mw='{"parts":[{"template":{"target":{"wt":"TblOpen","href":"./Template:TblOpen"},"params":{},"i":0}},"\n|class={{Foo|Рмодбн}} |\n|}"]}'>
+<tbody><tr><td about="#mwt3">class=<a rel="mw:WikiLink" href="./Foo?action=edit&amp;redlink=1" title="Foo" typeof="mw:LocalizedAttrs" class="new" data-mw-i18n='{"title":{"lang":"x-page","key":"red-link-title","params":["Foo"]}}'>Foo</a> bar |</td></tr>
+</tbody></table>
 !! end
 
 !! test

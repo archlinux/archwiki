@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Services;
 
 use GrowthExperiments\UserImpact\UserImpactLookup;
@@ -7,6 +9,7 @@ use InvalidArgumentException;
 use MediaWiki\Cache\GenderCache;
 use MediaWiki\Config\ServiceOptions;
 use MediaWiki\Context\IContextSource;
+use MediaWiki\Extension\AbuseFilter\AbuseLogLookup;
 use MediaWiki\Extension\CentralAuth\CentralAuthServices;
 use MediaWiki\Extension\CentralAuth\LocalUserNotFoundException;
 use MediaWiki\Extension\CentralAuth\User\CentralAuthUser;
@@ -24,6 +27,7 @@ use MediaWiki\Permissions\SimpleAuthority;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\TitleFactory;
+use MediaWiki\User\ActorNormalization;
 use MediaWiki\User\CentralId\CentralIdLookup;
 use MediaWiki\User\Registration\UserRegistrationLookup;
 use MediaWiki\User\TempUser\TempUserConfig;
@@ -72,6 +76,8 @@ class CheckUserUserInfoCardService {
 		private readonly ServiceOptions $options,
 		private readonly CentralIdLookup $centralIdLookup,
 		private readonly UserInfoCardBlockStatusCache $blockStatusCache,
+		private readonly ?AbuseLogLookup $abuseLogLookup,
+		private readonly ActorNormalization $actorNormalization,
 	) {
 		$this->options->assertRequiredOptions( self::CONSTRUCTOR_OPTIONS );
 	}
@@ -148,6 +154,22 @@ class CheckUserUserInfoCardService {
 			return false;
 		}
 		return true;
+	}
+
+	/**
+	 * Whether the number of AbuseFilter hits should be shown for the given user.
+	 *
+	 * The count is a useful signal primarily for accounts that are not yet established, and showing
+	 * it for established accounts risks stigmatizing them over incidental filter hits, so it is
+	 * limited to temporary accounts and accounts that have not reached autoconfirmed (T409396).
+	 */
+	private function shouldShowAbuseFilterHitCount( UserIdentity $user ): bool {
+		if ( $this->tempUserConfig->isTempName( $user->getName() ) ) {
+			return true;
+		}
+
+		$effectiveGroups = $this->userGroupManager->getUserEffectiveGroups( $user );
+		return !in_array( 'autoconfirmed', $effectiveGroups );
 	}
 
 	/**
@@ -266,7 +288,7 @@ class CheckUserUserInfoCardService {
 
 			if ( $globalBlockRow && $canSee ) {
 				$localBlockStatus = $globalBlockingServices->getGlobalBlockLocalStatusLookup()
-					->getLocalStatusInfo( $globalBlockRow->gb_id );
+					->getLocalStatusInfo( (int)$globalBlockRow->gb_id );
 				$isLocallyDisabled = $localBlockStatus !== false;
 
 				$userInfo['globalRestrictions'] = $isLocallyDisabled ?
@@ -313,6 +335,10 @@ class CheckUserUserInfoCardService {
 		}
 
 		$dbr = $this->dbProvider->getReplicaDatabase();
+		if ( $authority->isAllowed( 'checkuser' ) ) {
+			$userInfo['hasCheckUserData'] = $this->hasCheckUserData( $user, $dbr );
+		}
+
 		if ( $authority->isAllowed( 'checkuser-log' ) ) {
 			$row = $dbr->newSelectQueryBuilder()
 				->select( [
@@ -347,6 +373,13 @@ class CheckUserUserInfoCardService {
 			$userInfo['suggestedInvestigationsCaseCount'] = (int)$caseCount;
 		}
 
+		if ( $this->abuseLogLookup && $this->shouldShowAbuseFilterHitCount( $user ) ) {
+			// getHitCountsForUsers() returns an empty array when the authority is not allowed to
+			// view the abuse log at all, so fall back to zero in that case.
+			$hitCounts = $this->abuseLogLookup->getHitCountsForUsers( $authority, [ $user ] );
+			$userInfo['abuseFilterHitCount'] = $hitCounts[$user->getName()] ?? 0;
+		}
+
 		$blocks = [];
 		if ( $this->extensionRegistry->isLoaded( 'CentralAuth' ) ) {
 			try {
@@ -362,6 +395,8 @@ class CheckUserUserInfoCardService {
 			}
 		}
 		$userInfo['activeLocalBlocksAllWikis'] = array_sum( array_map( 'count', $blocks ) );
+		// CentralAuthUser keys the local wiki's blocks under WikiAwareEntity::LOCAL (false, cast to 0).
+		$userInfo['activeBlocksOnLocalWiki'] = count( $blocks[0] ?? [] );
 
 		$logActionRestrictions = $this->getLogActionRestrictions( $authority, $dbr );
 		$blockLogEntriesCount = $dbr->newSelectQueryBuilder()
@@ -454,6 +489,37 @@ class CheckUserUserInfoCardService {
 			->observe( ( microtime( true ) - $start ) * 1000 );
 
 		return $userInfo;
+	}
+
+	/**
+	 * Checks if the user performed any action which is recorded in the CheckUser tables on this
+	 * wiki. Only rows where the user is the performer are counted.
+	 * @param UserIdentity $user
+	 * @param IReadableDatabase $dbr
+	 * @return bool
+	 */
+	private function hasCheckUserData( UserIdentity $user, IReadableDatabase $dbr ): bool {
+		$actorId = $this->actorNormalization->findActorId( $user, $dbr );
+		if ( !$actorId ) {
+			return false;
+		}
+
+		foreach ( CheckUserQueryInterface::RESULT_TABLES as $table ) {
+			$actorField = CheckUserQueryInterface::RESULT_TABLE_TO_PREFIX[$table] . 'actor';
+			$hasRow = $dbr->newSelectQueryBuilder()
+				->select( '1' )
+				->from( $table )
+				->where( [ $actorField => $actorId ] )
+				->limit( 1 )
+				->caller( __METHOD__ )
+				->fetchField();
+
+			if ( $hasRow ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

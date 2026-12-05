@@ -19,6 +19,7 @@ use MediaWiki\Block\DatabaseBlockStore;
 use MediaWiki\Block\MultiblocksException;
 use MediaWiki\Block\RangeBlockTarget;
 use MediaWiki\Block\Restriction\ActionRestriction;
+use MediaWiki\Block\Restriction\CreatePageNamespaceRestriction;
 use MediaWiki\Block\Restriction\NamespaceRestriction;
 use MediaWiki\Block\Restriction\PageRestriction;
 use MediaWiki\Block\UserBlockTarget;
@@ -113,7 +114,7 @@ class SpecialBlock extends FormSpecialPage {
 
 		$this->getOutput()->addJsConfigVars(
 			'wgAutoCreateTempUserEnabled',
-			$this->getConfig()->get( 'AutoCreateTempUser' )['enabled'],
+			$this->getConfig()->get( MainConfigNames::AutoCreateTempUser )['enabled'],
 		);
 
 		if ( $this->getConfig()->get( MainConfigNames::UseCodexSpecialBlock )
@@ -258,6 +259,8 @@ class SpecialBlock extends FormSpecialPage {
 			$this->codexFormData[ 'blockAdditionalDetailsPreset' ] = $blockAdditionalDetailsPreset;
 			$this->codexFormData[ 'blockPageRestrictions' ] = $request->getVal( 'wpPageRestrictions' );
 			$this->codexFormData[ 'blockNamespaceRestrictions' ] = $request->getVal( 'wpNamespaceRestrictions' );
+			$this->codexFormData[ 'blockCreatePageNamespaceRestrictions' ] =
+				$request->getVal( 'wpCreatePageNamespaceRestrictions' );
 		}
 	}
 
@@ -425,6 +428,18 @@ class SpecialBlock extends FormSpecialPage {
 			'section' => 'actions',
 		];
 
+		$a['CreatePageNamespaceRestrictions'] = [
+			'type' => 'namespacesmultiselect',
+			'label' => $this->msg( 'ipb-createpage-namespaces-label' )->text(),
+			'exists' => true,
+			'cssclass' => 'mw-htmlform-checkradio-indent mw-block-partial-restriction',
+			'default' => '',
+			'input' => [
+				'autocomplete' => false
+			],
+			'section' => 'actions',
+		];
+
 		$blockActions = $this->blockActionInfo->getAllBlockActions();
 		$optionMessages = array_combine(
 			array_map( static function ( $action ) {
@@ -477,6 +492,8 @@ class SpecialBlock extends FormSpecialPage {
 		}
 
 		$defaultExpiry = $this->msg( 'ipb-default-expiry' )->inContentLanguage();
+		$indefiniteExpiry = 'indefinite';
+		$indefiniteExpiryLabel = $this->msg( 'block-expiry-indefinite' )->text();
 		if ( $this->target instanceof BlockTargetWithIp ) {
 			$defaultExpiryIP = $this->msg( 'ipb-default-expiry-ip' )->inContentLanguage();
 			if ( !$defaultExpiryIP->isDisabled() ) {
@@ -491,6 +508,13 @@ class SpecialBlock extends FormSpecialPage {
 			if ( !$defaultExpiryTemporaryAccount->isDisabled() ) {
 				$defaultExpiry = $defaultExpiryTemporaryAccount;
 			}
+
+			$indefiniteExpiryTemporaryAccount = $this->msg( 'ipb-indefinite-expiry-temporary-account' )
+				->inContentLanguage();
+			if ( !$indefiniteExpiryTemporaryAccount->isDisabled() ) {
+				$indefiniteExpiry = $indefiniteExpiryTemporaryAccount->text();
+				$indefiniteExpiryLabel = $this->getExpiryLabel( $indefiniteExpiry, $suggestedDurations );
+			}
 		}
 
 		$a['Expiry'] = [
@@ -502,6 +526,8 @@ class SpecialBlock extends FormSpecialPage {
 		];
 		$this->codexFormData[ 'blockExpiryOptions' ] = $suggestedDurations;
 		$this->codexFormData[ 'blockExpiryDefault' ] = $defaultExpiry->text();
+		$this->codexFormData[ 'blockIndefiniteExpiry' ] = $indefiniteExpiry;
+		$this->codexFormData[ 'blockIndefiniteExpiryLabel' ] = $indefiniteExpiryLabel;
 
 		$a['Reason'] = [
 			'type' => 'selectandother',
@@ -645,6 +671,30 @@ class SpecialBlock extends FormSpecialPage {
 	}
 
 	/**
+	 * Get a localized label for a block expiry value.
+	 *
+	 * @param string $expiry
+	 * @param array<string,string> $suggestedDurations
+	 * @return string
+	 */
+	private function getExpiryLabel( string $expiry, array $suggestedDurations ): string {
+		$label = array_search( $expiry, $suggestedDurations, true );
+		if ( $label !== false ) {
+			return $label;
+		}
+
+		$expiryTimestamp = strtotime( '+' . $expiry, 0 );
+		if ( $expiryTimestamp !== false ) {
+			return $this->getLanguage()->formatDurationBetweenTimestamps(
+				0,
+				$expiryTimestamp
+			);
+		}
+
+		return $expiry;
+	}
+
+	/**
 	 * If the user has already been blocked with similar settings, load that block
 	 * and change the defaults for the form fields to match the existing settings.
 	 * @param array &$fields HTMLForm descriptor array
@@ -716,6 +766,7 @@ class SpecialBlock extends FormSpecialPage {
 
 				$pageRestrictions = [];
 				$namespaceRestrictions = [];
+				$createPageNamespaceRestrictions = [];
 				foreach ( $block->getRestrictions() as $restriction ) {
 					if ( $restriction instanceof PageRestriction && $restriction->getTitle() ) {
 						$pageRestrictions[] = $restriction->getTitle()->getPrefixedText();
@@ -723,6 +774,10 @@ class SpecialBlock extends FormSpecialPage {
 						$this->namespaceInfo->exists( $restriction->getValue() )
 					) {
 						$namespaceRestrictions[] = $restriction->getValue();
+					} elseif ( $restriction instanceof CreatePageNamespaceRestriction &&
+						$this->namespaceInfo->exists( $restriction->getValue() )
+					) {
+						$createPageNamespaceRestrictions[] = $restriction->getValue();
 					}
 				}
 
@@ -733,6 +788,10 @@ class SpecialBlock extends FormSpecialPage {
 				sort( $namespaceRestrictions );
 				$fields['NamespaceRestrictions']['default'] =
 					$this->codexFormData[ 'blockNamespaceRestrictions' ] = implode( "\n", $namespaceRestrictions );
+				sort( $createPageNamespaceRestrictions );
+				$fields['CreatePageNamespaceRestrictions']['default'] =
+					$this->codexFormData[ 'blockCreatePageNamespaceRestrictions' ] =
+						implode( "\n", $createPageNamespaceRestrictions );
 
 				$actionRestrictions = [];
 				foreach ( $block->getRestrictions() as $restriction ) {
@@ -916,7 +975,8 @@ class SpecialBlock extends FormSpecialPage {
 						$this->titleFormatter->getText( $userPage ),
 					],
 					'showIfEmpty' => false
-				]
+				],
+				$this->getContext()
 			);
 			$text .= $out;
 
@@ -935,7 +995,8 @@ class SpecialBlock extends FormSpecialPage {
 							$this->titleFormatter->getText( $userPage ),
 						],
 						'showIfEmpty' => false
-					]
+					],
+					$this->getContext()
 				);
 
 				$text .= $out;
@@ -947,7 +1008,7 @@ class SpecialBlock extends FormSpecialPage {
 
 	/**
 	 * Get the target and type, given the request and the subpage parameter.
-	 * Several parameters are handled for backwards compatability. A block ID
+	 * Several parameters are handled for backwards compatibility. A block ID
 	 * is prioritized, followed by 'wpTarget' since it matches the HTML form.
 	 *
 	 * @param string|null $par Subpage parameter passed to setup, or data value from
@@ -1041,6 +1102,7 @@ class SpecialBlock extends FormSpecialPage {
 
 		$pageRestrictions = [];
 		$namespaceRestrictions = [];
+		$createPageNamespaceRestrictions = [];
 		$actionRestrictions = [];
 		if ( $isPartialBlock ) {
 			if ( isset( $data['PageRestrictions'] ) && $data['PageRestrictions'] !== '' ) {
@@ -1054,13 +1116,25 @@ class SpecialBlock extends FormSpecialPage {
 					return new NamespaceRestriction( 0, (int)$id );
 				}, explode( "\n", $data['NamespaceRestrictions'] ) );
 			}
+			if ( isset( $data['CreatePageNamespaceRestrictions'] ) &&
+				$data['CreatePageNamespaceRestrictions'] !== ''
+			) {
+				$createPageNamespaceRestrictions = array_map( static function ( $id ) {
+					return new CreatePageNamespaceRestriction( 0, (int)$id );
+				}, explode( "\n", $data['CreatePageNamespaceRestrictions'] ) );
+			}
 			if ( isset( $data['ActionRestrictions'] ) && $data['ActionRestrictions'] !== '' ) {
 				$actionRestrictions = array_map( static function ( $id ) {
 					return new ActionRestriction( 0, $id );
 				}, $data['ActionRestrictions'] );
 			}
 		}
-		$restrictions = array_merge( $pageRestrictions, $namespaceRestrictions, $actionRestrictions );
+		$restrictions = array_merge(
+			$pageRestrictions,
+			$namespaceRestrictions,
+			$createPageNamespaceRestrictions,
+			$actionRestrictions
+		);
 
 		if ( !isset( $data['Tags'] ) ) {
 			$data['Tags'] = [];
@@ -1167,5 +1241,7 @@ class SpecialBlock extends FormSpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( SpecialBlock::class, 'SpecialBlock' );
+// @codeCoverageIgnoreEnd

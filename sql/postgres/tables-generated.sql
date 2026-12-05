@@ -242,6 +242,8 @@ CREATE UNIQUE INDEX file_name ON file (file_name);
 
 CREATE INDEX file_latest ON file (file_latest);
 
+CREATE INDEX file_type_name ON file (file_type, file_name);
+
 
 CREATE TABLE filearchive (
   fa_id SERIAL NOT NULL,
@@ -791,6 +793,8 @@ CREATE TABLE site_stats (
   ss_users BIGINT DEFAULT NULL,
   ss_active_users BIGINT DEFAULT NULL,
   ss_images BIGINT DEFAULT NULL,
+  ss_temp_users BIGINT DEFAULT NULL,
+  ss_active_temp_users BIGINT DEFAULT NULL,
   PRIMARY KEY(ss_row_id)
 );
 

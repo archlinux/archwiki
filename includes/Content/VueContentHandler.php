@@ -9,8 +9,8 @@ namespace MediaWiki\Content;
 use InvalidArgumentException;
 use MediaWiki\Config\Config;
 use MediaWiki\Content\Renderer\ContentParseParams;
-use MediaWiki\Html\Html;
 use MediaWiki\MainConfigNames;
+use MediaWiki\MediaWikiServices;
 use MediaWiki\Page\WikiPage;
 use MediaWiki\Parser\ParserFactory;
 use MediaWiki\Parser\ParserOutput;
@@ -34,6 +34,7 @@ class VueContentHandler extends CodeContentHandler {
 		string $modelId,
 		Config $config,
 		private readonly ParserFactory $parserFactory,
+		private readonly CodeHighlighter $codeHighlighter,
 	) {
 		parent::__construct( $modelId, [ CONTENT_FORMAT_VUE ] );
 		$this->textModelsToParse = $config->get( MainConfigNames::TextModelsToParse ) ?? [];
@@ -73,35 +74,33 @@ class VueContentHandler extends CodeContentHandler {
 		ParserOutput &$output
 	) {
 		'@phan-var VueContent $content';
-		if ( in_array( $content->getModel(), $this->textModelsToParse ) ) {
-			// parse just to get links etc into the database, HTML is replaced below.
-			$output = $this->parserFactory->getInstance()->parse(
-				$content->getText(),
-				$cpoParams->getPage(),
-				WikiPage::makeParserOptionsFromTitleAndModel(
-					$cpoParams->getPage(),
-					$content->getModel(),
-					'canonical'
-				),
-				true,
-				true,
-				$cpoParams->getRevId()
-			);
-		}
+
+		$parsoidParserFactory = MediaWikiServices::getInstance()->getParsoidParserFactory();
+		$parserOptions = WikiPage::makeParserOptionsFromTitleAndModel(
+			$cpoParams->getPage(),
+			$content->getModel(),
+			'canonical'
+		);
+		$this->collectMetadata(
+			$content, $cpoParams, $output, $this->textModelsToParse, $this->parserFactory,
+			$parsoidParserFactory, $parserOptions
+		);
 
 		if ( $cpoParams->getGenerateHtml() ) {
-			// Return Vue code wrapped in a <pre> tag.
-			$html = Html::element(
-				'pre',
-				[ 'class' => 'mw-code mw-vue', 'dir' => 'ltr' ],
-				"\n" . $content->getText() . "\n"
-			) . "\n";
+			$highlightOutput = $this->codeHighlighter->highlight( $content->getText(), new CodeHighlighterOptions(
+				language: 'vue',
+				classes: [ 'mw-vue' ],
+				includeLineNumbers: true,
+				includeLineLinks: true,
+			) );
+			$html = $highlightOutput->getHtml();
+			$highlightOutput->getMetadata()->addToParserOutput( $output );
 		} else {
 			$html = null;
 		}
 
 		$output->clearWrapperDivClass();
-		$output->setRawText( $html );
+		$output->setContentHolderText( $html );
 		// Suppress the TOC (T307691)
 		$output->setOutputFlag( ParserOutputFlags::NO_TOC );
 		$output->setSections( [] );

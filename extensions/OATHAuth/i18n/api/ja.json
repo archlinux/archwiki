@@ -1,8 +1,7 @@
 {
 	"@metadata": {
 		"authors": [
-			"W.CC",
-			"Waki285"
+			"W.CC"
 		]
 	},
 	"apihelp-query+oath-summary": "利用者の二要素認証（OATH）が有効かどうかを確認する。",

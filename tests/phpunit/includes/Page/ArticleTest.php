@@ -1,6 +1,7 @@
 <?php
 
 use MediaWiki\Context\RequestContext;
+use MediaWiki\Logging\ManualLogEntry;
 use MediaWiki\MainConfigNames;
 use MediaWiki\MainConfigSchema;
 use MediaWiki\Message\Message;
@@ -10,6 +11,8 @@ use MediaWiki\Parser\ParserCacheFactory;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Request\FauxRequest;
+use MediaWiki\ShadowPage\BaseShadowPage;
+use MediaWiki\ShadowPage\ShadowPageLoader;
 use MediaWiki\Status\Status;
 use MediaWiki\Tests\Parser\ParserCacheTestBase;
 use MediaWiki\Title\Title;
@@ -68,10 +71,55 @@ class ArticleTest extends ParserCacheTestBase {
 
 		$article->showMissingArticle();
 		$output = $article->getContext()->getOutput();
+		// Compare only the text. The HTML of the legacy parser and of Parsoid
+		// is different.
 		$this->assertStringContainsString(
-			Message::newFromKey( 'uploadedimage' )->parse(),
-			$output->getHTML()
+			strip_tags( Message::newFromKey( 'uploadedimage' )->parse() ),
+			strip_tags( $output->getHTML() )
 		);
+	}
+
+	/**
+	 * @covers \MediaWiki\Page\Article::showMissingArticle
+	 * @covers \MediaWiki\ShadowPage\BaseShadowPage::shouldShowLogExtract
+	 * @dataProvider provideShadowPageLogExtract
+	 */
+	public function testShadowPageLogExtract( ?bool $showLog, bool $oldRevision, bool $expected ) {
+		$title = Title::makeTitle( NS_MAIN, 'Shadow page log test' );
+		$shadowPage = $showLog === null ? null : $this->createMock( BaseShadowPage::class );
+		if ( $shadowPage ) {
+			$shadowPage->method( 'shouldShowLogExtract' )->willReturn( $showLog );
+		}
+		$loader = $this->createMock( ShadowPageLoader::class );
+		$loader->method( 'get' )->willReturn( $shadowPage );
+		$this->setService( 'ShadowPageLoader', $loader );
+		$log = new ManualLogEntry( 'protect', 'unprotect' );
+		$log->setTarget( $title );
+		$log->setPerformer( $this->getTestSysop()->getUser() );
+		$log->setComment( 'Shadow page log comment' );
+		$log->insert();
+		$article = $this->newArticle( $title );
+		if ( $oldRevision ) {
+			$article->getContext()->setRequest( new FauxRequest( [ 'oldid' => 123456789 ] ) );
+		}
+		$logHookCalled = false;
+		$this->setTemporaryHook( 'Article::MissingArticleConditions', static function () use ( &$logHookCalled ) {
+			$logHookCalled = true;
+		} );
+		$article->showMissingArticle();
+		$this->assertSame( $expected, $logHookCalled );
+		$this->assertSame( $expected,
+			str_contains( $article->getContext()->getOutput()->getHTML(), 'Shadow page log comment' ) );
+		$this->assertTrue( ( new BaseShadowPage() )->shouldShowLogExtract() );
+	}
+
+	public static function provideShadowPageLogExtract() {
+		return [
+			'no shadow page' => [ null, false, true ],
+			'shadow page with log extract' => [ true, false, true ],
+			'shadow page without log extract' => [ false, false, false ],
+			'missing revision still shows logs' => [ false, true, true ],
+		];
 	}
 
 	/**
@@ -180,14 +228,14 @@ class ArticleTest extends ParserCacheTestBase {
 	public function testOutputIsCached() {
 		$this->overrideConfigValue(
 			MainConfigNames::ParsoidCacheConfig,
-			[ 'WarmParsoidParserCache' => true ]
-			+ MainConfigSchema::getDefaultValue( MainConfigNames::ParsoidCacheConfig )
+			MainConfigSchema::getDefaultValue( MainConfigNames::ParsoidCacheConfig )
 		);
+		// Legacy string used in constructing the ParserOutput
+		$this->overrideConfigValue( MainConfigNames::UseParsoidParser, false );
 		$title = $this->getExistingTestPage()->getTitle();
 		// Run any jobs enqueued by the creation of the test page
 		$this->runJobs( [ 'minJobs' => 0 ] );
 
-		$beforePreWarm = true;
 		$parserOutputAccess = $this->createNoOpMock(
 			ParserOutputAccess::class,
 			[ 'getCachedParserOutput', 'getParserOutput', ]
@@ -195,41 +243,35 @@ class ArticleTest extends ParserCacheTestBase {
 		$parserOutputAccess->method( 'getCachedParserOutput' )
 			->willReturn( null );
 		$parserOutputAccess
-			->expects( $this->exactly( 2 ) ) // This is the key assertion in this test case.
+			->expects( $this->once() ) // This is the key assertion in this test case.
 			->method( 'getParserOutput' )
 			->with(
 				$this->anything(),
-				$this->callback( function ( ParserOptions $parserOptions ) use ( &$beforePreWarm ) {
-					$expectedReason = $beforePreWarm ? 'page_view' : 'view';
-					$this->assertSame( $expectedReason, $parserOptions->getRenderReason() );
+				$this->callback( function ( ParserOptions $parserOptions ) {
+					$this->assertSame( 'page_view', $parserOptions->getRenderReason() );
 					return true;
 				} ),
 				$this->anything(),
-				$this->callback( function ( $options ) use ( &$beforePreWarm ) {
-					if ( $beforePreWarm ) {
-						$this->assertTrue( $options[ ParserOutputAccess::OPT_NO_CHECK_CACHE ] ?? false,
-							"The cache is not checked again" );
-						$this->assertTrue( $options[ ParserOutputAccess::OPT_LINKS_UPDATE ] ?? false,
-							"WikiPage::triggerOpportunisticLinksUpdate is attempted" );
-					}
+				$this->callback( function ( $options ) {
+					$this->assertTrue( $options[ ParserOutputAccess::OPT_NO_CHECK_CACHE ] ?? false,
+						"The cache is not checked again" );
+					$this->assertTrue( $options[ ParserOutputAccess::OPT_LINKS_UPDATE ] ?? false,
+						"WikiPage::triggerOpportunisticLinksUpdate is attempted" );
 					return true;
 				} )
 			)
-			->willReturnCallback( static function ( $page, $parserOptions, $revision, $options ) use ( &$beforePreWarm ) {
-				$content = $beforePreWarm ? 'Old Kittens' : 'New Kittens';
-				return Status::newGood( new ParserOutput( $content ) );
-			} );
+			->willReturn(
+				// This creates a legacy content holder from a legacy string
+				Status::newGood( new ParserOutput( 'Kittens' )
+			) );
 
 		$this->setService( 'ParserOutputAccess', $parserOutputAccess );
 
 		$article = $this->newArticle( $title );
 		$article->view();
 
-		$beforePreWarm = false;
-		$this->runJobs( [ 'minJobs' => 1, 'maxJobs' => 1 ], [ 'type' => 'parsoidCachePrewarm' ] );
-
 		// This is just a sanity check, not the key assertion.
-		$this->assertStringContainsString( 'Old Kittens', $article->getContext()->getOutput()->getHTML() );
+		$this->assertStringContainsString( 'Kittens', $article->getContext()->getOutput()->getHTML() );
 	}
 
 	/**
@@ -290,15 +332,13 @@ class ArticleTest extends ParserCacheTestBase {
 	public function testPostprocFeatureflagFalse(): void {
 		$this->overrideConfigValue( MainConfigNames::UsePostprocCacheLegacy, false );
 		$this->overrideConfigValue( MainConfigNames::UsePostprocCacheParsoid, false );
+		$this->overrideConfigValue( MainConfigNames::UseParsoidParser, false );
 		$parserCacheFactory = $this->createMock( ParserCacheFactory::class );
-		$caches = [
-			$this->getParserCache( 'test', new HashBagOStuff() ),
-			$this->getParserCache( 'test', new HashBagOStuff() ),
-		];
 		$calls = [];
+		$caches = [];
 		$parserCacheFactory
 			->method( 'getParserCache' )
-			->willReturnCallback( static function ( $cacheName ) use ( &$calls, $caches ) {
+			->willReturnCallback( static function ( $cacheName ) use ( &$calls, &$caches ) {
 				static $cacheList = [];
 				$calls[] = $cacheName;
 				$which = array_search( $cacheName, $cacheList );
@@ -308,16 +348,20 @@ class ArticleTest extends ParserCacheTestBase {
 				}
 				return $caches[$which];
 			} );
+		// This destroys the existing container, including the services
+		// object held by any existing JsonCodec.
 		$this->overrideMwServices( null, [
 			'ParserCacheFactory' => static function () use ( $parserCacheFactory ) {
 				return $parserCacheFactory;
 			}
 		] );
+		$caches[] = $this->getParserCache( 'test', new HashBagOStuff() );
+		$caches[] = $this->getParserCache( 'test', new HashBagOStuff() );
 		$title = $this->getExistingTestPage()->getTitle();
 		$article = $this->newArticle( $title );
 		$this->editPage( $title, '== Hello ==' );
 		$article->view();
-		$this->assertArrayEquals( [ 'pcache', 'pcache' ], $calls, true );
+		$this->assertArrayEquals( [ 'pcache', 'pcache', 'pcache' ], $calls, true );
 		$html = $article->getContext()->getOutput()->getHTML();
 		// check that we're running postprocessing (if the headers are wrapped then that's a good sign)
 		$this->assertStringContainsString(
@@ -326,24 +370,35 @@ class ArticleTest extends ParserCacheTestBase {
 		);
 		$article = $this->newArticle( $title );
 		$article->view();
-		$this->assertArrayEquals( [ 'pcache', 'pcache', 'pcache' ], $calls, true );
+		$this->assertArrayEquals( [ 'pcache', 'pcache', 'pcache', 'pcache' ], $calls, true );
 		$html2 = $article->getContext()->getOutput()->getHTML();
 		$this->assertEquals( $html, $html2 );
 	}
 
-	/** @covers \MediaWiki\Page\Article::view */
-	public function testPostprocFeatureflagTrue(): void {
-		$this->overrideConfigValue( MainConfigNames::UsePostprocCacheParsoid, true );
-		$parserCacheFactory = $this->createMock( ParserCacheFactory::class );
-		$caches = [
-			$this->getParserCache( 'test', new HashBagOStuff() ),
-			$this->getParserCache( 'test', new HashBagOStuff() ),
-			$this->getParserCache( 'test', new HashBagOStuff() ),
+	public static function provideSplitParsoidParserCache(): array {
+		return [
+			'With Parsoid parser cache split' => [ true ],
+			'Without Parsoid parser cache split' => [ false ],
 		];
+	}
+
+	/**
+	 * @covers \MediaWiki\Page\Article::view
+	 * @dataProvider provideSplitParsoidParserCache
+	 */
+	public function testPostprocFeatureflagTrue( bool $splitParsoidParserCache ): void {
+		$this->overrideConfigValue( MainConfigNames::UsePostprocCacheParsoid, true );
+		$this->overrideConfigValue( MainConfigNames::UseParsoidParser, true );
+		$this->overrideConfigValue(
+			MainConfigNames::SplitParsoidParserCache, $splitParsoidParserCache
+		);
+		$infix = $splitParsoidParserCache ? 'parsoid-' : '';
+		$parserCacheFactory = $this->createMock( ParserCacheFactory::class );
+		$caches = [];
 		$calls = [];
 		$parserCacheFactory
 			->method( 'getParserCache' )
-			->willReturnCallback( static function ( $cacheName ) use ( &$calls, $caches ) {
+			->willReturnCallback( static function ( $cacheName ) use ( &$calls, &$caches ) {
 				static $cacheList = [];
 				$calls[] = $cacheName;
 				$which = array_search( $cacheName, $cacheList );
@@ -353,36 +408,29 @@ class ArticleTest extends ParserCacheTestBase {
 				}
 				return $caches[$which];
 			} );
+		// This destroys the existing container, including the services
+		// object held by any existing JsonCodec.
 		$this->overrideMwServices( null, [
 			'ParserCacheFactory' => static function () use ( $parserCacheFactory ) {
 				return $parserCacheFactory;
 			}
 		] );
-		$this->setTemporaryHook(
-			'ParserOptionsRegister',
-			static function ( &$defaults, &$inCacheKey, &$lazyLoad ) {
-				$defaults['useParsoid'] = true;
-			}
-		);
+		$caches[] = $this->getParserCache( 'test', new HashBagOStuff() );
+		$caches[] = $this->getParserCache( 'test', new HashBagOStuff() );
+		$caches[] = $this->getParserCache( 'test', new HashBagOStuff() );
 		$title = $this->getExistingTestPage()->getTitle();
 		$article = $this->newArticle( $title );
 		$this->editPage( $title, '== Hello ==' );
-		// here we only hit the main parser cache for now.
-		// TODO PageUpdaterFactory (which is used for the edit here) hardwires the legacy cache, should this
-		// adjusted?
-		$this->assertArrayEquals( [ 'pcache' ], $calls, true );
+		$this->assertArrayEquals( [ "{$infix}pcache", "{$infix}pcache" ], $calls, true );
 
 		$calls = [];
 		$article->view();
 		$this->assertArrayEquals( [
-			'postproc-parsoid-pcache', // first view, get postproc, miss
-			'postproc-parsoid-pcache', // creates worker to render the page
-			'parsoid-pcache', // first view, get pcache, miss
-			'parsoid-pcache', // first view, get pcache, check outdated cache (parsoid selective update)
-			'parsoid-pcache', // first view, get pcache, save to cache
-			'parsoid-pcache', // postproc, get primary from pcache, hit
-			'postproc-parsoid-pcache', // first view, store postproc
-			'postproc-parsoid-pcache', // postprocess, compute cache key for report
+			"postproc-{$infix}pcache", // first view, get postproc, miss
+			"postproc-{$infix}pcache", // creates worker to render the page
+			"{$infix}pcache", // first view, get pcache, hit from derived data update
+			"postproc-{$infix}pcache", // first view, store postproc
+			"postproc-{$infix}pcache", // postprocess, compute cache key for report
 		], $calls, true );
 		$html = $article->getContext()->getOutput()->getHTML();
 		// check that we're running postprocessing (if the headers are wrapped then that's a good sign)
@@ -397,7 +445,7 @@ class ArticleTest extends ParserCacheTestBase {
 		$html2 = $article->getContext()->getOutput()->getHTML();
 		// second run, we're cached, we hit the postproc cache once
 		$this->assertArrayEquals( [
-			'postproc-parsoid-pcache'
+			"postproc-{$infix}pcache"
 		], $calls, true );
 		$this->assertEquals( $html, $html2 );
 	}
@@ -409,17 +457,15 @@ class ArticleTest extends ParserCacheTestBase {
 	 */
 	public function testParsoidLanguageConversion( bool $useSameVariant ): void {
 		$this->overrideConfigValue( MainConfigNames::UsePostprocCacheParsoid, true );
+		$this->overrideConfigValue( MainConfigNames::UseParsoidParser, true );
+		$this->overrideConfigValue( MainConfigNames::SplitParsoidParserCache, true );
 		$this->overrideConfigValue( MainConfigNames::UsePigLatinVariant, true );
 		$parserCacheFactory = $this->createMock( ParserCacheFactory::class );
-		$caches = [
-			$this->getParserCache( 'test', new HashBagOStuff() ),
-			$this->getParserCache( 'test', new HashBagOStuff() ),
-			$this->getParserCache( 'test', new HashBagOStuff() ),
-		];
+		$caches = [];
 		$calls = [];
 		$parserCacheFactory
 			->method( 'getParserCache' )
-			->willReturnCallback( static function ( $cacheName ) use ( &$calls, $caches ) {
+			->willReturnCallback( static function ( $cacheName ) use ( &$calls, &$caches ) {
 				static $cacheList = [];
 				$calls[] = $cacheName;
 				$which = array_search( $cacheName, $cacheList );
@@ -429,17 +475,16 @@ class ArticleTest extends ParserCacheTestBase {
 				}
 				return $caches[$which];
 			} );
+		// This destroys the existing container, including the services
+		// object held by any existing JsonCodec.
 		$this->overrideMwServices( null, [
 			'ParserCacheFactory' => static function () use ( $parserCacheFactory ) {
 				return $parserCacheFactory;
 			}
 		] );
-		$this->setTemporaryHook(
-			'ParserOptionsRegister',
-			static function ( &$defaults, &$inCacheKey, &$lazyLoad ) {
-				$defaults['useParsoid'] = true;
-			}
-		);
+		$caches[] = $this->getParserCache( 'test', new HashBagOStuff() );
+		$caches[] = $this->getParserCache( 'test', new HashBagOStuff() );
+		$caches[] = $this->getParserCache( 'test', new HashBagOStuff() );
 		$title = $this->getExistingTestPage()->getTitle();
 		$req = new FauxRequest( [ 'variant' => 'en-x-piglatin' ] );
 		$this->setRequest( $req );
@@ -449,20 +494,14 @@ class ArticleTest extends ParserCacheTestBase {
 		$article = $this->newArticle( $title );
 		$article->setContext( $context );
 		$this->editPage( $title, '== Hello, -{world}- ==' );
-		// here we only hit the main parser cache for now.
-		// TODO PageUpdaterFactory (which is used for the edit here) hardwires the legacy cache, should this
-		// adjusted?
-		$this->assertArrayEquals( [ 'pcache' ], $calls, true );
+		$this->assertArrayEquals( [ 'parsoid-pcache', 'parsoid-pcache' ], $calls, true );
 
 		$calls = [];
 		$article->view();
 		$expectedCallPattern = [
 			'postproc-parsoid-pcache', // first view, get postproc, miss
 			'postproc-parsoid-pcache', // creates worker to render the page
-			'parsoid-pcache', // first view, get pcache, miss
-			'parsoid-pcache', // first view, get pcache, check outdated cache (parsoid selective update)
-			'parsoid-pcache', // first view, get pcache, save to cache
-			'parsoid-pcache', // postproc, get primary from pcache, hit
+			'parsoid-pcache', // first view, get pcache, hit from derived data update
 			'postproc-parsoid-pcache', // first view, store postproc
 			'postproc-parsoid-pcache', // postprocess, compute cache key for report
 		];
@@ -544,7 +583,7 @@ class ArticleTest extends ParserCacheTestBase {
 		}
 	}
 
-	public function provideParsoidLanguageConversion() {
+	public static function provideParsoidLanguageConversion() {
 		yield "Same variant, should be cached" => [ true ];
 		yield "Different variant, should not be cached" => [ false ];
 	}

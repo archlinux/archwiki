@@ -4,7 +4,6 @@
 			"Malikxan"
 		]
 	},
-	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>ni yoqish",
 	"multimediaviewer-repository-local": "Batafsil tafsilotlar",
 	"multimediaviewer-datetime-created": "Yaratilgan sana: $1",
 	"multimediaviewer-datetime-uploaded": "Yuklangan sana: $1",
@@ -12,7 +11,6 @@
 	"multimediaviewer-multiple-authors": "{{PLURAL:$1|bittadan oshiq muallif|$1 tadan oshiq muallif}}",
 	"multimediaviewer-multiple-authors-combine": "$1 va $2",
 	"multimediaviewer-metadata-error": "Tasvir tafsilotlari yuklanmadi (xato: $1)",
-	"multimediaviewer-thumbnail-error-retry": "qaytadan",
 	"multimediaviewer-license-cc-pd": "Jamiyat mulki",
 	"multimediaviewer-license-pd": "Jamiyat mulki",
 	"multimediaviewer-license-default": "Litsenziyani koʻrish",
@@ -49,6 +47,5 @@
 	"multimediaviewer-prev-image-alt-text": "Avvalgi tasvirni koʻrsatish",
 	"multimediaviewer-title-popup-text": "Tavsif",
 	"multimediaviewer-title-popup-text-more": "Toʻliq tavsifni koʻrish",
-	"multimediaviewer-enable-dialog-header": "Media Viewer yoqilsinmi?",
-	"multimediaviewer-enable-submit-button": "Media Viewermi yoqish"
+	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>ni yoqish"
 }

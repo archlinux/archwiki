@@ -35,6 +35,7 @@ QUnit.module( 'ext.checkUser.userInfoCard.UserCardBody', QUnit.newMwEnvironment(
 		mw.config.set( 'wgCheckUserCanViewCheckUserLog', true );
 		mw.config.set( 'wgCheckUserCanBlock', true );
 		mw.config.set( 'wgCheckUserGEUserImpactMaxEdits', 1000 );
+		mw.config.set( 'wgCUDMaxAge', 7776000 );
 		mw.config.set( 'CheckUserEnableUserInfoCardInstrumentation', false );
 	}
 } ) );
@@ -238,6 +239,48 @@ QUnit.test( 'passes correct props to active blocks row', ( assert ) => {
 		'',
 		'Active blocks row has no suffix link log ID'
 	);
+} );
+
+QUnit.test( 'active blocks row reflects local blocks when activeBlocksOnLocalWiki > 0', ( assert ) => {
+	const wrapper = mountComponent( { activeBlocks: 2, activeBlocksOnLocalWiki: 1 } );
+
+	const activeBlocksRow = findRowByLabel(
+		wrapper,
+		'checkuser-userinfocard-active-blocks-from-all-wikis-with-local'
+	);
+
+	assert.true( activeBlocksRow !== undefined, 'Active blocks row uses the with-local message key' );
+
+	assert.strictEqual( activeBlocksRow.props( 'mainValue' ), '2', 'Main value is total active blocks' );
+	assert.strictEqual( activeBlocksRow.props( 'suffixValue' ), '1', 'Suffix value is local block count' );
+	assert.strictEqual(
+		activeBlocksRow.props( 'suffixLink' ),
+		'/-1/BlockList/TestUser',
+		'Suffix link points to Special:BlockList filtered to the user'
+	);
+	assert.strictEqual(
+		activeBlocksRow.props( 'suffixLinkLogId' ),
+		'active_blocks_local',
+		'Suffix link has the local-blocks log id'
+	);
+} );
+
+QUnit.test( 'active blocks row uses the all-wikis message when no local blocks', ( assert ) => {
+	const wrapper = mountComponent( { activeBlocks: 2, activeBlocksOnLocalWiki: 0 } );
+
+	const withLocalRow = findRowByLabel(
+		wrapper,
+		'checkuser-userinfocard-active-blocks-from-all-wikis-with-local'
+	);
+	assert.strictEqual( withLocalRow, undefined, 'With-local row is not rendered' );
+
+	const allWikisRow = findRowByLabel(
+		wrapper,
+		'checkuser-userinfocard-active-blocks-from-all-wikis'
+	);
+	assert.true( allWikisRow !== undefined, 'All-wikis row is rendered' );
+	assert.strictEqual( allWikisRow.props( 'suffixValue' ), '', 'No suffix value' );
+	assert.strictEqual( allWikisRow.props( 'suffixLink' ), '', 'No suffix link' );
 } );
 
 QUnit.test( 'passes correct props to past blocks row', ( assert ) => {
@@ -554,6 +597,28 @@ QUnit.test( 'temporary accounts on ip count doesn\'t display for registered user
 	);
 } );
 
+QUnit.test( 'renders CheckUser data row when data exists', ( assert ) => {
+	const wrapper = mountComponent( { hasCheckUserData: true } );
+
+	const row = findRowByLabel( wrapper, 'checkuser-userinfocard-has-checkuser-data' );
+	assert.true( row !== undefined, 'CheckUser data row exists' );
+	assert.deepEqual(
+		row.props( 'messageParams' ),
+		[ '90', 'female' ],
+		'CheckUser data row is told the retention period in days and the gender'
+	);
+} );
+
+QUnit.test( 'does not render CheckUser data row when the user has no CheckUser data', ( assert ) => {
+	const wrapper = mountComponent( { hasCheckUserData: false } );
+
+	assert.strictEqual(
+		findRowByLabel( wrapper, 'checkuser-userinfocard-has-checkuser-data' ),
+		undefined,
+		'CheckUser data row does not exist when the user has no CheckUser data'
+	);
+} );
+
 QUnit.test( 'renders suggested investigations row when permission is granted and count > 0', ( assert ) => {
 	mw.config.set( 'wgCheckUserCanViewSuggestedInvestigations', true );
 	const wrapper = mountComponent( { suggestedInvestigationsCaseCount: 5 } );
@@ -567,7 +632,7 @@ QUnit.test( 'renders suggested investigations row when permission is granted and
 	);
 	assert.strictEqual(
 		row.props( 'mainLink' ),
-		'/-1/SuggestedInvestigations?username=TestUser&hideCasesWithNoUserEdits=0',
+		'/-1/SuggestedInvestigations?username=TestUser&editAndBlockFilter=none&queueView=all',
 		'Suggested investigations row has correct link'
 	);
 	assert.strictEqual(
@@ -593,6 +658,42 @@ QUnit.test( 'does not render suggested investigations row when count is zero', (
 	assert.strictEqual( row, undefined, 'Suggested investigations row does not exist when count is zero' );
 } );
 
+QUnit.test( 'renders abuse filter hits row when count > 0', ( assert ) => {
+	const wrapper = mountComponent( { abuseFilterHits: 12 } );
+
+	const row = findRowByLabel( wrapper, 'checkuser-userinfocard-abusefilter-hits' );
+	assert.true( row !== undefined, 'Abuse filter hits row exists' );
+	assert.strictEqual(
+		row.props( 'mainValue' ),
+		'12',
+		'Abuse filter hits row has correct main value'
+	);
+	assert.strictEqual(
+		row.props( 'mainLink' ),
+		'/-1/AbuseLog?wpSearchUser=TestUser',
+		'Abuse filter hits row links to Special:AbuseLog filtered to the user'
+	);
+	assert.strictEqual(
+		row.props( 'mainLinkLogId' ),
+		'abusefilter_hits',
+		'Abuse filter hits row has correct log ID'
+	);
+} );
+
+QUnit.test( 'does not render abuse filter hits row when count is zero', ( assert ) => {
+	const wrapper = mountComponent( { abuseFilterHits: 0 } );
+
+	const row = findRowByLabel( wrapper, 'checkuser-userinfocard-abusefilter-hits' );
+	assert.strictEqual( row, undefined, 'Abuse filter hits row does not exist when count is zero' );
+} );
+
+QUnit.test( 'does not render abuse filter hits row when the count is absent', ( assert ) => {
+	const wrapper = mountComponent();
+
+	const row = findRowByLabel( wrapper, 'checkuser-userinfocard-abusefilter-hits' );
+	assert.strictEqual( row, undefined, 'Abuse filter hits row does not exist when count is not provided' );
+} );
+
 // TODO: T386440 - Fix the test and remove the skip
 // This test fails when running in conjunction with the other test components in this folder.
 // When running this test file alone, this test is passing.
@@ -600,9 +701,9 @@ QUnit.test.skip( 'logs an event when onWikiLinkClick is called', function ( asse
 	mw.config.set( 'CheckUserEnableUserInfoCardInstrumentation', true );
 	this.sandbox.stub( mw.user, 'sessionId' ).returns( 'test-session-id' );
 	this.sandbox.stub( mw.user, 'getId' ).returns( 123 );
-	const submitInteractionStub = this.sandbox.stub();
-	const instrumentStub = { submitInteraction: submitInteractionStub };
-	this.sandbox.stub( mw.eventLog, 'newInstrument' ).returns( instrumentStub );
+	const sendStub = this.sandbox.stub();
+	const instrumentStub = { send: sendStub };
+	this.sandbox.stub( mw.testKitchen, 'getInstrument' ).returns( instrumentStub );
 
 	const activeWikisObj = {
 		enwiki: 'https://en.wikipedia.org',
@@ -612,14 +713,14 @@ QUnit.test.skip( 'logs an event when onWikiLinkClick is called', function ( asse
 	const wrapper = mountComponent( { activeWikis: activeWikisObj } );
 	wrapper.vm.onWikiLinkClick( 'enwiki' );
 
-	assert.strictEqual( submitInteractionStub.callCount, 1, 'submitInteraction is called once' );
+	assert.strictEqual( sendStub.callCount, 1, 'send is called once' );
 	assert.strictEqual(
-		submitInteractionStub.firstCall.args[ 0 ],
+		sendStub.firstCall.args[ 0 ],
 		'link_click',
 		'First argument is "link_click"'
 	);
 
-	const interactionData = submitInteractionStub.firstCall.args[ 1 ];
+	const interactionData = sendStub.firstCall.args[ 1 ];
 	assert.strictEqual(
 		interactionData.funnel_entry_token,
 		'test-session-id',
@@ -637,7 +738,7 @@ QUnit.test.skip( 'logs an event when onWikiLinkClick is called', function ( asse
 	);
 	assert.strictEqual(
 		interactionData.action_context,
-		'enwiki',
-		'Includes correct action_context (wiki ID) in interaction data'
+		JSON.stringify( { wiki: 'enwiki', username: 'TestUser' } ),
+		'Includes correct action_context (wiki ID and username) in interaction data'
 	);
 } );

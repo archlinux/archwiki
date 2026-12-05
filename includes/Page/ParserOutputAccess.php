@@ -115,6 +115,12 @@ class ParserOutputAccess implements LoggerAwareInterface {
 	public const OPT_NO_POSTPROC_CACHE = 256;
 
 	/**
+	 * @var int Retrieve the ParserOutput from the primary cache, even if it's outdated
+	 * @since 1.47
+	 */
+	public const OPT_ALLOW_STALE = 512;
+
+	/**
 	 * Whether to fall back to using stale content when failing to
 	 * get a poolcounter lock.
 	 */
@@ -216,8 +222,7 @@ class ParserOutputAccess implements LoggerAwareInterface {
 	private static function normalizeOptions( $options ): array {
 		$bits = 0;
 
-		// TODO: Starting in 1.46, emit deprecation warnings when getting an int.
-
+		// Starting in 1.47, we emit deprecation warnings when getting an int.
 		if ( is_array( $options ) ) {
 			if ( $options['_normalized_'] ?? false ) {
 				// already normalized.
@@ -237,7 +242,7 @@ class ParserOutputAccess implements LoggerAwareInterface {
 		}
 
 		// From the (numerically) smallest to the largest option that can possibly exist
-		for ( $b = self::OPT_NO_CHECK_CACHE; $b <= self::OPT_NO_POSTPROC_CACHE; $b <<= 1 ) {
+		for ( $b = self::OPT_NO_CHECK_CACHE; $b <= self::OPT_ALLOW_STALE; $b <<= 1 ) {
 			$options[$b] = (bool)( $bits & $b );
 		}
 
@@ -308,6 +313,9 @@ class ParserOutputAccess implements LoggerAwareInterface {
 		?RevisionRecord $revision = null,
 		$options = []
 	): ?ParserOutput {
+		if ( !is_array( $options ) ) {
+			wfDeprecated( __METHOD__ . ' with int options', '1.47' );
+		}
 		$options = self::normalizeOptions( $options );
 
 		$span = $this->startOperationSpan( __FUNCTION__, $page, $revision );
@@ -320,7 +328,9 @@ class ParserOutputAccess implements LoggerAwareInterface {
 			if ( !$isOld && $this->localCache->hasField( $classCacheKey, $page->getLatest() ) ) {
 				return $this->localCache->getField( $classCacheKey, $page->getLatest() );
 			}
-			$output = $primaryCache->get( $page, $parserOptions );
+			$output = $primaryCache->get(
+				$page, $parserOptions, useOutdated: $options[ self::OPT_ALLOW_STALE ]
+			);
 		} elseif ( $useCache === self::CACHE_SECONDARY && $revision ) {
 			$secondaryCache = $this->getSecondaryCache( $parserOptions );
 			$output = $secondaryCache->get( $revision, $parserOptions );
@@ -336,7 +346,7 @@ class ParserOutputAccess implements LoggerAwareInterface {
 		) {
 			$pageBundle = $output->getContentHolder()->getBasePageBundle();
 			// T333606: Force a reparse if the version coming from cache is not the default
-			$cachedVersion = $pageBundle->version ?? null;
+			$cachedVersion = $pageBundle->getContentVersion();
 			if (
 				$cachedVersion !== null && // T325137: BadContentModel, no sense in reparsing
 				$cachedVersion !== Parsoid::defaultHTMLVersion()
@@ -376,6 +386,22 @@ class ParserOutputAccess implements LoggerAwareInterface {
 	) {
 		$parserOutput = $this->getPrimaryCache( $parserOptions )
 			->getDirty( $page, $parserOptions );
+
+		if ( !$parserOutput && $parserOptions->getPostproc() ) {
+			// The postprocessing cache can be empty, or it can be disabled
+			// with $wgParserCacheFilterConfig. Then use the stale output
+			// from the parser cache, and postprocess it.
+			$preParserOptions = $parserOptions->clearPostproc();
+			$preParserCache = $this->getPrimaryCache( $preParserOptions );
+			$parserOutput = $preParserCache->getDirty( $page, $preParserOptions );
+			// If we go on to wait for the lock and render the page, this
+			// outdated entry must not hide the output that the lock holder
+			// saves in the meantime.
+			$preParserCache->clearProcessCache( $page );
+			if ( $parserOutput ) {
+				$parserOutput = $this->postprocess( $parserOutput, $parserOptions, $page );
+			}
+		}
 
 		if ( !$parserOutput ) {
 			$this->logger->info( 'dirty missing' );
@@ -443,6 +469,9 @@ class ParserOutputAccess implements LoggerAwareInterface {
 		?RevisionRecord $revision = null,
 		$options = []
 	): Status {
+		if ( !is_array( $options ) ) {
+			wfDeprecated( __METHOD__ . ' with int options', '1.47' );
+		}
 		$options = self::normalizeOptions( $options );
 
 		$span = $this->startOperationSpan( __FUNCTION__, $page, $revision );
@@ -565,7 +594,10 @@ class ParserOutputAccess implements LoggerAwareInterface {
 		);
 		$doSample = ( $sampleRate && mt_rand( 1, $sampleRate ) === 1 );
 
-		if ( $previousOutput === null && ( $doSample || $parserOptions->getUseParsoid() ) ) {
+		// T442669: Always check the cache for Parsoid because it should be
+		// worth it to enable selective updates but disabled for now because
+		// of the memory footprint
+		if ( $previousOutput === null && ( $doSample /* || $parserOptions->getUseParsoid() */ ) ) {
 			// If $useCache === self::CACHE_SECONDARY we could potentially
 			// try to reuse the parse of $revision-1 from the secondary cache,
 			// but it is likely those template transclusions are out of date.
@@ -714,6 +746,9 @@ class ParserOutputAccess implements LoggerAwareInterface {
 
 				$callbacks['doCachedWork'] =
 					static function () use ( $primaryCache, $page, $parserOptions ) {
+						// The process we waited for saved new output. Don't let the
+						// metadata we read before waiting hide it.
+						$primaryCache->clearProcessCache( $page );
 						$parserOutput = $primaryCache->get( $page, $parserOptions );
 						return $parserOutput ? Status::newGood( $parserOutput ) : false;
 					};
@@ -757,8 +792,12 @@ class ParserOutputAccess implements LoggerAwareInterface {
 		);
 	}
 
-	private function getPrimaryCache( ParserOptions $pOpts ): ParserCache {
-		$name = $pOpts->getUseParsoid() ? self::PARSOID_PCACHE_NAME : ParserCacheFactory::DEFAULT_NAME;
+	/** @internal */
+	public function getPrimaryCache( ParserOptions $pOpts ): ParserCache {
+		$split = $this->config->get(
+			MainConfigNames::SplitParsoidParserCache
+		);
+		$name = $split && $pOpts->getUseParsoid() ? self::PARSOID_PCACHE_NAME : ParserCacheFactory::DEFAULT_NAME;
 		if ( $pOpts->getPostproc() ) {
 			$name = self::POSTPROC_CACHE_PREFIX . $name;
 		}
@@ -766,7 +805,10 @@ class ParserOutputAccess implements LoggerAwareInterface {
 	}
 
 	private function getSecondaryCache( ParserOptions $pOpts ): RevisionOutputCache {
-		$name = $pOpts->getUseParsoid() ? self::PARSOID_RCACHE_NAME : ParserCacheFactory::DEFAULT_RCACHE_NAME;
+		$split = $this->config->get(
+			MainConfigNames::SplitParsoidParserCache
+		);
+		$name = $split && $pOpts->getUseParsoid() ? self::PARSOID_RCACHE_NAME : ParserCacheFactory::DEFAULT_RCACHE_NAME;
 		if ( $pOpts->getPostproc() ) {
 			$name = self::POSTPROC_CACHE_PREFIX . $name;
 		}
@@ -803,17 +845,22 @@ class ParserOutputAccess implements LoggerAwareInterface {
 		$this->localCache->clear();
 	}
 
-	private function saveToCache(
-		ParserOptions $parserOptions, ParserOutput $output, PageRecord $page, RevisionRecord $revision, array $options
+	/** @internal */
+	public function saveToCache(
+		ParserOptions $parserOptions, ParserOutput $output, PageRecord $page,
+		RevisionRecord $revision, array $options, ?string $cacheTime = null
 	): void {
+		$options = self::normalizeOptions( $options );
 		$useCache = $this->shouldUseCache( $page, $revision );
 		if ( !$options[ self::OPT_NO_UPDATE_CACHE ] && $output->isCacheable() ) {
 			if ( $useCache === self::CACHE_PRIMARY ) {
 				$primaryCache = $this->getPrimaryCache( $parserOptions );
-				$primaryCache->save( $output, $page, $parserOptions );
+				$primaryCache->save( $output, $page, $parserOptions, $cacheTime, $revision->getId() );
+				// Don't let a local cache entry for this revision shadow the output just saved
+				$this->localCache->clear( $primaryCache->makeParserOutputKey( $page, $parserOptions ) );
 			} elseif ( $useCache === self::CACHE_SECONDARY ) {
 				$secondaryCache = $this->getSecondaryCache( $parserOptions );
-				$secondaryCache->save( $output, $revision, $parserOptions );
+				$secondaryCache->save( $output, $revision, $parserOptions, $cacheTime );
 			}
 		}
 	}

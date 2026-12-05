@@ -600,6 +600,7 @@ class LogFormatter {
 	 * The array indexes start from number 3.
 	 * @stable to override
 	 * @return array
+	 * @return-taint tainted
 	 */
 	protected function extractParameters() {
 		$entry = $this->entry;
@@ -654,6 +655,7 @@ class LogFormatter {
 	 *
 	 * @stable to override
 	 * @return array
+	 * @return-taint tainted
 	 * @see ManualLogEntry::setParameters() for how parameters are determined.
 	 */
 	protected function getMessageParameters() {
@@ -697,6 +699,7 @@ class LogFormatter {
 	 *   * number: Format value as number
 	 *   * list: Format value as a comma-separated list
 	 * @param mixed $value The parameter value that should be formatted
+	 * @param-taint $value tainted
 	 * @return mixed Formatted value
 	 * @since 1.21
 	 */
@@ -811,7 +814,7 @@ class LogFormatter {
 	public function getComment() {
 		if ( $this->canView( LogPage::DELETED_COMMENT ) ) {
 			$comment = $this->getCommentFormatter()
-				->formatBlock( $this->entry->getComment() );
+				->formatBlock( $this->entry->getComment(), null, false, $this->getCommentWikiId() );
 			// No hard coded spaces thanx
 			$element = ltrim( $comment );
 			if ( $this->entry->isDeleted( LogPage::DELETED_COMMENT ) ) {
@@ -822,6 +825,23 @@ class LogFormatter {
 		}
 
 		return $element;
+	}
+
+	/**
+	 * Returns the wiki ID to use for resolving links in the log comment.
+	 *
+	 * When a log entry has been replicated from a remote wiki (indicated by
+	 * an external performer), comment links should resolve against the source
+	 * wiki rather than the local wiki.
+	 *
+	 * Subclasses can override this to provide the source wiki ID.
+	 *
+	 * @stable to override
+	 * @since 1.47
+	 * @return string|false Wiki ID for link resolution, or false for local wiki
+	 */
+	protected function getCommentWikiId() {
+		return false;
 	}
 
 	/**

@@ -193,7 +193,7 @@ class CiteTest extends \MediaWikiIntegrationTestCase {
 				'expectedRollbackCount' => 1,
 				'expectedInReferencesGroup' => '',
 				'expectedResponsive' => false,
-				'expectedOutput' => "references!\ncite_error_references_no_key"
+				'expectedOutput' => "references!"
 			],
 			'Contains refs (which are broken) (new-style)' => [
 				'text' => Parser::MARKER_PREFIX . '-ext-ref- and ' . Parser::MARKER_PREFIX . '-ext-notref-',
@@ -201,7 +201,7 @@ class CiteTest extends \MediaWikiIntegrationTestCase {
 				'expectedRollbackCount' => 1,
 				'expectedInReferencesGroup' => '',
 				'expectedResponsive' => false,
-				'expectedOutput' => "references!\ncite_error_references_no_key"
+				'expectedOutput' => "references!"
 			],
 		];
 	}
@@ -383,6 +383,7 @@ class CiteTest extends \MediaWikiIntegrationTestCase {
 						'a' => [
 							'text' => 'T245376',
 							'count' => 0,
+							'globalId' => 1,
 						],
 					],
 				],
@@ -487,6 +488,7 @@ class CiteTest extends \MediaWikiIntegrationTestCase {
 		$config = new HashConfig( [
 			'CiteBacklinkCommunityConfiguration' => false,
 			'CiteDefaultBacklinkAlphabet' => null,
+			'CiteDefaultRefDirAuto' => false,
 			'CiteResponsiveReferences' => false,
 			'CiteSubReferencing' => true,
 		] );

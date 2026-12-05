@@ -11,12 +11,25 @@
 	// Keep all buttons on one line
 	white-space: nowrap;
 
-	// Add space before the buttons using actual spaces rather than margin, so that they may collapse
-	// when the buttons wrap to a new line (T325416).
-	&::before {
-		// Must use character escapes to avoid CSS minifier messing up the spaces
-		content: '\20\20';
+	// This element is empty in preview, since we remove the reply buttons (T429647)
+	&:not( :empty )::before {
 		white-space: pre-wrap;
+		// Add space before the buttons using actual spaces rather than margin, so that they may collapse
+		// when the buttons wrap to a new line (T325416). The spaces also allow line breaking here (T253601).
+		// Must use character escapes to avoid CSS minifier messing up the spaces.
+		content: '\20\20[';
+		// For browsers supporting alt text in 'content', make it empty
+		content: '\20\20[' / '';
+		color: @color-subtle;
+		.margin-inline( 0, 0.25em );
+	}
+
+	&:not( :empty )::after {
+		content: ']';
+		// For browsers supporting alt text in 'content', make it empty
+		content: ']' / '';
+		color: @color-subtle;
+		.margin-inline( 0.25em, 0 );
 	}
 
 	.ext-discussiontools-replytool-enabled & {
@@ -32,23 +45,8 @@
 		display: none !important;
 	}
 
-	.ext-discussiontools-init-replylink {
-		&-reply {
-			cursor: pointer;
-		}
-
-		// Similar to mw-editsection-bracket
-		&-bracket {
-			color: @color-subtle;
-
-			&:not( :last-child ) {
-				.margin-inline( 0, 0.25em );
-			}
-
-			&:last-child {
-				.margin-inline( 0.25em, 0 );
-			}
-		}
+	.ext-discussiontools-init-replylink-reply {
+		cursor: pointer;
 	}
 
 	.ext-discussiontools-init-replylink-open & > .ext-discussiontools-init-replylink-reply {
@@ -84,9 +82,23 @@
 // Visual enhancements enabled
 .ext-discussiontools-visualenhancements-enabled {
 	// Reply buttons
-	.ext-discussiontools-init-replylink-bracket,
 	.ext-discussiontools-init-replylink-reply {
 		display: none;
+	}
+
+	.ext-discussiontools-init-replylink-buttons {
+		&:not( :empty )::before {
+			// Add space before the buttons using actual spaces rather than margin, so that they may collapse
+			// when the buttons wrap to a new line (T325416). The spaces also allow line breaking here (T253601).
+			// Must use character escapes to avoid CSS minifier messing up the spaces.
+			content: '\20\20';
+			margin: 0;
+		}
+
+		&:not( :empty )::after {
+			content: '';
+			margin: 0;
+		}
 	}
 
 	.ext-discussiontools-init-replybutton {
@@ -121,7 +133,7 @@
 	&.mw-mf .ext-discussiontools-init-replylink-buttons {
 		display: block;
 
-		&::before {
+		&:not( :empty )::before {
 			// Remove the spaces that are used for inline placement (T325416), added at the top of this file.
 			content: '';
 		}

@@ -13,12 +13,16 @@ use MediaWiki\Page\WikiPage;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\Request\FauxResponse;
 use MediaWiki\Request\WebRequest;
+use MediaWiki\Skin\Skin;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Tests\MockEnvironment;
 use MediaWiki\Tests\Unit\DummyServicesTrait;
+use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\Title\MalformedTitleException;
 use MediaWiki\Title\Title;
+use MediaWiki\User\Options\StaticUserOptionsLookup;
+use MediaWiki\User\User;
 use MediaWikiIntegrationTestCase;
 use PHPUnit\Framework\Assert;
 use Wikimedia\TestingAccessWrapper;
@@ -32,6 +36,7 @@ use Wikimedia\TestingAccessWrapper;
 class ActionEntryPointTest extends MediaWikiIntegrationTestCase {
 	use TempUserTestTrait;
 	use DummyServicesTrait;
+	use MockAuthorityTrait;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -203,6 +208,20 @@ class ActionEntryPointTest extends MediaWikiIntegrationTestCase {
 				// View: Index with action query
 				'url' => 'http://example.org/w/index.php?title=Foo_Bar&action=view',
 				'query' => [ 'title' => 'Foo_Bar', 'action' => 'view' ],
+				'title' => 'Foo_Bar',
+				'redirect' => false,
+			],
+			[
+				// View: Index with legacy printable parameter (T259141)
+				'url' => 'http://example.org/w/index.php?title=Foo_Bar&printable=yes',
+				'query' => [ 'title' => 'Foo_Bar', 'printable' => 'yes' ],
+				'title' => 'Foo_Bar',
+				'redirect' => 'http://example.org/wiki/Foo_Bar',
+			],
+			[
+				// View: Index with unknown query parameter
+				'url' => 'http://example.org/w/index.php?title=Foo_Bar&foo=bar',
+				'query' => [ 'foo' => 'bar' ],
 				'title' => 'Foo_Bar',
 				'redirect' => false,
 			],
@@ -442,6 +461,84 @@ class ActionEntryPointTest extends MediaWikiIntegrationTestCase {
 		$mw->performRequest();
 	}
 
+	public function testForceSafeMode() {
+		$skin = Skin::normalizeKey( $this->getServiceContainer()->getMainConfig()->get( MainConfigNames::DefaultSkin ) );
+		$this->setService( 'UserOptionsLookup', new StaticUserOptionsLookup(
+			[ 'FsmUser' => [ 'forcesafemode' => 1 ] ],
+			[
+				'forcesafemode' => 0,
+				'skin' => $skin
+			]
+		) );
+
+		$page = $this->getExistingTestPage();
+		$title = $page->getTitle();
+
+		$request = new FauxRequest( [ 'title' => $title->getPrefixedDBkey() ] );
+		$env = new MockEnvironment( $request );
+		$context = $env->makeFauxContext();
+		$context->setTitle( $title );
+		$mw = TestingAccessWrapper::newFromObject( $this->getEntryPoint( $env, $context ) );
+		$mw->performRequest();
+		$this->assertSame( null, $request->getRawVal( 'safemode' ) );
+		$this->assertSame( '', $context->getOutput()->getRedirect() );
+
+		$fsmRequest = new FauxRequest( [ 'title' => $title->getPrefixedDBkey() ] );
+		$fsmEnv = new MockEnvironment( $fsmRequest );
+		$fsmContext = $fsmEnv->makeFauxContext();
+		$fsmContext->setTitle( $title );
+		$fsmUser = $this->createMock( User::class );
+		$fsmUser->method( 'isRegistered' )->willReturn( true );
+		$fsmUser->method( 'getName' )->willReturn( 'FsmUser' );
+		$fsmContext->setUser( $fsmUser );
+		$fsmContext->setAuthority(
+			$this->mockUserAuthorityWithPermissions( $fsmUser, [ 'read' ] )
+		);
+		$fsmMw = TestingAccessWrapper::newFromObject( $this->getEntryPoint( $fsmEnv, $fsmContext ) );
+		$fsmMw->performRequest();
+		$this->assertSame( '1', $fsmRequest->getRawVal( 'safemode' ) );
+		$this->assertSame( '', $fsmContext->getOutput()->getRedirect() );
+	}
+
+	public function testForceSafeModeTryNormaliseRedirect() {
+		$skin = Skin::normalizeKey( $this->getServiceContainer()->getMainConfig()->get( MainConfigNames::DefaultSkin ) );
+		$this->setService( 'UserOptionsLookup', new StaticUserOptionsLookup(
+			[ 'FsmUser' => [ 'forcesafemode' => 1 ] ],
+			[
+				'forcesafemode' => 0,
+				'skin' => $skin
+			]
+		) );
+
+		$page = $this->getExistingTestPage();
+		$title = $page->getTitle();
+
+		$request = new FauxRequest( [ 'title' => '_' . $title->getPrefixedDBkey() . '_' ] );
+		$env = new MockEnvironment( $request );
+		$context = $env->makeFauxContext();
+		$context->setTitle( $title );
+		$mw = TestingAccessWrapper::newFromObject( $this->getEntryPoint( $env, $context ) );
+		$mw->performRequest();
+		$this->assertSame( null, $request->getRawVal( 'safemode' ) );
+		$this->assertSame( $page->getTitle()->getFullURL(), $context->getOutput()->getRedirect() );
+
+		$fsmRequest = new FauxRequest( [ 'title' => '_' . $title->getPrefixedDBkey() . '_' ] );
+		$fsmEnv = new MockEnvironment( $fsmRequest );
+		$fsmContext = $fsmEnv->makeFauxContext();
+		$fsmContext->setTitle( $title );
+		$fsmUser = $this->createMock( User::class );
+		$fsmUser->method( 'isRegistered' )->willReturn( true );
+		$fsmUser->method( 'getName' )->willReturn( 'FsmUser' );
+		$fsmContext->setUser( $fsmUser );
+		$fsmContext->setAuthority(
+			$this->mockUserAuthorityWithPermissions( $fsmUser, [ 'read' ] )
+		);
+		$fsmMw = TestingAccessWrapper::newFromObject( $this->getEntryPoint( $fsmEnv, $fsmContext ) );
+		$fsmMw->performRequest();
+		$this->assertSame( '1', $fsmRequest->getRawVal( 'safemode' ) );
+		$this->assertSame( $page->getTitle()->getFullURL(), $fsmContext->getOutput()->getRedirect() );
+	}
+
 	public function testView() {
 		$page = $this->getExistingTestPage();
 
@@ -552,7 +649,6 @@ class ActionEntryPointTest extends MediaWikiIntegrationTestCase {
 		$request = new FauxRequest( $params );
 
 		$env = new MockEnvironment( $request );
-		$context = $env->makeFauxContext();
 
 		$entryPoint = $this->getEntryPoint( $env );
 		$entryPoint->run();

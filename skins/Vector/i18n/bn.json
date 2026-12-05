@@ -94,5 +94,7 @@
 	"vector-night-mode-issue-reporting-link-notification": "অভিযোগ পাঠানো হয়েছে!",
 	"vector-night-mode-issue-reporting-preload-title": "$1 আঁধার মোড ত্রুটি",
 	"vector-night-mode-issue-reporting-preload-content": "<!--\nনির্দেশাবলী\nআঁধার মোডের রং কীভাবে উইকিপিডিয়া পড়া কঠিন করে তুলছে তা অনুগ্রহ করে বর্ণনা করুন।\nযেখানে আপনি সমস্যাটি পেয়েছেন অনুগ্রহ করে সেই নিবন্ধের অনুচ্ছেদটি অন্তর্ভুক্ত করুন।\n-->\n'''সমস্যার বর্ণনা'''",
-	"vector-night-mode-beta-tag": "(বিটা)"
+	"vector-night-mode-beta-tag": "(বিটা)",
+	"vector-pin-element-aria-label": "$1 পার্শ্বদণ্ডে সরান",
+	"vector-unpin-element-aria-label": "$1 লুকান"
 }

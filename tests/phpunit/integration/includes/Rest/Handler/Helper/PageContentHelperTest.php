@@ -16,6 +16,7 @@ use MediaWiki\Rest\Response;
 use MediaWiki\Revision\MutableRevisionRecord;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
+use MediaWiki\Tests\ChangeTags\RestrictedTagTestTrait;
 use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Title\Title;
 use MediaWiki\User\UserIdentityValue;
@@ -29,6 +30,7 @@ use Wikimedia\Timestamp\TimestampFormat as TS;
  */
 class PageContentHelperTest extends MediaWikiIntegrationTestCase {
 	use MockAuthorityTrait;
+	use RestrictedTagTestTrait;
 
 	private const NO_REVISION_ETAG = '"7afa43d0f642f1fda1b8e30f4f67243049f5fe77"';
 
@@ -42,6 +44,7 @@ class PageContentHelperTest extends MediaWikiIntegrationTestCase {
 		array $params = [],
 		?Authority $authority = null
 	): PageContentHelper {
+		$services = $this->getServiceContainer();
 		$helper = new PageContentHelper(
 			new ServiceOptions(
 				PageContentHelper::CONSTRUCTOR_OPTIONS,
@@ -50,12 +53,13 @@ class PageContentHelperTest extends MediaWikiIntegrationTestCase {
 					MainConfigNames::RightsText => 'some rights',
 				]
 			),
-			$this->getServiceContainer()->getRevisionLookup(),
-			$this->getServiceContainer()->getTitleFormatter(),
-			$this->getServiceContainer()->getPageStore(),
-			$this->getServiceContainer()->getTitleFactory(),
-			$this->getServiceContainer()->getConnectionProvider(),
-			$this->getServiceContainer()->getChangeTagsStore()
+			$services->getRevisionLookup(),
+			$services->getTitleFormatter(),
+			$services->getPageStore(),
+			$services->getTitleFactory(),
+			$services->getConnectionProvider(),
+			$services->getChangeTagsStore(),
+			$services->getShadowPageLoader(),
 		);
 
 		$authority = $authority ?: $this->mockRegisteredUltimateAuthority();
@@ -184,7 +188,21 @@ class PageContentHelperTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public function testCheckAccessPermission() {
-		$helper = $this->newHelper();
+		// With no title there is no page to authorize against, so the request is
+		// reported as missing rather than as forbidden.
+		try {
+			$this->newHelper()->checkAccessPermission();
+			$this->fail( 'Expected LocalizedHttpException' );
+		} catch ( LocalizedHttpException $ex ) {
+			$this->assertSame( 404, $ex->getCode() );
+		}
+
+		// A page that exists but may not be read is forbidden.
+		$page = $this->getExistingTestPage( __METHOD__ );
+		$helper = $this->newHelper(
+			[ 'title' => $page->getTitle()->getPrefixedDBkey() ],
+			$this->mockAnonNullAuthority()
+		);
 
 		$this->expectException( LocalizedHttpException::class );
 		$this->expectExceptionCode( 403 );
@@ -223,7 +241,89 @@ class PageContentHelperTest extends MediaWikiIntegrationTestCase {
 		}
 	}
 
-	public function testForbidenPage() {
+	/** @dataProvider provideExistingPage */
+	public function testExistingPage( array $tagsOnLatestRevision ): void {
+		$page = $this->getExistingTestPage();
+		$revId = $page->getRevisionRecord()->getId();
+		$rcId = null;
+		$this->getServiceContainer()->getChangeTagsStore()->updateTags(
+			$tagsOnLatestRevision, [], $rcId, $revId
+		);
+
+		$title = $page->getTitle();
+		$helper = $this->newHelper(
+			[ 'title' => $title->getPrefixedDBkey() ],
+			$this->mockRegisteredUltimateAuthority()
+		);
+
+		$this->assertSame( $title->getPrefixedDBkey(), $helper->getTitleText() );
+		$this->assertTrue( $helper->getPage()->isSamePageAs( $title ) );
+
+		$this->assertTrue( $helper->hasContent() );
+		$this->assertFalse( $helper->useShadowContent() );
+		$this->assertNull( $helper->getShadowPage() );
+		$this->assertTrue( $helper->isAccessible() );
+
+		$this->assertSame( $page->getRevisionRecord()->getTimestamp(), $helper->getLastModified() );
+		$this->assertSame(
+			'"' . sha1(
+				$page->getRevisionRecord()->getId() . 'a1' .
+				implode( ', ', $tagsOnLatestRevision )
+			) . '"',
+			$helper->getETag(),
+			'ETag was not as expected'
+		);
+
+		// The line below should not throw any exception
+		$helper->checkAccess();
+	}
+
+	public static function provideExistingPage(): array {
+		return [
+			'No tags on most recent edit' => [ [] ],
+			'Tags on most recent edit' => [ [ 'mw-reverted' ] ],
+		];
+	}
+
+	public function testRestrictedTagsAreFilteredPerViewer(): void {
+		$this->setRestrictedTags( [ 'mw-private-test' => 'patrol' ] );
+
+		$page = $this->getExistingTestPage();
+		$revId = $page->getRevisionRecord()->getId();
+		$rcId = null;
+		$this->getServiceContainer()->getChangeTagsStore()->updateTags(
+			[ 'mw-reverted', 'mw-private-test' ], [], $rcId, $revId
+		);
+
+		$title = $page->getTitle()->getPrefixedDBkey();
+		$privileged = $this->newHelper( [ 'title' => $title ], $this->mockRegisteredUltimateAuthority() );
+		$unprivileged = $this->newHelper(
+			[ 'title' => $title ],
+			$this->mockRegisteredAuthorityWithoutPermissions( [ 'patrol' ] )
+		);
+
+		$this->assertTrue( $privileged->isAccessible(), 'Privileged viewer should be able to read the page' );
+		$this->assertTrue( $unprivileged->isAccessible(), 'Unprivileged viewer should be able to read the page' );
+
+		$this->assertEqualsCanonicalizing(
+			[ 'mw-reverted', 'mw-private-test' ],
+			$privileged->constructRestbaseCompatibleMetadata()['tags'],
+			'Privileged viewer should see the restricted tag in the metadata'
+		);
+		$this->assertSame(
+			[ 'mw-reverted' ],
+			$unprivileged->constructRestbaseCompatibleMetadata()['tags'],
+			'Restricted tag should be absent from the metadata for the unprivileged viewer'
+		);
+
+		$this->assertNotSame(
+			$privileged->getETag(),
+			$unprivileged->getETag(),
+			'ETag should differ between viewers with different tag visibility'
+		);
+	}
+
+	public function testForbiddenPage() {
 		$page = $this->getExistingTestPage( __METHOD__ );
 		$title = $page->getTitle();
 		$helper = $this->newHelper(
@@ -235,8 +335,8 @@ class PageContentHelperTest extends MediaWikiIntegrationTestCase {
 		$this->assertTrue( $helper->getPage()->isSamePageAs( $title ) );
 
 		$this->assertTrue( $helper->hasContent() );
-		$this->assertFalse( $helper->useDefaultSystemMessage() );
-		$this->assertNull( $helper->getDefaultSystemMessage() );
+		$this->assertFalse( $helper->useShadowContent() );
+		$this->assertNull( $helper->getShadowPage() );
 		$this->assertFalse( $helper->isAccessible() );
 
 		$this->assertNull( $helper->getLastModified() );
@@ -263,8 +363,8 @@ class PageContentHelperTest extends MediaWikiIntegrationTestCase {
 		$this->assertNull( $helper->getPage() );
 
 		$this->assertTrue( $helper->hasContent() );
-		$this->assertTrue( $helper->useDefaultSystemMessage() );
-		$this->assertNotNull( $helper->getDefaultSystemMessage() );
+		$this->assertTrue( $helper->useShadowContent() );
+		$this->assertNotNull( $helper->getShadowPage() );
 		$this->assertFalse( $helper->isAccessible() );
 
 		$this->assertNull( $helper->getLastModified() );
@@ -288,14 +388,21 @@ class PageContentHelperTest extends MediaWikiIntegrationTestCase {
 		$this->assertNull( $helper->getPage() );
 
 		$this->assertTrue( $helper->hasContent() );
-		$this->assertTrue( $helper->useDefaultSystemMessage() );
-		$this->assertNotNull( $helper->getDefaultSystemMessage() );
+		$this->assertTrue( $helper->useShadowContent() );
+		$this->assertNotNull( $helper->getShadowPage() );
 		$this->assertTrue( $helper->isAccessible() );
 
 		$this->assertNull( $helper->getLastModified() );
 
 		// The line below should not throw any exception
 		$helper->checkAccess();
+		$helper->checkHasContent(); // Status 404: Not Found
+		$helper->checkAccessPermission(); // Status 403: Forbidden
+
+		// ... but a route that does not serve shadow content sees the page as missing.
+		$this->expectException( LocalizedHttpException::class );
+		$this->expectExceptionCode( 404 );
+		$helper->checkHasContent( allowShadowContent: false );
 	}
 
 	public static function provideRedirectsAllowed() {

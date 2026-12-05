@@ -1,0 +1,596 @@
+{
+	"name": "CodeMirror",
+	"version": "6.0.0",
+	"author": [
+		"[https://www.mediawiki.org/wiki/User:Pastakhov Pavel Astakhov]",
+		"Marijn Haverbeke",
+		"MusikAnimal",
+		"Bhsd",
+		"[https://www.mediawiki.org/wiki/User:Florianschmidtwelzow Florian Schmidt]"
+	],
+	"url": "https://www.mediawiki.org/wiki/Extension:CodeMirror",
+	"descriptionmsg": "codemirror-desc",
+	"type": "editor",
+	"license-name": "GPL-2.0-or-later",
+	"requires": {
+		"MediaWiki": ">= 1.47.0"
+	},
+	"suggests": {
+		"extensions": {
+			"VisualEditor": "*",
+			"WikiEditor": "*"
+		}
+	},
+	"config": {
+		"CodeMirrorEnabledModes": {
+			"value": {
+				"mediawiki": true,
+				"javascript": true,
+				"json": true,
+				"jsonc": true,
+				"css": true,
+				"lua": true,
+				"vue": true
+			},
+			"description": "Temporary feature flag to control conflicts with CodeEditor."
+		},
+		"CodeMirrorVisualEditorCustomHighlight": {
+			"value": false,
+			"description": "Experimental: highlight wikitext in the 2017 wikitext editor by painting syntax colors onto VisualEditor's own text via the CSS Custom Highlight API, instead of overlaying a CodeMirror EditorView. Can be forced on per-request with ?cmhighlight=1."
+		},
+		"CodeMirrorConflictingGadgets": {
+			"value": [
+				"wikEd"
+			],
+			"description": "An array of gadget names that, if enabled, will prevent CodeMirror from loading on action=edit and action=submit."
+		},
+		"CodeMirrorDefaultPreferences": {
+			"value": {
+				"activeLine": false,
+				"autocomplete": true,
+				"autofocus": true,
+				"bidiIsolation": false,
+				"bracketMatching": true,
+				"closeBrackets": false,
+				"closeTags": false,
+				"codeFolding": true,
+				"compactPanels": false,
+				"foldAllRefs": false,
+				"highlightRefs": true,
+				"lineNumbering": true,
+				"lineWrapping": true,
+				"lint": false,
+				"openLinks": true,
+				"specialChars": true,
+				"theme": "default",
+				"trailingWhitespace": false,
+				"whitespace": false
+			},
+			"description": "Defaults for CodeMirror user preferences for wikitext. See https://w.wiki/BwzZ for more information."
+		},
+		"CodeMirrorDefaultPreferencesCode": {
+			"value": {
+				"activeLine": true,
+				"autocomplete": true,
+				"autofocus": true,
+				"bidiIsolation": false,
+				"bracketMatching": true,
+				"closeBrackets": true,
+				"closeTags": false,
+				"codeFolding": true,
+				"compactPanels": false,
+				"foldAllRefs": false,
+				"highlightRefs": true,
+				"lineNumbering": true,
+				"lineWrapping": true,
+				"lint": true,
+				"openLinks": true,
+				"specialChars": true,
+				"theme": "default",
+				"trailingWhitespace": false,
+				"whitespace": false
+			},
+			"description": "Defaults for CodeMirror user preferences for non-wikitext. See https://w.wiki/BwzZ for more information."
+		}
+	},
+	"MessagesDirs": {
+		"CodeMirror": [
+			"i18n",
+			"i18n/api"
+		]
+	},
+	"AutoloadNamespaces": {
+		"MediaWiki\\Extension\\CodeMirror\\": "includes/"
+	},
+	"APIModules": {
+		"codemirror-validate": {
+			"class": "MediaWiki\\Extension\\CodeMirror\\ApiCodeMirrorValidate",
+			"services": [
+				"ContentHandlerFactory",
+				"ObjectFactory"
+			]
+		}
+	},
+	"ResourceModules": {
+		"ext.CodeMirror": {
+			"class": "MediaWiki\\ResourceLoader\\CodexModule",
+			"dependencies": [
+				"jquery.textSelection",
+				"mediawiki.api",
+				"mediawiki.language",
+				"mediawiki.user",
+				"user.options",
+				"ext.CodeMirror.lib"
+			],
+			"packageFiles": [
+				"codemirror.js",
+				"codemirror.textSelection.js",
+				"codemirror.panel.js",
+				"codemirror.search.js",
+				"codemirror.gotoLine.js",
+				"codemirror.lint.js",
+				"codemirror.preferences.js",
+				"codemirror.keymap.js",
+				"codemirror.extensionRegistry.js",
+				"codemirror.codex.js",
+				"codemirror.child.js",
+				"codemirror.matchbrackets.util.js",
+				"codemirror.matchbrackets.js",
+				"codemirror.indentGuides.js",
+				"codemirror.sortLines.js",
+				"codemirror.modeLoader.js",
+				"themes/codemirror.themes.js",
+				"themes/codemirror.theme.basic-light.js",
+				"themes/codemirror.theme.basic-dark.js",
+				"themes/codemirror.theme.github-light.js",
+				"themes/codemirror.theme.github-dark.js",
+				"themes/codemirror.theme.gruvbox-light.js",
+				"themes/codemirror.theme.gruvbox-dark.js",
+				"themes/codemirror.theme.high-contrast-light.js",
+				"themes/codemirror.theme.high-contrast-dark.js",
+				"themes/codemirror.theme.material-light.js",
+				"themes/codemirror.theme.material-dark.js",
+				"themes/codemirror.theme.pygments-light.js",
+				"themes/codemirror.theme.pygments-dark.js",
+				"themes/codemirror.theme.solarized-light.js",
+				"themes/codemirror.theme.solarized-dark.js",
+				"themes/codemirror.theme.tokyo-night-day.js",
+				"themes/codemirror.theme.tokyo-night-storm.js",
+				"themes/codemirror.theme.vscode-light.js",
+				"themes/codemirror.theme.vscode-dark.js",
+				{
+					"name": "ext.CodeMirror.data.js",
+					"callback": "MediaWiki\\Extension\\CodeMirror\\DataScript::makeScript"
+				}
+			],
+			"styles": [
+				"codemirror.less",
+				"codemirror.keymap.less"
+			],
+			"codexStyleOnly": true,
+			"codexComponents": [
+				"CdxButton",
+				"CdxButtonGroup",
+				"CdxCheckbox",
+				"CdxDialog",
+				"CdxLabel",
+				"CdxField",
+				"CdxSelect",
+				"CdxTextInput",
+				"CdxToggleButton",
+				"CdxToggleButtonGroup"
+			],
+			"messages": [
+				"brackets",
+				"codemirror-all",
+				"codemirror-all-tooltip",
+				"codemirror-by-word",
+				"codemirror-close",
+				"codemirror-control-character",
+				"codemirror-done",
+				"codemirror-find",
+				"codemirror-find-results",
+				"codemirror-folded-code",
+				"codemirror-goto-line",
+				"codemirror-goto-line-go",
+				"codemirror-keymap-accessibility",
+				"codemirror-keymap-autocomplete",
+				"codemirror-keymap-blankline",
+				"codemirror-keymap-codefolding",
+				"codemirror-keymap-copyline",
+				"codemirror-keymap-crosshair",
+				"codemirror-keymap-cursor-modifiers",
+				"codemirror-keymap-direction",
+				"codemirror-keymap-find",
+				"codemirror-keymap-fold",
+				"codemirror-keymap-foldall",
+				"codemirror-keymap-foldref",
+				"codemirror-keymap-help",
+				"codemirror-keymap-help-title",
+				"codemirror-keymap-history",
+				"codemirror-keymap-indent",
+				"codemirror-keymap-insert",
+				"codemirror-keymap-lint",
+				"codemirror-keymap-moveline",
+				"codemirror-keymap-multicursor",
+				"codemirror-keymap-next-diagnostic",
+				"codemirror-keymap-other",
+				"codemirror-keymap-outdent",
+				"codemirror-keymap-paragraph",
+				"codemirror-keymap-preferences",
+				"codemirror-keymap-redo",
+				"codemirror-keymap-redoselection",
+				"codemirror-keymap-search",
+				"codemirror-keymap-selectcompletion",
+				"codemirror-keymap-selectnext",
+				"codemirror-keymap-sortlines",
+				"codemirror-keymap-sortlinesdescending",
+				"codemirror-keymap-startcompletion",
+				"codemirror-keymap-tabescape",
+				"codemirror-keymap-tabmode",
+				"codemirror-keymap-undo",
+				"codemirror-keymap-undoselection",
+				"codemirror-keymap-unfold",
+				"codemirror-keymap-unfoldall",
+				"codemirror-match-case",
+				"codemirror-next",
+				"codemirror-potentially-slow",
+				"codemirror-prefs-activeline",
+				"codemirror-prefs-autocomplete",
+				"codemirror-prefs-autofocus",
+				"codemirror-prefs-bracketmatching",
+				"codemirror-prefs-closebrackets",
+				"codemirror-prefs-closetags",
+				"codemirror-prefs-codefolding",
+				"codemirror-prefs-compactpanels",
+				"codemirror-prefs-foldallrefs",
+				"codemirror-prefs-help",
+				"codemirror-prefs-highlightrefs",
+				"codemirror-prefs-keymap",
+				"codemirror-prefs-linenumbering",
+				"codemirror-prefs-linewrapping",
+				"codemirror-prefs-lint",
+				"codemirror-prefs-openlinks",
+				"codemirror-prefs-reset",
+				"codemirror-prefs-section-appearance",
+				"codemirror-prefs-section-characters",
+				"codemirror-prefs-section-code-assistance",
+				"codemirror-prefs-section-lines",
+				"codemirror-prefs-section-other",
+				"codemirror-prefs-specialchars",
+				"codemirror-prefs-theme",
+				"codemirror-prefs-title",
+				"codemirror-prefs-trailingwhitespace",
+				"codemirror-prefs-whitespace",
+				"codemirror-previous",
+				"codemirror-regexp",
+				"codemirror-regexp-invalid",
+				"codemirror-replace",
+				"codemirror-replace-all",
+				"codemirror-replace-placeholder",
+				"codemirror-special-char-backspace",
+				"codemirror-special-char-bell",
+				"codemirror-special-char-carriage-return",
+				"codemirror-special-char-escape",
+				"codemirror-special-char-left-to-right-isolate",
+				"codemirror-special-char-left-to-right-mark",
+				"codemirror-special-char-left-to-right-override",
+				"codemirror-special-char-line-separator",
+				"codemirror-special-char-narrow-nbsp",
+				"codemirror-special-char-nbsp",
+				"codemirror-special-char-newline",
+				"codemirror-special-char-null",
+				"codemirror-special-char-object-replacement",
+				"codemirror-special-char-paragraph-separator",
+				"codemirror-special-char-pop-directional-isolate",
+				"codemirror-special-char-right-to-left-isolate",
+				"codemirror-special-char-right-to-left-mark",
+				"codemirror-special-char-right-to-left-override",
+				"codemirror-special-char-vertical-tab",
+				"codemirror-special-char-zero-width-joiner",
+				"codemirror-special-char-zero-width-no-break-space",
+				"codemirror-special-char-zero-width-non-joiner",
+				"codemirror-special-char-zero-width-space",
+				"codemirror-theme-basic",
+				"codemirror-theme-default",
+				"codemirror-theme-github",
+				"codemirror-theme-gruvbox",
+				"codemirror-theme-high-contrast",
+				"codemirror-theme-material",
+				"codemirror-theme-no-highlight",
+				"codemirror-theme-pygments",
+				"codemirror-theme-solarized",
+				"codemirror-theme-tokyo-night",
+				"codemirror-theme-vscode",
+				"codemirror-unfold",
+				"codemirror-we-group-sort",
+				"word-separator"
+			]
+		},
+		"ext.CodeMirror.init": {
+			"packageFiles": [
+				"codemirror.init.js"
+			],
+			"dependencies": [
+				"user.options"
+			],
+			"styles": [
+				"codemirror.wikieditor.less"
+			],
+			"messages": [
+				"codemirror-prefs-title",
+				"codemirror-toggle-label",
+				"codemirror-toggle-label-short"
+			]
+		},
+		"ext.CodeMirror.lib": {
+			"packageFiles": [
+				"lib/codemirror.bundle.lib.js"
+			]
+		},
+		"ext.CodeMirror.mode.mediawiki": {
+			"packageFiles": [
+				"modes/mediawiki/codemirror.mediawiki.js",
+				"modes/mediawiki/codemirror.mediawiki.config.js",
+				"modes/mediawiki/codemirror.mediawiki.bidiIsolation.js",
+				"modes/mediawiki/codemirror.mediawiki.codeFolding.js",
+				"modes/mediawiki/codemirror.mediawiki.matchTag.js",
+				"modes/mediawiki/codemirror.mediawiki.autocomplete.js",
+				"modes/mediawiki/codemirror.mediawiki.openLinks.js",
+				"modes/mediawiki/codemirror.mediawiki.closeTags.js",
+				"modes/mediawiki/codemirror.mediawiki.keymap.js",
+				"modes/mediawiki/codemirror.mediawiki.lint.js",
+				"modes/mediawiki/codemirror.mediawiki.validator.js",
+				"modes/codemirror.mode.js",
+				"codemirror.openLinks.js",
+				"codemirror.validator.js",
+				"workers/codemirror.worker.js"
+			],
+			"styles": [
+				"modes/mediawiki/codemirror.mediawiki.less",
+				"modes/mediawiki/codemirror.mediawiki.colorblind.less"
+			],
+			"dependencies": [
+				"mediawiki.Title",
+				"jquery.client",
+				"ext.CodeMirror",
+				"ext.CodeMirror.lib"
+			],
+			"messages": [
+				"codemirror-fold",
+				"codemirror-keymap-blockquote",
+				"codemirror-keymap-bold",
+				"codemirror-keymap-comment",
+				"codemirror-keymap-computercode",
+				"codemirror-keymap-heading",
+				"codemirror-keymap-heading-n",
+				"codemirror-keymap-italic",
+				"codemirror-keymap-link",
+				"codemirror-keymap-nowiki",
+				"codemirror-keymap-openlinks",
+				"codemirror-keymap-preformatted",
+				"codemirror-keymap-reference",
+				"codemirror-keymap-strikethrough",
+				"codemirror-keymap-subscript",
+				"codemirror-keymap-superscript",
+				"codemirror-keymap-textstyling",
+				"codemirror-keymap-underline",
+				"codemirror-prefs-autocomplete",
+				"codemirror-prefs-bidiisolation",
+				"codemirror-prefs-section-references",
+				"codemirror-theme-colorblind",
+				"parentheses"
+			]
+		},
+		"ext.CodeMirror.modes": {
+			"packageFiles": [
+				"modes/codemirror.mode.exporter.js",
+				"modes/codemirror.mode.js",
+				"modes/codemirror.doctag.js",
+				"modes/codemirror.openLinks.decoration.js",
+				"modes/codemirror.javascript.js",
+				"modes/codemirror.json.js",
+				"modes/codemirror.jsonc.js",
+				"modes/codemirror.css.js",
+				"modes/codemirror.lua.js",
+				"modes/codemirror.vue.js",
+				"modes/codemirror.html.js",
+				"codemirror.openLinks.js",
+				"codemirror.validator.js",
+				"workers/codemirror.worker.js",
+				"lib/codemirror.bundle.modes.js"
+			],
+			"dependencies": [
+				"mediawiki.Title",
+				"ext.CodeMirror.lib"
+			]
+		},
+		"ext.CodeMirror.modes.extended": {
+			"packageFiles": [
+				"modes/codemirror.mode.extended.exporter.js",
+				"lib/codemirror.bundle.modes.extended.js"
+			],
+			"dependencies": [
+				"ext.CodeMirror.lib"
+			]
+		},
+		"ext.CodeMirror.abusefilter": {
+			"packageFiles": [
+				"modes/abusefilter/codemirror.abusefilter.js",
+				"modes/abusefilter/codemirror.abusefilter.validator.js",
+				"modes/codemirror.mode.js",
+				"codemirror.validator.js",
+				"workers/codemirror.worker.js",
+				"lib/codemirror.bundle.abusefilter.js"
+			],
+			"dependencies": [
+				"ext.CodeMirror.lib"
+			]
+		},
+		"ext.CodeMirror.VueComponent": {
+			"dependencies": [
+				"ext.CodeMirror",
+				"vue"
+			],
+			"packageFiles": [
+				"vue/codemirror.editor.js",
+				"vue/CodeMirrorEditor.vue"
+			]
+		},
+		"ext.CodeMirror.WikiEditor": {
+			"dependencies": [
+				"ext.wikiEditor",
+				"ext.CodeMirror",
+				"oojs-ui.styles.icons-interactions"
+			],
+			"packageFiles": [
+				"codemirror.wikieditor.js"
+			],
+			"styles": [
+				"codemirror.wikieditor.less"
+			],
+			"messages": [
+				"codemirror-toggle-label",
+				"codemirror-toggle-label-short"
+			]
+		},
+		"ext.CodeMirror.styles": {
+			"styles": [
+				"codemirror.styleModule.less"
+			]
+		},
+		"ext.CodeMirror.visualEditor": {
+			"dependencies": [
+				"ext.visualEditor.mwcore",
+				"ext.visualEditor.mwmeta",
+				"user.options"
+			],
+			"packageFiles": [
+				"visualEditor/ve.ui.CodeMirrorAction.js",
+				"visualEditor/ve.ui.CodeMirrorTool.js",
+				"visualEditor/ve.ui.CodeMirrorPreferencesPage.js",
+				"visualEditor/ve.ui.CodeMirrorPreferencesTool.js",
+				"visualEditor/codemirror.visualEditor.js",
+				"visualEditor/codemirror.visualEditorHighlight.js",
+				"visualEditor/codemirror.visualEditorHighlight.lineNumbering.js",
+				"visualEditor/codemirror.visualEditorOpenLinks.js",
+				"codemirror.matchbrackets.util.js"
+			],
+			"styles": [
+				"visualEditor/codemirror.visualEditor.less"
+			],
+			"skinStyles": {
+				"minerva": [
+					"visualEditor/ve.ui.CodeMirror.minerva.less"
+				]
+			},
+			"messages": [
+				"codemirror-prefs-bracketmatching",
+				"codemirror-prefs-highlightrefs",
+				"codemirror-prefs-linenumbering",
+				"codemirror-prefs-linewrapping",
+				"codemirror-prefs-openlinks",
+				"codemirror-prefs-theme",
+				"codemirror-prefs-title",
+				"codemirror-theme-colorblind",
+				"codemirror-theme-default",
+				"codemirror-theme-no-highlight",
+				"codemirror-toggle-label",
+				"codemirror-ve-limit-exceeded",
+				"codemirror-ve-limit-exceeded-info"
+			]
+		},
+		"ext.CodeMirror.visualEditor.highlight": {
+			"styles": [
+				"visualEditor/codemirror.visualEditorHighlight.less"
+			]
+		},
+		"ext.CodeMirror.visualEditor.init": {
+			"packageFiles": [
+				"visualEditor/ve.ui.CodeMirror.init.js",
+				{
+					"name": "ext.CodeMirror.data.js",
+					"callback": "MediaWiki\\Extension\\CodeMirror\\DataScript::makeScript"
+				}
+			]
+		}
+	},
+	"ResourceFileModulePaths": {
+		"localBasePath": "resources",
+		"remoteExtPath": "CodeMirror/resources"
+	},
+	"DefaultUserOptions": {
+		"usecodemirror": 1,
+		"usecodemirror-code": 1,
+		"codemirror-preferences": "",
+		"codemirror-preferences-code": ""
+	},
+	"Hooks": {
+		"EditPage::showEditForm:initial": "main",
+		"EditPage::showReadOnlyForm:initial": "main",
+		"UploadForm:initial": "main",
+		"SpecialPageAfterExecute": "main",
+		"GetPreferences": "main"
+	},
+	"HookHandlers": {
+		"main": {
+			"class": "MediaWiki\\Extension\\CodeMirror\\Hooks",
+			"services": [
+				"MainConfig",
+				"HookContainer",
+				"LanguageConverterFactory",
+				"UserOptionsManager"
+			],
+			"optional_services": [
+				"GadgetsRepo"
+			]
+		}
+	},
+	"DomainEventIngresses": [
+		{
+			"events": [
+				"PageLatestRevisionChanged"
+			],
+			"class": "MediaWiki\\Extension\\CodeMirror\\EventIngress",
+			"services": [
+				"MainWANObjectCache"
+			]
+		}
+	],
+	"attributes": {
+		"CodeMirror": {
+			"ParserFunctionNsIds": {
+				"pageid": 0,
+				"localurl": 0,
+				"localurle": 0,
+				"fullurl": 0,
+				"fullurle": 0,
+				"canonicalurl": 0,
+				"canonicalurle": 0,
+				"special": -1,
+				"speciale": -1,
+				"filepath": 6,
+				"int": 8
+			},
+			"TagModes": {
+				"pre": "mw-tag-pre",
+				"nowiki": "mw-tag-nowiki",
+				"indicator": "mediawiki"
+			}
+		},
+		"GlobalPreferences": {
+			"AutoPrefs": [
+				"usecodemirror",
+				"usecodemirror-code",
+				"codemirror-preferences",
+				"codemirror-preferences-code"
+			]
+		},
+		"VisualEditor": {
+			"PluginModules": [
+				"ext.CodeMirror.visualEditor.init"
+			]
+		}
+	},
+	"manifest_version": 2
+}

@@ -23,6 +23,7 @@
 			"Shirayuki",
 			"Siglite3",
 			"TAKAHASHI Shuuji",
+			"Tensama0415",
 			"Tmv",
 			"Waki285",
 			"Whym",
@@ -36,7 +37,6 @@
 			"ネイ",
 			"春春眠眠",
 			"青子守歌",
-			"Tensama0415",
 			"Mochimkchiking"
 		]
 	},
@@ -124,6 +124,7 @@
 	"discussiontools-pageframe-latestcomment-notopic": "最新のコメント：$1 | 投稿者：$2",
 	"discussiontools-pagetitle-newtopic": "$1で新しいトピックを開始する",
 	"discussiontools-pagetitle-reply": "$1で返信する",
+	"discussiontools-permalink-button": "リンクをコピー",
 	"discussiontools-permalink-comment-copied": "発言へのリンクがクリップボードにコピーされました。",
 	"discussiontools-postedit-confirmation-published": "コメントが公開されました。",
 	"discussiontools-postedit-confirmation-topicadded": "話題が追加されました。",

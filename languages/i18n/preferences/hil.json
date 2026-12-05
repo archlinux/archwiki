@@ -4,11 +4,11 @@
 			"Anjoeli9806",
 			"Berniemack",
 			"Erythrii",
+			"Exec8",
 			"Jose77",
 			"Kai theos en ho logos",
 			"Kguirnela",
-			"Tagimata",
-			"Exec8"
+			"Tagimata"
 		]
 	},
 	"preferences": "Mga Ginabasehan",
@@ -50,6 +50,7 @@
 	"prefs-user-downloaddata-info": "Ang akon datos sang account gikan sa sini nga proyekto",
 	"prefs-user-restoreprefs-label": "I-reset ang mga setting:",
 	"prefs-user-restoreprefs-info": "Ibalik ang tanan nga default nga mga gusto (sa tanan nga mga seksyon)",
+	"prefs-accountsecurity": "Seguridad sang account",
 	"prefs-i18n": "nternasyonalisasyon",
 	"yourlanguage": "Lenguahe:",
 	"yourgender": "Paano mo gusto nga ilaragway?",
@@ -135,6 +136,10 @@
 	"prefs-files": "Mga hilera",
 	"imagemaxsize": "Limitasyon sa kadakuon sang laragway sa mga pahina sang paglaragway sang file:",
 	"thumbsize": "Kadakuon sang thumbnail:",
+	"thumbsize-small": "Magamay",
+	"thumbsize-regular": "Naandan",
+	"thumbsize-large": "Dako",
+	"thumbsize-help": "Ang iban nga mga user mahimo nga mas gusto ang mga thumbnail nga mas gamay ukon mas daku sangsa kinaandan. Ang regular nga kadakuon $1 ka mga piksel.",
 	"prefs-diffs": "Mga ginalainan",
 	"tog-diffonly": "Indi pag-ipakita ang unod sang panid sa dalum sang mga diff",
 	"tog-norollbackdiff": "Indi pagpakita ang diff pagkatapos maghimo sang rollback",

@@ -26,7 +26,6 @@
 	string msg-vector-action-toggle-sidebar The label used by the sidebar button.
 	string msg-vector-main-menu-tooltip The title attribute for the main menu icon.
 	object data-main-menu. See MainMenu.mustache for documentation.
-	object data-footer for footer template partial. see Footer.mustache for documentation.
 }}
 <a class="mw-jump-link" href="#bodyContent">{{msg-vector-jumptocontent}}</a>
 <div class="vector-header-container">
@@ -41,14 +40,12 @@
 		<div class="mw-content-container">
 			<main id="content" class="mw-body">
 				{{>PageTitlebar}}
+				{{#data-page-toolbar}}
 				{{>PageToolbar}}
+				{{/data-page-toolbar}}
 				{{>ColumnEnd}}
 				<div id="bodyContent" class="vector-body" aria-labelledby="firstHeading" data-mw-ve-target-container>
 					{{>BeforeContent}}
-					{{! the #contentSub element is currently used by editors, do not hide or remove it
-						until https://phabricator.wikimedia.org/T316830 has been addressed}}
-					<div id="contentSub"{{{html-user-language-attributes}}}>{{{html-subtitle}}}</div>
-					{{#html-undelete-link}}<div id="contentSub2">{{{.}}}</div>{{/html-undelete-link}}
 					{{{html-user-message}}}
 					{{{html-body-content}}}
 					{{{html-categories}}}
@@ -60,7 +57,7 @@
 			{{{html-after-content}}}
 		</div>
 		<div class="mw-footer-container">
-			{{#data-footer}}{{>Footer}}{{/data-footer}}
+			{{>Footer}}
 		</div>
 	</div> {{! END mw-page-container-inner }}
 </div> {{! END mw-page-container }}

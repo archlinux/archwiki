@@ -1,11 +1,14 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\Test\Integration\Maintenance;
 
 use MediaWiki\Extension\ConfirmEdit\FancyCaptcha\FancyCaptcha;
-use MediaWiki\Extension\ConfirmEdit\Hooks;
 use MediaWiki\Extension\ConfirmEdit\Maintenance\GenerateFancyCaptchas;
 use MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha;
+use MediaWiki\Extension\ConfirmEdit\Tests\Integration\CaptchaTestHelperTrait;
+use MediaWiki\MainConfigNames;
 use MediaWiki\Tests\Maintenance\MaintenanceBaseTestCase;
 use PHPUnit\Framework\MockObject\MockObject;
 use Shellbox\Command\UnboxedResult;
@@ -15,6 +18,7 @@ use Wikimedia\TestingAccessWrapper;
  * @covers \MediaWiki\Extension\ConfirmEdit\Maintenance\GenerateFancyCaptchas
  */
 class GenerateFancyCaptchasTest extends MaintenanceBaseTestCase {
+	use CaptchaTestHelperTrait;
 
 	/** @var MockObject|GenerateFancyCaptchas|TestingAccessWrapper */
 	protected $maintenance;
@@ -47,12 +51,12 @@ class GenerateFancyCaptchasTest extends MaintenanceBaseTestCase {
 			'CaptchaStorageDirectory' => 'subfolder',
 		] );
 
-		Hooks::unsetInstanceForTests();
+		self::clearCaptchaFactoryGlobalInstances();
 	}
 
 	public static function tearDownAfterClass(): void {
 		parent::tearDownAfterClass();
-		Hooks::unsetInstanceForTests();
+		self::clearCaptchaFactoryGlobalInstances();
 	}
 
 	public function testExecuteWhenCaptchaInstanceNotFancyCaptcha() {
@@ -123,12 +127,17 @@ class GenerateFancyCaptchasTest extends MaintenanceBaseTestCase {
 				function ( array $cmd ) use (
 					$fill, $additionalExpectedArguments, $onGenerateFancyCaptchas
 				) {
+					$dir = $this->getServiceContainer()->getMainConfig()->get( MainConfigNames::ExtensionDirectory );
+
+					// Normalize windows paths
+					$cmd[1] = str_replace( '\\', '/', $cmd[1] );
+
 					// The --output directory should be the 5th argument.
 					$temporaryCaptchaGenerationDirectory = $cmd[5];
 
 					$this->assertArrayEquals(
 						array_merge( [
-							'python3', MW_INSTALL_PATH . '/extensions/ConfirmEdit/captcha.py',
+							'python3', $dir . '/ConfirmEdit/captcha.py',
 							'--key', 'secret',
 							'--output', $temporaryCaptchaGenerationDirectory,
 							'--count', (string)$fill,

@@ -54,7 +54,7 @@ abstract class DumpTestCase extends MediaWikiLangTestCase {
 	}
 
 	/**
-	 * Adds a revision to a page, while returning the resuting revision's id text id.
+	 * Adds a revision to a page, while returning the resulting revision's id text id.
 	 *
 	 * @param WikiPage $page Page to add the revision to
 	 * @param string $text Revisions text
@@ -132,7 +132,7 @@ abstract class DumpTestCase extends MediaWikiLangTestCase {
 	) {
 		$slotRoleRegistry = MediaWikiServices::getInstance()->getSlotRoleRegistry();
 
-		$updater = $page->newPageUpdater( $this->getTestUser()->getUser() );
+		$updater = $page->newPageUpdater( $this->getTestUser()->getUserIdentity() );
 
 		foreach ( $slots as $role => $content ) {
 			if ( !$slotRoleRegistry->isDefinedRole( $role ) ) {
@@ -154,9 +154,7 @@ abstract class DumpTestCase extends MediaWikiLangTestCase {
 	 */
 	protected function gunzip( $fname ) {
 		$gzipped_contents = file_get_contents( $fname );
-		if ( $gzipped_contents === false ) {
-			$this->fail( "Could not get contents of $fname" );
-		}
+		$this->assertNotFalse( $gzipped_contents, "Could not get contents of $fname" );
 
 		$contents = gzdecode( $gzipped_contents );
 

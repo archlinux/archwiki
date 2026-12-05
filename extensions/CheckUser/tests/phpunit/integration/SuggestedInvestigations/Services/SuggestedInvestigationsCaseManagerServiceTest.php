@@ -1,4 +1,7 @@
 <?php
+
+declare( strict_types=1 );
+
 /**
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -100,7 +103,8 @@ class SuggestedInvestigationsCaseManagerServiceTest extends MediaWikiIntegration
 					$this->getServiceContainer()->getMainConfig()
 				),
 				$this->getServiceContainer()->getConnectionProvider(),
-				$this->getServiceContainer()->getUserIdentityLookup(),
+				$this->getServiceContainer()->get( 'CheckUserSuggestedInvestigationsCaseLookup' ),
+				$this->getServiceContainer()->get( 'CheckUserSuggestedInvestigationsCasePropertyManager' ),
 				$client,
 			] )
 			->onlyMethods( [ 'generateUrlIdentifier' ] )
@@ -189,7 +193,8 @@ class SuggestedInvestigationsCaseManagerServiceTest extends MediaWikiIntegration
 					$this->getServiceContainer()->getMainConfig()
 				),
 				$this->getServiceContainer()->getConnectionProvider(),
-				$this->getServiceContainer()->getUserIdentityLookup(),
+				$this->getServiceContainer()->get( 'CheckUserSuggestedInvestigationsCaseLookup' ),
+				$this->getServiceContainer()->get( 'CheckUserSuggestedInvestigationsCasePropertyManager' ),
 				$this->createMock( SuggestedInvestigationsInstrumentationClient::class ),
 			] )
 			->onlyMethods( [ 'generateUrlIdentifier' ] )
@@ -685,6 +690,35 @@ class SuggestedInvestigationsCaseManagerServiceTest extends MediaWikiIntegration
 	}
 
 	public function testTouchCasesMultipleCases(): void {
+		// Expect 3 create events anad 2 update events
+		$client = $this->createMock( SuggestedInvestigationsInstrumentationClient::class );
+		$client->expects( $this->exactly( 5 ) )
+			->method( 'submitInteraction' )
+			->willReturnCallback( function ( $request, $action, $interactionData ) {
+				static $callCount = 0;
+				$callCount++;
+				switch ( $callCount ) {
+					case 1:
+						$this->assertEquals( 'case_open', $action );
+						break;
+					case 2:
+						$this->assertEquals( 'case_open', $action );
+						break;
+					case 3:
+						$this->assertEquals( 'case_open', $action );
+						break;
+					case 4:
+						$this->assertEquals( 'case_updated', $action );
+						$this->assertEquals( 'started_editing', $interactionData[ 'action_context' ] );
+						break;
+					case 5:
+						$this->assertEquals( 'case_updated', $action );
+						$this->assertEquals( 'started_editing', $interactionData[ 'action_context' ] );
+						break;
+				}
+			} );
+		$this->setService( 'CheckUserSuggestedInvestigationsInstrumentationClient', $client );
+
 		$service = $this->createService();
 		$user = UserIdentityValue::newRegistered( 1, 'Test user 1' );
 		$signal = SuggestedInvestigationsSignalMatchResult::newPositiveResult( 'test-signal', 'test-value', false );
@@ -711,6 +745,15 @@ class SuggestedInvestigationsCaseManagerServiceTest extends MediaWikiIntegration
 	}
 
 	public function testUpdateCasesUpdatedAtTimestampsThrowsOnNonExistentCaseId(): void {
+		// Only expect the case creation to be instrumented. The failed update should not instrument.
+		$client = $this->createMock( SuggestedInvestigationsInstrumentationClient::class );
+		$client->expects( $this->once() )
+			->method( 'submitInteraction' )
+			->willReturnCallback( function ( $request, $action, $interactionData ) {
+				$this->assertEquals( 'case_open', $action );
+			} );
+		$this->setService( 'CheckUserSuggestedInvestigationsInstrumentationClient', $client );
+
 		$service = $this->createService();
 		$user = UserIdentityValue::newRegistered( 1, 'Test user 1' );
 		$signal = SuggestedInvestigationsSignalMatchResult::newPositiveResult( 'test-signal', 'test-value', false );
@@ -746,7 +789,7 @@ class SuggestedInvestigationsCaseManagerServiceTest extends MediaWikiIntegration
 			->caller( __METHOD__ )
 			->fetchField();
 
-		return CaseStatus::from( $rawStatus );
+		return CaseStatus::from( (int)$rawStatus );
 	}
 
 	private function createService(): SuggestedInvestigationsCaseManagerService {

@@ -51,14 +51,7 @@ class PageHistoryCountHandler extends SimpleHandler {
 
 	private const MAX_AGE_200 = 60;
 
-	private RevisionStore $revisionStore;
-	private NameTableStore $changeTagDefStore;
-	private GroupPermissionsLookup $groupPermissionsLookup;
-	private IConnectionProvider $dbProvider;
-	private PageLookup $pageLookup;
-	private WANObjectCache $cache;
-	private PageRestHelperFactory $helperFactory;
-	private TempUserConfig $tempUserConfig;
+	private readonly NameTableStore $changeTagDefStore;
 
 	/** @var RevisionRecord|false|null */
 	private $revision = false;
@@ -69,41 +62,24 @@ class PageHistoryCountHandler extends SimpleHandler {
 	/** @var ExistingPageRecord|false|null */
 	private $page = false;
 
-	/**
-	 * @param RevisionStore $revisionStore
-	 * @param NameTableStoreFactory $nameTableStoreFactory
-	 * @param GroupPermissionsLookup $groupPermissionsLookup
-	 * @param IConnectionProvider $dbProvider
-	 * @param WANObjectCache $cache
-	 * @param PageLookup $pageLookup
-	 * @param PageRestHelperFactory $helperFactory
-	 * @param TempUserConfig $tempUserConfig
-	 */
 	public function __construct(
-		RevisionStore $revisionStore,
+		private readonly RevisionStore $revisionStore,
 		NameTableStoreFactory $nameTableStoreFactory,
-		GroupPermissionsLookup $groupPermissionsLookup,
-		IConnectionProvider $dbProvider,
-		WANObjectCache $cache,
-		PageLookup $pageLookup,
-		PageRestHelperFactory $helperFactory,
-		TempUserConfig $tempUserConfig
+		private readonly GroupPermissionsLookup $groupPermissionsLookup,
+		private readonly IConnectionProvider $dbProvider,
+		private readonly WANObjectCache $cache,
+		private readonly PageLookup $pageLookup,
+		private readonly PageRestHelperFactory $helperFactory,
+		private readonly TempUserConfig $tempUserConfig,
 	) {
-		$this->revisionStore = $revisionStore;
 		$this->changeTagDefStore = $nameTableStoreFactory->getChangeTagDef();
-		$this->groupPermissionsLookup = $groupPermissionsLookup;
-		$this->dbProvider = $dbProvider;
-		$this->cache = $cache;
-		$this->pageLookup = $pageLookup;
-		$this->helperFactory = $helperFactory;
-		$this->tempUserConfig = $tempUserConfig;
 	}
 
 	private function getRedirectHelper(): PageRedirectHelper {
 		return $this->helperFactory->newPageRedirectHelper(
 			$this->getResponseFactory(),
 			$this->getRouter(),
-			$this->getPath(),
+			$this->getRoutePath(),
 			$this->getRequest()
 		);
 	}
@@ -167,7 +143,7 @@ class PageHistoryCountHandler extends SimpleHandler {
 			);
 		}
 
-		'@phan-var \MediaWiki\Page\ExistingPageRecord $page';
+		'@phan-var ExistingPageRecord $page';
 		$redirectResponse = $this->getRedirectHelper()->createNormalizationRedirectResponseIfNeeded(
 			$page,
 			$params['title'] ?? null
@@ -699,6 +675,7 @@ class PageHistoryCountHandler extends SimpleHandler {
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => true,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-pagehistory-count-title' ),
+				Handler::PARAM_EXAMPLE => 'Jupiter',
 			],
 			'type' => [
 				self::PARAM_SOURCE => 'path',
@@ -708,18 +685,21 @@ class PageHistoryCountHandler extends SimpleHandler {
 				),
 				ParamValidator::PARAM_REQUIRED => true,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-pagehistory-count-type' ),
+				Handler::PARAM_EXAMPLE => 'edits',
 			],
 			'from' => [
 				self::PARAM_SOURCE => 'query',
 				ParamValidator::PARAM_TYPE => 'integer',
 				ParamValidator::PARAM_REQUIRED => false,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-pagehistory-count-from' ),
+				Handler::PARAM_EXAMPLE => 384955912,
 			],
 			'to' => [
 				self::PARAM_SOURCE => 'query',
 				ParamValidator::PARAM_TYPE => 'integer',
 				ParamValidator::PARAM_REQUIRED => false,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-pagehistory-count-to' ),
+				Handler::PARAM_EXAMPLE => 406217369,
 			]
 		];
 	}

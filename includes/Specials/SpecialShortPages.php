@@ -50,9 +50,18 @@ class SpecialShortPages extends QueryPage {
 				$this->namespaceInfo->getContentNamespaces(),
 				$config->get( MainConfigNames::ShortPagesNamespaceExclusions )
 			),
-			'page_is_redirect' => 0
+			'page_is_redirect' => 0,
 		];
 		$joinConds = [];
+		$excludedPageProperty = $this->getExcludedPageProperty();
+		if ( $excludedPageProperty !== null ) {
+			$tables['exclude'] = 'page_props';
+			$conds['exclude.pp_page'] = null;
+			$joinConds['exclude'] = [ 'LEFT JOIN', [
+				'page_id = exclude.pp_page',
+				'exclude.pp_propname' => $excludedPageProperty,
+			] ];
+		}
 		$options = [ 'USE INDEX' => [ 'page' => 'page_redirect_namespace_len' ] ];
 
 		// Allow extensions to modify the query
@@ -69,6 +78,13 @@ class SpecialShortPages extends QueryPage {
 			'join_conds' => $joinConds,
 			'options' => $options
 		];
+	}
+
+	/**
+	 * @return string|null page property used to exclude pages from this query
+	 */
+	protected function getExcludedPageProperty(): ?string {
+		return 'expectshortpage';
 	}
 
 	/** @inheritDoc */
@@ -196,8 +212,10 @@ class SpecialShortPages extends QueryPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialShortPages::class, 'SpecialShortPages' );
+// @codeCoverageIgnoreEnd

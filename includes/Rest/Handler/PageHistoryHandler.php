@@ -34,13 +34,7 @@ class PageHistoryHandler extends SimpleHandler {
 	private const REVISIONS_RETURN_LIMIT = 20;
 	private const ALLOWED_FILTER_TYPES = [ 'anonymous', 'bot', 'reverted', 'minor' ];
 
-	private RevisionStore $revisionStore;
-	private NameTableStore $changeTagDefStore;
-	private GroupPermissionsLookup $groupPermissionsLookup;
-	private IConnectionProvider $dbProvider;
-	private PageLookup $pageLookup;
-	private TitleFormatter $titleFormatter;
-	private PageRestHelperFactory $helperFactory;
+	private readonly NameTableStore $changeTagDefStore;
 
 	/**
 	 * @var ExistingPageRecord|false|null
@@ -49,38 +43,24 @@ class PageHistoryHandler extends SimpleHandler {
 
 	/**
 	 * RevisionStore $revisionStore
-	 *
-	 * @param RevisionStore $revisionStore
-	 * @param NameTableStoreFactory $nameTableStoreFactory
-	 * @param GroupPermissionsLookup $groupPermissionsLookup
-	 * @param IConnectionProvider $dbProvider
-	 * @param PageLookup $pageLookup
-	 * @param TitleFormatter $titleFormatter
-	 * @param PageRestHelperFactory $helperFactory
 	 */
 	public function __construct(
-		RevisionStore $revisionStore,
+		private readonly RevisionStore $revisionStore,
 		NameTableStoreFactory $nameTableStoreFactory,
-		GroupPermissionsLookup $groupPermissionsLookup,
-		IConnectionProvider $dbProvider,
-		PageLookup $pageLookup,
-		TitleFormatter $titleFormatter,
-		PageRestHelperFactory $helperFactory
+		private readonly GroupPermissionsLookup $groupPermissionsLookup,
+		private readonly IConnectionProvider $dbProvider,
+		private readonly PageLookup $pageLookup,
+		private readonly TitleFormatter $titleFormatter,
+		private readonly PageRestHelperFactory $helperFactory,
 	) {
-		$this->revisionStore = $revisionStore;
 		$this->changeTagDefStore = $nameTableStoreFactory->getChangeTagDef();
-		$this->groupPermissionsLookup = $groupPermissionsLookup;
-		$this->dbProvider = $dbProvider;
-		$this->pageLookup = $pageLookup;
-		$this->titleFormatter = $titleFormatter;
-		$this->helperFactory = $helperFactory;
 	}
 
 	private function getRedirectHelper(): PageRedirectHelper {
 		return $this->helperFactory->newPageRedirectHelper(
 			$this->getResponseFactory(),
 			$this->getRouter(),
-			$this->getPath(),
+			$this->getRoutePath(),
 			$this->getRequest()
 		);
 	}
@@ -143,7 +123,7 @@ class PageHistoryHandler extends SimpleHandler {
 			);
 		}
 
-		'@phan-var \MediaWiki\Page\ExistingPageRecord $page';
+		'@phan-var ExistingPageRecord $page';
 		$redirectResponse = $this->getRedirectHelper()->createNormalizationRedirectResponseIfNeeded(
 			$page,
 			$params['title'] ?? null
@@ -426,24 +406,28 @@ class PageHistoryHandler extends SimpleHandler {
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => true,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-pagehistory-title' ),
+				Handler::PARAM_EXAMPLE => 'Jupiter',
 			],
 			'older_than' => [
 				self::PARAM_SOURCE => 'query',
 				ParamValidator::PARAM_TYPE => 'integer',
 				ParamValidator::PARAM_REQUIRED => false,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-pagehistory-older-than' ),
+				Handler::PARAM_EXAMPLE => 939967546,
 			],
 			'newer_than' => [
 				self::PARAM_SOURCE => 'query',
 				ParamValidator::PARAM_TYPE => 'integer',
 				ParamValidator::PARAM_REQUIRED => false,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-pagehistory-newer-than' ),
+				Handler::PARAM_EXAMPLE => 939967600,
 			],
 			'filter' => [
 				self::PARAM_SOURCE => 'query',
 				ParamValidator::PARAM_TYPE => self::ALLOWED_FILTER_TYPES,
 				ParamValidator::PARAM_REQUIRED => false,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-pagehistory-filter' ),
+				Handler::PARAM_EXAMPLE => 'bot',
 			],
 		];
 	}

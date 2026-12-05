@@ -1,8 +1,8 @@
 {
 	"@metadata": {
 		"authors": [
-			"WikiFayo95",
-			"VanModers"
+			"VanModers",
+			"WikiFayo95"
 		]
 	},
 	"pfunc_expr_unrecognised_word": "Feeler in d' uutdrük: Unerkent woord \"$1\"",

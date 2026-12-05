@@ -17,6 +17,7 @@ use MediaWiki\Message\Message;
 use MediaWiki\Request\ContentSecurityPolicy;
 use MediaWiki\Request\WebRequest;
 use Throwable;
+use Wikimedia\Http\HttpHeader;
 use Wikimedia\Http\HttpStatus;
 use Wikimedia\Message\MessageParam;
 use Wikimedia\Message\MessageSpecifier;
@@ -67,7 +68,7 @@ class MWExceptionRenderer {
 	 */
 	public static function output( Throwable $e, $mode, ?Throwable $eNew = null ) {
 		$showExceptionDetails = self::shouldShowExceptionDetails();
-		if ( $e instanceof RequestTimeoutException && headers_sent() ) {
+		if ( $e instanceof RequestTimeoutException && HttpHeader::headersSent() ) {
 			// Excimer's flag check happens on function return, so, a timeout
 			// can be thrown after exiting, say, `doPostOutputShutdown`, where
 			// headers are sent.  In which case, it's probably fine not to
@@ -149,17 +150,20 @@ class MWExceptionRenderer {
 			}
 		}
 
+		$context = RequestContext::getMain();
+
 		// Don't even bother with OutputPage if there's no Title context set,
 		// (e.g. we're in RL code on load.php) - the Skin system (and probably
 		// most of MediaWiki) won't work.
 		return (
 			!empty( $GLOBALS['wgFullyInitialised'] ) &&
 			!empty( $GLOBALS['wgOut'] ) &&
-			RequestContext::getMain()->getTitle() &&
 			!defined( 'MEDIAWIKI_INSTALL' ) &&
 			// Don't send a skinned HTTP 500 page to API clients.
 			!defined( 'MW_API' ) &&
-			!defined( 'MW_REST_API' )
+			!defined( 'MW_REST_API' ) &&
+			$context->getTitle() &&
+			!$context->getOutput()->isDisabled()
 		);
 	}
 
@@ -355,8 +359,8 @@ class MWExceptionRenderer {
 	 * @param string $header
 	 */
 	private static function header( $header ) {
-		if ( !headers_sent() ) {
-			header( $header );
+		if ( !HttpHeader::headersSent() ) {
+			HttpHeader::send( $header );
 		}
 	}
 
@@ -364,7 +368,7 @@ class MWExceptionRenderer {
 	 * @param int $code
 	 */
 	private static function statusHeader( $code ) {
-		if ( !headers_sent() ) {
+		if ( !HttpHeader::headersSent() ) {
 			HttpStatus::header( $code );
 		}
 	}
@@ -433,7 +437,7 @@ class MWExceptionRenderer {
 	}
 
 	private static function cspHeader(): void {
-		if ( !headers_sent() ) {
+		if ( !HttpHeader::headersSent() ) {
 			ContentSecurityPolicy::sendRestrictiveHeader();
 		}
 	}

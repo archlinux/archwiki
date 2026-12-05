@@ -1,24 +1,19 @@
 const ResizingDragBar = require( './resizingdragbar/ResizingDragBar.js' );
 
 /**
- * This plugin provides a way to build a wiki-text editing user interface around a textarea.
- *
- * @example To initialize without any modules,
- * overqualified `div#edittoolbar` to avoid MediaWiki's heading to id automatism:
- *     $( 'div#edittoolbar' ).wikiEditor();
- *
- * @example To initialize with one or more modules, or to add modules after it's already been initialized:
- *     $( 'textarea#wpTextbox1' ).wikiEditor( 'addModule', 'toolbar', { ... config ... } );
- */
-/**
  * @private
  */
 const hasOwn = Object.prototype.hasOwnProperty,
 
 	/**
-	 * Array of language codes.
+	 * Generates an array of language fallback codes used for localization.
+	 *
+	 * This function builds a fallback chain based on the user's language settings.
+	 * It removes certain English fallbacks, adds RTL-specific defaults if needed,
+	 * and ensures a default fallback is always present.
 	 *
 	 * @private
+	 * @return {string[]} Array of language fallback codes
 	 */
 	fallbackChain = ( function () {
 		// eslint-disable-next-line no-jquery/no-class-state
@@ -36,10 +31,10 @@ const hasOwn = Object.prototype.hasOwnProperty,
 		return chain;
 	}() );
 
-/**
+/*
  * Global static object for wikiEditor that provides generally useful functionality to all modules and contexts.
  */
-$.wikiEditor = {
+$.wikiEditor = /** @lends module:ext.wikiEditor */ {
 	/**
 	 * For each module that is loaded, static code shared by all instances is loaded into this object organized by
 	 * module name. The existence of a module in this object only indicates the module is available. To check if a
@@ -152,8 +147,17 @@ $.wikiEditor = {
 };
 
 /**
- * jQuery plugin that provides a way to initialize a wikiEditor instance on a textarea.
+ * jQuery plugin that provides a way to build a wiki-text editing user interface around a textarea.
  *
+ * @example To initialize without any modules,
+ * overqualified `div#edittoolbar` to avoid MediaWiki's heading to id automatism:
+ *     $( 'div#edittoolbar' ).wikiEditor();
+ *
+ * @example To initialize with one or more modules, or to add modules after it's already been initialized:
+ *     $( 'textarea#wpTextbox1' ).wikiEditor( 'addModule', 'toolbar', { ... config ... } );
+ *
+ * @method wikiEditor
+ * @memberof module:ext.wikiEditor
  * @return {jQuery}
  */
 $.fn.wikiEditor = function () {
@@ -248,11 +252,14 @@ $.fn.wikiEditor = function () {
 
 		context.fn = {
 			/**
-			 * Executes core event filters as well as event handlers provided by modules.
+			 * Triggers an event across the editor context and all active modules.
 			 *
-			 * @param {string} name
-			 * @param {Object} event
-			 * @return {boolean}
+			 * This function first runs any registered event filters, and if not blocked,
+			 * propagates the event to all modules that implement the corresponding handler.
+			 *
+			 * @param {string} name Name of the event to trigger
+			 * @param {Object} [event] Event object containing additional data
+			 * @return {boolean} Returns false if any handler blocks the event, otherwise true
 			 */
 			trigger: function ( name, event ) {
 				// Event is an optional argument, but from here on out, at least the type field should be dependable
@@ -286,7 +293,10 @@ $.fn.wikiEditor = function () {
 			},
 
 			/**
-			 * Save text selection
+			 * Saves the current text selection and focused element.
+			 *
+			 * This function stores the cursor position and the currently focused element
+			 * so that it can be restored later when needed (e.g., after UI interactions).
 			 */
 			saveSelection: function () {
 				context.$focusedElem = $( ':focus' );
@@ -295,7 +305,10 @@ $.fn.wikiEditor = function () {
 			},
 
 			/**
-			 * Restore text selection
+			 * Restores the previously saved text selection and focus.
+			 *
+			 * This function re-applies the cursor position and restores focus to the
+			 * element that was active before the selection was saved.
 			 */
 			restoreSelection: function () {
 				if ( context.savedSelection ) {

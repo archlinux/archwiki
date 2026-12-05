@@ -73,8 +73,10 @@
 	"checkuser-filter-title": "Filtry",
 	"checkuser-filter-hide-temporary-accounts": "Skrýt dočasné účty",
 	"checkuser-cidr-label": "Zjištění společného rozsahu ze seznamu IP adres",
-	"checkuser-cidr-res": "Společný CIDR:",
+	"checkuser-cidr-no-script-message": "Aby nástroj fungoval, potřebuje zapnutý JavaScript. Pro použití tohoto nástroje prosím zapněte JavaScript.",
+	"checkuser-cidr-res": "Společný rozsah:",
 	"checkuser-cidr-affected-ips": "Dotčené IP adresy:",
+	"checkuser-cidr-mixed-address-families": "Nelze vypočítat společný rozsah: seznam obsahuje adresy IPv4 i IPv6.",
 	"checkuser-cidr-too-small": "Rozsah je příliš velký",
 	"checkuser-cidr-tool-links-checkuser": "Zkontrolovat tento rozsah",
 	"checkuser-cidr-tool-links-checkuserlog": "Předchozí kontroly tohoto rozsahu",
@@ -273,6 +275,7 @@
 	"checkuser-userinfocard-joined-unknowndate": "{{GENDER:$1|Účet}} založen: v roce 2005 nebo dříve",
 	"checkuser-userinfocard-active-wikis-label": "Aktivní wiki",
 	"checkuser-userinfocard-active-blocks-from-all-wikis": "Aktivní blokování na všech wiki: $1",
+	"checkuser-userinfocard-active-blocks-from-all-wikis-with-local": "Aktivní blokování na všech wiki: $1 ($2 na této wiki)",
 	"checkuser-userinfocard-past-blocks": "Dřívější blokování: $1",
 	"checkuser-userinfocard-global-edits": "Globální editace: $1",
 	"checkuser-userinfocard-local-edits": "Místní editace: $1 (revertované: $2)",
@@ -310,5 +313,7 @@
 	"checkuser-contributions-temporary-accounts-hide-related": "Skrýt příspěvky ze souvisejících dočasných účtů",
 	"checkuser-contributions-temporary-account-bucketcount": "Dočasných účtů ze všech přidružených IP adres: $1.",
 	"checkuser-contributions-temporary-accounts-on-ip": "Dočasných účtů na této IP: $1.",
-	"checkuser-contributions-temporary-accounts-on-ip-with-blocked": "Dočasných účtů na této IP: $1 (zablokovaných: $2)."
+	"checkuser-contributions-temporary-accounts-on-ip-with-blocked": "Dočasných účtů na této IP: $1 (zablokovaných: $2).",
+	"rangecalculator": "Kalkulačka rozsahu IP adres",
+	"rangecalculator-summary": "Tento nástroj umožňuje vypočítat nejmenší rozsah sdílený seznamem IP adres. Tento nástroj v současné době vypočítává pouze jeden společný rozsah a nemůžete kombinovat adresy IPv4 a IPv6."
 }

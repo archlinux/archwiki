@@ -25,9 +25,16 @@ QUnit.module( 'ext.confirmEdit.hCaptcha.utils', QUnit.newMwEnvironment( {
 		this.window = {
 			hcaptcha: {
 				render: this.sandbox.stub(),
-				execute: this.sandbox.stub()
+				execute: this.sandbox.stub(),
+				reset: this.sandbox.stub(),
+				getResponse: this.sandbox.stub()
 			},
 			document: {
+				documentElement: {
+					classList: {
+						add: this.sandbox.stub()
+					}
+				},
 				createElement: this.sandbox.stub().returns( {
 					classList: {
 						contains: this.sandbox.stub().returns( false )
@@ -40,9 +47,17 @@ QUnit.module( 'ext.confirmEdit.hCaptcha.utils', QUnit.newMwEnvironment( {
 			},
 			performance: {
 				measure: this.measure,
-				getEntriesByName: this.getEntriesByName
-			}
+				getEntriesByName: this.getEntriesByName,
+				now: this.sandbox.stub().returns( 1234 )
+			},
+			location: { hostname: 'test.example' },
+			navigator: { connection: { effectiveType: '4g' } }
 		};
+
+		this.config = require( 'ext.confirmEdit.hCaptcha/ext.confirmEdit.hCaptcha/config.json' );
+
+		this.theme = require( 'ext.confirmEdit.hCaptcha/ext.confirmEdit.hCaptcha/theme.js' );
+		this.sandbox.stub( this.theme, 'isDarkMode' ).returns( false );
 
 		// Subject under test
 		this.utils = require( 'ext.confirmEdit.hCaptcha/ext.confirmEdit.hCaptcha/utils.js' );
@@ -93,8 +108,8 @@ QUnit.test( 'should handle exception being thrown by hcaptcha.execute', async fu
 			);
 			assert.deepEqual(
 				this.track.getCall( 2 ).args,
-				[ 'stats.mediawiki_confirmedit_hcaptcha_execute_duration_seconds', 2314, { wiki: 'testwiki', interfaceName: 'testinterface' } ],
-				'should record metric for load time'
+				[ 'stats.mediawiki_confirmedit_hcaptcha_execute_duration_seconds', 2314, { wiki: 'testwiki', interfaceName: 'testinterface', outcome: 'failure' } ],
+				'should record metric for load time with outcome=failure when execute throws'
 			);
 
 			assert.strictEqual( this.logError.callCount, 1, 'should invoke mw.errorLogger.logError() once' );
@@ -153,7 +168,7 @@ QUnit.test( 'loadHCaptcha emits load_duration and load_attempts=1 on first-attem
 				[
 					'stats.mediawiki_confirmedit_hcaptcha_load_duration_seconds',
 					123,
-					{ wiki: 'testwiki', interfaceName: 'testinterface' }
+					{ wiki: 'testwiki', interfaceName: 'testinterface', outcome: 'success' }
 				],
 				[
 					'stats.mediawiki_confirmedit_hcaptcha_load_attempts_total',
@@ -206,6 +221,11 @@ QUnit.test( 'loadHCaptcha emits script_error on each retry but load_duration onl
 				1,
 				'should emit load_duration exactly once across multiple failed attempts'
 			);
+			assert.strictEqual(
+				durationCalls[ 0 ].args[ 2 ].outcome,
+				'failure',
+				'should label the terminal-failure duration sample with outcome=failure'
+			);
 
 			const errorCalls = this.track.getCalls()
 				.filter( ( c ) => c.args[ 0 ] === 'stats.mediawiki_confirmedit_hcaptcha_script_error_total' );
@@ -251,6 +271,17 @@ QUnit.test( 'loadHCaptcha should load hCaptcha SDK if previous attempt failed', 
 			// eslint-disable-next-line no-jquery/no-done-fail
 			assert.fail( 'Did not expect promise to reject' );
 		} );
+} );
+
+QUnit.test( 'resetHCaptcha should reset the given captcha', function ( assert ) {
+	this.utils.resetHCaptcha( this.window, 'some-captcha-id' );
+
+	assert.true( this.window.hcaptcha.reset.calledOnce, 'should reset hCaptcha once' );
+	assert.deepEqual(
+		this.window.hcaptcha.reset.getCall( 0 ).args,
+		[ 'some-captcha-id' ],
+		'should reset the provided captcha id'
+	);
 } );
 
 QUnit.test( 'renderHCaptcha should instrument events', async function ( assert ) {
@@ -308,6 +339,45 @@ QUnit.test( 'renderHCaptcha should instrument events', async function ( assert )
 		this.track.getCall( 5 ).args,
 		[ 'confirmEdit.hCaptchaRenderCallback', 'error', 'testinterface', 'error-code' ],
 		'Should track close event using expected interface'
+	);
+} );
+
+QUnit.test.each( 'renderHCaptcha should focus challenge iframe when challenge opened', {
+	'Challenge container specified': {
+		challengeContainerSpecified: true
+	},
+	'Challenge container not specified': {
+		challengeContainerSpecified: false
+	}
+}, async function ( assert, options ) {
+	const $testFixture = $( '#qunit-fixture' );
+
+	const $challengeIFrame = $( '<iframe>' ).css( 'visibility', 'visible' );
+	const $challengeContainer = $( '<div>' );
+	$challengeContainer.append( $challengeIFrame );
+	$testFixture.append( $challengeContainer );
+
+	if ( options.challengeContainerSpecified ) {
+		this.utils.renderHCaptcha(
+			this.window,
+			'testinterface',
+			'container-id',
+			{ 'challenge-container': $challengeContainer[ 0 ] }
+		);
+	} else {
+		this.utils.renderHCaptcha( this.window, 'testinterface', $challengeContainer[ 0 ], {} );
+	}
+
+	assert.true( this.window.hcaptcha.render.calledOnce, 'should render hCaptcha' );
+
+	const actualRenderOptions = this.window.hcaptcha.render.getCall( 0 ).args[ 1 ];
+
+	actualRenderOptions[ 'open-callback' ]();
+
+	assert.strictEqual(
+		document.activeElement,
+		$challengeIFrame[ 0 ],
+		'Challenge iframe should be focused when it is opened'
 	);
 } );
 
@@ -369,6 +439,82 @@ QUnit.test( 'renderHCaptcha should use provided renderOptions', async function (
 	assert.true(
 		renderOptions[ 'error-callback' ].calledOnce,
 		'error-callback should be called'
+	);
+} );
+
+QUnit.test.each( 'renderHCaptcha selects the dark theme based on custom-theme support', {
+	'built-in dark string when custom themes are not supported': {
+		enterprise: false,
+		customThemeSupported: false,
+		expectCustomObject: false
+	},
+	'custom theme object for Enterprise sitekeys': {
+		enterprise: true,
+		customThemeSupported: false,
+		expectCustomObject: true
+	},
+	'custom theme object when HCaptchaCustomThemeSupported is set': {
+		enterprise: false,
+		customThemeSupported: true,
+		expectCustomObject: true
+	}
+}, function ( assert, options ) {
+	this.theme.isDarkMode.returns( true );
+	this.sandbox.replace( this.config, 'HCaptchaEnterprise', options.enterprise );
+	this.sandbox.replace( this.config, 'HCaptchaCustomThemeSupported', options.customThemeSupported );
+
+	this.utils.renderHCaptcha( this.window, 'testinterface', 'container-id', {} );
+
+	const renderTheme = this.window.hcaptcha.render.getCall( 0 ).args[ 1 ].theme;
+	if ( options.expectCustomObject ) {
+		assert.strictEqual( typeof renderTheme, 'object', 'should pass the custom dark theme object' );
+		assert.strictEqual( renderTheme.palette.mode, 'dark', 'the custom theme should use the dark palette' );
+	} else {
+		assert.strictEqual( renderTheme, 'dark', 'should pass the built-in dark theme string' );
+	}
+} );
+
+QUnit.test( 'renderHCaptcha should fire challenge opened and closed hooks', async function ( assert ) {
+	const challengeOpenedHook = mw.hook( 'confirmEdit.hCaptcha.challengeOpened' );
+	const challengeClosedHook = mw.hook( 'confirmEdit.hCaptcha.challengeClosed' );
+	const challengeOpenedSpy = this.sandbox.spy( challengeOpenedHook, 'fire' );
+	const challengeClosedSpy = this.sandbox.spy( challengeClosedHook, 'fire' );
+
+	this.utils.renderHCaptcha(
+		this.window,
+		'testinterface',
+		'container-id',
+		{
+			callback: this.sandbox.stub(),
+			sitekey: 'sitekey',
+			'challenge-container': 'challenge-container-id'
+		}
+	);
+
+	assert.true( this.window.hcaptcha.render.calledOnce, 'should render hCaptcha' );
+
+	const actualRenderOptions = this.window.hcaptcha.render.getCall( 0 ).args[ 1 ];
+
+	actualRenderOptions[ 'open-callback' ]();
+	assert.true(
+		challengeOpenedSpy.calledOnce,
+		'challengeOpened hook was fired once'
+	);
+	assert.deepEqual(
+		challengeOpenedSpy.firstCall.args[ 0 ],
+		{ sourceInterfaceName: 'testinterface' },
+		'challengeOpened hook was fired with expected arguments'
+	);
+
+	actualRenderOptions[ 'close-callback' ]();
+	assert.true(
+		challengeClosedSpy.calledOnce,
+		'challengeClosed hook was fired once'
+	);
+	assert.deepEqual(
+		challengeClosedSpy.firstCall.args[ 0 ],
+		{ sourceInterfaceName: 'testinterface' },
+		'challengeClosed hook was fired with expected arguments'
 	);
 } );
 
@@ -469,7 +615,7 @@ QUnit.test.each(
 		{ interfaceName: 'createaccount', expected: defaultRecoverableErrors },
 		{ interfaceName: 'edit', expected: defaultRecoverableErrors },
 		{
-			interfaceName: 'mobilefrontend-editor',
+			interfaceName: 'mobilefrontendeditor',
 			expected: defaultRecoverableErrors.filter(
 				// The MobileFrontend should not handle closing the challenge as
 				// an error.
@@ -498,3 +644,90 @@ QUnit.test.each(
 		);
 	}
 );
+
+QUnit.test.each( 'getHCaptchaSiteKey returns the expected sitekey', {
+	'wgConfirmEditHCaptchaSiteKey is defined': {
+		siteKeyFromJsConfig: 'test-site-key-2',
+		siteKeyFromResourceLoaderConfig: 'test-site-key',
+		expectedSiteKey: 'test-site-key-2'
+	},
+	'wgConfirmEditHCaptchaSiteKey is undefined': {
+		siteKeyFromJsConfig: null,
+		siteKeyFromResourceLoaderConfig: 'test-site-key',
+		expectedSiteKey: 'test-site-key'
+	}
+}, function ( assert, options ) {
+	mw.config.set( 'wgConfirmEditHCaptchaSiteKey', options.siteKeyFromJsConfig );
+	this.config.HCaptchaSiteKey = options.siteKeyFromResourceLoaderConfig;
+
+	assert.deepEqual(
+		this.utils.getHCaptchaSiteKey(),
+		options.expectedSiteKey,
+		'Sitekey should match based on set JS and ResourceLoader config values'
+	);
+} );
+
+QUnit.test(
+	'showLoadingIndicator attaches status widgets only once to each hCaptcha field',
+	function ( assert ) {
+		const $firstContainer = $( '<div>' ).appendTo( '#qunit-fixture' );
+		const $firstField = $( '<div>' ).appendTo( $firstContainer );
+
+		// First call should add the indicator to the first field
+		this.utils.showLoadingIndicator( $firstField );
+
+		assert.strictEqual(
+			$firstContainer.find( '.ext-confirmEdit-hCaptchaLoadingIndicator' ).length,
+			1,
+			'Loading indicator attached inside the first container'
+		);
+
+		// Second call should not add another loading indicator element
+		this.utils.showLoadingIndicator( $firstField );
+
+		assert.strictEqual(
+			$firstContainer.find( '.ext-confirmEdit-hCaptchaLoadingIndicator' ).length,
+			1,
+			'Only one loading indicator attached inside the first container'
+		);
+
+		const $secondContainer = $( '<div>' ).appendTo( '#qunit-fixture' );
+		const $secondField = $( '<div id="h-captcha">' ).appendTo( $secondContainer );
+
+		// Call for a different element should add the loading indicator element
+		this.utils.showLoadingIndicator( $secondField );
+
+		assert.strictEqual(
+			$secondContainer.find( '.ext-confirmEdit-hCaptchaLoadingIndicator' ).length,
+			1,
+			'Loading indicator re-attached inside the second container'
+		);
+	}
+);
+
+QUnit.test.each( 'isHCaptchaInInvisibleMode returns the value of HCaptchaInvisibleMode', {
+	'HCaptchaInvisibleMode is true': {
+		hCaptchaInvisibleMode: true
+	},
+	'HCaptchaInvisibleMode is false': {
+		hCaptchaInvisibleMode: false
+	}
+}, function ( assert, options ) {
+	this.config.HCaptchaInvisibleMode = options.hCaptchaInvisibleMode;
+
+	assert.deepEqual(
+		this.utils.isHCaptchaInInvisibleMode(),
+		options.hCaptchaInvisibleMode,
+		'The config HCaptchaInvisibleMode should be returned by isHCaptchaInInvisibleMode'
+	);
+} );
+
+QUnit.test( 'should reuse a pre-existing hCaptcha response token and skip execute', async function ( assert ) {
+	this.window.hcaptcha.getResponse.returns( 'pre-solved-token' );
+
+	const response = await this.utils.executeHCaptcha( this.window, 'captcha-id', 'testinterface' );
+
+	assert.strictEqual( response, 'pre-solved-token', 'should resolve with the pre-existing token' );
+	assert.true( this.window.hcaptcha.execute.notCalled, 'should not call hcaptcha.execute() when a token already exists' );
+	assert.true( this.window.hcaptcha.getResponse.calledOnceWith( 'captcha-id' ), 'should query getResponse for the given captcha id' );
+} );

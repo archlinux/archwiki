@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><title>
 		bookmark list
-	</title><path fill="#fff" d="M2 8a1 1 0 0 0-1 1v9l4-3.5L9 18V9a1 1 0 0 0-1-1zm10 9h7v-2h-7.1v2zm0-6h7V9h-7.1v2zM2 5h17V3H2z"/></svg>
+	</title><g fill="#fff"><path d="M6 20h1.5l4.5-4 4.5 4H18V4H6z"/><path d="M2 14h2V2h9V0H2z"/></g></svg>

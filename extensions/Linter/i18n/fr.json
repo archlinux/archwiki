@@ -65,6 +65,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "Ces pages ont plusieurs balises de mise en forme non fermées",
 	"linter-category-obsolete-tag": "Balises HTML obsolètes",
 	"linter-category-obsolete-tag-desc": "Ces pages utilisent des balises HTML désuètes.",
+	"linter-category-pre-expansion": "Un modèle est utilisé à l’intérieur d’une balise d’extension de formatage du wikicode pre",
+	"linter-category-pre-expansion-desc": "Ces pages contiennent une balise d'extension de formatage du wikicode pre développant des modèles",
 	"linter-category-pwrap-bug-workaround": "Contournement de l’anomalie de délimitation de paragraphe",
 	"linter-category-pwrap-bug-workaround-desc": "Ces pages ont une anomalie de délimitation de paragraphe qui peut être contourné.",
 	"linter-category-self-closed-tag": "Balises auto-fermantes",
@@ -143,5 +145,6 @@
 	"category-by-template": "Transclusions contenant des erreurs de lint : $1",
 	"category-by-template-view": "Afficher les transclusions contenant ces erreurs de lint.",
 	"category-by-template-desc": "Les transclusions de ces pages contiennent des erreurs d'analyse lint « [[Special:LintErrors/$1|$1]] ». Notez que certaines transclusions peuvent apparaître dans cette liste en raison des arguments passés à la transclusion et non de sa source.",
-	"linter-template-errors-index-desc": "Voici des listes de transclusions de pages contenant des erreurs de linting. '''Notez que certaines transclusions peuvent apparaître dans ces listes en raison des arguments passés à la transclusion et non de la source de la transclusion.'''"
+	"linter-template-errors-index-desc": "Voici des listes de transclusions de pages contenant des erreurs de linting. '''Notez que certaines transclusions peuvent apparaître dans ces listes en raison des arguments passés à la transclusion et non de la source de la transclusion.'''",
+	"linter-template-errors-pages-link": "pages"
 }

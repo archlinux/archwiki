@@ -19,12 +19,12 @@ mw.editcheck.EditCheckPerformance = function EditCheckPerformance( controller ) 
 		allChecks: []
 	};
 	this.pendingChecks = new WeakMap();
-	this.checksSeen = {};
+	this.checksRun = {};
 	// Randomly select 1% of sessions in which to instrument action generation
 	this.trackChecks = Math.random() < 0.01;
 	this.checkMetricsCount = 0;
 
-	this.controller.target.connect( this, {
+	this.controller.getTarget().connect( this, {
 		surfaceReady: 'onSurfaceReady'
 	} );
 
@@ -72,12 +72,12 @@ mw.editcheck.EditCheckPerformance.prototype.onSurfaceReady = function () {
  */
 mw.editcheck.EditCheckPerformance.prototype.onBeforeActionsGenerated = function ( checkName, listener, includeSuggestions, run ) {
 	const key = listener + ':' + checkName + ':' + ( includeSuggestions ? '1' : '0' );
-	const firstRun = !this.checksSeen[ key ];
+	const firstRun = !this.checksRun[ key ];
 	if ( !this.pendingChecks.has( run ) ) {
 		this.pendingChecks.set( run, new Map() );
 	}
 	this.pendingChecks.get( run ).set( checkName, { start: ve.now(), firstRun, listener } );
-	this.checksSeen[ key ] = true;
+	this.checksRun[ key ] = true;
 };
 
 /**
@@ -140,7 +140,7 @@ mw.editcheck.EditCheckPerformance.prototype.recordActionStats = function ( async
 		if ( this.trackChecks && this.checkMetricsCount < maxCheckMetrics ) {
 			const labels = {
 				kind: checkName,
-				platform: ( OO.ui.isMobile() ? 'mobile' : 'desktop' ),
+				platform: mw.editcheck.getPlatform(),
 				firstRun: firstRun ? '1' : '0',
 				listener
 			};
@@ -192,7 +192,7 @@ mw.editcheck.EditCheckPerformance.prototype.recordTypingLagSummary = function ()
 	}
 	const sorted = store.rawLags.slice().sort( ( a, b ) => a - b );
 
-	const label = { platform: ( OO.ui.isMobile() ? 'mobile' : 'desktop' ) };
+	const label = { platform: mw.editcheck.getPlatform() };
 	const count = store.rawLags.length;
 	const avg = count ? store.rawLags.reduce( ( sum, x ) => sum + x, 0 ) / count : null;
 

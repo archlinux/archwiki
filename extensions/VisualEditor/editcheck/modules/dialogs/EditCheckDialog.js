@@ -19,6 +19,7 @@ ve.ui.EditCheckDialog = function VeUiEditCheckDialog() {
 	this.$element.addClass( 've-ui-editCheckDialog' );
 
 	this.acting = false;
+	this.actionWidgets = [];
 
 	this.afterRefreshDebounced = ve.debounce( this.afterRefresh.bind( this ) );
 };
@@ -117,7 +118,7 @@ ve.ui.EditCheckDialog.prototype.initialize = function () {
  * Handle click events from scroll-into-view's show button.
  */
 ve.ui.EditCheckDialog.prototype.onScrollIntoViewShowClick = function () {
-	this.controller.focusAction( this.currentActions[ 0 ], true, true );
+	this.scrollToNearestAction();
 };
 
 /**
@@ -126,9 +127,18 @@ ve.ui.EditCheckDialog.prototype.onScrollIntoViewShowClick = function () {
 ve.ui.EditCheckDialog.prototype.onScrollIntoViewCloseClick = function () {
 	if ( this.scrollIntoView ) {
 		this.scrollIntoView.$element.remove();
-		this.scrollIntoView.clear();
+		this.scrollIntoView.destroy();
 		this.scrollIntoView = null;
 	}
+};
+
+/**
+ * Handle virtualKeyboardChange events from the target
+ *
+ * @param {boolean} isOpen The virtual keyboard is open
+ */
+ve.ui.EditCheckDialog.prototype.onVirtualKeyboardChange = function ( isOpen ) {
+	this.toggle( !isOpen );
 };
 
 /**
@@ -144,15 +154,7 @@ ve.ui.EditCheckDialog.prototype.onActionsUpdated = function ( listener, actions,
 	if ( this.inBeforeSave !== ( listener === 'onBeforeSave' ) ) {
 		return;
 	}
-	if ( this.updateFilter ) {
-		actions = this.updateFilter( actions, newActions, discardedActions, this.currentActions );
-	}
-
-	this.showActions(
-		this.controller.filterActionsForDisplay( actions ),
-		this.controller.filterActionsForDisplay( newActions ),
-		rejected
-	);
+	this.showScopedActions( newActions, rejected );
 };
 
 ve.ui.EditCheckDialog.prototype.onActionsUpdatedProgress = function ( listener, action, oldAction ) {
@@ -163,16 +165,63 @@ ve.ui.EditCheckDialog.prototype.onActionsUpdatedProgress = function ( listener, 
 		// This can settle out in onActionsUpdated
 		return;
 	}
-	let actions = ve.copy( this.currentActions );
-	actions.push( action );
-	actions.sort( mw.editcheck.EditCheckAction.static.compareStarts );
-	if ( this.updateFilter ) {
-		actions = this.updateFilter( actions, [ action ], [], this.currentActions );
-	}
-	if ( actions.includes( action ) ) {
+	// This also skips a streamed action that is equal to a shown action
+	if ( this.getScopedActions().includes( action ) ) {
 		this.renderAction( action );
 		this.afterRefreshDebounced();
 	}
+};
+
+/**
+ * Check if an action is in this dialog's scope
+ *
+ * A dialog with no scope can show all actions.
+ *
+ * @param {mw.editcheck.EditCheckAction} action
+ * @return {boolean}
+ */
+ve.ui.EditCheckDialog.prototype.isInScope = function ( action ) {
+	if ( action.check.isSystemCheck() ) {
+		return true;
+	}
+	// Match equal actions, because an update can replace an action with an equal one
+	return !this.scope || this.scope.some( ( scopeAction ) => action.equals( scopeAction ) );
+};
+
+/**
+ * Get the actions that this dialog shows
+ *
+ * @return {mw.editcheck.EditCheckAction[]} Actions
+ */
+ve.ui.EditCheckDialog.prototype.getScopedActions = function () {
+	return this.controller.getDisplayActions().filter( ( action ) => this.isInScope( action ) );
+};
+
+/**
+ * Show the current actions in this dialog's scope
+ *
+ * @param {mw.editcheck.EditCheckAction[]} newActions Newly added actions, which the dialog can focus
+ * @param {boolean} [lastActionRejected] Last action was rejected/dismissed
+ */
+ve.ui.EditCheckDialog.prototype.showScopedActions = function ( newActions, lastActionRejected ) {
+	const actions = this.getScopedActions();
+	// A new action can be discarded or replaced after the caller got it
+	this.showActions(
+		actions,
+		mw.editcheck.EditCheckAction.static.findEqualActions( newActions, actions ),
+		lastActionRejected
+	);
+};
+
+/**
+ * Set the scope of this dialog, and focus an action in it
+ *
+ * @param {mw.editcheck.EditCheckAction[]|null} scope Actions this dialog can show, or null for all actions
+ * @param {mw.editcheck.EditCheckAction} focusAction Action to focus
+ */
+ve.ui.EditCheckDialog.prototype.setScope = function ( scope, focusAction ) {
+	this.scope = scope;
+	this.showScopedActions( [ focusAction ] );
 };
 
 /**
@@ -193,6 +242,7 @@ ve.ui.EditCheckDialog.prototype.showActions = function ( actions, newActions, la
 
 	let currentAction = this.currentAction;
 	let fromUserAction = false;
+	let wasSystemMessage = false;
 	if ( currentAction && !actions.includes( this.currentAction ) ) {
 		// The current action has been removed. Was this a replacement with an
 		// equivalent action due to a focus-change? (Allow overlaps in
@@ -202,6 +252,7 @@ ve.ui.EditCheckDialog.prototype.showActions = function ( actions, newActions, la
 		if ( replacementAction ) {
 			currentAction = replacementAction;
 		} else {
+			wasSystemMessage = currentAction.check.isSystemCheck();
 			currentAction = null;
 			if ( this.constructor.static.alwaysFocusAction ) {
 				fromUserAction = true;
@@ -211,6 +262,21 @@ ve.ui.EditCheckDialog.prototype.showActions = function ( actions, newActions, la
 	if ( !this.currentAction && newActions.length > 0 ) {
 		// There was no focused action, and new actions have arrived
 		currentAction = newActions[ 0 ];
+	}
+	if ( !currentAction && wasSystemMessage && !this.constructor.static.alwaysFocusAction && this.scope ) {
+		// This dialog is scoped to a single action or section (e.g. MobileEditCheckDialog),
+		// its current action was a system message, and nothing replaced it in this update.
+		// This means it has nothing left to show and should close.
+		this.setCurrentAction( null, fromUserAction, true );
+		Promise.resolve().then( () => {
+			// Defer the actual close by a tick, because a caller can still navigate this dialog
+			// to a different action synchronously (such as with the 'view more' button),
+			// immediately after this call returns, in which case we don't want to close out from under that
+			if ( !this.currentAction ) {
+				this.close( { action: 'complete' } );
+			}
+		} );
+		return;
 	}
 	if ( !currentAction && this.constructor.static.alwaysFocusAction ) {
 		// This dialog must always have an action focused
@@ -227,16 +293,6 @@ ve.ui.EditCheckDialog.prototype.showActions = function ( actions, newActions, la
 };
 
 /**
- * Check if an action exists in the current actions.
- *
- * @param {Object} action Action
- * @return {boolean}
- */
-ve.ui.EditCheckDialog.prototype.hasAction = function ( action ) {
-	return this.currentActions.some( ( a ) => action.equals( a ) );
-};
-
-/**
  * Refresh the action list
  */
 ve.ui.EditCheckDialog.prototype.refresh = function () {
@@ -244,7 +300,7 @@ ve.ui.EditCheckDialog.prototype.refresh = function () {
 		this.scrollIntoView.clear();
 	}
 
-	this.$actions.empty();
+	this.clearActionWidgets();
 
 	this.currentActions.forEach( ( action ) => {
 		this.renderAction( action );
@@ -262,13 +318,24 @@ ve.ui.EditCheckDialog.prototype.afterRefresh = function () {
 	this.controller.updatePositions();
 };
 
+/**
+ * Remove all action widgets
+ */
+ve.ui.EditCheckDialog.prototype.clearActionWidgets = function () {
+	// A widget can add elements outside of $actions, such as a menu in the overlay
+	this.actionWidgets.forEach( ( widget ) => widget.destroy() );
+	this.actionWidgets = [];
+	this.$actions.empty();
+};
+
 ve.ui.EditCheckDialog.prototype.renderAction = function ( action ) {
 	const widget = action.render( action !== this.currentAction, this.singleAction, this.surface );
 	widget.on( 'togglecollapse', this.onToggleCollapse, [ action ], this );
 	action.off( 'act', this.onAct, this ).on( 'act', this.onAct, [ action, widget ], this );
 
+	this.actionWidgets.push( widget );
 	this.$actions.append( widget.$element );
-	if ( this.scrollIntoView && action.isSuggestion() ) {
+	if ( this.scrollIntoView ) {
 		this.scrollIntoView.observe( widget.$element[ 0 ] );
 	}
 };
@@ -321,26 +388,9 @@ ve.ui.EditCheckDialog.prototype.setCurrentAction = function ( action, fromUserAc
 			// Scroll selection into view if user interacted with dialog
 			fromUserAction,
 			// Scroll to top of page in desktop fixed dialog (pre-save)
-			this.constructor.static.name === 'fixedEditCheckDialog' && !OO.ui.isMobile()
+			{ alignToTop: this.constructor.static.name === 'fixedEditCheckDialog' && !OO.ui.isMobile() }
 		);
 	}
-};
-
-/**
- * Set the offset of the current check, within the list of all checks.
- *
- * @param {number|null} offset New offset
- * @param {boolean} fromUserAction The change was triggered by a user action
- * @param {boolean} [internal] Change was triggered internally
- */
-ve.ui.EditCheckDialog.prototype.setCurrentOffset = function ( offset, fromUserAction, internal ) {
-	if ( offset === null || offset === -1 ) {
-		/* That's valid, carry on */
-		offset = null;
-	} else if ( !Number.isSafeInteger( offset ) || ( offset < 0 || offset > ( this.currentActions.length - 1 ) ) ) {
-		throw new Error( `Bad offset ${ offset }, expected an integer between 0 and ${ this.currentActions.length - 1 }` );
-	}
-	this.setCurrentAction( this.currentActions[ offset ] || null, fromUserAction, internal );
 };
 
 /**
@@ -352,6 +402,9 @@ ve.ui.EditCheckDialog.prototype.updateNavigationState = function () {
 		currentAction.widget.setDisabled( this.acting );
 	}
 	this.footerLabel.setDisabled( this.acting );
+	const onSystemMessage = !!( currentAction && currentAction.check.isSystemCheck() );
+	this.footer.toggle( this.footerVisible && !onSystemMessage );
+	this.closeButton.toggle( this.closeButtonVisible && !onSystemMessage );
 	this.nextButton.setDisabled(
 		this.acting ||
 		( this.currentOffset !== null && this.currentOffset >= this.currentActions.length - 1 )
@@ -370,6 +423,10 @@ ve.ui.EditCheckDialog.prototype.updateNavigationState = function () {
  * @param {boolean} scrollTo Scroll the action's selection into view
  */
 ve.ui.EditCheckDialog.prototype.onFocusAction = function ( action, index, scrollTo ) {
+	if ( this.singleAction && action === null ) {
+		// Can't unset the offset in single-action mode, because it hides the sidebar contents
+		return;
+	}
 	this.setCurrentAction( action, scrollTo, true );
 	this.onScrollIntoViewCloseClick();
 };
@@ -384,14 +441,12 @@ ve.ui.EditCheckDialog.prototype.getSetupProcess = function ( data, process ) {
 		this.controller.on( 'actionsUpdatedProgress', this.onActionsUpdatedProgress, false, this );
 		this.controller.on( 'focusAction', this.onFocusAction, false, this );
 
-		const actions = data.actions || this.controller.getActions();
-
 		if ( !Object.prototype.hasOwnProperty.call( data, 'inBeforeSave' ) ) {
 			throw new Error( 'inBeforeSave argument required' );
 		}
 		this.inBeforeSave = data.inBeforeSave;
 		this.surface = data.surface;
-		this.updateFilter = data.updateFilter;
+		this.scope = data.scope || null;
 
 		// Reset currentOffset so that reusing the dialog multiple times in a
 		// session won't produce unexpected behavior. (T404661)
@@ -400,20 +455,15 @@ ve.ui.EditCheckDialog.prototype.getSetupProcess = function ( data, process ) {
 		this.currentAction = null;
 
 		this.toggle( !this.surface.getTarget().isVirtualKeyboardOpen() );
-		this.surface.getTarget().off( 'virtualKeyboardChange' );
-		this.surface.getTarget().on( 'virtualKeyboardChange', ( isOpen ) => {
-			this.toggle( !isOpen );
-		} );
+		this.surface.getTarget().on( 'virtualKeyboardChange', this.onVirtualKeyboardChange, false, this );
 
-		this.closeButton.toggle( OO.ui.isMobile() && !this.inBeforeSave );
+		this.closeButtonVisible = OO.ui.isMobile() && !this.inBeforeSave;
+		this.closeButton.toggle( this.closeButtonVisible );
 		this.collapseExpandButton.toggle( OO.ui.isMobile() && this.inBeforeSave );
 
 		this.singleAction = this.inBeforeSave || OO.ui.isMobile();
-		if ( data.footer !== undefined ) {
-			this.footer.toggle( data.footer );
-		} else {
-			this.footer.toggle( this.singleAction );
-		}
+		this.footerVisible = data.footer !== undefined ? data.footer : this.singleAction;
+		this.footer.toggle( this.footerVisible );
 		this.$element.toggleClass( 've-ui-editCheckDialog-singleAction', this.singleAction );
 
 		if ( this.surface.context.isVisible() ) {
@@ -423,7 +473,7 @@ ve.ui.EditCheckDialog.prototype.getSetupProcess = function ( data, process ) {
 			this.surface.context.hide();
 		}
 
-		this.showActions( actions, data.newActions || [] );
+		this.showScopedActions( data.newActions || [] );
 		if ( this.onPosition ) {
 			// This currently only applies to SidebarEditCheckDialog but needs to be
 			// called immediately so margin-top is set before the animation starts.
@@ -440,7 +490,11 @@ ve.ui.EditCheckDialog.prototype.getTeardownProcess = function ( data, process ) 
 		this.controller.off( 'actionsUpdated', this.onActionsUpdated, this );
 		this.controller.off( 'actionsUpdatedProgress', this.onActionsUpdatedProgress, this );
 		this.controller.off( 'focusAction', this.onFocusAction, this );
-		this.$actions.empty();
+		this.surface.getTarget().off( 'virtualKeyboardChange', this.onVirtualKeyboardChange, this );
+		this.clearActionWidgets();
+		if ( this.scrollIntoView ) {
+			this.scrollIntoView.clear();
+		}
 	}, this );
 };
 
@@ -514,6 +568,8 @@ ve.ui.EditCheckDialog.prototype.onCloseButtonClick = function () {
 	this.close();
 	if ( OO.ui.isMobile() ) {
 		this.controller.focusAction( null );
+		// Don't let the window manager restore focus after closing (T426237)
+		this.surface.getView().deactivate();
 	}
 };
 
@@ -531,14 +587,84 @@ ve.ui.EditCheckDialog.prototype.onCollapseExpandButtonClick = function () {
  * Handle click events from the next button.
  */
 ve.ui.EditCheckDialog.prototype.onNextButtonClick = function () {
-	this.setCurrentOffset( this.currentOffset === null ? 0 : this.currentOffset + 1, true );
+	this.navigateToAdjacentAction( true );
 };
 
 /**
  * Handle click events from the previous button.
  */
 ve.ui.EditCheckDialog.prototype.onPreviousButtonClick = function () {
-	this.setCurrentOffset( this.currentOffset === null ? this.currentActions.length - 1 : this.currentOffset - 1, true );
+	this.navigateToAdjacentAction( false );
+};
+
+/**
+ * Find adjacent suggestion/check and navigate to it.
+ *
+ * @param {boolean} next If true, navigates to the next suggestion, otherwise to previous.
+ */
+ve.ui.EditCheckDialog.prototype.navigateToAdjacentAction = function ( next ) {
+	let offset = 0;
+	if ( next ) {
+		offset = this.currentOffset === null ? 0 : this.currentOffset + 1;
+	} else {
+		offset = this.currentOffset === null ? this.currentActions.length - 1 : this.currentOffset - 1;
+	}
+	if ( offset === null || offset === -1 ) {
+		/* That's valid, carry on */
+		offset = null;
+	} else if ( !Number.isSafeInteger( offset ) || ( offset < 0 || offset > ( this.currentActions.length - 1 ) ) ) {
+		throw new Error( `Bad offset ${ offset }, expected an integer between 0 and ${ this.currentActions.length - 1 }` );
+	}
+	const action = this.currentActions[ offset ];
+	this.setCurrentAction( action || null, true );
+	if ( action ) {
+		this.controller.setIgnoreNextSelectionChange();
+		action.select( this.surface, false, false );
+	}
+};
+
+/**
+ * Scroll to the action nearest the user's current position
+ *
+ * If actions exist both above and below, it will default to scrolling
+ * to the action above, unless the direction parameter is passed.
+ *
+ * @param {string} [direction] If actions exist both above and below, it will scroll in this direction
+ * @return {boolean} An action was found and focused
+ */
+ve.ui.EditCheckDialog.prototype.scrollToNearestAction = function ( direction ) {
+	const actionToFocus = mw.editcheck.chooseScrollAction( this.findNearestActions(), direction );
+	if ( actionToFocus ) {
+		this.controller.focusAction( actionToFocus, true, { alignToTop: true, duration: 'slow' } );
+		return true;
+	}
+	return false;
+};
+
+/**
+ * Find nearest actions above and below user's current position
+ *
+ * @return {{above: mw.editcheck.EditCheckAction|null, below: mw.editcheck.EditCheckAction|null}}
+ */
+ve.ui.EditCheckDialog.prototype.findNearestActions = function () {
+	if ( !this.surface || this.currentActions === null ) {
+		return null;
+	}
+	const actionRects = [];
+	const surfaceView = this.surface.getView();
+
+	// create action/rect pairs for all current actions
+	this.currentActions.forEach( ( action ) => {
+		action.getHighlightSelections().forEach( ( selection ) => {
+			const selectionView = ve.ce.Selection.static.newFromModel( selection, surfaceView );
+			const rect = selectionView.getSelectionBoundingRect();
+			if ( !rect ) {
+				return;
+			}
+			actionRects.push( { item: action, rect } );
+		} );
+	} );
+	return mw.editcheck.findNearestByRect( actionRects, this.surface );
 };
 
 /* Command registration */

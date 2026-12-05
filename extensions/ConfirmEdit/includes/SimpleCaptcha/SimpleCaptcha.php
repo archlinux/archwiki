@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\SimpleCaptcha;
 
 use MediaWiki\Api\ApiBase;
@@ -39,21 +41,11 @@ use OOUI\NumberInputWidget;
 use UnexpectedValueException;
 use Wikimedia\IPUtils;
 use Wikimedia\Rdbms\IDBAccessObject;
-use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 /**
  * Demo CAPTCHA (not for production usage) and base class for real CAPTCHAs
  */
 class SimpleCaptcha {
-	/**
-	 * The session key that stores the UNIX timestamp when the AbuseFilter
-	 * "showcaptcha" consequence stops applying to the user represented by the session.
-	 *
-	 * This is used to enforce that `::shouldForceShowCaptcha` persists across
-	 * the requests made for a single action.
-	 */
-	public const ABUSEFILTER_CAPTCHA_CONSEQUENCE_SESSION_KEY = 'confirmedit-captcha-consequence';
-
 	/** @var string */
 	protected static $messagePrefix = 'captcha';
 
@@ -151,7 +143,25 @@ class SimpleCaptcha {
 	}
 
 	/**
-	 * Describes the captcha type for API clients.
+	 * Return the CAPTCHA challenge payload for API clients.
+	 *
+	 * This creates a new CAPTCHA for each call and returns the data that
+	 * a client needs for the browser to render the CAPTCHA and the user to
+	 * solve the CAPTCHA.
+	 *
+	 * @since 1.47
+	 */
+	public function getCaptchaApiData(): array {
+		$resultArr = [];
+		$this->addCaptchaAPI( $resultArr );
+
+		return $resultArr['captcha'] ?? [];
+	}
+
+	/**
+	 * Describes the captcha type for API clients. If you need to get a
+	 * CAPTCHA for the user to solve, then call {@link self::getCaptchaApiData()} instead.
+	 *
 	 * @param string|null $action The captcha trigger action
 	 * @return array An array with keys 'type' and 'mime', and possibly other
 	 *   implementation-specific
@@ -324,6 +334,10 @@ class SimpleCaptcha {
 		$page = $editPage->getArticle()->getPage();
 		$out = $context->getOutput();
 		$key = CacheKeyHelper::getKeyForPage( $page );
+		// Re-rendering the form means the save was aborted (e.g. AbuseFilter "warn",
+		// T428437) and the solved captcha's answer was used; clear the solved
+		// state so triggersCaptcha() returns true for the next submission
+		$this->clearCaptchaSolved();
 		if ( isset( $this->activatedCaptchas[$key] ) ||
 			$this->shouldCheck( $page, '', '', $context )
 		) {
@@ -493,11 +507,9 @@ class SimpleCaptcha {
 
 		$result = false;
 		$triggers = $wgCaptchaTriggers;
-		$attributeCaptchaTriggers = ExtensionRegistry::getInstance()
-			->getAttribute( CaptchaTriggers::EXT_REG_ATTRIBUTE_NAME );
-		if ( is_array( $attributeCaptchaTriggers ) ) {
-			$triggers += $attributeCaptchaTriggers;
-		}
+		$triggers += ExtensionRegistry::getInstance()->getAttribute(
+			CaptchaTriggers::EXT_REG_ATTRIBUTE_NAME
+		);
 
 		if ( isset( $triggers[$action] ) ) {
 			$res = $triggers[$action];
@@ -547,25 +559,31 @@ class SimpleCaptcha {
 		$request = $context->getRequest();
 		$user = $context->getUser();
 
-		if ( $this->canSkipCaptcha( $user ) ) {
-			return false;
-		}
-
 		$title = $page->getTitle();
 		$this->trigger = '';
 
 		// If force show captcha is set (e.g., by AbuseFilter), bypass normal trigger checks
-		if ( $this->shouldForceShowCaptcha() && !$this->isCaptchaSolved() ) {
+		// including the 'skipcaptcha' right; see shouldSkipCaptcha() for the remaining exemptions
+		if (
+			$this->shouldForceShowCaptcha() &&
+			!$this->shouldSkipCaptcha( $user ) &&
+			!$this->isCaptchaSolved()
+		) {
 			// Preserve existing action if set, otherwise default to 'edit'
 			if ( $this->action === null ) {
 				$this->action = CaptchaTriggers::EDIT;
 			}
 			wfDebug( "ConfirmEdit: force showing captcha for {$this->action}...\n" );
-			$this->trigger = sprintf( "force show trigger by '%s' at [[%s]] for %s",
+			$this->trigger = sprintf( "force show trigger by '%s' %s at [[%s]] for %s",
 				$user->getName(),
+				$user->isAllowed( 'skipcaptcha' ) ? 'with skipcaptcha' : 'without skipcaptcha',
 				$title->getPrefixedText(),
 				$this->action );
 			return true;
+		}
+
+		if ( $this->canSkipCaptcha( $user ) ) {
+			return false;
 		}
 
 		if ( $content instanceof Content ) {
@@ -608,7 +626,7 @@ class SimpleCaptcha {
 				$newLinks = $this->findLinks( $title, $newtext );
 			}
 
-			$unknownLinks = array_filter( $newLinks, [ $this, 'filterLink' ] );
+			$unknownLinks = array_filter( $newLinks, $this->filterLink( ... ) );
 			$addedLinks = array_diff( $unknownLinks, $oldLinks );
 			$numLinks = count( $addedLinks );
 
@@ -711,24 +729,22 @@ class SimpleCaptcha {
 	}
 
 	/**
+	 * Clears the solved state of the CAPTCHA. Allows future calls to
+	 * {@link self::triggersCaptcha} to return as if the CAPTCHA was not solved,
+	 * so that for a non-CAPTCHA failure the CAPTCHA is still rendered in the
+	 * returned page content.
+	 *
+	 * @internal Only public for use by {@link CaptchaPreAuthenticationProvider}
+	 */
+	public function clearCaptchaSolved(): void {
+		$this->setCaptchaSolved( null );
+	}
+
+	/**
 	 * @return bool True if an override is set to force showing a CAPTCHA
-	 *  to the user. Note that users with "skipcaptcha" right may still
-	 *  bypass this override.
+	 *  to the user.
 	 */
 	public function shouldForceShowCaptcha(): bool {
-		if ( $this->forceShowCaptcha ) {
-			return $this->forceShowCaptcha;
-		}
-
-		$expiry = (int)RequestContext::getMain()->getRequest()->getSession()->get(
-			self::ABUSEFILTER_CAPTCHA_CONSEQUENCE_SESSION_KEY,
-			0
-		);
-
-		// Update the local variable in order to avoid further lookups in the
-		// user session on next calls in case the session value is still valid.
-		$this->forceShowCaptcha = ( $expiry > ConvertibleTimestamp::time() );
-
 		return $this->forceShowCaptcha;
 	}
 
@@ -740,33 +756,6 @@ class SimpleCaptcha {
 	 */
 	public function setForceShowCaptcha( bool $forceShowCaptcha ): void {
 		$this->forceShowCaptcha = $forceShowCaptcha;
-
-		// The flag won't survive a page reload in cases when the user is taken
-		// back to the edit form with an error message stating that the captcha
-		// should be solved. Therefore, a session variable is used to make
-		// ::shouldForceShowCaptcha() return true even if it is called on an
-		// instance where setForceShowCaptcha() has not been explicitly called
-		// as part of handling the current request.
-		//
-		// Please note that makes the showcaptcha consequence to remain set for
-		// next requests instead of being set just for the current one.
-		//
-		// On the other hand, if the flag is explicitly set back to false, the
-		// session variable is removed.
-		$session = RequestContext::getMain()->getRequest()->getSession();
-		if ( $forceShowCaptcha ) {
-			$session->set(
-				self::ABUSEFILTER_CAPTCHA_CONSEQUENCE_SESSION_KEY,
-				ConvertibleTimestamp::time() +
-					MediaWikiServices::getInstance()->getMainConfig()->get(
-						'CaptchaAbuseFilterCaptchaConsequenceTTL'
-					)
-			);
-		} else {
-			$session->remove(
-				self::ABUSEFILTER_CAPTCHA_CONSEQUENCE_SESSION_KEY
-			);
-		}
 	}
 
 	/**
@@ -1093,6 +1082,21 @@ class SimpleCaptcha {
 	}
 
 	/**
+	 * The list of API parameters needed for this type of CAPTCHA.
+	 *
+	 * Intended for use in extensions like DiscussionTools to determine what parameters need
+	 * to be passed to the edit API without having to guess this using a
+	 * {@link self::apiGetAllowedParams} call in the context of an {@link ApiEditPage} module.
+	 *
+	 * @since 1.47
+	 * @stable to call
+	 * @return string[]
+	 */
+	public function getApiParams(): array {
+		return [ 'captchaid', 'captchaword' ];
+	}
+
+	/**
 	 * Checks if the user reached the number of false CAPTCHAs and give him some vacation
 	 * or run self::passCaptcha() and clear counter if correct.
 	 *
@@ -1346,7 +1350,9 @@ class SimpleCaptcha {
 	}
 
 	/**
-	 * Check whether the user provided / IP making the request is allowed to skip captchas
+	 * Check whether the given user or the IP making the request is exempt
+	 * from captchas in a generic sense. When checking whether the user should
+	 * see a specific captcha, use {@link SimpleCaptcha::shouldSkipCaptcha()} instead.
 	 */
 	public function canSkipCaptcha( User $user ): bool {
 		$result = false;
@@ -1369,6 +1375,26 @@ class SimpleCaptcha {
 		$hookRunner->onConfirmEditCanUserSkipCaptcha( $user, $result );
 
 		return $result;
+	}
+
+	/**
+	 * Check whether the user may skip the captcha, taking a force-shown
+	 * captcha into account.
+	 *
+	 * A force-shown captcha (e.g. an AbuseFilter "showcaptcha" consequence)
+	 * overrides the exemptions of {@link SimpleCaptcha::canSkipCaptcha()}, except for:
+	 * - system users, as those are used for CI/CD pipelines and will otherwise cause test failures
+	 * - bots, as there is no reasonable way to expect them to solve the captcha
+	 *
+	 * Callers are expected to check {@link SimpleCaptcha::isCaptchaSolved()} separately where relevant.
+	 * @since 1.47
+	 */
+	public function shouldSkipCaptcha( User $user ): bool {
+		if ( $this->shouldForceShowCaptcha() ) {
+			return $user->isSystemUser() || $user->isBot();
+		}
+
+		return $this->canSkipCaptcha( $user );
 	}
 
 	/**

@@ -27,7 +27,6 @@ namespace MediaWiki\Parser;
  * all currently-active release branches before those flags are written
  * into the parser cache.
  *
- * @package MediaWiki\Parser
  * @since 1.38
  */
 enum ParserOutputFlags: string {
@@ -128,7 +127,7 @@ enum ParserOutputFlags: string {
 	case NO_SECTION_EDIT_LINKS = 'no-section-edit-links';
 
 	/**
-	 * Wrap section contents to allow collapsing them?
+	 * Are section contents wrapped to allow collapsing them?
 	 *
 	 * This reflects the ParserOptions::getCollapsibleSections()
 	 * flag.

@@ -11,5 +11,6 @@
 	"checkuser-global-contributions-search-form-wrapper": "Iskati globalny vklad",
 	"prefs-checkuser-tempaccount": "Razkrytje IP-adresov začasnyh kont",
 	"checkuser-tempaccount-enable-preference": "Vključiti možnost izobraženja IP-adresov začasnyh kont",
-	"checkuser-tempaccount-reveal-blocked-header": "Razkrytje IP-adresov začasnyh kont jest izključeno"
+	"checkuser-tempaccount-reveal-blocked-header": "Razkrytje IP-adresov začasnyh kont jest izključeno",
+	"rangecalculator": "Kalkulator obsegov IP-adresov"
 }

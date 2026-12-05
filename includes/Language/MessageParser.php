@@ -4,6 +4,8 @@ namespace MediaWiki\Language;
 
 use LogicException;
 use MediaWiki\Context\RequestContext;
+use MediaWiki\MainConfigNames;
+use MediaWiki\MediaWikiServices;
 use MediaWiki\OutputTransform\OutputTransformPipeline;
 use MediaWiki\Page\PageReference;
 use MediaWiki\Page\PageReferenceValue;
@@ -11,6 +13,7 @@ use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\ParserFactory;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
+use MediaWiki\Parser\Parsoid\ParsoidParser;
 use MediaWiki\StubObject\StubObject;
 use MediaWiki\StubObject\StubUserLang;
 use Psr\Log\LoggerInterface;
@@ -29,10 +32,15 @@ class MessageParser {
 	private LanguageFactory $langFactory;
 	private LoggerInterface $logger;
 
-	/** @var Parser[] Cached Parser objects */
+	/** @var callable */
+	private $parsoidParserFactoryClosure;
+
+	/**
+	 * @var array{parser: Parser|ParsoidParser, popts: ParserOptions}[]
+	 *   Cached Parser objects and Parser options associated with each Parser
+	 */
 	private array $parsers = [];
-	/** @var ParserOptions[] Parser options associated with each Parser */
-	private array $parserOptions = [];
+
 	/** @var int Index into $this->parsers for the active Parser */
 	private int $curParser = -1;
 
@@ -47,12 +55,14 @@ class MessageParser {
 		ParserFactory $parserFactory,
 		OutputTransformPipeline $outputPipeline,
 		LanguageFactory $languageFactory,
-		LoggerInterface $logger
+		LoggerInterface $logger,
+		callable $parsoidParserFactoryClosure
 	) {
 		$this->parserFactory = $parserFactory;
 		$this->outputPipeline = $outputPipeline;
 		$this->langFactory = $languageFactory;
 		$this->logger = $logger;
+		$this->parsoidParserFactoryClosure = $parsoidParserFactoryClosure;
 	}
 
 	/**
@@ -76,12 +86,13 @@ class MessageParser {
 			return $message;
 		}
 
-		$parser = $this->acquireParser();
+		[ 'parser' => $parser, 'popts' => $popts ] = $this->acquireParser(
+			$interface, $language
+		);
 		if ( !$parser ) {
 			return self::DEPTH_EXCEEDED_MESSAGE;
 		}
 
-		$popts = $this->getOptions( $interface, $language );
 		$page ??= $this->getPlaceholderTitle();
 
 		try {
@@ -116,13 +127,13 @@ class MessageParser {
 			'unwrap' => true,
 			'userLang' => $language,
 		];
-		$parser = $this->acquireParser();
+		[ 'parser' => $parser, 'popts' => $popts ] = $this->acquireParser(
+			$interface, $language
+		);
 		if ( !$parser ) {
 			return new ParserOutput( self::DEPTH_EXCEEDED_MESSAGE );
 		}
-		$popts = $this->getOptions( $interface, $language );
 		$contextPage ??= $this->getPlaceholderTitle();
-
 		try {
 			$po = $parser->parse( $text, $contextPage, $popts, $lineStart );
 			// Run the post-processing pipeline
@@ -147,11 +158,12 @@ class MessageParser {
 		$interface = false,
 		$language = null
 	): ParserOutput {
-		$parser = $this->acquireParser();
+		[ 'parser' => $parser, 'popts' => $popts ] = $this->acquireParser(
+			$interface, $language
+		);
 		if ( !$parser ) {
 			return new ParserOutput( self::DEPTH_EXCEEDED_MESSAGE );
 		}
-		$popts = $this->getOptions( $interface, $language );
 		$page ??= $this->getPlaceholderTitle();
 
 		try {
@@ -166,16 +178,14 @@ class MessageParser {
 	 *
 	 * @param bool $interface
 	 * @param Language|StubUserLang|string|null $targetLanguage
+	 * @param ?ParserOptions $popts
 	 * @return ParserOptions
 	 */
-	private function getOptions( $interface, $targetLanguage ): ParserOptions {
-		if ( $this->curParser < 0 ) {
-			throw new LogicException( 'getOptions must be called after acquireParser' );
-		}
-		if ( isset( $this->parserOptions[$this->curParser] ) ) {
-			$popts = $this->parserOptions[$this->curParser];
-		} else {
-			$popts = $this->createOptions( $this->curParser );
+	private function getOptions(
+		$interface, $targetLanguage, ?ParserOptions $popts
+	): ParserOptions {
+		if ( $popts === null ) {
+			$popts = $this->createOptions();
 		}
 		$popts->setInterfaceMessage( $interface );
 		$popts->setTargetLanguage( $this->normalizeTargetLanguage( $targetLanguage ) );
@@ -186,18 +196,23 @@ class MessageParser {
 	/**
 	 * Create and maybe cache a ParserOptions object
 	 *
-	 * @param int $cacheIndex
 	 * @return ParserOptions
 	 */
-	private function createOptions( $cacheIndex ): ParserOptions {
+	private function createOptions(): ParserOptions {
 		$context = RequestContext::getMain();
 		$user = $context->getUser();
+		$useParsoidMessages = MediaWikiServices::getInstance()->getMainConfig()->get(
+			MainConfigNames::UseParsoidMessages
+		);
 		if ( !$user->isSafeToLoad() ) {
 			// It isn't safe to use the context user yet, so don't try to get a
 			// ParserOptions for it. And don't cache this ParserOptions
 			// either.
 			$po = ParserOptions::newFromAnon();
 			$po->setAllowUnsafeRawHtml( false );
+			if ( $useParsoidMessages !== null ) {
+				$po->setUseParsoid( $useParsoidMessages );
+			}
 			return $po;
 		}
 
@@ -207,7 +222,9 @@ class MessageParser {
 		// from malicious sources. As a precaution, disable
 		// the <html> parser tag when parsing messages.
 		$po->setAllowUnsafeRawHtml( false );
-		$this->parserOptions[$cacheIndex] = $po;
+		if ( $useParsoidMessages !== null ) {
+			$po->setUseParsoid( $useParsoidMessages );
+		}
 		return $po;
 	}
 
@@ -234,34 +251,49 @@ class MessageParser {
 	 *
 	 * If a parser is returned, it must be released with releaseParser().
 	 *
-	 * @return Parser|null
+	 * @param bool $interface
+	 * @param Language|StubUserLang|string|null $targetLanguage
+	 * @return array{parser: Parser|ParsoidParser, popts: ParserOptions}|null
 	 */
-	private function acquireParser(): ?Parser {
+	private function acquireParser( $interface, $targetLanguage ): ?array {
 		$index = $this->curParser + 1;
 		if ( $index >= self::MAX_PARSER_DEPTH ) {
 			$this->logger->debug( __METHOD__ . ": Refusing to create a new parser with index {$index}" );
 			return null;
 		}
-		$parser = $this->parsers[ $index ] ?? null;
-		if ( !$parser ) {
-			$this->logger->debug( __METHOD__ . ": Creating a new parser with index {$index}" );
-			$parser = $this->parserFactory->create();
-		}
-		$this->parsers[ $index ] = $parser;
 		$this->curParser = $index;
-		return $parser;
+
+		$cache = $this->parsers[ $index ] ?? null;
+		if ( $cache ) {
+			$cache['popts'] = $this->getOptions( $interface, $targetLanguage, $cache['popts'] );
+			return $cache;
+		} else {
+			$this->logger->debug( __METHOD__ . ": Creating a new parser with index {$index}" );
+			$popts = $this->getOptions( $interface, $targetLanguage, null );
+			if ( $popts->getUseParsoid() ) {
+				$parser = ( $this->parsoidParserFactoryClosure )()->create();
+			} else {
+				$parser = $this->parserFactory->create();
+			}
+			$this->parsers[ $index ] = [
+				'parser' => $parser,
+				'popts' => $popts,
+			];
+			return $this->parsers[ $index ];
+		}
 	}
 
 	/**
 	 * Release a parser previously acquired by acquireParser().
 	 *
-	 * @param Parser $parser
+	 * @param Parser|ParsoidParser $parser
 	 */
-	private function releaseParser( Parser $parser ) {
-		if ( $this->parsers[$this->curParser] !== $parser ) {
+	private function releaseParser( Parser|ParsoidParser $parser ) {
+		$currentParser = $this->parsers[$this->curParser]['parser'] ?? null;
+		if ( $currentParser !== $parser ) {
 			throw new LogicException( 'releaseParser called with the wrong ' .
 				"parser instance: #{$this->curParser} = " .
-				gettype( $this->parsers[$this->curParser] ) );
+				gettype( $currentParser ) );
 		}
 		$this->curParser--;
 	}

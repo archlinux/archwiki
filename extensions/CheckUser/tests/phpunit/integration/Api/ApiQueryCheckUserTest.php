@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\Api;
 
 use MediaWiki\Api\ApiMain;
@@ -17,7 +19,6 @@ use MediaWiki\HookContainer\HookRunner;
 use MediaWiki\Logging\ManualLogEntry;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Revision\SlotRecord;
-use MediaWiki\Session\SessionManager;
 use MediaWiki\Tests\Api\ApiTestCase;
 use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Title\Title;
@@ -78,7 +79,7 @@ class ApiQueryCheckUserTest extends ApiTestCase {
 	) {
 		// From ApiTestCase::doApiRequest() but modified
 		$session = RequestContext::getMain()->getRequest()->getSessionArray();
-		$sessionObj = SessionManager::singleton()->getEmptySession();
+		$sessionObj = $this->getServiceContainer()->getSessionManager()->getEmptySession();
 
 		if ( $session !== null ) {
 			foreach ( $session as $key => $value ) {

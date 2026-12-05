@@ -50,7 +50,7 @@
 	"checkuser-all": "всички",
 	"checkuser-filter-hide-temporary-accounts": "Скриване на временни сметки",
 	"checkuser-cidr-label": "Намерете общ диапазон и засегнатите IP адреси за списък от IP адреси",
-	"checkuser-cidr-res": "Общ CIDR:",
+	"checkuser-cidr-res": "Общ диапазон:",
 	"checkuser-cidr-affected-ips": "Засегнати IP адреси:",
 	"checkuser-cidr-too-small": "Диапазонът е твърде голям",
 	"checkuser-cidr-tool-links-prefix": "Инструменти за този диапазон:",
@@ -172,6 +172,7 @@
 	"checkuser-tempaccount-reveal-ip-button-label": "Показване на IP",
 	"log-action-filter-checkuser-temporary-account": "Вид на действието:",
 	"checkuser-ipinfo-global-contributions-url-text": "Преглед на глобалните приноси",
+	"tooltip-ca-checkuser-userinfocard": "Показване на информация за {{GENDER:$1|този потребител|тази потребителка}}",
 	"checkuser-userinfocard-close-button-aria-label": "Затваряне",
 	"checkuser-userinfocard-joined": "{{GENDER:$3|Членува от}}: $1 ($2)",
 	"checkuser-userinfocard-joined-unknowndate": "{{GENDER:$1|Членува от}}: 2005 г. или преди нея",
@@ -214,5 +215,6 @@
 	"checkuser-suggestedinvestigations-header-notes": "Бележки",
 	"checkuser-suggestedinvestigations-header-actions": "Действия",
 	"checkuser-userinfocard-temporary-account-bucketcount": "Временни сметки от всички свързани IP адреси: $1",
-	"checkuser-contributions-temporary-account-bucketcount": "Временни сметки от всички свързани IP адреси: $1."
+	"checkuser-contributions-temporary-account-bucketcount": "Временни сметки от всички свързани IP адреси: $1.",
+	"rangecalculator": "Калкулатор на IP диапазони"
 }

@@ -2,7 +2,6 @@
 
 namespace MediaWiki\Extension\AbuseFilter\Pager;
 
-use LogicException;
 use MediaWiki\Extension\AbuseFilter\AbuseFilterPermissionManager;
 use MediaWiki\Extension\AbuseFilter\Filter\Flags;
 use MediaWiki\Extension\AbuseFilter\FilterLookup;
@@ -38,6 +37,12 @@ class AbuseFilterPager extends TablePager {
 		'af_public_comments' => [ 'af_public_comments', 'af_id' ],
 	];
 
+	/**
+	 * Mapping from filter IDs to highlighted patterns
+	 * @var array<int,string>
+	 */
+	private array $highlightedPatterns = [];
+
 	public function __construct(
 		private readonly AbuseFilterViewList $page,
 		LinkRenderer $linkRenderer,
@@ -46,8 +51,7 @@ class AbuseFilterPager extends TablePager {
 		protected readonly SpecsFormatter $specsFormatter,
 		private readonly FilterLookup $filterLookup,
 		private array $conds,
-		private readonly ?string $searchPattern,
-		private readonly ?string $searchMode
+		private readonly ?PatternMatcher $patternMatcher = null,
 	) {
 		parent::__construct( $page->getContext(), $linkRenderer );
 	}
@@ -106,10 +110,10 @@ class AbuseFilterPager extends TablePager {
 	/**
 	 * @inheritDoc
 	 * This is the same as the parent implementation if no search pattern was specified.
-	 * Otherwise, it does a query with no limit and then slices the results à la ContribsPager.
+	 * Otherwise, it does a query with no limit and stops once $limit matching rows are found.
 	 */
 	public function reallyDoQuery( $offset, $limit, $order ) {
-		if ( $this->searchMode === null ) {
+		if ( $this->patternMatcher === null ) {
 			return parent::reallyDoQuery( $offset, $limit, $order );
 		}
 
@@ -127,7 +131,12 @@ class AbuseFilterPager extends TablePager {
 			->fetchResultSet();
 
 		$filtered = [];
+		$count = 0;
 		foreach ( $res as $row ) {
+			if ( $count >= $limit ) {
+				break;
+			}
+
 			// We don't need the actual $actions here.
 			$filter = $this->filterLookup->filterFromRow( $row, [] );
 
@@ -140,31 +149,17 @@ class AbuseFilterPager extends TablePager {
 				continue;
 			}
 
-			if ( $this->matchesPattern( $filter->getRules() ) ) {
-				$filtered[] = $row;
+			$highlighted = $this->patternMatcher->findMatchAndHighlight( $filter );
+			if ( $highlighted === null ) {
+				continue;
 			}
+			$this->highlightedPatterns[$filter->getId()] = $highlighted;
+
+			$filtered[] = $row;
+			$count++;
 		}
 
-		// enforce limit like ContribsPager
-		$filtered = array_slice( $filtered, 0, $limit );
 		return new FakeResultWrapper( $filtered );
-	}
-
-	/**
-	 * Check whether $subject matches the given $pattern.
-	 *
-	 * @param string $subject
-	 * @return bool
-	 * @throws LogicException
-	 */
-	private function matchesPattern( $subject ) {
-		$pattern = $this->searchPattern ?? '';
-		return match ( $this->searchMode ) {
-			'RLIKE' => (bool)preg_match( "/$pattern/u", $subject ),
-			'IRLIKE' => (bool)preg_match( "/$pattern/ui", $subject ),
-			'LIKE' => mb_stripos( $subject, $pattern ) !== false,
-			default => throw new LogicException( "Unknown search type {$this->searchMode}" ),
-		};
 	}
 
 	/**
@@ -188,11 +183,12 @@ class AbuseFilterPager extends TablePager {
 		}
 
 		if (
-			$this->searchMode !== null &&
+			$this->patternMatcher !== null &&
 			$this->afPermManager->canViewPrivateFilters( $performer )
 		) {
-			// This is also excluded in the default view
-			$headers['af_pattern'] = 'abusefilter-list-pattern';
+			// This is also excluded in the default view. The column shows whichever field
+			// the search matched, so it is not tied to af_pattern despite the key.
+			$headers['af_pattern'] = 'abusefilter-list-matchedtext';
 		}
 
 		if ( count( $this->getConfig()->get( 'AbuseFilterValidGroups' ) ) > 1 ) {
@@ -224,7 +220,7 @@ class AbuseFilterPager extends TablePager {
 					$lang->formatNum( intval( $value ) )
 				);
 			case 'af_pattern':
-				return $this->getHighlightedPattern( $row );
+				return $this->highlightedPatterns[$row->af_id];
 			case 'af_public_comments':
 				return $linkRenderer->makeLink(
 					SpecialPage::getTitleFor( 'AbuseFilter', $row->af_id ),
@@ -320,68 +316,6 @@ class AbuseFilterPager extends TablePager {
 			default:
 				throw new UnexpectedValueException( "Unknown row type $name!" );
 		}
-	}
-
-	/**
-	 * Get the filter pattern with <b> elements surrounding the searched pattern
-	 *
-	 * @param stdClass $row
-	 * @return string
-	 */
-	private function getHighlightedPattern( stdClass $row ) {
-		if ( $this->searchMode === null ) {
-			throw new LogicException( 'Cannot search without a mode.' );
-		}
-		$maxLen = 50;
-		$searchPattern = $this->searchPattern ?? '';
-		if ( $this->searchMode === 'LIKE' ) {
-			$position = mb_stripos( $row->af_pattern, $searchPattern );
-			$length = mb_strlen( $searchPattern );
-		} else {
-			$regex = '/' . $searchPattern . '/u';
-			if ( $this->searchMode === 'IRLIKE' ) {
-				$regex .= 'i';
-			}
-
-			$matches = [];
-			// phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
-			$check = @preg_match(
-				$regex,
-				$row->af_pattern,
-				$matches
-			);
-			// This may happen in case of catastrophic backtracking, or regexps matching
-			// the empty string.
-			if ( $check === false || strlen( $matches[0] ) === 0 ) {
-				return htmlspecialchars( mb_substr( $row->af_pattern, 0, 50 ) );
-			}
-
-			$length = mb_strlen( $matches[0] );
-			$position = mb_strpos( $row->af_pattern, $matches[0] );
-		}
-
-		$remaining = $maxLen - $length;
-		if ( $remaining <= 0 ) {
-			$pattern = '<b>' .
-				htmlspecialchars( mb_substr( $row->af_pattern, $position, $maxLen ) ) .
-				'</b>';
-		} else {
-			// Center the snippet on the matched string
-			$minoffset = max( $position - round( $remaining / 2 ), 0 );
-			$pattern = mb_substr( $row->af_pattern, $minoffset, $maxLen );
-			$pattern =
-				htmlspecialchars( mb_substr( $pattern, 0, $position - $minoffset ) ) .
-				'<b>' .
-				htmlspecialchars( mb_substr( $pattern, $position - $minoffset, $length ) ) .
-				'</b>' .
-				htmlspecialchars( mb_substr(
-						$pattern,
-						$position - $minoffset + $length,
-						$remaining - ( $position - $minoffset + $length )
-					)
-				);
-		}
-		return $pattern;
 	}
 
 	/**

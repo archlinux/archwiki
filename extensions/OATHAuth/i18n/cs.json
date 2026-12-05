@@ -2,14 +2,14 @@
 	"@metadata": {
 		"authors": [
 			"Dvorapa",
+			"Henryk Siuda",
 			"Martin Urbanec",
 			"Matěj Suchánek",
 			"Mormegil",
 			"Patriccck",
 			"Patrik L.",
 			"Polda18",
-			"Urbanecm",
-			"Henryk Siuda"
+			"Urbanecm"
 		]
 	},
 	"oathauth-desc": "Poskytuje podporu pro ověření pomocí jednorázových hesel založených na HMAC a protokolu WebAuthn",
@@ -78,17 +78,13 @@
 	"oathmanage": "Spravovat dvoufázové ověření",
 	"accountsecurity": "Zabezpečení účtu",
 	"oathauth-enable-generic": "Zapnout",
-	"oathauth-disable-generic": "Vypnout",
 	"oathauth-invalid-data-format": "Chybný poskytovatel dat pro vytvoření klíče pro vybranou autentizační metodu",
 	"oathauth-disable-page-title": "Vypnout $1",
 	"oathauth-enable-page-title": "Zapnout $1",
 	"oathauth-action-exclusive-to-2fa": "Tuto akci mohou provádět pouze uživatelé se zapnutou dvoufaktorovou autentizací.",
 	"oathauth-totp-description": "Algoritmus jednorázového hesla založeného na čase (TOTP) je rozšíření algoritmu jednorázového hesla založeného na HMAC (HOTP), které generuje jednorázová hesla, jejichž unikátnost je odvozena z aktuálního času.",
-	"oathauth-disable-method-warning": "Pokud vypnete metodu dvoufaktorového ověřování „$1“, již ji nebudete moci použít pro přihlašování a všechna data spojená s touto metodou ověřování budou smazána.",
 	"oathauth-totp-disable-warning": "Již nebudete moci použít autentizační zařízení registrované na tento účet. Všechny kódy pro obnovení přiřazené k tomuto účtu budou zneplatněny, leda byste měli zapnutý jiný autentizační faktor.",
 	"oathauth-invalidrequest": "Neplatný požadavek",
-	"oathauth-prefs-disabledgroups": "{{PLURAL:$1|Zablokovaná skupina|Zablokované skupiny}}:",
-	"oathauth-prefs-disabledgroups-help": "Vaše členství v {{PLURAL:$1|této skupině|těchto skupinách}} je zablokováno, dokud si {{GENDER:$2|nezapnete}} [[Special:Manage Two-factor authentication|dvoufaktorovou autentizaci]].",
 	"oathauth-password-label": "Nastavte si silné heslo, aby byl váš účet chráněn.",
 	"oathauth-password-action": "Změnit heslo",
 	"oathauth-authenticator-placeholder": "Přidejte další krok při přihlašovaní, abyste si lépe zabezpečili účet.",
@@ -96,5 +92,7 @@
 	"oathauth-passkeys-header": "Přístupové klíče (passkeys)",
 	"oathauth-passkeys-placeholder": "Přístupové klíče jsou bezpečnější než hesla a umožňují vám přihlásit se stejným způsobem, jakým odemykáte zařízení.",
 	"oathauth-passkeys-no2fa": "Chcete-li přidat přístupový klíč, musíte nejprve nastavit dvoufaktorovou autentizaci.",
-	"listgrouprights-restrictedgroups-cond-oath.has_2fa": "Uživatel má zapnutou dvoufaktorovou autentizaci"
+	"oathauth-passkeys-unsupported": "Váš prohlížeč a/nebo správce hesel nepodporuje ani neumožňuje přístupové klíče.",
+	"listgrouprights-restrictedgroups-cond-oath.has_2fa": "Uživatel má zapnutou dvoufaktorovou autentizaci",
+	"userlogin-reauth-banner-oathmanage": "<strong>Prohlížíte si nebo spravujete své nastavení 2FA</strong> <br>Pro pokračování potvrďte, že jste to vy."
 }

@@ -15,6 +15,8 @@ use MediaWiki\Page\RedirectLookup;
 use MediaWiki\Title\NamespaceInfo;
 use MediaWiki\Title\Title;
 use MediaWiki\Title\TitleFormatter;
+use Wikimedia\Codex\Component\HtmlSnippet;
+use Wikimedia\Codex\Contract\Component;
 use Wikimedia\Codex\Utility\Codex;
 
 class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
@@ -41,36 +43,37 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 		$this->pageTitle = $specialNuke->getPageTitle();
 	}
 
-	protected function getTargetField(): string {
+	protected function getTargetField(): Component {
 		return $this->codex
 			->field()
-			->setId( "nuke-target" )
+			->setAttributes( [
+				"id" => "nuke-target"
+			] )
 			->setLabel(
 				$this->codex
 					->Label()
-					->setLabelText( $this->msg( 'nuke-userorip' )->parse() )
-					->build()
+					->setLabelText(
+						$this->codex->htmlSnippet( $this->msg( 'nuke-userorip' )->parse() )
+					)
 			)
 			->setFields( [
 				$this->codex
 					->textInput()
 					->setName( "target" )
 					->setValue( $this->context->getTarget() )
-					->build()
-					->getHtml()
-			] )
-			->build()
-			->getHtml();
+					->setInputAttributes( [ 'autofocus' => true ] )
+			] );
 	}
 
-	protected function getPatternField(): string {
+	protected function getPatternField(): Component {
 		return $this->codex
 			->field()
 			->setLabel(
 				$this->codex
 					->Label()
-					->setLabelText( $this->msg( 'nuke-pattern' )->parse() )
-					->build()
+					->setLabelText(
+						$this->codex->htmlSnippet( $this->msg( 'nuke-pattern' )->parse() )
+					)
 			)
 			->setFields( [
 				$this->codex
@@ -78,28 +81,27 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 					->setInputId( "nuke-pattern" )
 					->setName( "pattern" )
 					->setValue( $this->context->getPattern() )
-					->build()
-					->getHtml()
-			] )
-			->build()
-			->getHtml();
+			] );
 	}
 
-	protected function getNamespacesField(): string {
+	protected function getNamespacesField(): Component {
 		$namespaces = $this->context->getNamespaces();
 		return $this->codex
 			->field()
-			->setId( "nuke-namespace" )
+			->setAttributes( [
+				"id" => "nuke-namespace"
+			] )
 			->setLabel( $this->codex
 				->Label()
-				->setLabelText( $this->msg( 'nuke-namespace' )->parse() )
-				->build()
+				->setLabelText(
+					$this->codex->htmlSnippet( $this->msg( 'nuke-namespace' )->parse() )
+				)
 			)
 			->setFields( [
 				$this->codex
 					->textArea()
-					->setTextAreaAttributes( [
-						"rows" => 1,
+					->setInputAttributes( [
+						"rows" => "1",
 						"class" => "ext-nuke-form-namespace-raw"
 					] )
 					->setName( "namespace" )
@@ -114,20 +116,17 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 							) :
 							''
 					)
-					->build()
-					->getHtml()
-			] )
-			->build()
-			->getHtml();
+			] );
 	}
 
-	protected function getLimitField(): string {
+	protected function getLimitField(): Component {
 		return $this->codex
 			->field()
 			->setLabel( $this->codex
 				->Label()
-				->setLabelText( $this->msg( 'nuke-maxpages' )->parse() )
-				->build()
+				->setLabelText(
+					$this->codex->htmlSnippet( $this->msg( 'nuke-maxpages' )->parse() )
+				)
 			)
 			->setFields( [
 				$this->codex
@@ -136,14 +135,10 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 					->setName( "limit" )
 					->setValue( strval( $this->context->getLimit() ) )
 					->setType( 'number' )
-					->build()
-					->getHtml()
-			] )
-			->build()
-			->getHtml();
+			] );
 	}
 
-	protected function getDateRangeField(): string {
+	protected function getDateRangeField(): HtmlSnippet {
 		$nukeMaxAge = $this->context->getNukeMaxAge();
 		$nukeMaxAgeInDays = $this->context->getNukeMaxAgeInDays();
 		$recentChangesMaxAgeInDays = $this->context->getRecentChangesMaxAgeInDays();
@@ -177,8 +172,9 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 			->field()
 			->setLabel( $this->codex
 				->label()
-				->setLabelText( $this->msg( 'nuke-date-from' )->parse() )
-				->build()
+				->setLabelText(
+					$this->codex->htmlSnippet( $this->msg( 'nuke-date-from' )->parse() )
+				)
 			)
 			->setFields( [
 				$this->codex
@@ -190,20 +186,18 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 					->setInputAttributes( [
 						'min' => $minDate
 					] )
-					->build()
-					->getHtml()
 			] )
 			->setAttributes( [
 				"class" => "ext-nuke-form-dateFrom"
 			] )
-			->build()
 			->getHtml();
 		$toDateField = $this->codex
 			->field()
 			->setLabel( $this->codex
 				->label()
-				->setLabelText( $this->msg( 'nuke-date-to' )->parse() )
-				->build()
+				->setLabelText(
+					$this->codex->htmlSnippet( $this->msg( 'nuke-date-to' )->parse() )
+				)
 			)
 			->setFields( [
 				$this->codex
@@ -215,13 +209,10 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 					->setInputAttributes( [
 						'min' => $minDate
 					] )
-					->build()
-					->getHtml()
 			] )
 			->setAttributes( [
 				"class" => "ext-nuke-form-dateTo"
 			] )
-			->build()
 			->getHtml();
 		$helperField = Html::rawElement(
 			'p',
@@ -234,7 +225,7 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 			)->parse()
 		);
 
-		return Html::rawElement(
+		return new HtmlSnippet( Html::rawElement(
 			'div',
 			[],
 			Html::rawElement(
@@ -244,74 +235,79 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 				],
 				$fromDateField . $toDateField
 			) . $helperField
-		);
+		) );
 	}
 
-	protected function getPageSizeRangeField(): string {
+	protected function getPageSizeRangeField(): HtmlSnippet {
+		$minSizeValue = (string)$this->context->getMinPageSize();
+		$maxSizeValue = (string)$this->context->getMaxPageSize();
+		$pageSizeInputAttributes = [
+			"min" => "0",
+			"max" => (string)$this->context->getMaxPossiblePageSize()
+		];
+
 		$minSize = $this->codex
 			->field()
 			->setLabel( $this->codex
 				->label()
-				->setLabelText( $this->msg( 'nuke-minsize' )->parse() )
-				->build()
+				->setLabelText(
+					$this->codex->htmlSnippet( $this->msg( 'nuke-minsize' )->parse() )
+				)
 			)
 			->setFields( [
 				$this->codex
 					->textInput()
 					->setInputId( "nuke-minPageSize" )
 					->setName( 'minPageSize' )
-					->setValue( strval( $this->context->getMinPageSize() ) )
+					->setValue( $minSizeValue )
+					->setInputAttributes( $pageSizeInputAttributes )
 					->setType( 'number' )
-					->build()
-					->getHtml()
 			] )
 			->setAttributes( [
 				"class" => "ext-nuke-form-minPageSize"
 			] )
-			->build()
 			->getHtml();
 		$maxSize = $this->codex
 			->field()
 			->setLabel( $this->codex
 				->label()
-				->setLabelText( $this->msg( 'nuke-maxsize' )->parse() )
-				->build()
+				->setLabelText(
+					$this->codex->htmlSnippet( $this->msg( 'nuke-maxsize' )->parse() )
+				)
 			)
 			->setFields( [
 				$this->codex
 					->textInput()
 					->setInputId( "nuke-maxPageSize" )
 					->setName( 'maxPageSize' )
-					->setValue( strval( $this->context->getMaxPageSize() ) )
+					->setValue( $maxSizeValue )
+					->setInputAttributes( $pageSizeInputAttributes )
 					->setType( 'number' )
-					->build()
-					->getHtml()
 			] )
 			->setAttributes( [
 				"class" => "ext-nuke-form-maxPageSize"
 			] )
-			->build()
 			->getHtml();
 
-		return Html::rawElement(
+		return new HtmlSnippet( Html::rawElement(
 			'div',
 			[
 				"class" => "ext-nuke-form-pageSizeRange"
 			],
 			$minSize . $maxSize
-		);
+		) );
 	}
 
 	/**
 	 * Get the fields for associated pages
 	 *
-	 * @return string[] Fields for associated pages
+	 * @return array<Component|HtmlSnippet> Fields for associated pages
 	 */
 	protected function getAssociatedPagesFields(): array {
 		return [
-			Html::rawElement(
+			new HtmlSnippet( Html::rawElement(
 				'p', [], $this->msg( 'nuke-associated' )->escaped()
-			),
+			) ),
 			$this->codex
 				->Checkbox()
 				->setInputId( "includeTalkPages" )
@@ -320,14 +316,13 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 					$this->codex
 						->Label()
 						->setLabelText(
-							$this->msg( 'nuke-associated-talk' )->parse()
+							$this->codex->htmlSnippet(
+								$this->msg( 'nuke-associated-talk' )->parse()
+							)
 						)
-						->build()
 				)
 				->setValue( 'true' )
-				->setChecked( $this->context->getIncludeTalkPages() )
-				->build()
-				->getHtml(),
+				->setChecked( $this->context->getIncludeTalkPages() ),
 			$this->codex
 				->Checkbox()
 				->setInputId( "includeRedirects" )
@@ -336,18 +331,17 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 					$this->codex
 						->Label()
 						->setLabelText(
-							$this->msg( 'nuke-associated-redirect' )->parse()
+							$this->codex->htmlSnippet(
+								$this->msg( 'nuke-associated-redirect' )->parse()
+							)
 						)
-						->build()
 				)
 				->setValue( 'true' )
-				->setChecked( $this->context->getIncludeRedirects() )
-				->build()
-				->getHtml()
+				->setChecked( $this->context->getIncludeRedirects() ),
 		];
 	}
 
-	protected function getListButton(): string {
+	protected function getListButton(): Component {
 		return $this->codex
 			->button()
 			->setAttributes( [
@@ -355,25 +349,21 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 				'value' => SpecialNuke::ACTION_LIST
 			] )
 			->setType( "submit" )
-			->setLabel( $this->msg( 'nuke-submit-list' )->parse() )
-			->setSize( "medium" )
-			->build()
-			->getHtml();
+			->setLabel( $this->msg( 'nuke-submit-list' )->text() )
+			->setSize( "medium" );
 	}
 
-	protected function getContinueButton(): string {
+	protected function getContinueButton(): Component {
 		return $this->codex->button()
 			->setAttributes( [
 				'name' => 'action',
 				'value' => SpecialNuke::ACTION_CONFIRM
 			] )
 			->setType( "submit" )
-			->setLabel( $this->msg( 'nuke-submit-continue' )->parse() )
+			->setLabel( $this->msg( 'nuke-submit-continue' )->text() )
 			->setAction( "progressive" )
 			->setWeight( "primary" )
-			->setSize( "medium" )
-			->build()
-			->getHtml();
+			->setSize( "medium" );
 	}
 
 	protected function getPromptForm( bool $canContinue = true ): string {
@@ -406,12 +396,12 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 			->setLabel(
 				$this->codex
 					->Label()
-					->setLabelText( $this->msg( 'nuke' )->parse() )
-					->build()
+					->setLabelText(
+						$this->codex->htmlSnippet( $this->msg( 'nuke' )->parse() )
+					)
 			)
 			->setFields( $fields )
 			->setIsFieldset( true )
-			->build()
 			->getHtml();
 	}
 
@@ -424,16 +414,13 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 				$this->codex
 					->message()
 					->setType( "error" )
-					->setContentHtml(
+					->setContent(
 						$this->codex
-							->htmlSnippet()
-							->setContent( $validationResult )
-							->build()
+							->htmlSnippet( $validationResult )
 					)
 					->setAttributes( [
 						'class' => 'ext-nuke-form-error'
 					] )
-					->build()
 					->getHtml()
 			);
 		}
@@ -509,17 +496,13 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 			$out->addHTML(
 				$this->codex
 					->message()
-					->setContentHtml(
-						$this->codex
-							->htmlSnippet()
-							->setContent( $messageLabelOutput )
-							->build()
+					->setContent(
+						$this->codex->htmlSnippet( $messageLabelOutput )
 					)
 					->setType( 'warning' )
 					->setAttributes( [
 						'class' => 'ext-nuke-form-error'
 					] )
-					->build()
 					->getHtml()
 			);
 		}
@@ -624,7 +607,7 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 		return $html;
 	}
 
-	protected function getDeleteReason(): string {
+	protected function getDeleteReason(): Component {
 		$otherKey = $this->msg( 'deletereasonotherlist' )->inContentLanguage()->text();
 		$list = $this->msg( 'deletereason-dropdown' )->inContentLanguage()->text();
 
@@ -670,14 +653,17 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 			->setLabel(
 				$this->codex
 					->Label()
-					->setLabelText( $this->msg( 'deletecomment' )->parse() )
-					->build()
+					->setLabelText(
+						$this->codex->htmlSnippet(
+							$this->msg( 'deletecomment' )->parse()
+						)
+					)
 			)
 			->setFields( [
 				$this->codex
 					->Select()
-					->setId( 'wpDeleteReasonList' )
 					->setAttributes( [
+						'id' => 'wpDeleteReasonList',
 						'name' => 'wpDeleteReasonList'
 					] )
 					->setOptions(
@@ -697,40 +683,33 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 						)
 					)
 					->setSelectedOption( $otherKey )
-					->build()
-					->getHtml()
-			] )
-			->build()
-			->getHtml();
+			] );
 	}
 
-	protected function getDeleteComment(): string {
+	protected function getDeleteComment(): Component {
 		return $this->codex
 			->field()
 			->setLabel(
 				$this->codex
 					->Label()
-					->setLabelText( $this->msg( 'deleteotherreason' )->parse() )
-					->build()
+					->setLabelText(
+						$this->codex->htmlSnippet( $this->msg( 'deleteotherreason' )->parse() )
+					)
 			)
 			->setFields( [
 				$this->codex
 					->textInput()
 					->setInputAttributes( [
 						'autofocus' => true,
-						'maxlength' => CommentStore::COMMENT_CHARACTER_LIMIT
+						'maxlength' => strval( CommentStore::COMMENT_CHARACTER_LIMIT )
 					] )
 					->setInputId( "wpReason" )
 					->setName( "wpReason" )
 					->setValue( $this->context->getDeleteReason() )
-					->build()
-					->getHtml()
-			] )
-			->build()
-			->getHtml();
+			] );
 	}
 
-	protected function getDeleteButton(): string {
+	protected function getDeleteButton(): Component {
 		return $this->codex
 			->button()
 			->setAttributes( [
@@ -738,12 +717,10 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 				'value' => SpecialNuke::ACTION_DELETE
 			] )
 			->setType( "submit" )
-			->setLabel( $this->msg( 'nuke-submit-delete' )->parse() )
+			->setLabel( $this->msg( 'nuke-submit-delete' )->text() )
 			->setAction( "destructive" )
 			->setWeight( "primary" )
-			->setSize( "medium" )
-			->build()
-			->getHtml();
+			->setSize( "medium" );
 	}
 
 	/**
@@ -754,10 +731,10 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 			$this->getDeleteReason(),
 			$this->getDeleteComment(),
 			$this->getDeleteButton(),
-			Html::hidden( 'originalPageList', implode(
+			new HtmlSnippet( Html::hidden( 'originalPageList', implode(
 				SpecialNuke::PAGE_LIST_SEPARATOR,
 				$this->context->getPages()
-			) )
+			) ) ),
 		];
 
 		return $this->codex
@@ -768,12 +745,10 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 			->setLabel(
 				$this->codex
 					->Label()
-					->setLabelText( $this->msg( 'nuke' )->parse() )
-					->build()
+					->setLabelText( $this->codex->htmlSnippet( $this->msg( 'nuke' )->parse() ) )
 			)
 			->setFields( $fields )
 			->setIsFieldset( true )
-			->build()
 			->getHtml();
 	}
 
@@ -903,12 +878,11 @@ class SpecialNukeCodexUIRenderer extends SpecialNukeUIRenderer {
 				],
 				$this->codex
 					->button()
-					->setLabel( $this->msg( 'nuke-deletemore' )->parse() )
+					->setLabel( $this->msg( 'nuke-deletemore' )->text() )
 					->setAction( "default" )
 					->setWeight( "normal" )
 					->setSize( "medium" )
 					->setIconOnly( false )
-					->build()
 					->getHtml()
 			)
 		);

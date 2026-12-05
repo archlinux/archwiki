@@ -7,7 +7,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Utvider miniatyrbilder til større størrelse i et fullskjermoverlegg.",
-	"multimediaviewer-optin-pref": "Aktiver <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About mediefremviseren]</span>",
 	"multimediaviewer-file-page": "Gå til tilsvarende filside",
 	"multimediaviewer-repository-local": "Flere detaljer",
 	"multimediaviewer-datetime-created": "Opprettet: $1",
@@ -19,8 +18,6 @@
 	"multimediaviewer-metadata-error": "Klarte ikke laste bildedetaljer (feil: $1)",
 	"multimediaviewer-file-not-found-error": "Beklager, fila $1 kan ikke vises fordi den ikke er til stede på den gjeldende siden.",
 	"multimediaviewer-thumbnail-error": "Beklager, filen kunne ikke vises",
-	"multimediaviewer-thumbnail-error-description": "Det ser ut til å være et teknisk problem. Du kan $1 om det fortsetter. Feil: $2",
-	"multimediaviewer-thumbnail-error-retry": "prøve igjen",
 	"multimediaviewer-license-cc-pd": "Offentlig eiendom",
 	"multimediaviewer-license-pd": "Offentlig eiendom",
 	"multimediaviewer-license-default": "Vis lisens",
@@ -105,15 +102,6 @@
 	"multimediaviewer-reuse-warning-noattribution": "Denne filen har ingen attribusjonsinformasjon.",
 	"multimediaviewer-reuse-warning-generic": "Sjekk [$1 detaljene dens] før du bruker den.",
 	"multimediaviewer-attr-plain": "Enkel tekst",
-	"multimediaviewer-disable-confirmation-header": "Du har skrudd av mediefremviseren",
-	"multimediaviewer-disable-confirmation-text": "Neste gang du trykker på et miniatyrbilde på $1, vil du du bli sendt direkte til fildetaljene.",
-	"multimediaviewer-enable-dialog-header": "Aktivere mediefremviseren?",
-	"multimediaviewer-enable-text-header": "Aktiver denne funksjonen som standard for alle filer.",
-	"multimediaviewer-enable-submit-button": "Aktiver mediefremviseren",
-	"multimediaviewer-enable-confirmation-header": "Du har aktivert mediefremviseren for alle filer",
-	"multimediaviewer-enable-confirmation-text": "Mediefremviseren bli brukt neste gang du trykker på et miniatyrbilde på $1.",
-	"multimediaviewer-enable-alert": "Mediefremviseren er deaktivert som standard",
-	"multimediaviewer-disable-info-title": "Du har deaktivert mediefremviseren",
-	"multimediaviewer-disable-info": "Du kan fremdeles vise enkeltfiler i mediefremviseren.",
+	"multimediaviewer-optin-pref": "Aktiver <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About mediefremviseren]</span>",
 	"multimediaviewer-loading": "Laster mediefremviseren."
 }

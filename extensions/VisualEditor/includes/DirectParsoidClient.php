@@ -11,15 +11,14 @@
 namespace MediaWiki\Extension\VisualEditor;
 
 use MediaWiki\Content\WikitextContent;
-use MediaWiki\MediaWikiServices;
 use MediaWiki\Page\PageIdentity;
+use MediaWiki\Parser\Parsoid\Config\SiteConfig;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Rest\Handler\Helper\HtmlInputTransformHelper;
 use MediaWiki\Rest\Handler\Helper\HtmlOutputRendererHelper;
 use MediaWiki\Rest\Handler\Helper\PageRestHelperFactory;
 use MediaWiki\Revision\MutableRevisionRecord;
 use MediaWiki\Revision\RevisionRecord;
-use MediaWiki\Revision\SlotRecord;
 use MediaWiki\User\User;
 use Wikimedia\Bcp47Code\Bcp47Code;
 
@@ -34,15 +33,11 @@ class DirectParsoidClient implements ParsoidClient {
 
 	private const FLAVOR_DEFAULT = 'view';
 
-	private PageRestHelperFactory $helperFactory;
-	private Authority $performer;
-
 	public function __construct(
-		PageRestHelperFactory $helperFactory,
-		Authority $performer
+		private readonly PageRestHelperFactory $helperFactory,
+		private readonly SiteConfig $siteConfig,
+		private readonly Authority $performer,
 	) {
-		$this->performer = $performer;
-		$this->helperFactory = $helperFactory;
 	}
 
 	private function getHtmlOutputRendererHelper(
@@ -100,15 +95,13 @@ class DirectParsoidClient implements ParsoidClient {
 		}
 
 		$helper = $this->helperFactory->newHtmlInputTransformHelper(
-			/* envOptions: */ [],
-			$page,
-			$body,
-			/* parameters: */ [],
-			/* originalRevision: */ null,
-			$pageLanguage
+			envOptions: [],
+			page: $page,
+			body: $body,
+			pageLanguage: $pageLanguage
 		);
 
-		$statsFactory = MediaWikiServices::getInstance()->getParsoidSiteConfig()->prefixedStatsFactory();
+		$statsFactory = $this->siteConfig->prefixedStatsFactory();
 		$helper->setMetrics( $statsFactory );
 
 		return $helper;
@@ -128,22 +121,18 @@ class DirectParsoidClient implements ParsoidClient {
 		$page = $revision->getPage();
 
 		$helper = $this->getHtmlOutputRendererHelper( $page, $revision, $targetLanguage, true );
-		$parserOutput = $helper->getHtml();
+		$html = $helper->getPageBundle()->html;
 
-		return $this->fakeRESTbaseHTMLResponse( $parserOutput->getRawText(), $helper );
+		return $this->fakeRESTbaseHTMLResponse( $html, $helper );
 	}
 
 	private function makeFakeRevision(
 		PageIdentity $page,
 		string $wikitext
 	): RevisionRecord {
-		$rev = new MutableRevisionRecord( $page );
-		$rev->setId( 0 );
-		$rev->setPageId( $page->getId() );
-
-		$rev->setContent( SlotRecord::MAIN, new WikitextContent( $wikitext ) );
-
-		return $rev;
+		return MutableRevisionRecord::newFromContent( $page, new WikitextContent( $wikitext ) )
+			->setId( 0 )
+			->setPageId( $page->getId() );
 	}
 
 	/**
@@ -173,10 +162,10 @@ class DirectParsoidClient implements ParsoidClient {
 
 		if ( $bodyOnly ) {
 			$helper->setFlavor( 'fragment' );
+			$html = $helper->getHtml()->getContentHolderText();
+		} else {
+			$html = $helper->getPageBundle()->html;
 		}
-
-		$parserOutput = $helper->getHtml();
-		$html = $parserOutput->getRawText();
 
 		return $this->fakeRESTbaseHTMLResponse( $html, $helper );
 	}

@@ -7,13 +7,16 @@
  * @license MIT
  */
 
-const MWDocumentReferences = require( './ve.dm.MWDocumentReferences.js' );
+const MWGroupReferences = require( './ve.dm.MWGroupReferences.js' );
 const MWReferenceModel = require( './ve.dm.MWReferenceModel.js' );
 const MWReferenceNode = require( './ve.dm.MWReferenceNode.js' );
 const Options = require( './ve.ui.MWSubReferenceHelpDialogOptions.js' );
 
 /**
  * Context item for a MWReference.
+ *
+ * @class
+ * @property {ve.dm.MWReferenceNode} model
  *
  * @constructor
  * @extends ve.ui.LinearContextItem
@@ -30,22 +33,9 @@ ve.ui.MWReferenceContextItem = function VeUiMWReferenceContextItem() {
 	this.detailsView = null;
 	/** @member {ve.dm.MWGroupReferences} */
 	this.groupRefs = null;
-	/** @member {ve.dm.InternalList} */
-	this.internalList = null;
+
 	// Initialization
 	this.$element.addClass( 've-ui-mwReferenceContextItem' );
-
-	if ( mw.testKitchen ) {
-		// See 'Machine-readable name' in https://test-kitchen.wikimedia.org/create-experiment
-		this.testKitchenExperiment = mw.testKitchen.compat.getExperiment( 'test-context-edit-color' );
-	}
-
-	if ( this.testKitchenExperiment &&
-		// See 'Variations' in https://test-kitchen.wikimedia.org/create-experiment
-		this.testKitchenExperiment.isAssignedGroup( 'green-button' )
-	) {
-		this.$element.addClass( 'green-button' );
-	}
 
 	this.showHelp = !OO.ui.isMobile() &&
 		!Options.loadBoolean( 'hide-subref-help' );
@@ -82,9 +72,8 @@ ve.ui.MWReferenceContextItem.prototype.getMainRefPreview = function () {
 	let errorMsgKey = 'cite-ve-referenceslist-missingref';
 
 	// Render main ref if this is a subref, or a placeholder if missing.
-	const mainListIndex = this.model.getAttribute( 'mainListIndex' );
-	if ( mainListIndex !== undefined && internalItemNode ) {
-		internalItemNode = this.internalList.getItemNode( mainListIndex );
+	if ( internalItemNode && this.model.isSubRef() ) {
+		internalItemNode = this.getMainItemNode();
 		errorMsgKey = 'cite-ve-dialog-reference-missing-parent-ref';
 	}
 
@@ -113,7 +102,7 @@ ve.ui.MWReferenceContextItem.prototype.getMainRefPreview = function () {
  * @return {jQuery|undefined}
  */
 ve.ui.MWReferenceContextItem.prototype.getDetailsPreview = function () {
-	if ( this.model.getAttribute( 'mainListIndex' ) === undefined ) {
+	if ( !this.model.isSubRef() ) {
 		return;
 	}
 
@@ -154,12 +143,7 @@ ve.ui.MWReferenceContextItem.prototype.getDetailsPreview = function () {
  * Override default edit button, when a subref is present.
  */
 ve.ui.MWReferenceContextItem.prototype.onEditButtonClick = function () {
-	if ( this.testKitchenExperiment ) {
-		this.testKitchenExperiment.send( 'context-edit-click' );
-	}
-
-	const mainListIndex = this.model.getAttribute( 'mainListIndex' );
-	if ( mainListIndex === undefined ) {
+	if ( !this.model.isSubRef() ) {
 		ve.ui.LinearContextItem.prototype.onEditButtonClick.apply( this );
 		return;
 	}
@@ -171,10 +155,10 @@ ve.ui.MWReferenceContextItem.prototype.onEditButtonClick = function () {
 	);
 	editNodeAction.execute(
 		MWReferenceModel.static.newFromMainNodeAttributes(
-			this.internalList.getDocument(),
+			this.getFragment().getDocument(),
 			this.model.getAttribute( 'listGroup' ),
 			this.model.getAttribute( 'mainListKey' ),
-			mainListIndex
+			this.model.getAttribute( 'mainListIndex' )
 		)
 	);
 };
@@ -278,18 +262,52 @@ ve.ui.MWReferenceContextItem.prototype.getAddDetailsButton = function () {
 };
 
 /**
- * Get the reference node in the containing document (not the internal list document)
+ * Get the InternalItemNode in the containing document.  On a sub-ref this is the content
+ * of the details.
  *
- * @return {ve.dm.InternalItemNode|null} Reference item node
+ * @return {ve.dm.InternalItemNode|null}
  */
 ve.ui.MWReferenceContextItem.prototype.getInternalItemNode = function () {
 	if ( !this.model.isEditable() ) {
 		return null;
 	}
 	if ( !this.internalItemNode ) {
-		this.internalItemNode = this.internalList.getItemNode( this.model.getAttribute( 'listIndex' ) );
+		this.internalItemNode = this.getInternalList().getItemNode( this.model.getAttribute( 'listIndex' ) );
 	}
 	return this.internalItemNode;
+};
+
+/**
+ * @return {ve.dm.InternalList}
+ */
+ve.ui.MWReferenceContextItem.prototype.getInternalList = function () {
+	return this.getFragment().getDocument().getInternalList();
+};
+
+/**
+ * Get the InternalItemNode for the main content if we're dealing with a sub-ref.
+ *
+ * @private
+ * @return {ve.dm.InternalItemNode|undefined}
+ */
+ve.ui.MWReferenceContextItem.prototype.getMainItemNode = function () {
+	if ( !this.model.isSubRef() ) {
+		return;
+	}
+
+	return this.getInternalList().getItemNode( this.model.getAttribute( 'mainListIndex' ) );
+};
+
+/**
+ * @override
+ */
+ve.ui.MWReferenceContextItem.prototype.isEditable = function () {
+	if ( !this.model.isSubRef() ) {
+		return ve.ui.MWReferenceContextItem.super.prototype.isEditable.call( this );
+	}
+
+	const mainItemNode = this.getMainItemNode();
+	return mainItemNode && mainItemNode.getLength() !== 0;
 };
 
 /**
@@ -303,10 +321,8 @@ ve.ui.MWReferenceContextItem.prototype.getDescription = function () {
  * @override
  */
 ve.ui.MWReferenceContextItem.prototype.setup = function () {
-	const doc = this.getFragment().getDocument();
-	this.groupRefs = MWDocumentReferences.static.refsForDoc( doc )
-		.getGroupRefs( this.model.getAttribute( 'listGroup' ) );
-	this.internalList = doc.getInternalList();
+	const nodeGroup = this.getInternalList().getNodeGroup( this.model.getAttribute( 'listGroup' ) );
+	this.groupRefs = MWGroupReferences.static.makeGroupRefs( nodeGroup );
 
 	// Parent method
 	return ve.ui.MWReferenceContextItem.super.prototype.setup.apply( this, arguments );

@@ -1,5 +1,7 @@
 <?php
 
+namespace MediaWiki\Tests\EditPage;
+
 use MediaWiki\CommentStore\CommentStoreComment;
 use MediaWiki\Content\ContentHandler;
 use MediaWiki\Content\TextContent;
@@ -7,13 +9,13 @@ use MediaWiki\Content\WikitextContent;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Deferred\DeferredUpdates;
 use MediaWiki\EditPage\EditPage;
-use MediaWiki\EditPage\EditPageStatus;
 use MediaWiki\EditPage\NotDirectlyEditableException;
 use MediaWiki\Exception\ErrorPageError;
 use MediaWiki\MainConfigNames;
 use MediaWiki\MainConfigSchema;
 use MediaWiki\Page\Article;
 use MediaWiki\Page\WikiPage;
+use MediaWiki\PageEdit\PageEditStatus;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
@@ -26,6 +28,7 @@ use MediaWiki\User\User;
 use MediaWiki\User\UserIdentity;
 use MediaWiki\Utils\MWTimestamp;
 use MediaWiki\Watchlist\WatchlistLabel;
+use MediaWikiLangTestCase;
 use Wikimedia\TestingAccessWrapper;
 
 /**
@@ -94,7 +97,7 @@ class EditPageTest extends MediaWikiLangTestCase {
 	public static function provideExtractSectionTitle() {
 		return [
 			[
-				"== Test ==\n\nJust a test section.",
+				"== Test ==\nJust a test section.",
 				"Test"
 			],
 			[
@@ -225,7 +228,7 @@ class EditPageTest extends MediaWikiLangTestCase {
 		$article->setContext( $context );
 		$ep = new EditPage( $article );
 		$ep->setContextTitle( $title );
-		$ep->importFormData( $req );
+		$ep->importFormData();
 
 		// this is where the edit happens!
 		// Note: don't want to use EditPage::AttemptSave, because it messes with $wgOut
@@ -320,6 +323,7 @@ class EditPageTest extends MediaWikiLangTestCase {
 	/**
 	 * @dataProvider provideCreatePages
 	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
 	 */
 	public function testCreatePage(
 		$desc, $pageTitle, $user, $editText, $expectedCode, $expectedText, $ignoreBlank = false
@@ -356,6 +360,7 @@ class EditPageTest extends MediaWikiLangTestCase {
 	/**
 	 * @dataProvider provideCreatePages
 	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
 	 */
 	public function testCreatePageTrx(
 		$desc, $pageTitle, $user, $editText, $expectedCode, $expectedText, $ignoreBlank = false
@@ -408,6 +413,7 @@ class EditPageTest extends MediaWikiLangTestCase {
 
 	/**
 	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
 	 */
 	public function testUpdatePage() {
 		$checkIds = [];
@@ -450,6 +456,7 @@ class EditPageTest extends MediaWikiLangTestCase {
 
 	/**
 	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
 	 */
 	public function testUpdateNoMinor() {
 		// Test that page creation can never be minor
@@ -506,6 +513,7 @@ class EditPageTest extends MediaWikiLangTestCase {
 
 	/**
 	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
 	 */
 	public function testUpdatePageTrx() {
 		$text = "one";
@@ -580,7 +588,6 @@ hello
 ';
 
 		$newSection = '== new section ==
-
 hello
 ';
 
@@ -633,6 +640,7 @@ hello
 	/**
 	 * @dataProvider provideSectionEdit
 	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
 	 */
 	public function testSectionEdit( $title, $base, $section, $text, $summary, $expected ) {
 		$edit = [
@@ -702,6 +710,7 @@ hello
 	/**
 	 * @dataProvider provideConflictDetection
 	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
 	 */
 	public function testConflictDetection( $editUser, $newEdit, $expectedCode, $message ) {
 		// create page
@@ -784,9 +793,9 @@ hello
 		];
 
 		$text = "Intro\n\n";
-		$text .= "== first section ==\n\n";
+		$text .= "== first section ==\n";
 		$text .= "one\n\ntwo\n\nthree\n\n";
-		$text .= "== second section ==\n\n";
+		$text .= "== second section ==\n";
 		$text .= "four\n\nfive\n\nsix\n\n";
 
 		// extract the first section.
@@ -828,6 +837,7 @@ hello
 	/**
 	 * @dataProvider provideAutoMerge
 	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
 	 */
 	public function testAutoMerge( $baseUser, $text, $adamsEdit, $bertasEdit,
 		$expectedCode, $expectedText, $message = null
@@ -877,6 +887,7 @@ hello
 	/**
 	 * @depends testAutoMerge
 	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
 	 */
 	public function testCheckDirectEditingDisallowed_forNonTextContent() {
 		$user = self::$editUsers['user'];
@@ -896,7 +907,10 @@ hello
 		$this->doEditDummyNonTextPage( $edit );
 	}
 
-	/** @covers \MediaWiki\EditPage\EditPage */
+	/**
+	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
+	 */
 	public function testShouldPreventChangingContentModelWhenUserCannotChangeModelForTitle() {
 		$this->setTemporaryHook( 'getUserPermissionsErrors',
 			static function ( Title $page, $user, $action, &$result ) {
@@ -926,7 +940,10 @@ hello
 		$this->assertStatusValue( EditPage::AS_NO_CHANGE_CONTENT_MODEL, $status );
 	}
 
-	/** @covers \MediaWiki\EditPage\EditPage */
+	/**
+	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
+	 */
 	public function testShouldPreventChangingContentModelWhenUserCannotEditTargetTitle() {
 		$this->setTemporaryHook( 'getUserPermissionsErrors',
 			static function ( Title $page, $user, $action, &$result ) {
@@ -953,17 +970,21 @@ hello
 		$this->assertStatusValue( EditPage::AS_NO_CHANGE_CONTENT_MODEL, $status );
 	}
 
-	private function doEditDummyNonTextPage( array $edit ): EditPageStatus {
+	private function doEditDummyNonTextPage( array $edit ): PageEditStatus {
 		$title = Title::newFromText( 'Dummy:NonTextPageForEditPage' );
 
+		$req = new FauxRequest( $edit, true );
+
 		$article = new Article( $title );
-		$article->getContext()->setTitle( $title );
+		$context = new RequestContext();
+		$context->setRequest( $req );
+		$context->setTitle( $title );
+		$article->setContext( $context );
+
 		$ep = new EditPage( $article );
 		$ep->setContextTitle( $title );
 
-		$req = new FauxRequest( $edit, true );
-		$ep->importFormData( $req );
-
+		$ep->importFormData();
 		return $ep->attemptSave( $result );
 	}
 
@@ -1021,7 +1042,7 @@ hello
 		$req = new FauxRequest( [], true );
 		$context->setRequest( $req );
 		$req->getSession()->setUser( $user );
-		$ep->importFormData( $req );
+		$ep->importFormData();
 		$def = $ep->getCheckboxesDefinition( [
 			'watch' => true,
 			'wpWatchlistExpiry' => $postedExpiry,
@@ -1155,7 +1176,7 @@ hello
 	}
 
 	/**
-	 * @covers \MediaWiki\EditPage\EditPage::updateWatchlist
+	 * @covers \MediaWiki\PageEdit\PageEdit::updateWatchlist
 	 */
 	public function testWatchlistLabelsAreReadAsIntArrayFromRequest(): void {
 		$this->overrideConfigValue( MainConfigNames::EnableWatchlistLabels, true );
@@ -1173,6 +1194,7 @@ hello
 				'wpTextbox1' => 'Updated text',
 				'wpSummary' => 'test summary',
 				'wpWatchthis' => 1,
+				'wpWatchlistLabelsSubmitted' => 1,
 				'wpWatchlistLabels' => [
 					(string)$labelA->getId(),
 					'not-an-int',
@@ -1193,9 +1215,9 @@ hello
 	}
 
 	/**
-	 * @covers \MediaWiki\EditPage\EditPage::updateWatchlist
+	 * @covers \MediaWiki\PageEdit\PageEdit::updateWatchlist
 	 */
-	public function testWatchlistLabelsAreAddedOnSave(): void {
+	public function testWatchlistLabelsAreReplacedOnSave(): void {
 		$this->overrideConfigValue( MainConfigNames::EnableWatchlistLabels, true );
 		$user = self::$editUsers['user'];
 		$title = Title::newFromText( __METHOD__, $this->getDefaultWikitextNS() );
@@ -1217,7 +1239,6 @@ hello
 			[ $labelA->getId(), $labelB->getId() ],
 			$this->getAssignedWatchlistLabelIds( $user, $title )
 		);
-		$this->getServiceContainer()->getWatchedItemStore()->getWatchedItem( $user, $title );
 
 		$this->assertEdit(
 			$title,
@@ -1227,6 +1248,7 @@ hello
 				'wpTextbox1' => 'Updated text',
 				'wpSummary' => 'test summary',
 				'wpWatchthis' => 1,
+				'wpWatchlistLabelsSubmitted' => 1,
 				'wpWatchlistLabels' => [
 					(string)$labelB->getId(),
 					(string)$labelC->getId(),
@@ -1238,14 +1260,62 @@ hello
 
 		$assignedIds = $this->getAssignedWatchlistLabelIds( $user, $title );
 
-		$expectedIds = [ $labelA->getId(), $labelB->getId(), $labelC->getId() ];
+		$expectedIds = [ $labelB->getId(), $labelC->getId() ];
 		sort( $expectedIds );
 
 		$this->assertSame( $expectedIds, $assignedIds );
 	}
 
 	/**
-	 * @covers \MediaWiki\EditPage\EditPage::updateWatchlist
+	 * @covers \MediaWiki\PageEdit\PageEdit::updateWatchlist
+	 */
+	public function testWatchlistLabelsAreClearedOnSave(): void {
+		$this->overrideConfigValue( MainConfigNames::EnableWatchlistLabels, true );
+		$user = self::$editUsers['user'];
+		$title = Title::newFromText( __METHOD__, $this->getDefaultWikitextNS() );
+
+		$page = $this->getServiceContainer()->getWikiPageFactory()->newFromTitle( $title );
+		$page->doUserEditContent( ContentHandler::makeContent( 'base', $title ), $user, 'base text for test' );
+
+		$labelA = $this->createWatchlistLabel( $user, 'sync-a' );
+		$labelB = $this->createWatchlistLabel( $user, 'sync-b' );
+		$labelC = $this->createWatchlistLabel( $user, 'sync-c' );
+
+		$this->getServiceContainer()->getWatchlistManager()->setWatch( true, $user, $title );
+		$this->getServiceContainer()->getWatchedItemStore()->addLabels(
+			$user,
+			[ $title ],
+			[ $labelA->getId(), $labelB->getId() ]
+		);
+		$this->assertSame(
+			[ $labelA->getId(), $labelB->getId() ],
+			$this->getAssignedWatchlistLabelIds( $user, $title )
+		);
+
+		$this->assertEdit(
+			$title,
+			null,
+			'user',
+			[
+				'wpTextbox1' => 'Updated text',
+				'wpSummary' => 'test summary',
+				'wpWatchthis' => 1,
+				'wpWatchlistLabelsSubmitted' => 1,
+				'wpWatchlistLabels' => [],
+			],
+			EditPage::AS_SUCCESS_UPDATE,
+			'Updated text'
+		);
+
+		$assignedIds = $this->getAssignedWatchlistLabelIds( $user, $title );
+
+		$expectedIds = [];
+
+		$this->assertSame( $expectedIds, $assignedIds );
+	}
+
+	/**
+	 * @covers \MediaWiki\PageEdit\PageEdit::updateWatchlist
 	 */
 	public function testWatchlistLabelsFromOtherUsersAreIgnoredOnSave(): void {
 		$this->overrideConfigValue( MainConfigNames::EnableWatchlistLabels, true );
@@ -1264,6 +1334,7 @@ hello
 				'wpTextbox1' => 'Updated text',
 				'wpSummary' => 'test summary',
 				'wpWatchthis' => 1,
+				'wpWatchlistLabelsSubmitted' => 1,
 				'wpWatchlistLabels' => [
 					(string)$ownLabel->getId(),
 					(string)$otherUsersLabel->getId(),
@@ -1308,7 +1379,7 @@ hello
 
 	/**
 	 * T277204
-	 * @covers \MediaWiki\EditPage\EditPage
+	 * @covers \MediaWiki\PageEdit\PageEdit
 	 */
 	public function testFalseyEditRevId() {
 		$elmosEdit['wpTextbox1'] = 'Elmo\'s text';
@@ -1327,6 +1398,25 @@ hello
 		// that it doesn't throw an exception.
 		$this->assertEdit( __METHOD__, null, 'Berta', $bertasEdit,
 			EditPage::AS_CONFLICT_DETECTED, null, 'expected successful update' );
+	}
+
+	/**
+	 * @covers \MediaWiki\EditPage\EditPage::internalAttemptSave
+	 */
+	public function testWpAntiSpamCheck() {
+		$edit = [
+			'wpTextbox1' => 'one',
+			'wpSummary' => 'first update',
+			'wpAntispam' => 'tatata'
+		];
+		$this->assertEdit(
+			'EditPageTest_testWpAntiSpamCheck',
+			'zero',
+			'user',
+			$edit,
+			EditPage::AS_SPAM_ERROR,
+			message: 'expected AS_SPAM_ERROR update'
+		);
 	}
 
 }

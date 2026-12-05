@@ -120,7 +120,7 @@ ve.ui.DiffElement.prototype.getDiffElementById = function ( elementId ) {
 };
 
 /**
- * Handle description item hightlight events
+ * Handle description item highlight events
  *
  * @param {OO.ui.OptionWidget} item Description item
  */
@@ -241,7 +241,7 @@ ve.ui.DiffElement.prototype.processQueue = function processQueue( queue ) {
 					}
 					addItem( headingContext );
 				} else if ( isHeading( nextItem ) ) {
-					// Skipping the context header becuase the next node is a heading
+					// Skipping the context header because the next node is a heading
 					// so reinstate the spacer.
 					needsSpacer = true;
 				}
@@ -420,7 +420,7 @@ ve.ui.DiffElement.prototype.renderDiff = function ( diff, internalListDiff, meta
 	this.descriptions.addItems( this.descriptionItemsStack );
 	this.descriptionItemsStack = null;
 
-	ve.resolveAttributes( documentNode, newHtmlDocument, ve.dm.Converter.static.computedAttributes );
+	ve.resolveAttributes( documentNode, newHtmlDocument, ve.dm.DomFromModelConverter.static.computedAttributes );
 
 	if ( !documentNode.children.length ) {
 		const noChanges = document.createElement( 'div' );
@@ -484,7 +484,7 @@ ve.ui.DiffElement.prototype.getNodeElements = function ( node, action, move ) {
 ve.ui.DiffElement.prototype.wrapNodeData = function ( nodeDoc, nodeData ) {
 	const documentSlice = nodeDoc.cloneWithData( nodeData );
 	documentSlice.getStore().merge( nodeDoc.getStore() );
-	const nodeElements = ve.dm.converter.getDomFromModel( documentSlice, ve.dm.Converter.static.PREVIEW_MODE ).body;
+	const nodeElements = ve.dm.converter.getDomFromModel( documentSlice, ve.dm.DomFromModelConverter.static.PREVIEW_MODE ).body;
 
 	// Convert NodeList to real array
 	return Array.prototype.slice.call( nodeElements.childNodes );
@@ -564,9 +564,8 @@ ve.ui.DiffElement.prototype.getChangedNodeData = function ( diff, oldNode, newNo
  * @return {ve.dm.LinearData.Item[]} Linear data for the diff
  */
 ve.ui.DiffElement.prototype.getChangedLeafNodeData = function ( newNode, diff ) {
-	const nodeData = this.constructor.static.getDataFromNode( newNode ),
-		linearDiff = diff.linearDiff,
-		attributeChange = diff.attributeChange;
+	const nodeData = this.constructor.static.getDataFromNode( newNode );
+	const { linearDiff, attributeChange } = diff;
 
 	if ( linearDiff ) {
 		// If there is a content change, splice it in
@@ -652,7 +651,7 @@ ve.ui.DiffElement.prototype.appendListItem = function ( diffData, insertIndex, l
  *
  * @param {ve.dm.Node} newDoclistNode Node from new document
  * @param {Object} diff Object describing the diff
- * @param {boolean} neverProcess Never process the diffQueue (always show the whole document)
+ * @param {boolean} [neverProcess=false] Never process the diffQueue (always show the whole document)
  * @return {ve.dm.LinearData.Item[]} Linear data for the diff
  */
 ve.ui.DiffElement.prototype.getChangedDocListData = function ( newDoclistNode, diff, neverProcess ) {
@@ -687,7 +686,7 @@ ve.ui.DiffElement.prototype.getChangedDocListData = function ( newDoclistNode, d
 		}
 	}
 
-	// When the doc cotainer has attribute changes, show the whole node.
+	// When the doc container has attribute changes, show the whole node.
 	// Otherwise use processQueue to filter out unchanged context
 	if ( !neverProcess && !hasAttributeChanges ) {
 		diffQueue = this.processQueue( diffQueue );
@@ -1015,13 +1014,15 @@ ve.ui.DiffElement.prototype.getChangedListNodeData = function ( newListNode, dif
  */
 ve.ui.DiffElement.prototype.getChangedTreeNodeData = function ( oldTreeNode, newTreeNode, diff ) {
 	const nodeData = this.constructor.static.getDataFromNode( newTreeNode ),
-		nodeRange = newTreeNode.getOuterRange(),
-		treeDiff = diff.treeDiff,
-		diffInfo = diff.diffInfo,
-		oldNodes = diff.oldTreeOrderedNodes,
-		newNodes = diff.newTreeOrderedNodes,
-		correspondingNodes = diff.correspondingNodes,
-		structuralRemoves = [],
+		nodeRange = newTreeNode.getOuterRange();
+	const {
+		treeDiff,
+		diffInfo,
+		oldTreeOrderedNodes: oldNodes,
+		newTreeOrderedNodes: newNodes,
+		correspondingNodes
+	} = diff;
+	const structuralRemoves = [],
 		highestRemovedAncestors = {};
 
 	/**
@@ -1324,7 +1325,7 @@ ve.ui.DiffElement.prototype.getInternalListChangedNodeElements = function ( diff
 	this.markMove( move, listItemNode );
 	const newDoc = newNode.getRoot().getDocument();
 	const documentSlice = newDoc.cloneWithData( data, true, true );
-	const body = ve.dm.converter.getDomFromModel( documentSlice, ve.dm.Converter.static.PREVIEW_MODE ).body;
+	const body = ve.dm.converter.getDomFromModel( documentSlice, ve.dm.DomFromModelConverter.static.PREVIEW_MODE ).body;
 	while ( body.childNodes.length ) {
 		listItemNode.appendChild(
 			listItemNode.ownerDocument.adoptNode( body.childNodes[ 0 ] )

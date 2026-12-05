@@ -188,10 +188,10 @@ ve.dm.example.getImportedAnnotation = ( source = null ) => ( {
 } );
 
 // hash = store.hashOfValue( ve.dm.example.bold )
-ve.dm.example.boldHash = 'h49981eab0f8056ff';
-ve.dm.example.italicHash = 'hefd27ef3bf2041dd';
-ve.dm.example.underlineHash = 'hf214c680fbc361da';
-ve.dm.example.strongHash = 'ha5aaf526d1c3af54';
+ve.dm.example.boldHash = 'h8b59cac928a13709';
+ve.dm.example.italicHash = 'h24823d49a30e7a57';
+ve.dm.example.underlineHash = 'hde2a649eedbec3de';
+ve.dm.example.strongHash = 'h2fd35dfd937d6fb4';
 
 ve.dm.example.inlineSlug = '<span class="ve-ce-branchNode-slug ve-ce-branchNode-inlineSlug"></span>';
 ve.dm.example.blockSlug = '<div class="ve-ce-branchNode-slug ve-ce-branchNode-blockSlug ve-ce-surface-interface"></div>';
@@ -722,6 +722,124 @@ ve.dm.example.references = [
 	...'Quux',
 	{ type: '/paragraph' }
 	// 28
+];
+
+ve.dm.example[ 'single sub-reference and reused main' ] = [
+	{ type: 'paragraph' },
+	...'Simple main plus details',
+	{ type: 'stubReference',
+		attributes: {
+			listGroup: '',
+			listKey: 'auto/0',
+			listIndex: 0,
+			mainBodyHtml: 'main plus details (body)',
+			mainListKey: 'literal/:0',
+			mainListIndex: 1
+		}
+	},
+	{ type: '/stubReference' },
+	...'Reused main',
+	{
+		type: 'stubReference',
+		attributes: {
+			listGroup: '',
+			listKey: 'auto/1',
+			listIndex: 2
+		}
+	},
+	{ type: '/stubReference' },
+	{
+		type: 'stubReference',
+		attributes: {
+			listGroup: '',
+			listKey: 'auto/1',
+			listIndex: 2
+		}
+	},
+	{ type: '/stubReference' },
+	{ type: '/paragraph' },
+	{ type: 'internalList' },
+	{ type: 'internalItem' },
+	{ type: 'paragraph' },
+	...'p. 123',
+	{ type: '/paragraph' },
+	{ type: '/internalItem' },
+	{ type: 'internalItem' },
+	{ type: 'paragraph' },
+	...'main plus details (body)',
+	{ type: '/paragraph' },
+	{ type: '/internalItem' },
+	{ type: 'internalItem' },
+	{ type: 'paragraph' },
+	...'Reused main',
+	{ type: '/paragraph' },
+	{ type: '/internalItem' },
+	{ type: '/internalList' }
+];
+
+ve.dm.example[ 'sub-references' ] = [
+	{ type: 'paragraph' },
+	...'Simple main plus details',
+	{ type: 'stubReference',
+		attributes: {
+			listGroup: '',
+			listKey: 'auto/0',
+			listIndex: 0,
+			mainBodyHtml: 'main plus details (body)',
+			mainListKey: 'literal/main1',
+			mainListIndex: 1
+		}
+	},
+	{ type: '/stubReference' },
+	{ type: '/paragraph' },
+	{ type: 'paragraph' },
+	...'Sub before main',
+	{
+		type: 'stubReference',
+		attributes: {
+			listGroup: '',
+			listKey: 'auto/1',
+			listIndex: 2,
+			mainListKey: 'literal/main',
+			mainListIndex: 3
+		}
+	},
+	{ type: '/stubReference' },
+	{ type: '/paragraph' },
+	{ type: 'paragraph' },
+	...'Main for sub',
+	{
+		type: 'stubReference',
+		attributes: {
+			listGroup: '',
+			listKey: 'literal/main',
+			listIndex: 3
+		}
+	},
+	{ type: '/stubReference' },
+	{ type: '/paragraph' },
+	{ type: 'internalList' },
+	{ type: 'internalItem' },
+	{ type: 'paragraph' },
+	...'p. 123',
+	{ type: '/paragraph' },
+	{ type: '/internalItem' },
+	{ type: 'internalItem' },
+	{ type: 'paragraph' },
+	...'main plus details (body)',
+	{ type: '/paragraph' },
+	{ type: '/internalItem' },
+	{ type: 'internalItem' },
+	{ type: 'paragraph' },
+	...'p. 321',
+	{ type: '/paragraph' },
+	{ type: '/internalItem' },
+	{ type: 'internalItem' },
+	{ type: 'paragraph' },
+	...'Standalone main',
+	{ type: '/paragraph' },
+	{ type: '/internalItem' },
+	{ type: '/internalList' }
 ];
 
 ve.dm.example.internalData.internalItems = [
@@ -1968,8 +2086,7 @@ ve.dm.example.domToDataCases = {
 		],
 		annotationRanges: [
 			[ 2, 6, ve.dm.example.bold ],
-			[ 4, 6, ve.dm.example.italic ],
-			[ 6, 9, ve.dm.example.italic ]
+			[ 4, 9, ve.dm.example.italic ]
 		]
 	},
 	'annotated comments': {
@@ -3529,6 +3646,21 @@ ve.dm.example.domToDataCases = {
 			{ type: '/paragraph' },
 			{ type: 'internalList' },
 			{ type: '/internalList' }
+		],
+		realData: [
+			{ type: 'paragraph', internal: { generated: 'wrapper' } },
+			...ve.dm.example.annotateText( 'Foo', ve.dm.example.bold ),
+			' ',
+			'\n',
+			...ve.dm.example.annotateText( 'Bar', ve.dm.example.italic ),
+			{ type: '/paragraph' },
+			{
+				type: 'alienMeta',
+				originalDomElements: $.parseHTML( '<meta />' )
+			},
+			{ type: '/alienMeta' },
+			{ type: 'internalList' },
+			{ type: '/internalList' }
 		]
 	},
 	'whitespace surrounding metadata in a wrapper followed by inline node': {
@@ -3549,6 +3681,64 @@ ve.dm.example.domToDataCases = {
 			},
 			{ type: '/alienInline' },
 			{ type: '/paragraph' },
+			{ type: 'internalList' },
+			{ type: '/internalList' }
+		],
+		realData: [
+			{ type: 'paragraph', internal: { generated: 'wrapper' } },
+			...ve.dm.example.annotateText( 'Foo', ve.dm.example.bold ),
+			' ',
+			'\n',
+			{
+				type: 'alienInline',
+				originalDomElements: $.parseHTML( '<span rel="ve:Alien"></span>' )
+			},
+			{ type: '/alienInline' },
+			{ type: '/paragraph' },
+			{
+				type: 'alienMeta',
+				originalDomElements: $.parseHTML( '<meta />' )
+			},
+			{ type: '/alienMeta' },
+			{ type: 'internalList' },
+			{ type: '/internalList' }
+		]
+	},
+	'two metadata items in a wrapper paragraph': {
+		body: 'Foo <meta />Bar<meta /> Baz',
+		data: [
+			{ type: 'paragraph', internal: { generated: 'wrapper' } },
+			...'Foo ',
+			{
+				type: 'alienMeta',
+				originalDomElements: $.parseHTML( '<meta />' )
+			},
+			{ type: '/alienMeta' },
+			...'Bar',
+			{
+				type: 'alienMeta',
+				originalDomElements: $.parseHTML( '<meta />' )
+			},
+			{ type: '/alienMeta' },
+			...' Baz',
+			{ type: '/paragraph' },
+			{ type: 'internalList' },
+			{ type: '/internalList' }
+		],
+		realData: [
+			{ type: 'paragraph', internal: { generated: 'wrapper' } },
+			...'Foo Bar Baz',
+			{ type: '/paragraph' },
+			{
+				type: 'alienMeta',
+				originalDomElements: $.parseHTML( '<meta />' )
+			},
+			{ type: '/alienMeta' },
+			{
+				type: 'alienMeta',
+				originalDomElements: $.parseHTML( '<meta />' )
+			},
+			{ type: '/alienMeta' },
 			{ type: 'internalList' },
 			{ type: '/internalList' }
 		]
@@ -3684,11 +3874,27 @@ ve.dm.example.domToDataCases = {
 		annotationRanges: [
 			[ 1, 5, ve.dm.example.link( 'Foo' ) ],
 			[ 2, 4, ve.dm.example.bold ],
-			[ 3, 4, ve.dm.example.italic ],
-			[ 4, 5, ve.dm.example.italic ],
-			[ 5, 10, ve.dm.example.italic ],
+			[ 3, 10, ve.dm.example.italic ],
 			[ 6, 7, ve.dm.example.bold ],
 			[ 8, 9, ve.dm.example.underline ]
+		]
+	},
+	'annotation continues past the end of an outer annotation': {
+		body: '<p><i>x<a href="Foo">y</a></i><a href="Foo">z</a></p>',
+		base: 'http://example.com/Bar/Baz',
+		data: [
+			{ type: 'paragraph' },
+			[ 'x', [ ve.dm.example.italic ] ],
+			[ 'y', [ ve.dm.example.italic, ve.dm.example.link( 'Foo' ) ] ],
+			[ 'z', [ ve.dm.example.link( 'Foo' ) ] ],
+			{ type: '/paragraph' },
+			{ type: 'internalList' },
+			{ type: '/internalList' }
+		],
+		annotationRanges: [
+			[ 1, 3, ve.dm.example.italic ],
+			// One range, although the link must close and re-open in the HTML
+			[ 2, 4, ve.dm.example.link( 'Foo' ) ]
 		]
 	},
 	'about grouping': {

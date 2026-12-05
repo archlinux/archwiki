@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\CheckUser\Pagers;
 
 use LogicException;
@@ -13,6 +15,7 @@ use MediaWiki\Extension\CheckUser\ClientHints\ClientHintsLookupResults;
 use MediaWiki\Extension\CheckUser\ClientHints\ClientHintsReferenceIds;
 use MediaWiki\Extension\CheckUser\Services\CheckUserLogService;
 use MediaWiki\Extension\CheckUser\Services\CheckUserLookupUtils;
+use MediaWiki\Extension\CheckUser\Services\CheckUserMultiLockUrlLookup;
 use MediaWiki\Extension\CheckUser\Services\CheckUserUtilityService;
 use MediaWiki\Extension\CheckUser\Services\TokenQueryManager;
 use MediaWiki\Extension\CheckUser\Services\UserAgentClientHintsFormatter;
@@ -110,6 +113,7 @@ class CheckUserGetUsersPager extends AbstractCheckUserPager implements CheckUser
 		private readonly LinkBatchFactory $linkBatchFactory,
 		TempUserConfig $tempUserConfig,
 		private readonly SuggestedInvestigationsCaseLookupService $siCaseLookupService,
+		private readonly CheckUserMultiLockUrlLookup $multiLockUrlLookup,
 		?IContextSource $context = null,
 		?LinkRenderer $linkRenderer = null,
 		?int $limit = null,
@@ -178,7 +182,8 @@ class CheckUserGetUsersPager extends AbstractCheckUserPager implements CheckUser
 				$keys = array_reverse( $keys );
 			}
 			foreach ( $keys as $user_text ) {
-				$s .= $this->formatUserRow( $user_text );
+				// PHP coerces numeric-string keys to int; cast back for formatUserRow() (T429971).
+				$s .= $this->formatUserRow( (string)$user_text );
 			}
 			$s .= $this->getFooter();
 		} else {
@@ -201,7 +206,7 @@ class CheckUserGetUsersPager extends AbstractCheckUserPager implements CheckUser
 
 		// Load user object
 		$user = new UserIdentityValue(
-			$this->userSets['ids'][$user_text],
+			(int)$this->userSets['ids'][$user_text],
 			$userIsIP ? IPUtils::prettifyIP( $user_text ) ?? $user_text : $user_text
 		);
 		$hidden = $this->userFactory->newFromUserIdentity( $user )->isHidden()
@@ -237,7 +242,7 @@ class CheckUserGetUsersPager extends AbstractCheckUserPager implements CheckUser
 					SpecialPage::getTitleFor( 'SuggestedInvestigations' ),
 					$this->msg( 'checkuser-si-cases-link' )->text(),
 					[ 'class' => 'mw-checkuser-si-cases-link' ],
-					[ 'username' => $user->getName(), 'hideCasesWithNoUserEdits' => '0' ]
+					[ 'username' => $user->getName(), 'editAndBlockFilter' => 'none', 'queueView' => 'all' ]
 				);
 			}
 			// don't render parentheses in HTML markup (CSS will provide)
@@ -250,7 +255,7 @@ class CheckUserGetUsersPager extends AbstractCheckUserPager implements CheckUser
 			} elseif ( !$userNonExistent ) {
 				if ( $this->msg( 'checkuser-userlinks' )->exists() ) {
 					$templateParams['userLinks'] =
-						$this->msg( 'checkuser-userlinks', htmlspecialchars( $user ) )->parse();
+						$this->msg( 'checkuser-userlinks', htmlspecialchars( $user->getName() ) )->parse();
 				}
 			}
 			// Add global user tools links
@@ -413,7 +418,7 @@ class CheckUserGetUsersPager extends AbstractCheckUserPager implements CheckUser
 			}
 
 			if ( !array_key_exists( $row->user_text, $this->userSets['edits'] ) ) {
-				$user = new UserIdentityValue( $row->user ?? 0, $row->user_text );
+				$user = new UserIdentityValue( (int)( $row->user ?? 0 ), $row->user_text );
 				$batch->addUser( $user );
 
 				$this->userSets['last'][$row->user_text] = $row->timestamp;
@@ -425,11 +430,11 @@ class CheckUserGetUsersPager extends AbstractCheckUserPager implements CheckUser
 			}
 			$referenceIdsForLookup->addReferenceIds(
 				$row->client_hints_reference_id,
-				$row->client_hints_reference_type
+				(int)$row->client_hints_reference_type
 			);
 			$this->userSets['clienthints'][$row->user_text]->addReferenceIds(
 				$row->client_hints_reference_id,
-				$row->client_hints_reference_type
+				(int)$row->client_hints_reference_type
 			);
 			$this->userSets['edits'][$row->user_text]++;
 			$this->userSets['first'][$row->user_text] = $row->timestamp;
@@ -674,31 +679,12 @@ class CheckUserGetUsersPager extends AbstractCheckUserPager implements CheckUser
 		$this->shouldShowBlockFieldset = false;
 
 		// Add links to the MultiLock tool if the user can use it.
-		$checkUserCAMultiLock = $this->getConfig()->get( 'CheckUserCAMultiLock' );
-		if ( $checkUserCAMultiLock !== false ) {
-			if ( !$this->extensionRegistry->isLoaded( 'CentralAuth' ) ) {
-				// $wgCheckUserCAMultiLock shouldn't be enabled if CA is not loaded
-				throw new ConfigException( '$wgCheckUserCAMultiLock requires CentralAuth extension.' );
-			}
-
-			$caUserGroups = CentralAuthUser::getInstance( $this->getUser() )->getGlobalGroups();
-			// Only load the script for users in the configured global group(s)
-			if ( count( array_intersect( $checkUserCAMultiLock['groups'], $caUserGroups ) ) ) {
-				$centralMLUrl = WikiMap::getForeignURL(
-					$checkUserCAMultiLock['centralDB'],
-					// Use canonical name instead of local name so that it works
-					// even if the local language is different from central wiki
-					'Special:MultiLock'
-				);
-				if ( $centralMLUrl === false ) {
-					// If no central URL could be generated, then use the local version of the special page.
-					$centralMLUrl = SpecialPage::getTitleFor( 'MultiLock' )->getLinkURL();
-				}
-				$this->getOutput()->addJsConfigVars( 'wgCUCAMultiLockCentral', $centralMLUrl );
-				$this->getOutput()->addModules( 'ext.checkUser' );
-				// Always show the block form if links to Special:MultiLock are going to be added to the page.
-				$this->shouldShowBlockFieldset = true;
-			}
+		$centralMLUrl = $this->multiLockUrlLookup->getMultiLockUrl( $this->getUser() );
+		if ( $centralMLUrl !== null ) {
+			$this->getOutput()->addJsConfigVars( 'wgCUCAMultiLockCentral', $centralMLUrl );
+			$this->getOutput()->addModules( 'ext.checkUser' );
+			// Always show the block form if links to Special:MultiLock are going to be added to the page.
+			$this->shouldShowBlockFieldset = true;
 		}
 
 		// Add links to the GlobalBlocking Special:MassGlobalBlock page if the user can use it.

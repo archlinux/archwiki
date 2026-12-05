@@ -221,17 +221,14 @@ class ArticleViewTest extends MediaWikiIntegrationTestCase {
 		$content = $this->createMock( Content::class );
 		$content->method( 'getModel' )
 			->willReturn( 'NotText' );
-		$content->expects( $this->never() )->method( 'getNativeData' );
 		$content->method( 'copy' )->willReturnSelf();
 
-		$rev = new MutableRevisionRecord( $title );
-		$rev->setId( $dummyRev->getId() );
-		$rev->setPageId( $title->getArticleID() );
-		$rev->setUser( $dummyRev->getUser() );
-		$rev->setComment( $dummyRev->getComment() );
-		$rev->setTimestamp( $dummyRev->getTimestamp() );
-
-		$rev->setContent( SlotRecord::MAIN, $content );
+		$rev = MutableRevisionRecord::newFromContent( $title, $content )
+			->setId( $dummyRev->getId() )
+			->setPageId( $title->getArticleID() )
+			->setUser( $dummyRev->getUser() )
+			->setComment( $dummyRev->getComment() )
+			->setTimestamp( $dummyRev->getTimestamp() );
 
 		/** @var MockObject|WikiPage $page */
 		$page = $this->getMockBuilder( WikiPage::class )
@@ -272,7 +269,7 @@ class ArticleViewTest extends MediaWikiIntegrationTestCase {
 		$this->assertStringNotContainsString( 'id="revision-info-current"', $output->getSubtitle() );
 		$this->assertStringNotContainsString( 'Test B', $this->getHtml( $output ) );
 		$this->assertSame( $idA, $output->getRevisionId() );
-		$this->assertSame( $revisions[1]->getTimestamp(), $output->getRevisionTimestamp() );
+		$this->assertSame( $revisions[1]->getTimestamp(), $output->getMetadata()->getRevisionTimestamp() );
 	}
 
 	public function testViewOfOldRevisionFromCache() {
@@ -309,7 +306,7 @@ class ArticleViewTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( 1, substr_count( $output->getSubtitle(), 'cdx-message--warning' ) );
 		$this->assertSame( $idA, $output->getRevisionId() );
 		$this->assertSame( $idA, $outputPageBeforeHTMLRevisionId );
-		$this->assertSame( $revisions[1]->getTimestamp(), $output->getRevisionTimestamp() );
+		$this->assertSame( $revisions[1]->getTimestamp(), $output->getMetadata()->getRevisionTimestamp() );
 	}
 
 	public function testViewOfCurrentRevision() {
@@ -336,8 +333,35 @@ class ArticleViewTest extends MediaWikiIntegrationTestCase {
 	 * @covers \MediaWiki\Output\OutputPage
 	 * @see T339164
 	 * @see T341013
+	 * @dataProvider provideViewOfCurrentRevisionDirty
 	 */
-	public function testViewOfCurrentRevisionDirty() {
+	public function testViewOfCurrentRevisionDirty( bool $savePostproc ) {
+		// Keep the ObjectCacheFactory when the config changes reset the
+		// services. Then the parser cache keeps its entries.
+		$this->setService( 'ObjectCacheFactory', $this->getServiceContainer()->getObjectCacheFactory() );
+		// Parsoid page views use the postprocessing cache. Set
+		// $wgParserCacheFilterConfig, so that this cache saves all entries
+		// or no entries. If the cache has no entry, the stale fallback uses
+		// the entry from the parser cache.
+		$minCpuTime = $savePostproc ? 0 : PHP_INT_MAX;
+		$filterConfig = $this->getServiceContainer()->getMainConfig()
+			->get( MainConfigNames::ParserCacheFilterConfig );
+		$filterConfig['postproc-pcache']['default']['minCpuTime'] = $minCpuTime;
+		$filterConfig['postproc-parsoid-pcache']['default']['minCpuTime'] = $minCpuTime;
+		$this->overrideConfigValue( MainConfigNames::ParserCacheFilterConfig, $filterConfig );
+
+		// Revision A, warm up ParserCache.
+		$revisions = [];
+		$page = $this->getPage( __METHOD__, [ 1 => 'Test A' ], $revisions );
+		$idA = $revisions[1]->getId();
+		// View revision A, to warm up the postprocessing cache (if it saves entries).
+		// Use a different context, so that this view does not change the main OutputPage.
+		$article = new Article( $page->getTitle() );
+		$context = new RequestContext();
+		$context->setTitle( $page->getTitle() );
+		$article->setContext( $context );
+		$article->view();
+
 		// Simulate full PoolCounter queue, to trigger stale fallback in ParserOutputAccess
 		$this->overrideConfigValue(
 			MainConfigNames::PoolCounterConf,
@@ -347,11 +371,6 @@ class ArticleViewTest extends MediaWikiIntegrationTestCase {
 				]
 			]
 		);
-
-		// Revision A, warm up ParserCache.
-		$revisions = [];
-		$page = $this->getPage( __METHOD__, [ 1 => 'Test A' ], $revisions );
-		$idA = $revisions[1]->getId();
 
 		// Revision B, without ParserCache, to simulate a race with a stale cache
 		$parserCacheFactory = $this->getServiceContainer()->getParserCacheFactory();
@@ -369,7 +388,12 @@ class ArticleViewTest extends MediaWikiIntegrationTestCase {
 		$output = $article->getContext()->getOutput();
 		$this->assertStringContainsString( 'Test A', $this->getHtml( $output ) );
 		$this->assertSame( $idA, $output->getRevisionId() );
-		$this->assertSame( $revisions[1]->getTimestamp(), $output->getRevisionTimestamp() );
+		$this->assertSame( $revisions[1]->getTimestamp(), $output->getMetadata()->getRevisionTimestamp() );
+	}
+
+	public static function provideViewOfCurrentRevisionDirty() {
+		yield 'postprocessing cache saves entries' => [ true ];
+		yield 'postprocessing cache saves no entries' => [ false ];
 	}
 
 	public function testViewOfMissingRevision() {
@@ -468,7 +492,7 @@ class ArticleViewTest extends MediaWikiIntegrationTestCase {
 
 		// Need global user set to sysop, global state in Linker::revUserTools/Linker::revComment (T309479)
 		$realContext->setUser( $context->getUser() );
-		// Language is resetted in setUser
+		// Language is reset in setUser
 		$this->setUserLang( $oldLanguage );
 
 		$article->view();
@@ -523,7 +547,7 @@ class ArticleViewTest extends MediaWikiIntegrationTestCase {
 
 		// Need global user set to sysop, global state in Linker::revUserTools/Linker::revComment (T309479)
 		$realContext->setUser( $context->getUser() );
-		// Language is resetted in setUser
+		// Language is reset in setUser
 		$this->setUserLang( $oldLanguage );
 
 		$article->view();
@@ -782,7 +806,8 @@ class ArticleViewTest extends MediaWikiIntegrationTestCase {
 			$services->getHookContainer(),
 			$services->getHTMLCacheUpdater(),
 			$services->getRevisionStore(),
-			$services->getDomainEventDispatcher()
+			$services->getDomainEventDispatcher(),
+			$services->getChangeTagsFormatter()
 		);
 	}
 
@@ -791,6 +816,9 @@ class ArticleViewTest extends MediaWikiIntegrationTestCase {
 	 * hook.
 	 */
 	public function testUseParsoid() {
+		// This test changes from the legacy parser to Parsoid.
+		// The legacy parser must be the default.
+		$this->overrideConfigValue( MainConfigNames::UseParsoidParser, false );
 		// Create an appropriate test page.
 		$title = Title::makeTitle( NS_MAIN, 'UseParsoidTest' );
 		$article = new Article( $title );

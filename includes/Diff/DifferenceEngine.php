@@ -14,7 +14,7 @@ use BadMethodCallException;
 use Exception;
 use InvalidArgumentException;
 use LogicException;
-use MediaWiki\ChangeTags\ChangeTags;
+use MediaWiki\ChangeTags\ChangeTagsFormatter;
 use MediaWiki\CommentFormatter\CommentFormatter;
 use MediaWiki\Content\Content;
 use MediaWiki\Content\IContentHandlerFactory;
@@ -31,6 +31,7 @@ use MediaWiki\Linker\LinkRenderer;
 use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;
+use MediaWiki\Page\Article;
 use MediaWiki\Page\ParserOutputAccess;
 use MediaWiki\Page\WikiPageFactory;
 use MediaWiki\Permissions\Authority;
@@ -255,6 +256,7 @@ class DifferenceEngine extends ContextSource {
 	private UserEditTracker $userEditTracker;
 	private UserIdentityUtils $userIdentityUtils;
 	private RecentChangeLookup $recentChangeLookup;
+	private ChangeTagsFormatter $changeTagsFormatter;
 
 	/** @var Message[] */
 	private $revisionLoadErrors = [];
@@ -295,6 +297,7 @@ class DifferenceEngine extends ContextSource {
 		$this->userEditTracker = $services->getUserEditTracker();
 		$this->userIdentityUtils = $services->getUserIdentityUtils();
 		$this->recentChangeLookup = $services->getRecentChangeLookup();
+		$this->changeTagsFormatter = $services->getChangeTagsFormatter();
 	}
 
 	/**
@@ -593,7 +596,7 @@ class DifferenceEngine extends ContextSource {
 			'difference-missing-revision';
 
 		$msg = $this->msg( $key )
-			->params( $this->getLanguage()->listToText( $missing ) )
+			->params( Message::listParam( $missing ) )
 			->numParams( count( $missing ) )
 			->parseAsBlock();
 		$out->addHTML( $msg );
@@ -891,7 +894,11 @@ class DifferenceEngine extends ContextSource {
 
 			$ldel = $this->revisionDeleteLink( $oldRevRecord );
 			$oldRevisionHeader = $this->getRevisionHeader( $oldRevRecord, 'complete' );
-			$oldChangeTags = ChangeTags::formatSummaryRow( $this->mOldTags, 'diff', $this->getContext() );
+			$oldChangeTags = $this->changeTagsFormatter->formatTagsAsSummaryList(
+				$this->mOldTags,
+				$this->getContext(),
+				$this->getAuthority()
+			);
 			$oldRevComment = $this->commentFormatter
 				->formatRevision(
 					$oldRevRecord, $user, !$diffOnly, !$this->unhide, /** disable parentheseses */ false
@@ -976,7 +983,11 @@ class DifferenceEngine extends ContextSource {
 
 		$newRevisionHeader = $this->getRevisionHeader( $newRevRecord, 'complete' ) .
 			' ' . implode( ' ', $formattedRevisionTools );
-		$newChangeTags = ChangeTags::formatSummaryRow( $this->mNewTags, 'diff', $this->getContext() );
+		$newChangeTags = $this->changeTagsFormatter->formatTagsAsSummaryList(
+			$this->mNewTags,
+			$this->getContext(),
+			$this->getAuthority()
+		);
 		$newRevComment = $this->commentFormatter->formatRevision(
 			$newRevRecord, $user, !$diffOnly, !$this->unhide, /** disable parentheseses */ false
 		);
@@ -1264,23 +1275,25 @@ class DifferenceEngine extends ContextSource {
 					$wikiPage = $this->wikiPageFactory->newFromTitle( $this->mNewPage );
 				}
 
-				$parserOptions = $wikiPage->makeParserOptions( $this->getContext() );
+				# Use appropriate parser options for the Article.
+				$article = Article::newFromWikiPage( $wikiPage, $this->getContext() );
+				$parserOptions = $article->getParserOptions();
+				// Override the render reason.
 				$parserOptions->setRenderReason( 'diff-page' );
 
-				$parserOutputAccess = MediaWikiServices::getInstance()->getParserOutputAccess();
-				$status = $parserOutputAccess->getParserOutput(
-					$wikiPage,
-					$parserOptions,
-					$this->mNewRevisionRecord,
-					[
+				$errors = [];
+				$parserOutput = $article->getPage()->getParserOutput(
+					$parserOptions, $this->mNewRevisionRecord,
+					options: [
 						// we already checked
 						ParserOutputAccess::OPT_NO_AUDIENCE_CHECK => true,
 						// Update cascading protection
 						ParserOutputAccess::OPT_LINKS_UPDATE => true,
 					],
+					errors: $errors
 				);
-				if ( $status->isOK() ) {
-					$parserOutput = $status->getValue();
+
+				if ( $parserOutput !== false ) {
 					// Allow extensions to change parser output here
 					if ( $this->hookRunner->onDifferenceEngineRenderRevisionAddParserOutput(
 						$this, $out, $parserOutput, $wikiPage )
@@ -1298,7 +1311,8 @@ class DifferenceEngine extends ContextSource {
 					}
 				} else {
 					$out->addModuleStyles( 'mediawiki.codex.messagebox.styles' );
-					foreach ( $status->getMessages() as $msg ) {
+					// @phan-suppress-next-line PhanEmptyForeach $errors written by-reference
+					foreach ( $errors as $msg ) {
 						$out->addHTML( Html::errorBox(
 							$this->msg( $msg )->parse()
 						) );
@@ -1431,7 +1445,6 @@ class DifferenceEngine extends ContextSource {
 		$key = false;
 		$services = MediaWikiServices::getInstance();
 		$cache = $services->getMainWANObjectCache();
-		$stats = $services->getStatsdDataFactory();
 		if ( $this->mOldid && $this->mNewid ) {
 			$key = $cache->makeKey( ...$this->getDiffBodyCacheKeyParams() );
 
@@ -1829,7 +1842,7 @@ class DifferenceEngine extends ContextSource {
 		if ( count( $revisionIdList ) > 0 ) {
 			foreach ( $revisionIdList as $revisionId ) {
 				$revision = $this->revisionStore->getRevisionById( $revisionId );
-				if ( $revision->getUser( RevisionRecord::FOR_THIS_USER, $this->getAuthority() ) ) {
+				if ( $revision && $revision->getUser( RevisionRecord::FOR_THIS_USER, $this->getAuthority() ) ) {
 					$nEdits++;
 				}
 			}

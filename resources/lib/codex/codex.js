@@ -30,7 +30,7 @@ var __objRest = (source, exclude) => {
   return target;
 };
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { ref, onMounted, defineComponent, computed, createElementBlock, openBlock, normalizeClass, createCommentVNode, toDisplayString, Comment, warn, watch, withKeys, withModifiers, renderSlot, toRef, resolveComponent, createElementVNode, createBlock, resolveDynamicComponent, withCtx, createVNode, Fragment, renderList, createTextVNode, Transition, normalizeStyle, inject, mergeProps, useId, withDirectives, vModelCheckbox, createSlots, unref, shallowRef, getCurrentScope, onScopeDispose, shallowReadonly, resolveDirective, nextTick, vModelDynamic, onUnmounted, Teleport, toHandlers, vShow, onBeforeUnmount, provide, useCssVars, toRefs, reactive, vModelRadio, vModelText, getCurrentInstance } from "vue";
+import { ref, onMounted, defineComponent, computed, openBlock, createElementBlock, normalizeClass, toDisplayString, createCommentVNode, Comment, warn, watch, withKeys, withModifiers, renderSlot, toRef, resolveComponent, createElementVNode, createBlock, resolveDynamicComponent, withCtx, createVNode, Fragment, renderList, createTextVNode, Transition, normalizeStyle, inject, mergeProps, useId, withDirectives, vModelCheckbox, createSlots, unref, shallowRef, getCurrentScope, onScopeDispose, shallowReadonly, resolveDirective, nextTick, vModelDynamic, onUnmounted, Teleport, toHandlers, vShow, onBeforeUnmount, provide, useCssVars, toRefs, reactive, vModelRadio, vModelText, getCurrentInstance } from "vue";
 function regExpEscape(value) {
   return value.replace(/([\\{}()|.?*+\-^$[\]])/g, "\\$1");
 }
@@ -62,45 +62,45 @@ const stringHelpers = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defin
   regExpEscape,
   splitStringAtMatch
 }, Symbol.toStringTag, { value: "Module" }));
-const g = '<path d="M11.53 2.3A1.85 1.85 0 0010 1.21 1.85 1.85 0 008.48 2.3L.36 16.36C-.48 17.81.21 19 1.88 19h16.24c1.67 0 2.36-1.19 1.52-2.64zM11 16H9v-2h2zm0-4H9V6h2z"/>', w = '<path d="M12.43 14.34A5 5 0 0110 15a5 5 0 113.95-2L17 16.09V3a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 001.45-.63z"/><circle cx="10" cy="10" r="3"/>', v1 = '<path d="M7 14.17 2.83 10l-1.41 1.41L7 17 19 5l-1.41-1.42z"/>', e1 = '<path d="M10 0a10 10 0 1010 10A10 10 0 0010 0m5.66 14.24-1.41 1.41L10 11.41l-4.24 4.25-1.42-1.42L8.59 10 4.34 5.76l1.42-1.42L10 8.59l4.24-4.24 1.41 1.41L11.41 10z"/>', z1 = '<path d="m4.34 2.93 12.73 12.73-1.41 1.41L2.93 4.35z"/><path d="M17.07 4.34 4.34 17.07l-1.41-1.41L15.66 2.93z"/>', L1 = '<path d="M10 15 2 5h16z"/>', S1 = '<path d="M13.728 1H6.272L1 6.272v7.456L6.272 19h7.456L19 13.728V6.272zM11 15H9v-2h2zm0-4H9V5h2z"/>', q1 = '<path d="m17.5 4.75-7.5 7.5-7.5-7.5L1 6.25l9 9 9-9z"/>', $1 = '<path d="M2 2a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V4a2 2 0 00-2-2zm-.17 13 4.09-5.25 2.92 3.51L12.92 8l5.25 7z"/>', l0 = '<path d="M19 3H1v14h18zM3 14l3.5-4.5 2.5 3L12.5 8l4.5 6z"/><path d="M19 5H1V3h18zm0 12H1v-2h18z"/>', i = '<path d="M8 19a1 1 0 001 1h2a1 1 0 001-1v-1H8zm9-12a7 7 0 10-12 4.9S7 14 7 15v1a1 1 0 001 1h4a1 1 0 001-1v-1c0-1 2-3.1 2-3.1A7 7 0 0017 7"/>', p0 = '<path d="M10 0C4.477 0 0 4.477 0 10s4.477 10 10 10 10-4.477 10-10S15.523 0 10 0M9 5h2v2H9zm0 4h2v6H9z"/>', H2 = '<path d="M3 1h2v18H3zm13.5 1.5L15 1l-9 9 9 9 1.5-1.5L9 10z"/>', x2 = '<path d="M15 1h2v18h-2zM3.5 2.5 11 10l-7.5 7.5L5 19l9-9-9-9z"/>', C2 = '<path d="M7 1 5.6 2.5 13 10l-7.4 7.5L7 19l9-9z"/>', W2 = '<path d="m4 10 9 9 1.4-1.5L7 10l7.4-7.5L13 1z"/>', t5 = '<path d="M12.2 13.6a7 7 0 111.4-1.4l5.4 5.4-1.4 1.4zM3 8a5 5 0 1010 0A5 5 0 003 8"/>', r5 = '<path d="M10 0 3 8h14zm0 18-7-8h14z"/>', I5 = '<path d="M10 20a10 10 0 010-20 10 10 0 110 20m-2-5 9-8.5L15.5 5 8 12 4.5 8.5 3 10z"/>', c3 = '<path d="m10 5 8 10H2z"/>', F3 = g, N3 = w, n4 = v1, d4 = e1, r4 = z1, u4 = L1, y4 = S1, S4 = q1, X4 = $1, h6 = l0, r6 = {
+const m = '<path d="M9.5 1h1L19 17.2V19H1v-1.8zM9 7v6h2V7zm0 8v2h2v-2z"/>', T = '<path d="M18 20H2V0h16zM4 18h10.969l-3.343-4.347a4 4 0 111.565-1.244L16 16.06V2H4zm6-10a2 2 0 100 4 2 2 0 000-4"/>', M1 = '<path d="M18.154 3.837 8 16.8H6.65l-4.8-3.6 1.2-1.6 4.02 3.015 9.517-12.02z"/>', p1 = '<path d="M14.243 7.172 11.413 10l2.828 2.83-1.414 1.413L10 11.415l-2.827 2.827-1.414-1.414L8.585 10 5.757 7.172l1.415-1.414 2.827 2.828 2.83-2.828z"/><path d="M10 1a9 9 0 110 18 9 9 0 010-18m0 2a7 7 0 100 14 7 7 0 000-14"/>', g1 = '<path d="M16.707 4.707 11.414 10l5.293 5.293-1.414 1.414L10 11.414l-5.293 5.293-1.414-1.414L8.586 10 3.293 4.707l1.414-1.414L10 8.586l5.293-5.293z"/>', S1 = '<path d="M5 8h10v1l-5 5-5-5z"/>', E1 = '<path d="M19 6.4v7.199L13.6 19H6.4L1 13.599v-7.2L6.4 1h7.2zM9 14v2h2v-2zm0-9v7h2V5z"/>', N1 = '<path d="m16.7 8-6 6H9.3l-6-6 1.4-1.4 5.3 5.3 5.3-5.3z"/>', M0 = '<path d="M15 15H5l3.5-4 2 2L15 8z"/><path d="M19 19H1V1h18zM3 17h14V3H3z"/><circle cx="6.5" cy="6.5" r="1.5"/>', I0 = '<path d="M19 19H1V1h18zm-8.5-6-2-2L5 15h10V8zm-4-8a1.5 1.5 0 100 3 1.5 1.5 0 000-3"/>', M = '<path d="M13 20H7v-2h6zM10 0c1.938 0 3.58.556 4.745 1.644C15.918 2.738 16.5 4.27 16.5 6c0 2.22-1.15 3.732-2.04 4.727-.644.72-.96 1.633-.96 2.662V16h-7v-2.611c0-1.029-.317-1.942-.96-2.662C4.65 9.732 3.5 8.22 3.5 6c0-1.627.593-3.145 1.743-4.255C6.395.634 8.032 0 10 0"/>', q0 = '<path d="M10 1a9 9 0 110 18 9 9 0 010-18M8 9v2h1v2H8v2h4v-2h-1V9zm1-4v2h2V5z"/>', O2 = '<path d="M6 17H4V3h2zM16.417 4.707 11.124 10l5.293 5.293-1.414 1.414-6-6V9.293l6-6z"/>', N2 = '<path d="M16 17h-2V3h2zm-5-7.707v1.414l-5.993 6-1.414-1.414L8.886 10 3.593 4.707l1.414-1.414z"/>', j2 = '<path d="M14 9.293v1.414l-5.982 6-1.415-1.414L11.896 10 6.603 4.707l1.414-1.414z"/>', z4 = '<path d="M13.417 4.707 8.124 10l5.293 5.293-1.414 1.414-6-6V9.293l6-6z"/>', f4 = '<path d="M8 1a7 7 0 015.605 11.191l5.102 5.102-1.414 1.414-5.102-5.102A7 7 0 118 1m0 2a5 5 0 100 10A5 5 0 008 3"/>', P4 = '<path d="m15 13-5 5-5-5v-1h10zm0-6v1H5V7l5-5z"/>', t3 = '<path d="M10 1a9 9 0 110 18 9 9 0 010-18M8.823 11.118 6.8 9.6l-1.2 1.6 2.8 2.1h1.1l4.905-5.956-1.561-1.25z"/>', w3 = '<path d="M15 12H5v-1l5-5 5 5z"/>', V5 = m, f5 = T, c6 = M1, t6 = p1, o6 = g1, M6 = S1, y6 = E1, F6 = N1, _6 = M0, o7 = I0, V7 = {
   langCodeMap: {
-    ar: i
+    ar: M
   },
-  default: p0
-}, l7 = {
-  ltr: H2,
+  default: q0
+}, i8 = {
+  ltr: O2,
   shouldFlip: true
-}, n7 = {
-  ltr: x2,
+}, p8 = {
+  ltr: N2,
   shouldFlip: true
-}, p7 = {
-  ltr: C2,
+}, A8 = {
+  ltr: j2,
   shouldFlip: true
-}, C7 = {
-  ltr: W2,
+}, D8 = {
+  ltr: z4,
   shouldFlip: true
-}, P7 = t5, X7 = r5, v8 = I5, W8 = c3;
-function d9(c, s, o) {
+}, t9 = f4, H9 = P4, F9 = t3, nc = w3;
+function Uc(c, l, o) {
   if (typeof c == "string" || "path" in c)
     return c;
   if ("shouldFlip" in c)
     return c.ltr;
   if ("rtl" in c)
     return o === "rtl" ? c.rtl : c.ltr;
-  const v = s in c.langCodeMap ? c.langCodeMap[s] : c.default;
+  const v = l in c.langCodeMap ? c.langCodeMap[l] : c.default;
   return typeof v == "string" || "path" in v ? v : v.ltr;
 }
-function e9(c, s) {
+function Zc(c, l) {
   if (typeof c == "string")
     return false;
   if ("langCodeMap" in c) {
-    const o = s in c.langCodeMap ? c.langCodeMap[s] : c.default;
+    const o = l in c.langCodeMap ? c.langCodeMap[l] : c.default;
     if (typeof o == "string")
       return false;
     c = o;
   }
   if ("shouldFlipExceptions" in c && Array.isArray(c.shouldFlipExceptions)) {
-    const o = c.shouldFlipExceptions.indexOf(s);
+    const o = c.shouldFlipExceptions.indexOf(l);
     return o === void 0 || o === -1;
   }
   return "shouldFlip" in c ? c.shouldFlip : false;
@@ -209,6 +209,23 @@ const ObjectPositions = [
   "center"
 ];
 const imagePositionValidator = makeStringTypeValidator(ObjectPositions);
+const CardThumbnailPositions = [
+  "inline-start",
+  "inline-end",
+  "block-start"
+];
+const cardThumbnailPositionValidator = makeStringTypeValidator(CardThumbnailPositions);
+const CardSeparations = [
+  "none",
+  "divider",
+  "outline"
+];
+const cardSeparationValidator = makeStringTypeValidator(CardSeparations);
+const CardThumbnailSizes = [
+  "small",
+  "large"
+];
+const cardThumbnailSizeValidator = makeStringTypeValidator(CardThumbnailSizes);
 const AccordionSeparations = [
   "none",
   "minimal",
@@ -307,13 +324,13 @@ const _sfc_main$D = defineComponent({
       return (_a = props.lang) != null ? _a : computedLang.value;
     });
     const rootClasses = computed(() => ({
-      "cdx-icon--flipped": overriddenDir.value === "rtl" && overriddenLang.value !== null && e9(props.icon, overriddenLang.value),
+      "cdx-icon--flipped": overriddenDir.value === "rtl" && overriddenLang.value !== null && Zc(props.icon, overriddenLang.value),
       ["cdx-icon--".concat(props.size)]: true
     }));
     const resolvedIcon = computed(
       () => {
         var _a, _b;
-        return d9(props.icon, (_a = overriddenLang.value) != null ? _a : "", (_b = overriddenDir.value) != null ? _b : "ltr");
+        return Uc(props.icon, (_a = overriddenLang.value) != null ? _a : "", (_b = overriddenDir.value) != null ? _b : "ltr");
       }
     );
     const iconSvg = computed(() => typeof resolvedIcon.value === "string" ? resolvedIcon.value : "");
@@ -941,7 +958,7 @@ const _sfc_main$z = defineComponent({
      */
     placeholderIcon: {
       type: [String, Object],
-      default: h6
+      default: o7
     }
   },
   setup: (props) => {
@@ -1068,6 +1085,49 @@ const _sfc_main$y = defineComponent({
     customPlaceholderIcon: {
       type: [String, Object],
       default: void 0
+    },
+    /**
+     * Position of the thumbnail relative to the card container.
+     *
+     * - `inline-start` (default): thumbnail before the text (left in LTR, right in RTL).
+     * - `inline-end`: thumbnail after the text.
+     * - `block-start`: thumbnail spans the full width of the card, above the text.
+     *
+     * @values 'inline-start', 'inline-end', 'block-start'
+     */
+    thumbnailPosition: {
+      type: String,
+      default: "inline-start",
+      validator: cardThumbnailPositionValidator
+    },
+    /**
+     * Size of the thumbnail. Only applies when `thumbnailPosition` is `inline-start`
+     * or `inline-end`; has no effect when `thumbnailPosition` is `block-start`,
+     * where the thumbnail already spans the full card width regardless of this prop.
+     *
+     * - `small` (default): 3rem (48px).
+     * - `large`: 6rem (96px).
+     *
+     * @values 'small', 'large'
+     */
+    thumbnailSize: {
+      type: String,
+      default: "small",
+      validator: cardThumbnailSizeValidator
+    },
+    /**
+     * Visual separation style of the card.
+     *
+     * - `outline` (default): border around the entire card — the original Card appearance.
+     * - `divider`: border and padding along the bottom edge only.
+     * - `none`: no border or padding.
+     *
+     * @values 'outline', 'divider', 'none'
+     */
+    separation: {
+      type: String,
+      default: "outline",
+      validator: cardSeparationValidator
     }
   },
   setup(props) {
@@ -1097,9 +1157,14 @@ function _sfc_render$z(_ctx, _cache, $props, $setup, $data, $options) {
   return openBlock(), createBlock(resolveDynamicComponent(_ctx.contentTag), {
     href: _ctx.cardLink,
     class: normalizeClass(["cdx-card", {
+      // eslint-disable max-len
       "cdx-card--is-link": _ctx.isLink,
       // Include dynamic classes in the template so that $slots is reactive.
-      "cdx-card--title-only": !_ctx.$slots.description && !_ctx.$slots["supporting-text"]
+      "cdx-card--title-only": !_ctx.$slots.description && !_ctx.$slots["supporting-text"] && _ctx.thumbnailPosition !== "block-start",
+      ["cdx-card--thumbnail-position-".concat(_ctx.thumbnailPosition)]: (_ctx.thumbnail || _ctx.forceThumbnail) && _ctx.thumbnailPosition !== "inline-start",
+      ["cdx-card--separation-".concat(_ctx.separation)]: _ctx.separation !== "outline",
+      ["cdx-card--thumbnail-size-".concat(_ctx.thumbnailSize)]: (_ctx.thumbnail || _ctx.forceThumbnail) && _ctx.thumbnailSize !== "small" && _ctx.thumbnailPosition !== "block-start"
+      // eslint-enable max-len
     }])
   }, {
     default: withCtx(() => [
@@ -1805,11 +1870,11 @@ const computePosition$1 = async (reference, floating, config) => {
   let statefulPlacement = placement;
   let middlewareData = {};
   let resetCount = 0;
-  for (let i2 = 0; i2 < validMiddleware.length; i2++) {
+  for (let i = 0; i < validMiddleware.length; i++) {
     const {
       name,
       fn
-    } = validMiddleware[i2];
+    } = validMiddleware[i];
     const {
       x: nextX,
       y: nextY,
@@ -1852,7 +1917,7 @@ const computePosition$1 = async (reference, floating, config) => {
           y
         } = computeCoordsFromPlacement(rects, statefulPlacement, rtl));
       }
-      i2 = -1;
+      i = -1;
     }
   }
   return {
@@ -2234,11 +2299,11 @@ const shift$1 = function(options) {
         limiter = {
           fn: (_ref) => {
             let {
-              x: x3,
+              x: x2,
               y: y2
             } = _ref;
             return {
-              x: x3,
+              x: x2,
               y: y2
             };
           }
@@ -2285,6 +2350,70 @@ const shift$1 = function(options) {
           }
         }
       });
+    }
+  };
+};
+const limitShift$1 = function(options) {
+  if (options === void 0) {
+    options = {};
+  }
+  return {
+    options,
+    fn(state) {
+      const {
+        x,
+        y,
+        placement,
+        rects,
+        middlewareData
+      } = state;
+      const {
+        offset: offset2 = 0,
+        mainAxis: checkMainAxis = true,
+        crossAxis: checkCrossAxis = true
+      } = evaluate(options, state);
+      const coords = {
+        x,
+        y
+      };
+      const crossAxis = getSideAxis(placement);
+      const mainAxis = getOppositeAxis(crossAxis);
+      let mainAxisCoord = coords[mainAxis];
+      let crossAxisCoord = coords[crossAxis];
+      const rawOffset = evaluate(offset2, state);
+      const computedOffset = typeof rawOffset === "number" ? {
+        mainAxis: rawOffset,
+        crossAxis: 0
+      } : __spreadValues({
+        mainAxis: 0,
+        crossAxis: 0
+      }, rawOffset);
+      if (checkMainAxis) {
+        const len = mainAxis === "y" ? "height" : "width";
+        const limitMin = rects.reference[mainAxis] - rects.floating[len] + computedOffset.mainAxis;
+        const limitMax = rects.reference[mainAxis] + rects.reference[len] - computedOffset.mainAxis;
+        if (mainAxisCoord < limitMin) {
+          mainAxisCoord = limitMin;
+        } else if (mainAxisCoord > limitMax) {
+          mainAxisCoord = limitMax;
+        }
+      }
+      if (checkCrossAxis) {
+        var _middlewareData$offse, _middlewareData$offse2;
+        const len = mainAxis === "y" ? "width" : "height";
+        const isOriginSide = ["top", "left"].includes(getSide(placement));
+        const limitMin = rects.reference[crossAxis] - rects.floating[len] + (isOriginSide ? ((_middlewareData$offse = middlewareData.offset) == null ? void 0 : _middlewareData$offse[crossAxis]) || 0 : 0) + (isOriginSide ? 0 : computedOffset.crossAxis);
+        const limitMax = rects.reference[crossAxis] + rects.reference[len] + (isOriginSide ? 0 : ((_middlewareData$offse2 = middlewareData.offset) == null ? void 0 : _middlewareData$offse2[crossAxis]) || 0) - (isOriginSide ? computedOffset.crossAxis : 0);
+        if (crossAxisCoord < limitMin) {
+          crossAxisCoord = limitMin;
+        } else if (crossAxisCoord > limitMax) {
+          crossAxisCoord = limitMax;
+        }
+      }
+      return {
+        [mainAxis]: mainAxisCoord,
+        [crossAxis]: crossAxisCoord
+      };
     }
   };
 };
@@ -3080,6 +3209,7 @@ const flip = flip$1;
 const size = size$1;
 const hide = hide$1;
 const arrow$1 = arrow$2;
+const limitShift = limitShift$1;
 const computePosition = (reference, floating, options) => {
   const cache = /* @__PURE__ */ new Map();
   const mergedOptions = __spreadValues({
@@ -3545,7 +3675,7 @@ const _sfc_main$v = defineComponent({
       rootClasses,
       ariaDescription,
       onKeydown,
-      cdxIconClose: r4,
+      cdxIconClose: o6,
       tabIndex,
       tooltipContent,
       textElement
@@ -4289,8 +4419,7 @@ const _sfc_main$s = defineComponent({
     }));
     const contentTag = computed(() => props.url ? "a" : "span");
     const linkAttrs = computed(() => props.url && props.urlNewTab ? {
-      target: "_blank",
-      rel: "noopener noreferrer"
+      target: "_blank"
     } : {});
     const title = computed(() => props.label || String(props.value));
     return {
@@ -4303,7 +4432,7 @@ const _sfc_main$s = defineComponent({
       contentTag,
       linkAttrs,
       title,
-      cdxIconCheck: n4
+      cdxIconCheck: c6
     };
   }
 });
@@ -4480,7 +4609,7 @@ const _sfc_main$r = defineComponent({
   setup(props, { attrs }) {
     useWarnOnce(
       () => !props.inline && !attrs["aria-label"] && !attrs["aria-hidden"],
-      "CdxProgressBar: Progress bars require one of the following attribute, aria-label or aria-hidden. See documentation on https://doc.wikimedia.org/codex/latest/components/demos/progressbar.html"
+      "CdxProgressBar: Progress bars require one of the following attribute, aria-label or aria-hidden. See documentation on https://doc.wikimedia.org/codex/latest/components/demos/progress-bar.html"
     );
     const hasValue = computed(
       () => typeof props.value === "number"
@@ -4671,7 +4800,7 @@ const _sfc_main$q = defineComponent({
      * multi-select) rather than using a falsy value.
      */
     selected: {
-      // eslint-disable-next-line max-len
+      // eslint-disable-next-line vue/max-len
       type: [String, Number, Array, null],
       required: true
     },
@@ -5817,7 +5946,7 @@ const _sfc_main$p = defineComponent({
       onCompositionEnd,
       onInvalid,
       shouldPreventDefault,
-      cdxIconClear: d4
+      cdxIconClear: t6
     };
   },
   // Public methods
@@ -6240,7 +6369,7 @@ const _sfc_main$o = defineComponent({
       onKeydown,
       onButtonClick,
       onButtonMousedown,
-      cdxIconExpand: S4,
+      cdxIconExpand: F6,
       rootClasses,
       rootStyle,
       otherAttrs
@@ -6833,7 +6962,7 @@ const __default__ = defineComponent({
       close,
       onBackdropClick,
       onBackdropMouseDown,
-      cdxIconClose: r4,
+      cdxIconClose: o6,
       labelId,
       rootClasses,
       backdrop,
@@ -7077,12 +7206,12 @@ function _sfc_render$o(_ctx, _cache, $props, $setup, $data, $options) {
 }
 const Dialog = /* @__PURE__ */ _export_sfc(__default__, [["render", _sfc_render$o]]);
 const iconMap$2 = {
-  subtle: r6,
-  notice: r6,
-  progressive: r6,
-  error: y4,
-  warning: F3,
-  success: v8
+  subtle: V7,
+  notice: V7,
+  progressive: V7,
+  error: y6,
+  warning: V5,
+  success: F9
 };
 const _sfc_main$n = defineComponent({
   name: "CdxMessage",
@@ -7214,7 +7343,7 @@ const _sfc_main$n = defineComponent({
       ["cdx-message--".concat(props.type)]: true
     }));
     const computedIcon = computed(
-      () => props.icon && props.type === "notice" ? props.icon : iconMap$2[props.type]
+      () => props.icon && ["progressive", "subtle", "notice"].includes(props.type) ? props.icon : iconMap$2[props.type]
     );
     const leaveActiveClass = ref("");
     function onDismiss(eventName) {
@@ -7244,7 +7373,7 @@ const _sfc_main$n = defineComponent({
       computedIcon,
       onDismiss,
       onActionButtonClick,
-      cdxIconClose: r4
+      cdxIconClose: o6
     };
   }
 });
@@ -7431,9 +7560,12 @@ const _sfc_main$m = defineComponent({
   }
 });
 const _hoisted_1$i = { class: "cdx-field__control" };
-const _hoisted_2$9 = { class: "cdx-field__help-text" };
-const _hoisted_3$6 = {
+const _hoisted_2$9 = {
   key: 0,
+  class: "cdx-field__help-text"
+};
+const _hoisted_3$6 = {
+  key: 1,
   class: "cdx-field__validation-message"
 };
 function _sfc_render$m(_ctx, _cache, $props, $setup, $data, $options) {
@@ -7473,9 +7605,9 @@ function _sfc_render$m(_ctx, _cache, $props, $setup, $data, $options) {
       createElementVNode("div", _hoisted_1$i, [
         renderSlot(_ctx.$slots, "default")
       ]),
-      createElementVNode("div", _hoisted_2$9, [
+      _ctx.$slots["help-text"] ? (openBlock(), createElementBlock("div", _hoisted_2$9, [
         renderSlot(_ctx.$slots, "help-text")
-      ]),
+      ])) : createCommentVNode("v-if", true),
       !_ctx.computedDisabled && _ctx.validationMessage || _ctx.$slots[_ctx.validationMessageType] ? (openBlock(), createElementBlock("div", _hoisted_3$6, [
         createVNode(_component_cdx_message, {
           type: _ctx.validationMessageType,
@@ -7653,7 +7785,7 @@ const _sfc_main$l = defineComponent({
       placeholderStyles,
       handleError,
       handleLoad,
-      cdxIconImage: X4,
+      cdxIconImage: _6,
       iconSizeClass,
       placeholderClasses
     };
@@ -7702,12 +7834,12 @@ function _sfc_render$l(_ctx, _cache, $props, $setup, $data, $options) {
 }
 const Image$1 = /* @__PURE__ */ _export_sfc(_sfc_main$l, [["render", _sfc_render$l]]);
 const iconMap$1 = {
-  subtle: r6,
-  notice: r6,
-  progressive: r6,
-  error: y4,
-  warning: F3,
-  success: v8
+  subtle: V7,
+  notice: V7,
+  progressive: V7,
+  error: y6,
+  warning: V5,
+  success: F9
 };
 const _sfc_main$k = defineComponent({
   name: "CdxInfoChip",
@@ -8045,6 +8177,20 @@ const _sfc_main$j = defineComponent({
       onInputFocus,
       onKeydown
     };
+  },
+  // Public methods
+  // These must be in the methods block, not in the setup function, otherwise their documentation
+  // won't be picked up by vue-docgen
+  methods: {
+    /**
+     * Focus the component's TextInput element.
+     *
+     * @public
+     */
+    focus() {
+      const textInput = this.$refs.textInput;
+      textInput.focus();
+    }
   }
 });
 function _sfc_render$j(_ctx, _cache, $props, $setup, $data, $options) {
@@ -8123,7 +8269,7 @@ const _sfc_main$i = defineComponent({
      * Must be bound with `v-model:selected`.
      */
     selected: {
-      // eslint-disable-next-line max-len
+      // eslint-disable-next-line vue/max-len
       type: [String, Number, Array, null],
       required: true
     },
@@ -8193,7 +8339,14 @@ const _sfc_main$i = defineComponent({
      *
      * @property {string | number} selected The new selected value
      */
-    "update:selected"
+    "update:selected",
+    /**
+     * When the user scrolls towards the bottom of the menu.
+     *
+     * If it is possible to add or load more menu items, now would be a good moment
+     * so that the user can experience infinite scrolling.
+     */
+    "load-more"
   ],
   setup(props, { emit, attrs }) {
     const menu = ref();
@@ -8300,7 +8453,8 @@ function _sfc_render$i(_ctx, _cache, $props, $setup, $data, $options) {
         }, _ctx.menuConfig, {
           role: "menu",
           "aria-labelledby": _ctx.buttonId,
-          footer: _ctx.footer
+          footer: _ctx.footer,
+          onLoadMore: _cache[2] || (_cache[2] = ($event) => _ctx.$emit("load-more"))
         }), {
           default: withCtx(({ menuItem }) => [
             renderSlot(_ctx.$slots, "menu-item", { menuItem })
@@ -8792,12 +8946,26 @@ const _sfc_main$g = defineComponent({
       default: "bottom"
     },
     /**
-     * Whether to use the bottom sheet variant on mobile devices.
-     * When true, the popover will render as a bottom sheet on mobile breakpoints.
+     * Whether to hide the arrow that points to the anchor element.
+     *
+     * Only applies in floating mode. The bottom sheet variant has no arrow. When the arrow
+     * is hidden, the Popover is positioned closer to the anchor element.
      */
-    useBottomSheet: {
+    hideArrow: {
       type: Boolean,
       default: false
+    },
+    /**
+     * Whether to use the bottom sheet variant on mobile devices.
+     *
+     * 'responsive': Popover will render as a bottom sheet on mobile viewport sizes.
+     * 'always': Popover will render as a bottom sheet on all viewport sizes.
+     *
+     * DEPRECATED: boolean values. Use 'responsive', 'always', or 'never' instead.
+     */
+    useBottomSheet: {
+      type: [Boolean, String],
+      default: "never"
     },
     /**
      * Whether to hide the backdrop/scrim behind the bottom sheet.
@@ -8826,7 +8994,10 @@ const _sfc_main$g = defineComponent({
   ],
   setup(props, { emit }) {
     const breakpoint = useBreakpoint();
-    const isBottomSheet = computed(() => props.useBottomSheet && breakpoint.mobile);
+    const isBottomSheet = computed(() => {
+      const isResponsive = props.useBottomSheet === true || props.useBottomSheet === "responsive";
+      return isResponsive && breakpoint.mobile || props.useBottomSheet === "always";
+    });
     const providedTarget = inject("CdxTeleportTarget", void 0);
     const computedTarget = computed(() => {
       var _a;
@@ -8866,16 +9037,25 @@ const _sfc_main$g = defineComponent({
     const sideB = 16;
     const sideC = Math.sqrt(sideA ** 2 + sideB ** 2);
     const triangleHeight = sideC / 2;
+    const arrowPadding = Math.ceil(triangleHeight - sideA / 2) + 2;
     const arrowOffset = 4;
-    const offsetDistance = triangleHeight + arrowOffset;
+    const offsetDistance = computed(
+      () => props.hideArrow ? arrowOffset : triangleHeight + arrowOffset
+    );
     const computedMiddleware = computed(() => {
       if (isBottomSheet.value) {
         return [];
       }
       return [
-        offset(offsetDistance),
+        offset(offsetDistance.value),
         // Default flip behavior will flip floating element across the main axis
         flip(),
+        // Shift the floating element along the cross axis so it stays within the
+        // viewport when the anchor is near an edge.
+        shift({
+          padding: clipPadding2,
+          limiter: limitShift()
+        }),
         size({
           // Spacing between the floating element and the viewport.
           padding: clipPadding2,
@@ -8890,7 +9070,7 @@ const _sfc_main$g = defineComponent({
             });
           }
         }),
-        arrow({ element: arrowRef })
+        ...props.hideArrow ? [] : [arrow({ element: arrowRef, padding: arrowPadding })]
       ];
     });
     const {
@@ -8917,8 +9097,8 @@ const _sfc_main$g = defineComponent({
         return;
       }
       const { x: arrowX, y: arrowY } = middlewareData.value.arrow;
-      arrowStyles.left = arrowX ? "".concat(arrowX, "px") : "";
-      arrowStyles.top = arrowY ? "".concat(arrowY, "px") : "";
+      arrowStyles.left = arrowX !== void 0 ? "".concat(arrowX, "px") : "";
+      arrowStyles.top = arrowY !== void 0 ? "".concat(arrowY, "px") : "";
       arrowStyles.right = "";
       arrowStyles.bottom = "";
       arrowStyles[oppositeSide.value] = "".concat(-16 / 2 - 1, "px");
@@ -9052,14 +9232,6 @@ const _sfc_main$g = defineComponent({
         close();
       }
     }
-    const anchorForFocusTrap = ref(null);
-    watch(
-      reference,
-      () => {
-        anchorForFocusTrap.value = reference.value;
-      },
-      { immediate: true }
-    );
     const {
       focusTrapStart,
       focusTrapEnd,
@@ -9071,7 +9243,7 @@ const _sfc_main$g = defineComponent({
     } = useFocusTrap({
       containerRef: panel,
       bodyRef: bodyEl,
-      anchorRef: anchorForFocusTrap,
+      anchorRef: reference,
       preventScroll: true
     });
     function teardownFloating() {
@@ -9164,7 +9336,7 @@ const _sfc_main$g = defineComponent({
       showFooter,
       footerActionsClasses,
       close,
-      cdxIconClose: r4,
+      cdxIconClose: o6,
       transitionName,
       backdropClassObject,
       panelClassObject,
@@ -9347,7 +9519,7 @@ function _sfc_render$g(_ctx, _cache, $props, $setup, $data, $options) {
                   )
                 ])
               ])) : createCommentVNode("v-if", true),
-              !_ctx.isBottomSheet ? (openBlock(), createElementBlock(
+              !_ctx.isBottomSheet && !_ctx.hideArrow ? (openBlock(), createElementBlock(
                 "div",
                 {
                   key: 2,
@@ -9790,7 +9962,7 @@ const _sfc_main$d = defineComponent({
       rootStyle,
       otherAttrs,
       handleSubmit,
-      searchIcon: P7,
+      searchIcon: t9,
       translatedSearchButtonLabel,
       useButtonOrLabel
     };
@@ -10057,7 +10229,7 @@ const _sfc_main$c = defineComponent({
       onClick,
       onKeydown,
       startIcon,
-      cdxIconExpand: S4
+      cdxIconExpand: F6
     };
   }
 });
@@ -10287,10 +10459,10 @@ const _sfc_main$a = defineComponent({
       btnLabelPrev,
       btnLabelLast,
       wrappedItemsPerPage,
-      cdxIconPrevious: C7,
-      cdxIconNext: p7,
-      cdxIconMoveFirst: l7,
-      cdxIconMoveLast: n7
+      cdxIconPrevious: D8,
+      cdxIconNext: A8,
+      cdxIconMoveFirst: i8,
+      cdxIconMoveLast: p8
     };
   }
 });
@@ -10396,9 +10568,9 @@ const CdxTablePager = /* @__PURE__ */ _export_sfc(_sfc_main$a, [["render", _sfc_
 const tableTextAlignmentsValidator = makeStringTypeValidator(TableTextAlignments);
 const paginationPositionValidator = makeStringTypeValidator(TablePaginationPositions);
 const iconMap = {
-  none: X7,
-  asc: W8,
-  desc: u4
+  none: H9,
+  asc: nc,
+  desc: M6
 };
 const sortDirectionMap = {
   none: "none",
@@ -11445,8 +11617,8 @@ const _sfc_main$8 = defineComponent({
       assignTemplateRefForTabButton,
       scrollTabs,
       focusActiveTab,
-      cdxIconPrevious: C7,
-      cdxIconNext: p7
+      cdxIconPrevious: D8,
+      cdxIconNext: A8
     };
   },
   /**
@@ -13473,7 +13645,7 @@ const _sfc_main = defineComponent({
       onSubmit,
       onKeydown,
       MenuFooterValue,
-      articleIcon: N3,
+      articleIcon: f5,
       translatedSearchResultsLabel
     };
   },

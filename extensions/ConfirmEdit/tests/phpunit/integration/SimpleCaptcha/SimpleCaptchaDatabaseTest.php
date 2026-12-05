@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\Tests\Integration\SimpleCaptcha;
 
 use MediaWiki\Content\ContentHandler;
@@ -41,7 +43,7 @@ class SimpleCaptchaDatabaseTest extends MediaWikiIntegrationTestCase {
 		// Define override for the bypass i18n message
 		$this->overrideConfigValue( MainConfigNames::UseDatabaseMessages, true );
 		$this->editPage(
-			Title::newFromText( 'captcha-ip-whitelist', NS_MEDIAWIKI ), $ipWhitelistText
+			Title::makeTitle( NS_MEDIAWIKI, 'Captcha-ip-whitelist' ), $ipWhitelistText
 		);
 
 		$testObject = new SimpleCaptcha();
@@ -72,7 +74,7 @@ class SimpleCaptchaDatabaseTest extends MediaWikiIntegrationTestCase {
 			$this->fail( 'No captcha should have been attempted to be added, as user can skip captchas.' );
 		} );
 
-		$article = Article::newFromTitle( Title::newFromText( 'Testing' ), RequestContext::getMain() );
+		$article = Article::newFromTitle( Title::makeTitle( NS_MAIN, 'Testing' ), RequestContext::getMain() );
 
 		$testObject = new SimpleCaptcha();
 		$testObject->editShowCaptcha( new EditPage( $article ) );
@@ -95,7 +97,7 @@ class SimpleCaptchaDatabaseTest extends MediaWikiIntegrationTestCase {
 		$context->setOutput( $this->createNoOpMock( OutputPage::class ) );
 		$context->setRequest( new FauxRequest( [], false ) );
 
-		$article = Article::newFromTitle( Title::newFromText( 'Testing' ), $context );
+		$article = Article::newFromTitle( Title::makeTitle( NS_MAIN, 'Testing' ), $context );
 
 		$testObject = new SimpleCaptcha();
 		$testObject->editShowCaptcha( new EditPage( $article ) );
@@ -115,10 +117,37 @@ class SimpleCaptchaDatabaseTest extends MediaWikiIntegrationTestCase {
 		$testObject->editShowCaptcha( new EditPage( $article ) );
 	}
 
-	public function testConfirmEditMergedWhenShouldCheckReturnsFalse() {
-		$this->setTemporaryHook( 'ConfirmEditCanUserSkipCaptcha', static function ( $user, &$result ) {
-			$result = true;
-		} );
+	public function testEditShowCaptchaReRendersAfterSolvedCaptchaConsumed() {
+		// T428437: form re-rendered after a solved captcha was consumed (e.g. an
+		// AbuseFilter "warn") must still show a captcha for the next submission.
+		$this->overrideConfigValue( 'CaptchaTriggers', [ 'edit' => true ] );
+		\OOUI\Theme::setSingleton( new \OOUI\BlankTheme() );
+
+		$context = new DerivativeContext( RequestContext::getMain() );
+		$context->setOutput( new OutputPage( $context ) );
+		$article = Article::newFromTitle( $this->getExistingTestPage()->getTitle(), $context );
+
+		$captcha = new SimpleCaptcha();
+		TestingAccessWrapper::newFromObject( $captcha )->captchaSolved = true;
+		$captcha->editShowCaptcha( new EditPage( $article ) );
+
+		$this->assertStringContainsString( 'wpCaptchaWord', $context->getOutput()->getHTML() );
+	}
+
+	/**
+	 * @dataProvider provideTestConfirmEditMergedSkipCaptchaAndForceShowCaptchaInteraction
+	 */
+	public function testConfirmEditMergedSkipCaptchaAndForceShowCaptchaInteraction(
+		bool $forceShowCaptcha,
+		bool $canSkipCaptcha,
+		bool $isCaptchaShown
+	): void {
+		$this->setTemporaryHook(
+			'ConfirmEditCanUserSkipCaptcha',
+			static function ( $user, &$result ) use ( $canSkipCaptcha ) {
+				$result = $canSkipCaptcha;
+			}
+		);
 
 		$user = $this->getTestUser()->getUser();
 		$title = $this->getNonexistingTestPage()->getTitle();
@@ -128,10 +157,57 @@ class SimpleCaptchaDatabaseTest extends MediaWikiIntegrationTestCase {
 		$context->setTitle( $title );
 
 		$simpleCaptcha = new SimpleCaptcha();
-		$this->assertTrue( $simpleCaptcha->confirmEditMerged(
+		$simpleCaptcha->setForceShowCaptcha( $forceShowCaptcha );
+
+		$editStatus = $simpleCaptcha->confirmEditMerged(
 			$context, ContentHandler::makeContent( '', $title ), $status, '', $user, false
-		) );
-		$this->assertStatusGood( $status );
+		);
+		if ( $isCaptchaShown ) {
+			$this->assertFalse( $editStatus );
+			$this->verifyConfirmEditMergedStatus( $simpleCaptcha, $status, 'captcha-edit' );
+		} else {
+			$this->assertTrue( $editStatus );
+			$this->assertStatusGood( $status );
+		}
+	}
+
+	public static function provideTestConfirmEditMergedSkipCaptchaAndForceShowCaptchaInteraction(): array {
+		return [
+			'forceShowCaptcha false, skipcaptcha true: skip captcha' => [ false, true, false ],
+			'forceShowCaptcha true, skipcaptcha true: show captcha' => [ true, true, true ],
+		];
+	}
+
+	/** @dataProvider provideForceShowCaptchaTriggerLabel */
+	public function testForceShowCaptchaTriggerLabel(
+		bool $hasSkipCaptchaRight, string $expectedLabel
+	): void {
+		$this->setGroupPermissions( 'user', 'skipcaptcha', $hasSkipCaptchaRight );
+
+		$user = $this->getTestUser()->getUser();
+		$page = $this->getNonexistingTestPage();
+		$title = $page->getTitle();
+
+		$context = new DerivativeContext( RequestContext::getMain() );
+		$context->setUser( $user );
+
+		$simpleCaptcha = new SimpleCaptcha();
+		$simpleCaptcha->setForceShowCaptcha( true );
+
+		$this->assertTrue(
+			$simpleCaptcha->shouldCheck( $page, ContentHandler::makeContent( '', $title ), '', $context )
+		);
+
+		$expected = "force show trigger by '{$user->getName()}' {$expectedLabel} "
+			. "at [[{$title->getPrefixedText()}]] for edit";
+		$this->assertSame( $expected, TestingAccessWrapper::newFromObject( $simpleCaptcha )->trigger );
+	}
+
+	public static function provideForceShowCaptchaTriggerLabel(): array {
+		return [
+			'user with skipcaptcha right' => [ true, 'with skipcaptcha' ],
+			'user without skipcaptcha right' => [ false, 'without skipcaptcha' ],
+		];
 	}
 
 	private function verifyConfirmEditMergedStatus(

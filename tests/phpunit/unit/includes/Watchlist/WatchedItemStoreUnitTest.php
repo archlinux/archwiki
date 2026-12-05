@@ -10,6 +10,7 @@ use MediaWiki\Linker\LinksMigration;
 use MediaWiki\Linker\LinkTarget;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MainConfigNames;
+use MediaWiki\Page\LinkAlwaysKnownLookup;
 use MediaWiki\Page\LinkBatchFactory;
 use MediaWiki\Page\LinkCache;
 use MediaWiki\Page\PageIdentity;
@@ -160,6 +161,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 			$this->getMockLBFactory( $mockDb ),
 			$this->createMock( LinksMigration::class ),
 			$this->createMock( TempUserDetailsLookup::class ),
+			$this->createMock( LinkAlwaysKnownLookup::class ),
 			LoggerFactory::getInstance( 'LinkBatch' )
 		);
 	}
@@ -652,16 +654,16 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 			[ $testPageFactory( 100, 0, 'SomeDbKey', $this ), '111' ],
 			[ $testPageFactory( 101, 0, 'OtherDbKey', $this ), '111' ],
 			[ $testPageFactory( 102, 1, 'AnotherDbKey', $this ), '123' ],
-			[ PageReferenceValue::localReference( 0, 'SomeNotExisitingDbKey' ), null ],
-			[ PageReferenceValue::localReference( 0, 'OtherNotExisitingDbKey' ), null ],
+			[ PageReferenceValue::localReference( 0, 'SomeNotExistingDbKey' ), null ],
+			[ PageReferenceValue::localReference( 0, 'OtherNotExistingDbKey' ), null ],
 		];
 
 		$dbResult = [
 			(object)[ 'wl_title' => 'SomeDbKey', 'wl_namespace' => '0', 'watchers' => '100' ],
 			(object)[ 'wl_title' => 'OtherDbKey', 'wl_namespace' => '0', 'watchers' => '300' ],
 			(object)[ 'wl_title' => 'AnotherDbKey', 'wl_namespace' => '1', 'watchers' => '500' ],
-			(object)[ 'wl_title' => 'SomeNotExisitingDbKey', 'wl_namespace' => '0', 'watchers' => '100' ],
-			(object)[ 'wl_title' => 'OtherNotExisitingDbKey', 'wl_namespace' => '0', 'watchers' => '200' ],
+			(object)[ 'wl_title' => 'SomeNotExistingDbKey', 'wl_namespace' => '0', 'watchers' => '100' ],
+			(object)[ 'wl_title' => 'OtherNotExistingDbKey', 'wl_namespace' => '0', 'watchers' => '200' ],
 		];
 		$mockDb = $this->getMockDb();
 		$mockDb->expects( $this->exactly( 3 ) )
@@ -682,7 +684,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 		$mockDb->expects( $this->once() )
 			->method( 'makeWhereFrom2d' )
 			->with(
-				[ [ 'SomeNotExisitingDbKey' => 1, 'OtherNotExisitingDbKey' => 1 ] ],
+				[ [ 'SomeNotExistingDbKey' => 1, 'OtherNotExistingDbKey' => 1 ] ],
 				$this->isType( 'string' ),
 				$this->isType( 'string' )
 			)
@@ -726,7 +728,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 		$expected = [
 			0 => [
 				'SomeDbKey' => 100, 'OtherDbKey' => 300,
-				'SomeNotExisitingDbKey' => 100, 'OtherNotExisitingDbKey' => 200
+				'SomeNotExistingDbKey' => 100, 'OtherNotExistingDbKey' => 200
 			],
 			1 => [ 'AnotherDbKey' => 500 ],
 		];
@@ -1098,7 +1100,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 				]
 			);
 
-		$mockCache = $this->getMockCache( [ 'delete' ] );
+		$mockCache = $this->getMockCache( [ 'delete', 'set' ] );
 		$mockCache->expects( $this->once() )
 			->method( 'delete' )
 			->with( '0:Some_Page:1' );
@@ -1306,7 +1308,10 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 			->method( 'select' )
 			->willReturn( new FakeResultWrapper( [] ) );
 
-		$mockCache = $this->createNoOpMock( HashBagOStuff::class );
+		$mockCache = $this->getMockCache( [ 'set' ] );
+		$mockCache->expects( $this->once() )
+			->method( 'set' )
+			->with( '0:SomeDbKey:1', null );
 
 		$store = $this->newWatchedItemStore( [ 'db' => $mockDb, 'cache' => $mockCache ] );
 
@@ -1477,7 +1482,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 			->with(
 				'0:SomeDbKey:1'
 			)
-			->willReturn( null );
+			->willReturn( false );
 		$mockCache->expects( $this->once() )
 			->method( 'set' )
 			->with(
@@ -1562,7 +1567,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 				return $returnValue;
 			} );
 
-		$mockCache = $this->getMockCache( [ 'get' ] );
+		$mockCache = $this->getMockCache( [ 'get', 'set' ] );
 		$mockCache->expects( $this->once() )
 			->method( 'get' )
 			->with( '0:SomeDbKey:1' )
@@ -1894,7 +1899,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 				return $returnValue;
 			} );
 
-		$mockCache = $this->getMockCache( [ 'get' ] );
+		$mockCache = $this->getMockCache( [ 'get', 'set' ] );
 		$mockCache->expects( $this->once() )
 			->method( 'get' )
 			->with( '0:SomeDbKey:1' )
@@ -1981,7 +1986,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 			->willReturnCallback( function ( $key ) use ( &$cacheKeys ) {
 				$nextKey = array_shift( $cacheKeys );
 				$this->assertSame( $nextKey, $key );
-				return null;
+				return false;
 			} );
 
 		$store = $this->newWatchedItemStore( [ 'db' => $mockDb, 'cache' => $mockCache ] );
@@ -2031,7 +2036,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 		$mockCache->expects( $this->once() )
 			->method( 'get' )
 			->with( '0:OtherDbKey:1' )
-			->willReturn( null );
+			->willReturn( false );
 
 		$store = $this->newWatchedItemStore( [ 'db' => $mockDb, 'cache' => $mockCache ] );
 
@@ -2224,8 +2229,8 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 				return $returnValue;
 			} );
 
-		$mockCache = $this->getMockCache( [ 'get' ] );
-		$mockCache->expects( $this->once() )->method( 'get' );
+		$mockCache = $this->getMockCache( [ 'get', 'set' ] );
+		$mockCache->expects( $this->once() )->method( 'get' )->willReturn( false );
 
 		$user = new UserIdentityValue( 1, 'MockUser' );
 
@@ -2288,7 +2293,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 			} );
 
 		$mockCache = $this->getMockCache( [ 'get', 'set', 'delete' ] );
-		$mockCache->expects( $this->once() )->method( 'get' );
+		$mockCache->expects( $this->once() )->method( 'get' )->willReturn( false );
 		$mockCache->expects( $this->once() )
 			->method( 'set' )
 			->with(
@@ -2608,7 +2613,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 				return $returnValue;
 			} );
 
-		$mockCache = $this->getMockCache( [ 'delete' ] );
+		$mockCache = $this->getMockCache( [ 'delete', 'set' ] );
 		$mockCache->expects( $this->once() )
 			->method( 'delete' )
 			->with( '0:SomeDbKey:1' );
@@ -2822,7 +2827,7 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 			} );
 
 		$mockCache = $this->getMockCache( [ 'get', 'set', 'delete' ] );
-		$mockCache->expects( $this->once() )->method( 'get' );
+		$mockCache->expects( $this->once() )->method( 'get' )->willReturn( false );
 		$mockCache->expects( $this->once() )
 			->method( 'set' )
 			->with( '0:SomeDbKey:1', $this->isType( 'object' ) );
@@ -3136,7 +3141,8 @@ class WatchedItemStoreUnitTest extends MediaWikiUnitTestCase {
 			->with( '0:SomeDbKey:1', $this->isType( 'object' ) );
 		$mockCache->expects( $this->once() )
 			->method( 'get' )
-			->with( '0:SomeDbKey:1' );
+			->with( '0:SomeDbKey:1' )
+			->willReturn( false );
 		$mockCache->expects( $this->once() )
 			->method( 'delete' )
 			->with( '0:SomeDbKey:1' );

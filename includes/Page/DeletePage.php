@@ -44,8 +44,6 @@ use Wikimedia\ObjectCache\BagOStuff;
 use Wikimedia\Rdbms\IDBAccessObject;
 use Wikimedia\Rdbms\LBFactory;
 use Wikimedia\RequestTimeout\TimeoutException;
-use Wikimedia\Timestamp\ConvertibleTimestamp;
-use Wikimedia\Timestamp\TimestampFormat as TS;
 
 /**
  * Backend logic for performing a page delete action.
@@ -565,7 +563,7 @@ class DeletePage {
 		// Look up the redirect target before deleting the page to avoid inconsistent state (T348881).
 		// The cloning business below is specifically to allow hook handlers to check the redirect
 		// status before the deletion (see I715046dc8157047aff4d5bd03ea6b5a47aee58bb).
-		$page->getRedirectTarget();
+		$this->redirectStore->getRedirectTarget( $page );
 		// Clone the title and wikiPage, so we have the information we need when
 		// we log and run the ArticleDeleteComplete hook.
 		$logTitle = clone $title;
@@ -752,12 +750,9 @@ class DeletePage {
 				$ipRevIds[] = $row->rev_id;
 			}
 
-			// Record the timestamp of the first edit by the user to this page,
-			// used for purging UserEditTracker cache.
 			if ( !array_key_exists( (int)$row->rev_user, $revAuthors ) ) {
 				$userIdentity = new UserIdentityValue( (int)$row->rev_user, $row->rev_user_text );
-				$timestamp = ConvertibleTimestamp::convert( TS::MW, $row->rev_timestamp );
-				$revAuthors[$userIdentity->getId()] = [ $userIdentity, $timestamp ];
+				$revAuthors[$userIdentity->getId()] = $userIdentity;
 			}
 		}
 

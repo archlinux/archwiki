@@ -20,29 +20,60 @@ ve.ui.Toolbar = function VeUiToolbar( config = {} ) {
 	this.updateToolStateDebounced = ve.debounce( this.updateToolState.bind( this ) );
 
 	this.groups = null;
-	// Default directions
-	this.contextDirection = { inline: 'ltr', block: 'ltr' };
-	// The following classes are used here:
-	// * ve-ui-dir-inline-ltr
-	// * ve-ui-dir-inline-rtl
-	// * ve-ui-dir-block-ltr
-	// * ve-ui-dir-block-rtl
-	this.$element
-		.addClass( 've-ui-toolbar' )
-		.addClass( 've-ui-dir-inline-' + this.contextDirection.inline )
-		.addClass( 've-ui-dir-block-' + this.contextDirection.block );
+
+	this.$element.addClass( 've-ui-toolbar' );
 };
 
 /* Inheritance */
 
 OO.inheritClass( ve.ui.Toolbar, OO.ui.Toolbar );
 
+/* Static Properties */
+
+/**
+ * Storage key that holds the expanded state of every named tool group.
+ *
+ * @static
+ * @property {string}
+ */
+ve.ui.Toolbar.static.expandedStorageKey = 've-toolbar-expanded';
+
+/* Static Methods */
+
+/**
+ * Get the stored expanded state of a tool group.
+ *
+ * @static
+ * @param {string} name Symbolic name of the group
+ * @return {boolean|null} Stored state, or null if the group has none
+ */
+ve.ui.Toolbar.static.getStoredExpanded = function ( name ) {
+	// getObject gives false if storage is not available, null if the key is unset
+	const states = ve.init.platform.localStorage.getObject( this.expandedStorageKey );
+	if ( !states || typeof states[ name ] !== 'boolean' ) {
+		return null;
+	}
+	return states[ name ];
+};
+
+/**
+ * Store the expanded state of a tool group.
+ *
+ * @static
+ * @param {string} name Symbolic name of the group
+ * @param {boolean} expanded The collapsible tools are shown
+ */
+ve.ui.Toolbar.static.setStoredExpanded = function ( name, expanded ) {
+	const states = ve.init.platform.localStorage.getObject( this.expandedStorageKey ) || {};
+	states[ name ] = expanded;
+	ve.init.platform.localStorage.setObject( this.expandedStorageKey, states );
+};
+
 /* Events */
 
 /**
  * @event ve.ui.Toolbar#updateState
  * @param {ve.dm.SurfaceFragment|null} fragment Surface fragment. Null if no surface is active.
- * @param {Object|null} direction Context direction with 'inline' & 'block' properties if a surface exists. Null if no surface is active.
  * @param {string[]} activeDialogs List of names of currently open dialogs.
  */
 
@@ -93,6 +124,7 @@ ve.ui.Toolbar.prototype.setup = function ( groups, surface ) {
 			return group;
 		} );
 		ve.ui.Toolbar.super.prototype.setup.call( this, groups );
+		this.setupToolGroupExpansion();
 	}
 
 	this.groups = groups;
@@ -143,17 +175,54 @@ ve.ui.Toolbar.prototype.setup = function ( groups, surface ) {
 };
 
 /**
+ * Restore the expanded state of each collapsible tool group, and keep it stored.
+ *
+ * Each group stores the state against its symbolic name. Thus the groups stay
+ * independent of each other, and of the toolbar that holds them.
+ */
+ve.ui.Toolbar.prototype.setupToolGroupExpansion = function () {
+	for ( const name in this.groupsByName ) {
+		const toolGroup = this.groupsByName[ name ];
+		if ( !( toolGroup instanceof OO.ui.ListToolGroup ) ) {
+			continue;
+		}
+		const expanded = this.constructor.static.getStoredExpanded( name );
+		if ( expanded !== null ) {
+			toolGroup.setExpanded( expanded );
+		}
+		// Connect after the restore, to only store what the user changes
+		toolGroup.connect( this, { expand: [ 'onToolGroupExpand', name ] } );
+	}
+};
+
+/**
+ * Handle expand events from a tool group.
+ *
+ * @param {string} name Symbolic name of the group
+ * @param {boolean} expanded The collapsible tools are shown
+ */
+ve.ui.Toolbar.prototype.onToolGroupExpand = function ( name, expanded ) {
+	this.constructor.static.setStoredExpanded( name, expanded );
+};
+
+/**
  * @inheritdoc
  */
 ve.ui.Toolbar.prototype.isToolAvailable = function ( name ) {
 	if ( !ve.ui.Toolbar.super.prototype.isToolAvailable.apply( this, arguments ) ) {
 		return false;
 	}
-	// Check the tool's command is available on the surface
+	// Does the tool exist?
 	const tool = this.getToolFactory().lookup( name );
 	if ( !tool ) {
 		return false;
 	}
+	// Is the tool excluded from the current mode?
+	const surface = this.getSurface();
+	if ( surface && tool.static.excludeFromModes && tool.static.excludeFromModes.includes( surface.getMode() ) ) {
+		return false;
+	}
+	// Is the tool's command is available on the surface
 	// FIXME should use .static.getCommandName(), but we have tools that aren't ve.ui.Tool subclasses :(
 	const commandName = tool.static.commandName;
 	return !commandName || this.getCommands().includes( commandName );
@@ -188,47 +257,17 @@ ve.ui.Toolbar.prototype.onContextChange = function () {
  */
 ve.ui.Toolbar.prototype.updateToolState = function () {
 	if ( !this.getSurface() ) {
-		this.emit( 'updateState', null, null );
+		this.emit( 'updateState', null, [] );
 		return;
 	}
 
 	const fragment = this.getSurface().getModel().getFragment();
 
-	// Update context direction for button icons UI.
-	// By default, inline and block directions are the same.
-	// If no context direction is available, use document model direction.
-	let dirInline = this.surface.getView().getSelectionDirectionality();
-	const dirBlock = dirInline;
-
-	// 'inline' direction is different only if we are inside a language annotation
-	const fragmentAnnotation = fragment.getAnnotations();
-	if ( fragmentAnnotation.hasAnnotationWithName( 'meta/language' ) ) {
-		dirInline = fragmentAnnotation.getAnnotationsByName( 'meta/language' ).get( 0 ).getAttribute( 'dir' );
-	}
-
-	if ( dirInline !== this.contextDirection.inline ) {
-		// Remove previous class:
-		this.$element.removeClass( 've-ui-dir-inline-rtl ve-ui-dir-inline-ltr' );
-		// The following classes are used here:
-		// * ve-ui-dir-inline-ltr
-		// * ve-ui-dir-inline-rtl
-		this.$element.addClass( 've-ui-dir-inline-' + dirInline );
-		this.contextDirection.inline = dirInline;
-	}
-	if ( dirBlock !== this.contextDirection.block ) {
-		this.$element.removeClass( 've-ui-dir-block-rtl ve-ui-dir-block-ltr' );
-		// The following classes are used here:
-		// * ve-ui-dir-block-ltr
-		// * ve-ui-dir-block-rtl
-		this.$element.addClass( 've-ui-dir-block-' + dirBlock );
-		this.contextDirection.block = dirBlock;
-	}
-
 	const activeDialogs = [
 		this.surface.getDialogs(),
 		this.surface.getContext().getInspectors(),
 		...ve.ui.ToolbarDialogWindowManager.static.positions.map(
-			( positon ) => this.surface.getToolbarDialogs( positon )
+			( position ) => this.surface.getToolbarDialogs( position )
 		)
 	].map( ( windowManager ) => {
 		if ( windowManager.getCurrentWindow() ) {
@@ -237,7 +276,7 @@ ve.ui.Toolbar.prototype.updateToolState = function () {
 		return null;
 	} ).filter( ( name ) => name !== null );
 
-	this.emit( 'updateState', fragment, this.contextDirection, activeDialogs );
+	this.emit( 'updateState', fragment, activeDialogs );
 };
 
 /**

@@ -39,7 +39,7 @@ ve.dm.ElementLinearData = ve.dm.LinearData;
 /**
  * @typedef {Array} ve.dm.LinearData.AnnotatedCharacter
  * @property {string} 0 Character data
- * @property {string[]} 1 Annotation hashses
+ * @property {string[]} 1 Annotation hashes
  */
 /* eslint-enable jsdoc/valid-types */
 
@@ -636,7 +636,7 @@ ve.dm.LinearData.prototype.isStructuralOffset = function ( offset, unrestricted 
 			// <list><listItem><paragraph>a</paragraph>|</listItem>|</list>|
 			(
 				// Is a closing
-				left.type.charAt( 0 ) === '/' &&
+				left.type.startsWith( '/' ) &&
 				// Is a branch or non-content leaf
 				(
 					factory.canNodeHaveChildren( left.type.slice( 1 ) ) ||
@@ -655,7 +655,7 @@ ve.dm.LinearData.prototype.isStructuralOffset = function ( offset, unrestricted 
 			// |<list>|<listItem>|<paragraph>a</paragraph></listItem></list>
 			(
 				// Is not a closing
-				right.type.charAt( 0 ) !== '/' &&
+				!right.type.startsWith( '/' ) &&
 				// Is a branch or non-content leaf
 				(
 					factory.canNodeHaveChildren( right.type ) ||
@@ -701,7 +701,7 @@ ve.dm.LinearData.prototype.isContentData = function () {
 	while ( i-- ) {
 		const item = this.getData( i );
 		if ( item.type !== undefined &&
-			item.type.charAt( 0 ) !== '/' &&
+			!item.type.startsWith( '/' ) &&
 			!ve.dm.nodeFactory.isNodeContent( item.type )
 		) {
 			return false;
@@ -778,6 +778,7 @@ ve.dm.LinearData.prototype.getAnnotationHashesFromOffset = function ( offset, ig
 ve.dm.LinearData.prototype.getAnnotationRanges = function ( range ) {
 	const annotationRanges = [];
 	const startOffsets = {};
+	const lastRanges = {};
 	const annotationStack = new ve.dm.AnnotationSet( this.getStore() );
 	const open = ( i, ann ) => {
 		const key = JSON.stringify( ann.getComparableObject() );
@@ -786,14 +787,27 @@ ve.dm.LinearData.prototype.getAnnotationRanges = function ( range ) {
 	const close = ( i, ann ) => {
 		const key = JSON.stringify( ann.getComparableObject() );
 		const startOffset = startOffsets[ key ];
-		annotationRanges.push( {
+		const previous = lastRanges[ key ];
+		// openAndCloseAnnotations must close and re-open an annotation at the same
+		// offset to keep the nesting order of the annotations above it in the stack.
+		// One annotation in the data then gives more than one range, so join the
+		// ranges again. The store gives one object per hash, so compare the
+		// annotations by identity: two different annotations can be adjacent, and
+		// those ranges must stay separate. (T437749)
+		if ( previous && previous.annotation === ann && previous.range.end === startOffset ) {
+			previous.range = new ve.Range( previous.range.start, i );
+			return;
+		}
+		const annotationRange = {
 			annotation: ann,
 			range: new ve.Range( startOffset, i )
-		} );
+		};
+		lastRanges[ key ] = annotationRange;
+		annotationRanges.push( annotationRange );
 	};
 	range.forEach( ( i ) => {
 		const annotations = this.getAnnotationsFromOffset( i );
-		ve.dm.Converter.static.openAndCloseAnnotations(
+		ve.dm.DomFromModelConverter.static.openAndCloseAnnotations(
 			annotationStack, annotations,
 			open.bind( this, i ),
 			close.bind( this, i )
@@ -801,7 +815,7 @@ ve.dm.LinearData.prototype.getAnnotationRanges = function ( range ) {
 	} );
 	// Close remaining annotations
 	const emptySet = new ve.dm.AnnotationSet( this.getStore() );
-	ve.dm.Converter.static.openAndCloseAnnotations(
+	ve.dm.DomFromModelConverter.static.openAndCloseAnnotations(
 		annotationStack, emptySet,
 		open.bind( this, range.end ),
 		close.bind( this, range.end )
@@ -1049,7 +1063,7 @@ ve.dm.LinearData.prototype.trimOuterSpaceFromRange = function ( range ) {
  *
  * @param {ve.Range} [range] Range to get the data for. The whole data set if not specified.
  * @param {boolean} [ignoreNonContentNodes=false] Ignore all non-content nodes, e.g. paragraphs, headings, lists
- * @param {string[]} [ignoredTypes] Only ignore specific non-content types
+ * @param {string[]} [ignoredTypes=[]] Only ignore specific non-content types
  * @param {boolean} [ignoreCoveringAnnotations=false] Ignore covering annotations
  * @param {boolean} [ignoreAllAnnotations=false] Ignore all annotations
  * @return {boolean} The data is plain text
@@ -1092,37 +1106,51 @@ ve.dm.LinearData.prototype.isPlainText = function ( range, ignoreNonContentNodes
 };
 
 /**
- * Execute a callback function for each group of consecutive content data (text or content element).
+ * @typedef {Object} ve.dm.LinearData.ContentRun
+ * @property {ve.Range} range Range of the run
+ * @property {string} text Text of the run (with content element opening/closing data replaced with U+FFFC)
+ */
+
+/**
+ * Get runs of consecutive content data (text or content element).
  *
  * @param {ve.Range} range Range in which to search
- * @param {Function} callback Function called with the following parameters:
- * @param {number} callback.offset Offset of the first datum of the run.
- * @param {string} callback.text Text of the run (with content element opening/closing data
- *   replaced with U+FFFC).
+ * @return {ve.dm.LinearData.ContentRun[]} Runs of content
  */
-ve.dm.LinearData.prototype.forEachRunOfContent = function ( range, callback ) {
+ve.dm.LinearData.prototype.getContentRuns = function ( range ) {
+	const runs = [];
+
+	// Profiling on entry-level Android, string concatenation beats array-then-join.
 	let text = '';
-	range.forEach( ( i ) => {
+
+	// Profiling on entry-level Android, a for-loop beats range.forEach.
+	const start = range.start;
+	const end = range.end;
+	for ( let i = start; i < end; i++ ) {
 		if ( !this.isElementData( i ) ) {
 			text += this.getCharacterData( i );
 		} else if ( ve.dm.nodeFactory.isNodeContent( this.getType( i ) ) ) {
 			text += '\uFFFC'; // U+FFFC OBJECT REPLACEMENT CHARACTER
 		} else {
 			if ( text ) {
-				callback( i - text.length, text );
+				const runRange = new ve.Range( i - text.length, i );
+				runs.push( { range: runRange, text } );
 			}
 			text = '';
 		}
-	} );
-	if ( text ) {
-		callback( range.end - text.length, text );
 	}
+	if ( text ) {
+		const runRange = new ve.Range( range.end - text.length, range.end );
+		runs.push( { range: runRange, text } );
+	}
+	return runs;
 };
 
 /**
  * Get the data as plain text
  *
- * @param {boolean} [maintainIndices=false] Maintain data offset to string index alignment by replacing elements with line breaks
+ * @param {boolean|string} [maintainIndices=false] Maintain data offset to string index alignment
+ * by replacing elements with line breaks, or some specified replacement string
  * @param {ve.Range} [range] Range to get the data for. The whole data set if not specified.
  * @return {string} Data as plain text
  */
@@ -1134,7 +1162,7 @@ ve.dm.LinearData.prototype.getText = function ( maintainIndices, range ) {
 		if ( !this.isElementData( i ) ) {
 			text += this.getCharacterData( i );
 		} else if ( maintainIndices ) {
-			text += '\n';
+			text += typeof maintainIndices === 'string' ? maintainIndices : '\n';
 		} else if ( this.isOpenElementData( i ) ) {
 			const nodeClass = ve.dm.nodeFactory.lookup( this.getType( i ) );
 			if ( nodeClass ) {
@@ -1419,7 +1447,7 @@ ve.dm.LinearData.prototype.getWordRange = function ( offset ) {
  *
  * Calls remapInternalListIndexes() for each node.
  *
- * @param {Object} mapping Mapping from internal list indexes to internal list indexes
+ * @param {Object.<string,number>} mapping Mapping from internal list indexes to internal list indexes
  * @param {ve.dm.InternalList} internalList Internal list the indexes are being mapped into.
  *  Used for refreshing attribute values that were computed with getNextUniqueNumber().
  */
@@ -1581,11 +1609,43 @@ ve.dm.LinearData.prototype.sanitize = function ( rules ) {
 			}
 
 			// Remove blacklisted nodes, and metadata if disallowed
+			const isBlacklisted = !!( rules.blacklist && rules.blacklist[ type ] );
 			if (
-				( rules.blacklist && rules.blacklist[ type ] ) ||
+				isBlacklisted ||
 				( rules.plainText && type !== 'paragraph' && type !== 'internalList' ) ||
 				( !rules.allowMetadata && ve.dm.nodeFactory.isMetaData( type ) )
 			) {
+				// In plainText mode, replace a childless node with its own plain text, if it
+				// has any, e.g. the character of an MWEntityNode or the source of a <pre>.
+				// Without this the text is lost with the node, as it is stored in the
+				// node's attributes. (T431638)
+				if (
+					rules.plainText && !isBlacklisted &&
+					isOpen && this.isCloseElementData( i + 1 )
+				) {
+					const nodeText = ve.dm.nodeFactory.lookup( type ).static.getText( this.getData( i ) );
+					if ( nodeText ) {
+						let replacement;
+						if ( ve.dm.nodeFactory.isNodeContent( type ) ) {
+							// A content node is already inside a content branch node, so it
+							// can only become characters, which cannot hold line breaks
+							replacement = nodeText.replace( /\n/g, ' ' ).split( '' );
+						} else {
+							// Characters must be inside a content branch node, so wrap the
+							// text, one paragraph per line
+							replacement = [];
+							nodeText.split( '\n' ).forEach( ( line ) => {
+								replacement.push( { type: 'paragraph' } );
+								ve.batchPush( replacement, line.split( '' ) );
+								replacement.push( { type: '/paragraph' } );
+							} );
+						}
+						this.splice( i, 2, ...replacement );
+						len += replacement.length - 2;
+						i += replacement.length - 1;
+						continue;
+					}
+				}
 				this.splice( i, 1 );
 				len--;
 				// Make sure you haven't just unwrapped a wrapper paragraph

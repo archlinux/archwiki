@@ -3,11 +3,10 @@
 use MediaWiki\Extension\AbuseFilter\AbuseFilterPreAuthenticationProvider;
 use MediaWiki\Extension\AbuseFilter\AbuseFilterServices;
 use MediaWiki\Logging\ManualLogEntry;
-use MediaWiki\MediaWikiServices;
 use MediaWiki\Page\PageReferenceValue;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\User\User;
-use Wikimedia\Stats\NullStatsdDataFactory;
+use Wikimedia\Stats\StatsFactory;
 
 /**
  * This trait can be used to create accounts in integration tests.
@@ -27,7 +26,7 @@ trait AbuseFilterCreateAccountTestTrait {
 		bool $autocreate = false,
 		?User $creator = null
 	): StatusValue {
-		$services = MediaWikiServices::getInstance();
+		$services = $this->getServiceContainer();
 		$userFactory = $services->getUserFactory();
 		if ( $accountName === null && $services->getTempUserConfig()->isEnabled() ) {
 			$user = $services->getTempUserCreator()->create( null, new FauxRequest() )->getUser();
@@ -44,7 +43,7 @@ trait AbuseFilterCreateAccountTestTrait {
 		$provider = new AbuseFilterPreAuthenticationProvider(
 			AbuseFilterServices::getVariableGeneratorFactory(),
 			AbuseFilterServices::getFilterRunnerFactory(),
-			new NullStatsdDataFactory(),
+			StatsFactory::newNull(),
 			$userFactory
 		);
 		if ( $autocreate ) {

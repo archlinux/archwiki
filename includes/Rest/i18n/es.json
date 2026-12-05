@@ -1,18 +1,18 @@
 {
 	"@metadata": {
 		"authors": [
+			"A.jalate",
 			"DannyS712",
 			"Eulalio",
 			"Fitoschido",
 			"Geom",
 			"Ihojose",
+			"JorgeElias2302",
+			"Luigi Nakano",
 			"MarcoAurelio",
 			"McDutchie",
 			"Monicapozo03",
-			"No se",
-			"JorgeElias2302",
-			"A.jalate",
-			"Luigi Nakano"
+			"No se"
 		]
 	},
 	"rest-prefix-mismatch": "La ruta solicitada ($1) no estaba en la ruta base de la API REST ($2)",

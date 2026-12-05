@@ -9,7 +9,6 @@ use MediaWiki\OutputTransform\OutputTransformStage;
 use MediaWiki\OutputTransform\Stages\HandleSectionLinks;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
-use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
 use MediaWiki\Tests\OutputTransform\OutputTransformStageTestBase;
 use MediaWiki\Tests\OutputTransform\TestUtils;
 use Psr\Log\NullLogger;
@@ -33,15 +32,22 @@ class HandleSectionLinksTest extends OutputTransformStageTestBase {
 		return [ [ new ParserOutput(), ParserOptions::newFromAnon(), [] ] ];
 	}
 
-	public static function provideShouldNotRun(): array {
-		return [
-			[ PageBundleParserOutputConverter::parserOutputFromPageBundle( new HtmlPageBundle( '' ) ), ParserOptions::newFromAnon(), [] ]
+	public static function provideShouldNotRun(): iterable {
+		yield [
+			self::getStubPageBundleParserOutputConverter()
+				->parserOutputFromPageBundle(
+					new HtmlPageBundle( '' ),
+					isParsoidContent: true,
+				),
+			ParserOptions::newFromAnon(),
+			[],
 		];
 	}
 
 	private static function newParserOutput(
-		?string $rawText = null,
-		?ParserOptions $parserOptions = null,
+		?string $rawText,
+		?ParserOptions $parserOptions,
+		string $fragment,
 		string ...$flags
 	) {
 		$po = new ParserOutput( $rawText ?? '' );
@@ -51,56 +57,60 @@ class HandleSectionLinksTest extends OutputTransformStageTestBase {
 		foreach ( $flags as $f ) {
 			$po->setOutputFlag( $f );
 		}
+		$po->getContentHolder()->setAsHtmlString( 'my fragment', $fragment );
+		// T428677: temporarily mark parser output generated with the
+		// data-mw-wikitext marking
+		$po->setExtensionData( 'core:new-heading-attr', true );
 		return $po;
 	}
 
 	public static function provideTransform(): iterable {
 		yield "TEST_DOC default: with links" => [
-			self::newParserOutput( TestUtils::TEST_DOC ),
+			self::newParserOutput( TestUtils::TEST_DOC, null, TestUtils::TEST_DOC ),
 			ParserOptions::newFromAnon(), [],
-			self::newParserOutput( TestUtils::TEST_DOC_WITH_LINKS )
+			self::newParserOutput( TestUtils::TEST_DOC_WITH_LINKS, null, TestUtils::TEST_DOC )
 		];
 		yield "TEST_DOC default ParserOptions: with links" => [
-			self::newParserOutput( TestUtils::TEST_DOC ),
+			self::newParserOutput( TestUtils::TEST_DOC, null, TestUtils::TEST_DOC ),
 			ParserOptions::newFromAnon(), [],
-			self::newParserOutput( TestUtils::TEST_DOC_WITH_LINKS )
+			self::newParserOutput( TestUtils::TEST_DOC_WITH_LINKS, null, TestUtils::TEST_DOC )
 		];
 		yield 'TEST_DOC disabled via $options: no links' => [
-			self::newParserOutput( TestUtils::TEST_DOC ),
+			self::newParserOutput( TestUtils::TEST_DOC, null, TestUtils::TEST_DOC ),
 			ParserOptions::newFromAnon(), [ 'enableSectionEditLinks' => false ],
-			self::newParserOutput( TestUtils::TEST_DOC_WITHOUT_LINKS )
+			self::newParserOutput( TestUtils::TEST_DOC_WITHOUT_LINKS, null, TestUtils::TEST_DOC )
 		];
 		$pOptsNoLinks = ParserOptions::newFromAnon();
 		$pOptsNoLinks->setSuppressSectionEditLinks();
 		yield 'TEST_DOC disabled via ParserOptions: no links' => [
-			self::newParserOutput( TestUtils::TEST_DOC, $pOptsNoLinks ),
+			self::newParserOutput( TestUtils::TEST_DOC, $pOptsNoLinks, TestUtils::TEST_DOC ),
 			$pOptsNoLinks, [],
-			self::newParserOutput( TestUtils::TEST_DOC_WITHOUT_LINKS, $pOptsNoLinks )
+			self::newParserOutput( TestUtils::TEST_DOC_WITHOUT_LINKS, $pOptsNoLinks, TestUtils::TEST_DOC )
 		];
 		yield 'TEST_DOC enabled via $options: with links' => [
-			self::newParserOutput( TestUtils::TEST_DOC ),
+			self::newParserOutput( TestUtils::TEST_DOC, null, TestUtils::TEST_DOC ),
 			ParserOptions::newFromAnon(), [ 'enableSectionEditLinks' => true ],
-			self::newParserOutput( TestUtils::TEST_DOC_WITH_LINKS )
+			self::newParserOutput( TestUtils::TEST_DOC_WITH_LINKS, null, TestUtils::TEST_DOC )
 		];
 		yield 'TEST_DOC_ANGLE_BRACKETS default: with links' => [
-			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS ),
+			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS, null, TestUtils::TEST_DOC ),
 			ParserOptions::newFromAnon(), [],
-			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS_WITH_LINKS )
+			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS_WITH_LINKS, null, TestUtils::TEST_DOC )
 		];
 		yield 'TEST_DOC_ANGLE_BRACKETS disabled via $options: no links' => [
-			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS ),
+			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS, null, TestUtils::TEST_DOC ),
 			ParserOptions::newFromAnon(), [ 'enableSectionEditLinks' => false ],
-			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS_WITHOUT_LINKS )
+			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS_WITHOUT_LINKS, null, TestUtils::TEST_DOC )
 		];
 		yield 'TEST_DOC_ANGLE_BRACKETS disabled via ParserOptions: no links' => [
-			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS, $pOptsNoLinks ),
+			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS, $pOptsNoLinks, TestUtils::TEST_DOC ),
 			$pOptsNoLinks, [],
-			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS_WITHOUT_LINKS, $pOptsNoLinks )
+			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS_WITHOUT_LINKS, $pOptsNoLinks, TestUtils::TEST_DOC )
 		];
 		yield 'TEST_DOC_ANGLE_BRACKETS enabled via $options: with links' => [
-			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS ),
+			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS, null, TestUtils::TEST_DOC ),
 			ParserOptions::newFromAnon(), [ 'enableSectionEditLinks' => true ],
-			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS_WITH_LINKS )
+			self::newParserOutput( TestUtils::TEST_DOC_ANGLE_BRACKETS_WITH_LINKS, null, TestUtils::TEST_DOC )
 		];
 	}
 }

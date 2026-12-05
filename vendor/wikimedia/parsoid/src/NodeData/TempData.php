@@ -6,6 +6,7 @@ namespace Wikimedia\Parsoid\NodeData;
 use Wikimedia\Parsoid\Core\DomSourceRange;
 use Wikimedia\Parsoid\Core\SourceRange;
 use Wikimedia\Parsoid\Tokens\VariantInfo;
+use Wikimedia\Parsoid\Utils\Title;
 use Wikimedia\Parsoid\Utils\Utils;
 
 /**
@@ -60,6 +61,9 @@ use Wikimedia\Parsoid\Utils\Utils;
  *
  * Magic link type
  * @property string|null $ref
+ *
+ * Page title and index from the preprocessor
+ * @property ?array{0:Title,1:int} $headingData
  */
 #[\AllowDynamicProperties]
 class TempData {
@@ -149,6 +153,11 @@ class TempData {
 	 * the purpose of removal in the first place.
 	 */
 	public const DISCARDABLE_DP = 1 << 13;
+
+	/**
+	 * Used to indicate that media should not render due to limit
+	 */
+	public const MEDIA_OVER_LIMIT = 1 << 14;
 
 	/**
 	 * All elements inserted by TreeBuilderStage receive an integer ID. It is used

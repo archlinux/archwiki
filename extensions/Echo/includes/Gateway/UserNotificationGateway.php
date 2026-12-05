@@ -3,10 +3,11 @@
 namespace MediaWiki\Extension\Notifications\Gateway;
 
 use MediaWiki\Config\Config;
-use MediaWiki\Extension\Notifications\DbFactory;
+use MediaWiki\Extension\Notifications\DbDomains;
 use MediaWiki\Extension\Notifications\NotifUser;
+use MediaWiki\MainConfigNames;
 use MediaWiki\User\UserIdentity;
-use Wikimedia\Rdbms\IDatabase;
+use Wikimedia\Rdbms\IConnectionProvider;
 
 /**
  * Database gateway which handles direct database interaction with the
@@ -31,17 +32,9 @@ class UserNotificationGateway {
 
 	public function __construct(
 		protected UserIdentity $user,
-		protected DbFactory $dbFactory,
+		protected IConnectionProvider $dbProvider,
 		private readonly Config $config,
 	) {
-	}
-
-	/**
-	 * @param int $dbSource
-	 * @return IDatabase
-	 */
-	public function getDB( $dbSource ) {
-		return $this->dbFactory->getEchoDb( $dbSource );
 	}
 
 	/**
@@ -55,14 +48,14 @@ class UserNotificationGateway {
 			return false;
 		}
 
-		$dbw = $this->getDB( DB_PRIMARY );
+		$dbw = $this->dbProvider->getPrimaryDatabase( DbDomains::VIRTUAL_DOMAIN );
 		if ( $dbw->isReadOnly() ) {
 			return false;
 		}
 
 		$success = true;
 		foreach (
-			array_chunk( $eventIDs, $this->config->get( 'UpdateRowsPerQuery' ) ) as $batch
+			array_chunk( $eventIDs, $this->config->get( MainConfigNames::UpdateRowsPerQuery ) ) as $batch
 		) {
 			$dbw->newUpdateQueryBuilder()
 				->update( self::$notificationTable )
@@ -91,14 +84,14 @@ class UserNotificationGateway {
 			return false;
 		}
 
-		$dbw = $this->getDB( DB_PRIMARY );
+		$dbw = $this->dbProvider->getPrimaryDatabase( DbDomains::VIRTUAL_DOMAIN );
 		if ( $dbw->isReadOnly() ) {
 			return false;
 		}
 
 		$success = true;
 		foreach (
-			array_chunk( $eventIDs, $this->config->get( 'UpdateRowsPerQuery' ) ) as $batch
+			array_chunk( $eventIDs, $this->config->get( MainConfigNames::UpdateRowsPerQuery ) ) as $batch
 		) {
 			$dbw->newUpdateQueryBuilder()
 				->update( self::$notificationTable )
@@ -121,7 +114,7 @@ class UserNotificationGateway {
 	 * have updateJoin()
 	 */
 	public function markAllRead() {
-		$dbw = $this->getDB( DB_PRIMARY );
+		$dbw = $this->dbProvider->getPrimaryDatabase( DbDomains::VIRTUAL_DOMAIN );
 		if ( $dbw->isReadOnly() ) {
 			return false;
 		}
@@ -151,16 +144,16 @@ class UserNotificationGateway {
 		array $eventTypesToLoad = [],
 		$cap = NotifUser::MAX_BADGE_COUNT
 	) {
-		// double check
-		if ( !in_array( $dbSource, [ DB_REPLICA, DB_PRIMARY ] ) ) {
-			$dbSource = DB_REPLICA;
-		}
-
 		if ( !$eventTypesToLoad ) {
 			return 0;
 		}
 
-		$db = $this->getDB( $dbSource );
+		// TODO: Remove the usage of DB_PRIMARY
+		if ( $dbSource === DB_PRIMARY ) {
+			$db = $this->dbProvider->getPrimaryDatabase( DbDomains::VIRTUAL_DOMAIN );
+		} else {
+			$db = $this->dbProvider->getReplicaDatabase( DbDomains::VIRTUAL_DOMAIN );
+		}
 		return $db->newSelectQueryBuilder()
 			->select( '1' )
 			->from( self::$notificationTable )
@@ -184,7 +177,7 @@ class UserNotificationGateway {
 	 * @return int[]
 	 */
 	public function getUnreadNotifications( $type ) {
-		$dbr = $this->getDB( DB_REPLICA );
+		$dbr = $this->dbProvider->getReplicaDatabase( DbDomains::VIRTUAL_DOMAIN );
 		$res = $dbr->newSelectQueryBuilder()
 			->select( 'notification_event' )
 			->from( self::$notificationTable )

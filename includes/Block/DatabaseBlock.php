@@ -10,6 +10,7 @@ namespace MediaWiki\Block;
 
 use InvalidArgumentException;
 use MediaWiki\Block\Restriction\ActionRestriction;
+use MediaWiki\Block\Restriction\CreatePageNamespaceRestriction;
 use MediaWiki\Block\Restriction\NamespaceRestriction;
 use MediaWiki\Block\Restriction\PageRestriction;
 use MediaWiki\Block\Restriction\Restriction;
@@ -18,7 +19,6 @@ use MediaWiki\MediaWikiServices;
 use MediaWiki\Title\Title;
 use MediaWiki\User\UserIdentity;
 use stdClass;
-use Wikimedia\Rdbms\IDatabase;
 
 /**
  * A DatabaseBlock (unlike a SystemBlock) is stored in the database, may give
@@ -96,7 +96,9 @@ class DatabaseBlock extends AbstractBlock {
 		if ( isset( $options['decodedExpiry'] ) ) {
 			$this->setExpiry( $options['decodedExpiry'] );
 		} else {
-			$this->setExpiry( $this->getDBConnection( DB_REPLICA )->decodeExpiry( $options['expiry'] ) );
+			$dbr = MediaWikiServices::getInstance()->getConnectionProvider()
+				->getReplicaDatabase( $this->getWikiId() );
+			$this->setExpiry( $dbr->decodeExpiry( $options['expiry'] ) );
 		}
 
 		if ( $options['restrictions'] !== null ) {
@@ -553,6 +555,24 @@ class DatabaseBlock extends AbstractBlock {
 	/**
 	 * @inheritDoc
 	 */
+	public function appliesToCreatePageInNamespace( int $ns ): bool {
+		if ( $this->isSitewide() ) {
+			return true;
+		}
+
+		// Blocks do not apply to virtual namespaces.
+		if ( $ns < 0 ) {
+			return false;
+		}
+
+		$restriction = $this->findRestriction( CreatePageNamespaceRestriction::TYPE, $ns );
+
+		return (bool)$restriction;
+	}
+
+	/**
+	 * @inheritDoc
+	 */
 	public function appliesToRight( $right ) {
 		$res = parent::appliesToRight( $right );
 
@@ -644,16 +664,5 @@ class DatabaseBlock extends AbstractBlock {
 		}
 		$this->assertWiki( $user->getWikiId() );
 		$this->blocker = $user;
-	}
-
-	/**
-	 * @param int $i Specific or virtual (DB_PRIMARY/DB_REPLICA) server index
-	 * @return IDatabase
-	 */
-	private function getDBConnection( int $i ) {
-		return MediaWikiServices::getInstance()
-			->getDBLoadBalancerFactory()
-			->getMainLB( $this->getWikiId() )
-			->getConnection( $i, [], $this->getWikiId() );
 	}
 }

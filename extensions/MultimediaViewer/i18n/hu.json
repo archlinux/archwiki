@@ -2,14 +2,15 @@
 	"@metadata": {
 		"authors": [
 			"Csega",
+			"Dj",
 			"Misibacsi",
 			"Tacsipacsi",
-			"Tgr",
-			"Dj"
+			"Tgr"
 		]
 	},
 	"multimediaviewer-desc": "A teljes képernyőre kinagyíthatóvá teszi a beágyazott képeket",
-	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Képnézegető]</span> engedélyezése",
+	"multimediaviewer-carousel-label": "A(z) $1 lap képei, $2 {{PLURAL:$2|elem}}",
+	"multimediaviewer-carousel-label-article": "szócikk",
 	"multimediaviewer-file-page": "Ugrás a fájl saját lapjára",
 	"multimediaviewer-repository-local": "További részletek",
 	"multimediaviewer-datetime-created": "Létrehozva: $1",
@@ -20,8 +21,7 @@
 	"multimediaviewer-metadata-error": "Nem sikerült betölteni a kép adatait (hibaüzenet: $1)",
 	"multimediaviewer-file-not-found-error": "Sajnáljuk, a(z) $1 fájl nem jeleníthető meg, mert nincs jelen az aktuális lapon.",
 	"multimediaviewer-thumbnail-error": "Sajnáljuk, a fájl nem jeleníthető meg",
-	"multimediaviewer-thumbnail-error-description": "Úgy tűnik, technikai hiba lépett fel. $1, ha nem szűnik meg. Hibaüzenet: $2",
-	"multimediaviewer-thumbnail-error-retry": "Újrapróbálkozhatsz",
+	"multimediaviewer-thumbnail-error-refresh-button": "Frissítés",
 	"multimediaviewer-license-cc-pd": "Közkincs",
 	"multimediaviewer-license-pd": "Közkincs",
 	"multimediaviewer-license-default": "Licenc megtekintése",
@@ -104,13 +104,9 @@
 	"multimediaviewer-reuse-warning-noattribution": "Ehhez a fájlhoz nincs megadva szerzőfeltüntetési információ.",
 	"multimediaviewer-reuse-warning-generic": "Ellenőrizd a [$1 részleteket], mielőtt használnád.",
 	"multimediaviewer-attr-plain": "Sima",
-	"multimediaviewer-disable-confirmation-header": "Letiltottad a Képnézegetőt",
-	"multimediaviewer-disable-confirmation-text": "Amikor legközelebb egy bélyegképre kattintasz a(z) $1 wikin, azonnal látni fogod az összes fájladatot.",
-	"multimediaviewer-enable-dialog-header": "Engedélyezed a Képnézegetőt?",
-	"multimediaviewer-enable-submit-button": "A Képnézegető engedélyezése",
-	"multimediaviewer-enable-confirmation-text": "Amikor legközelebb egy bélyegképre kattintasz a(z) $1 wikin, a Képnézegető fog megjelenni.",
-	"multimediaviewer-enable-alert": "A Képnézegető most le van tiltva",
-	"multimediaviewer-disable-info-title": "Letiltottad a Képnézegetőt",
-	"multimediaviewer-disable-info": "Továbbra is megtekinthetsz egyes fájlokat a Képnézegetővel.",
-	"multimediaviewer-loading": "Képnézegető betöltése"
+	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Képnézegető]</span> engedélyezése",
+	"multimediaviewer-enable-image-carousel-pref": "Képgaléria engedélyezése a mobilwebhelyen",
+	"multimediaviewer-loading": "Képnézegető betöltése",
+	"multimediaviewer-beta-feature-name": "Képgaléria",
+	"multimediaviewer-beta-feature-description": "A cikk képeinek megjelenítése az oldal tetején mobileszközökön."
 }

@@ -23,5 +23,17 @@
 	"apihelp-query+checkuserlog-param-limit": "د کتارونو بريد.",
 	"apihelp-query+checkuserlog-param-from": "د شمېرنې پيلولو وخت‌ټاپه.",
 	"apihelp-query+checkuserlog-param-to": "د شمېرنې پای ته رسولو وخت‌ټاپه.",
-	"apihelp-query+checkuserlog-example-1": "د [[User:Example]] سم‌کتنې ښودل"
+	"apihelp-query+checkuserlog-example-1": "د [[User:Example]] سم‌کتنې ښودل",
+	"checkuser-rest-property-desc-active-blocks-local": "په ځايي ويکي کې د کارنده بنديزونو شمېر",
+	"checkuser-rest-property-desc-active-local-blocks-all": "په ټولو ويکي‌گانو کې د کارنده ځايي بنديزونو ټولټال شمېر",
+	"checkuser-rest-property-desc-past-blocks-local": "په ځايي ويکي کې د پخوانيو بنديزونو شمېر",
+	"checkuser-rest-example-groups": "<strong>ډلې</strong>: پازوال",
+	"checkuser-rest-example-global-groups": "<strong>ټوليزې ډلې</strong>: کوربه",
+	"checkuser-rest-request-property-desc-rev-id-item": "بياليدنې پېژند",
+	"checkuser-rest-request-property-desc-log-id-item": "يادښت پېژند",
+	"checkuser-rest-endpoint-summary-userinfo-blocked": "دننه‌نی کاريال‌مخبڼې‌بهير: د کارن بنديز دريځ ترلاسه کړئ",
+	"checkuser-rest-endpoint-summary-temp-account-ip": "وېبپتې لپاره لنډمهاله گڼونونه ترلاسه‌کول",
+	"checkuser-rest-endpoint-summary-batch-temp-account": "د لنډمهاله ډله‌ييزو گڼونو لپاره وېبپتې ترلاسه کړئ",
+	"checkuser-rest-endpoint-summary-connected-temp-accounts": "لنډمهاله گڼونونه ونښلوئ",
+	"checkuser-rest-endpoint-summary-clienthints": "د کارن پلاوي غوښتندوی پېښېدنې جوړول"
 }

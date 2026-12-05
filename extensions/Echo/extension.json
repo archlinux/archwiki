@@ -15,8 +15,9 @@
 	"license-name": "MIT",
 	"type": "specialpage",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
+	"callback": "MediaWiki\\Extension\\Notifications\\DbDomains::onRegistration",
 	"APIMetaModules": {
 		"notifications": {
 			"class": "MediaWiki\\Extension\\Notifications\\Api\\ApiEchoNotifications",
@@ -31,7 +32,8 @@
 			"services": [
 				"EchoAttributeManager",
 				"PageStore",
-				"TitleFactory"
+				"TitleFactory",
+				"ConnectionProvider"
 			]
 		}
 	},
@@ -104,13 +106,19 @@
 		"EchoNotificationDeleteJob": {
 			"class": "MediaWiki\\Extension\\Notifications\\Jobs\\NotificationDeleteJob",
 			"services": [
-				"JobQueueGroup"
+				"JobQueueGroup",
+				"UserFactory"
 			]
 		},
 		"EchoPushNotificationRequest": "MediaWiki\\Extension\\Notifications\\Push\\NotificationRequestJob"
 	},
 	"SpecialPages": {
-		"Notifications": "MediaWiki\\Extension\\Notifications\\Special\\SpecialNotifications",
+		"Notifications": {
+			"class": "MediaWiki\\Extension\\Notifications\\Special\\SpecialNotifications",
+			"services": [
+				"ConnectionProvider"
+			]
+		},
 		"DisplayNotificationsConfiguration": {
 			"class": "MediaWiki\\Extension\\Notifications\\Special\\SpecialDisplayNotificationsConfiguration",
 			"services": [
@@ -495,6 +503,8 @@
 		"BeforePageDisplay": "main",
 		"ResourceLoaderRegisterModules": "main",
 		"UserGroupsChanged": "main",
+		"BlockIpComplete": "main",
+		"UnblockUserComplete": "main",
 		"LoadUserOptions": "main",
 		"SaveUserOptions": "main",
 		"UserGetDefaultOptions": "main",
@@ -534,7 +544,8 @@
 				"TalkPageNotificationManager",
 				"UserEditTracker",
 				"UserFactory",
-				"UserOptionsManager"
+				"UserOptionsManager",
+				"EchoEventController"
 			],
 			"optional_services": [
 				"MobileFrontend.Context"
@@ -546,7 +557,8 @@
 		"usermerge": {
 			"class": "MediaWiki\\Extension\\Notifications\\UserMergeHooks",
 			"services": [
-				"EchoAttributeManager"
+				"EchoAttributeManager",
+				"ConnectionProvider"
 			]
 		}
 	},
@@ -560,7 +572,11 @@
 			"services": [
 				"RevisionStore",
 				"UserEditTracker",
-				"EchoEventMapper"
+				"EchoEventMapper",
+				"UserIdentityUtils",
+				"TitleFactory",
+				"UserFactory",
+				"EchoEventController"
 			]
 		}
 	],
@@ -574,11 +590,6 @@
 			]
 		}
 	],
-	"DeprecatedHooks": {
-		"EventInsertComplete": {
-			"deprecatedVersion": "1.46"
-		}
-	},
 	"config": {
 		"EchoEnableEmailBatch": {
 			"value": true
@@ -590,13 +601,16 @@
 			"value": ""
 		},
 		"EchoCluster": {
-			"value": false
+			"value": false,
+			"description": "Deprecated since 1.47, use $wgVirtualDomainsMapping['virtual-echo'] instead. External cluster to store the Echo tables on. False means the cluster of the current wiki will be used."
 		},
 		"EchoSharedTrackingDB": {
-			"value": false
+			"value": false,
+			"description": "Deprecated since 1.47, use $wgVirtualDomainsMapping['virtual-echo-shared'] instead. Database to store the tables shared between the wikis of a farm (echo_unread_wikis and the echo_push_* tables). False means cross-wiki unread notification tracking is not available."
 		},
 		"EchoSharedTrackingCluster": {
-			"value": false
+			"value": false,
+			"description": "Deprecated since 1.47, use $wgVirtualDomainsMapping['virtual-echo-shared'] instead. External cluster the shared tracking database is on. False means the main cluster."
 		},
 		"EchoSeenTimeCacheType": {
 			"value": null
@@ -638,6 +652,10 @@
 					"web": false,
 					"email": true
 				},
+				"block": {
+					"web": true,
+					"email": false
+				},
 				"emailuser": {
 					"web": true,
 					"email": false
@@ -655,6 +673,10 @@
 					"email": false
 				},
 				"thank-you-edit": {
+					"web": true,
+					"email": false
+				},
+				"edited-other-users-js": {
 					"web": true,
 					"email": false
 				},
@@ -709,6 +731,10 @@
 				"user-rights": {
 					"priority": 9
 				},
+				"block": {
+					"priority": 9,
+					"tooltip": "echo-pref-tooltip-block"
+				},
 				"other": {
 					"no-dismiss": [
 						"all"
@@ -722,6 +748,10 @@
 				},
 				"edit-user-page": {
 					"priority": 1
+				},
+				"edited-other-users-js": {
+					"priority": 4,
+					"tooltip": "echo-pref-tooltip-edited-other-users-js"
 				},
 				"reverted": {
 					"priority": 9,
@@ -800,6 +830,9 @@
 				"edit-user-page": {
 					"path": "Echo/modules/icons/edit-user-page.svg"
 				},
+				"edited-other-users-js": {
+					"path": "Echo/modules/icons/edit-user-page.svg"
+				},
 				"edit-user-talk": {
 					"path": "Echo/modules/icons/edit-user-talk-progressive.svg"
 				},
@@ -825,6 +858,9 @@
 					"path": "Echo/modules/icons/revert.svg"
 				},
 				"user-rights": {
+					"path": "Echo/modules/icons/user-rights-progressive.svg"
+				},
+				"block": {
 					"path": "Echo/modules/icons/user-rights-progressive.svg"
 				},
 				"emailuser": {
@@ -1051,6 +1087,18 @@
 					"section": "alert",
 					"presentation-model": "MediaWiki\\Extension\\Notifications\\Formatters\\EchoUserRightsPresentationModel"
 				},
+				"user-blocked": {
+					"category": "block",
+					"group": "negative",
+					"section": "alert",
+					"presentation-model": "MediaWiki\\Extension\\Notifications\\Formatters\\EchoUserBlockStatusPresentationModel"
+				},
+				"user-unblocked": {
+					"category": "block",
+					"group": "negative",
+					"section": "alert",
+					"presentation-model": "MediaWiki\\Extension\\Notifications\\Formatters\\EchoUserBlockStatusPresentationModel"
+				},
 				"emailuser": {
 					"presentation-model": "MediaWiki\\Extension\\Notifications\\Formatters\\EchoEmailUserPresentationModel",
 					"category": "emailuser",
@@ -1081,6 +1129,20 @@
 					"group": "positive",
 					"presentation-model": "MediaWiki\\Extension\\Notifications\\Formatters\\EchoEditThresholdPresentationModel",
 					"section": "message"
+				},
+				"edited-other-users-js": {
+					"user-locators": [
+						[
+							"MediaWiki\\Extension\\Notifications\\UserLocator::locateFromEventExtra",
+							[
+								"owner-user-id"
+							]
+						]
+					],
+					"category": "edited-other-users-js",
+					"group": "neutral",
+					"presentation-model": "MediaWiki\\Extension\\Notifications\\Formatters\\EchoEditedOtherUsersJsPresentationModel",
+					"section": "alert"
 				},
 				"article-reminder": {
 					"user-locators": [
@@ -1121,6 +1183,10 @@
 		"AllowArticleReminderNotification": {
 			"value": false,
 			"description": "This is a feature flag to the Article Reminder notification"
+		},
+		"EchoBlockNotifications": {
+			"value": true,
+			"description": "Feature flag to enable Echo notifications when local users are blocked."
 		},
 		"EchoMaxMentionsInEditSummary": {
 			"value": 0,
@@ -1203,9 +1269,8 @@
 	"ConfigRegistry": {
 		"Echo": "MediaWiki\\Config\\GlobalVarConfig::newInstance"
 	},
-	"InstallerTasks": [
-		{
-			"class": "MediaWiki\\Extension\\Notifications\\InstallSchemaTask"
-		}
+	"DatabaseVirtualDomains": [
+		"virtual-echo",
+		"virtual-echo-shared"
 	]
 }

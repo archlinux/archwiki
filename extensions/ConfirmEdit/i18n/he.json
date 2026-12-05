@@ -19,6 +19,7 @@
 	"captcha-badlogin": "כהגנה מפני פריצת סיסמאות אוטומטית, נא לפתור את המשימה הבאה ולהקליד את התשובה בתיבה ([[Special:Captcha/help|מידע נוסף]]):",
 	"captcha-createaccount": "כהגנה מפני יצירת חשבונות אוטומטית, נא לפתור את המשימה הבאה ולהקליד את התשובה בתיבה ([[Special:Captcha/help|מידע נוסף]]):",
 	"captcha-createaccount-fail": "קוד אישור שגוי או חסר.",
+	"captcha-login-required": "נדרש צעד אימות נוסף. נא לשלוח את הטופס שוב.",
 	"captcha-create": "כדי ליצור את הדף, נא לפתור את המשימה הבאה ולהקליד את התשובה בתיבה ([[Special:Captcha/help|מידע נוסף]]):",
 	"captcha-sendemail": "כהגנה מפני ספאם אוטומטי, נא לפתור את המשימה הבאה ולהקליד את התשובה בתיבה ([[Special:Captcha/help|מידע נוסף]]):",
 	"captcha-sendemail-fail": "קוד האישור שגוי או חסר.",
@@ -37,5 +38,5 @@
 	"confirmedit-preview-invalid": "לא תקף",
 	"confirmedit-preview-description": "הטבלה הבאה מציגה רשימה של שורות בדף הזה והאם זוהי כתובת IP תקינה או טווח IP תקין. אם השורה היא כתובת IP תקינה או טווח IP תקין, היא לא תיכלל בבדיקות CAPTCHA, אבל לשורות בלתי־תקינות לא תהיה השפעה. דוגמה לטווח כתובות IP תקין היא 69.208.0.0/16, שהולך מ־69.208.0.0 עד 69.208.255.255. [https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Range_blocks#Calculating_the_CIDR_suffix מידע נוסף] על חישוב טווח כתובות IP.",
 	"abusefilter-edit-action-showcaptcha": "לדרוש אימות ב־CAPTCHA כדי לבצע את הפעולה",
-	"abusefilter-edit-action-showcaptcha-help": "משתמשים עם הרשאה לדלג על CAPTCHA פטורים."
+	"abusefilter-edit-action-showcaptcha-help": "בחירה באפשרות הזאת תשפיע על משתמשים שאחרת יהיו פטורים מ־CAPTCHA."
 }

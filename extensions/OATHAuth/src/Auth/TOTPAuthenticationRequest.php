@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 /**
  * @license GPL-2.0-or-later
@@ -31,7 +32,7 @@ class TOTPAuthenticationRequest extends AuthenticationRequest {
 			'OATHToken' => [
 				'type' => 'string',
 				'label' => wfMessage( 'oathauth-auth-token-label' ),
-				'help' => wfMessage( 'oathauth-auth-token-help' )
+				'help' => wfMessage( 'oathauth-auth-token-help' ),
 			]
 		];
 	}

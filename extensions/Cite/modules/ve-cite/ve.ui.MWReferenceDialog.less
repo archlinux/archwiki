@@ -16,20 +16,33 @@
 	margin-bottom: 1em;
 }
 
+.oo-ui-fieldLayout.ve-ui-mwReferenceDialog-changeAll {
+	margin-top: @spacing-35;
+}
+
 .ve-ui-mwReferenceDialog-helpLink {
-	margin-top: 0.5em;
+	margin-top: @spacing-75;
 }
 
 .ve-ui-mwReference-details-preview-panel {
-	border-bottom: @border-style-base @border-color-divider @border-width-base;
+	&.oo-ui-layout {
+		// Reset the bottom @spacing-100 from above
+		padding-bottom: 0;
+	}
 
-	// Reset OOUI's slightly larger font size for the header
-	.ve-ui-mwReferenceDialog-referencePreview-fieldset .oo-ui-fieldsetLayout-header .oo-ui-labelElement-label {
-		font-size: inherit;
+	.ve-ui-mwReferenceDialog-referencePreview-fieldset {
+		padding-bottom: @spacing-100;
+		border-bottom: @border-style-base @border-color-subtle @border-width-base;
+
+		// Reset OOUI's slightly larger font size for the header
+		.oo-ui-fieldsetLayout-header .oo-ui-labelElement-label {
+			font-size: inherit;
+			margin-bottom: @spacing-100;
+		}
 	}
 
 	.ve-ui-mwReference-details-preview-item {
-		margin-top: @spacing-50;
+		margin-top: @spacing-75;
 		margin-left: @spacing-200;
 	}
 
@@ -43,5 +56,10 @@
 			margin-left: @spacing-65;
 			margin-right: @spacing-25;
 		}
+	}
+
+	.ve-ui-mwReference-placeholder {
+		color: @color-placeholder;
+		font-style: italic;
 	}
 }

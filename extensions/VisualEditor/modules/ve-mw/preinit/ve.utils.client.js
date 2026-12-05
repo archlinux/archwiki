@@ -36,3 +36,15 @@ mw.libs.ve.smoothScrollTo = function ( scrollTop ) {
 		$( scrollContainer ).animate( { scrollTop } );
 	}
 };
+
+/**
+ * Take a string that might be a URL or a page title and return a URL
+ *
+ * @param {string} urlOrTitle
+ * @return {string} url
+ */
+mw.libs.ve.resolveUrlOrTitle = function ( urlOrTitle ) {
+	return urlOrTitle.includes( '//' ) ?
+		urlOrTitle :
+		new mw.Title( urlOrTitle ).getUrl();
+};

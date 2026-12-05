@@ -8,7 +8,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Ehangu bawdluniau yn fwy ar ryngwyneb sgrîn lawn",
-	"multimediaviewer-optin-pref": "Galluogi'r <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Syllwr Cyfryngau]</span>",
 	"multimediaviewer-file-page": "Mynd i'r dudalen ffeil gyfatebol",
 	"multimediaviewer-repository-local": "Mwy o fanylion",
 	"multimediaviewer-datetime-created": "Crëwyd: $1",
@@ -18,8 +17,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 a $2",
 	"multimediaviewer-metadata-error": "Ni ellir llwytho manylion y ddelwedd (gwall: $1)",
 	"multimediaviewer-thumbnail-error": "Mae'n ddrwg gennym, ni ellir dangos y ffeil",
-	"multimediaviewer-thumbnail-error-description": "Mae'n ymddangos bod yna broblem dechnegol. Gallwch chi $1 os yw'n parhau. Gwall: $2",
-	"multimediaviewer-thumbnail-error-retry": "ailgeisio",
 	"multimediaviewer-license-cc-pd": "Parth Cyhoeddus",
 	"multimediaviewer-license-pd": "Parth Cyhoeddus",
 	"multimediaviewer-license-default": "Gweld y drwydded",
@@ -79,11 +76,5 @@
 	"multimediaviewer-download-attribution-cta": "Dangoswch i mi sut",
 	"multimediaviewer-reuse-warning-generic": "Gwiriwch [$1 ei manylion] cyn ei defnyddio.",
 	"multimediaviewer-attr-plain": "Plaen",
-	"multimediaviewer-disable-confirmation-header": "Rydych chi wedi analluogi'r Syllwr Cyfryngau",
-	"multimediaviewer-enable-dialog-header": "Galluogi'r Syllwr Cyfryngau?",
-	"multimediaviewer-enable-submit-button": "Galluogi'r Syllwr Cyfryngau",
-	"multimediaviewer-enable-confirmation-header": "Rydych chi wedi galluogi'r Syllwr Cyfryngau ar gyfer pob ffeil",
-	"multimediaviewer-enable-alert": "Mae'r Syllwr Cyfryngau bellach wedi'i analluogi",
-	"multimediaviewer-disable-info-title": "Rydych chi wedi analluogi'r Syllwr Cyfryngau",
-	"multimediaviewer-disable-info": "Gallwch barhau i weld ffeiliau unigol gyda'r Syllwr Cyfryngau."
+	"multimediaviewer-optin-pref": "Galluogi'r <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Syllwr Cyfryngau]</span>"
 }

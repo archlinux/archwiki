@@ -10,7 +10,7 @@
 	"oathauth-webauthn-javascript-required": "Para utilizar uma chave de segurança, é necessário que o JavaScript esteja ativado no seu navegador.",
 	"oathauth-webauthn-ui-login-prompt": "Utilize a sua chave de segurança ou siga as instruções do seu navegador.",
 	"oathauth-webauthn-ui-add-key": "Adicionar chave",
-	"oathauth-webauthn-error-browser-unsupported": "Este ''browser'' não suporta WebAuthentication ou ela não está disponível para este ''site'' da internet. Tente com um ''browser'' diferente, por favor. [https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support Saiba mais]",
+	"oathauth-webauthn-error-browser-unsupported": "Este navegador não suporta a autenticação por chave de segurança, ou esta não está disponível para este site. Por favor, tente utilizar um navegador diferente. [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support Leia mais…]",
 	"oathauth-webauthn-error-browser-unsupported-console": "Este navegador não suporta a autenticação por chave de segurança, ou esta não está disponível para este site.",
 	"oathauth-webauthn-error-auth-generic": "O processo de autenticação foi interrompido. Por favor, tente autenticar-se novamente.",
 	"oathauth-webauthn-error-reg-generic": "Não foi possível verificar a sua chave. Por favor, reinicie o processo de registo.",
@@ -35,5 +35,9 @@
 	"oathauth-webauthn-credential-label": "Credenciais do utilizador",
 	"oathauth-webauthn-credential-help": "Credenciais do utilizador baseadas em dados de autenticação",
 	"oathauth-webauthn-add-security-key": "Adicionar uma chave de segurança",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "Use chave de segurança ou chave de acesso"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "Use chave de segurança ou chave de acesso",
+	"oathauth-webauthn-login-passkey-button": "Iniciar a sessão com a chave de acesso",
+	"oathauth-webauthn-reauth-passkey-button": "Continuar com a chave de acesso",
+	"oathauth-webauthn-reauth-security-key-button": "Continuar com a chave de segurança",
+	"oathauth-webauthn-deprecated-key": "Esta chave não é segura e não deve ser utilizada. Por favor, tente novamente com uma chave diferente."
 }

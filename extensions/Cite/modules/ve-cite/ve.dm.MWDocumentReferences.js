@@ -29,7 +29,7 @@ ve.dm.MWDocumentReferences = function VeDmMWDocumentReferences( doc ) {
 	this.cachedByGroup = {};
 
 	doc.getInternalList().connect( this, { update: 'updateGroups' } );
-	this.updateGroups( this.getListGroupNames() );
+	this.updateGroups( doc.getInternalList().getListGroupNames() );
 };
 
 /* Inheritance */
@@ -68,26 +68,22 @@ ve.dm.MWDocumentReferences.static.refsForDoc = function ( doc ) {
  *  this transaction
  */
 ve.dm.MWDocumentReferences.prototype.updateGroups = function ( groupsChanged ) {
-	groupsChanged.forEach( ( groupName ) => {
-		const nodeGroup = this.doc.getInternalList().getNodeGroup( groupName );
-		this.cachedByGroup[ groupName ] = MWGroupReferences.static.makeGroupRefs( nodeGroup );
+	groupsChanged.forEach( ( listGroup ) => {
+		const nodeGroup = this.doc.getInternalList().getNodeGroup( listGroup );
+		this.cachedByGroup[ listGroup ] = MWGroupReferences.static.makeGroupRefs( nodeGroup );
 	} );
 };
 
 /**
- * @param {string} groupName with or without prefix
+ * @param {string} listGroup with or without prefix
  * @return {ve.dm.MWGroupReferences}
  */
-ve.dm.MWDocumentReferences.prototype.getGroupRefs = function ( groupName ) {
-	return this.cachedByGroup[ groupName.startsWith( 'mwReference/' ) ? groupName : 'mwReference/' + groupName ] ||
-		new MWGroupReferences();
-};
-
-/**
- * @return {string[]} List group names with the "mwReference/" prefix
- */
-ve.dm.MWDocumentReferences.prototype.getListGroupNames = function () {
-	return Object.keys( this.doc.getInternalList().getNodeGroups() );
+ve.dm.MWDocumentReferences.prototype.getGroupRefs = function ( listGroup ) {
+	const prefix = ve.dm.MWReferenceModel.static.makeListGroup();
+	if ( !listGroup.startsWith( prefix ) ) {
+		listGroup = prefix + listGroup;
+	}
+	return this.cachedByGroup[ listGroup ] || new MWGroupReferences();
 };
 
 /**
@@ -96,25 +92,6 @@ ve.dm.MWDocumentReferences.prototype.getListGroupNames = function () {
 ve.dm.MWDocumentReferences.prototype.hasRefs = function () {
 	return Object.values( this.doc.getInternalList().getNodeGroups() )
 		.some( ( group ) => !group.isEmpty() );
-};
-
-/**
- * Return a formatted number, in the content script, with no separators.
- *
- * Partial clone of mw.language.convertNumber .
- *
- * @param {number} num
- * @return {string}
- */
-ve.dm.MWDocumentReferences.static.contentLangDigits = function ( num ) {
-	const contentLang = mw.config.get( 'wgContentLanguage' );
-	const digitLookup = mw.config.get( 'wgTranslateNumerals' ) &&
-		mw.language.getData( contentLang, 'digitTransformTable' );
-	const numString = String( num );
-	if ( !digitLookup ) {
-		return numString;
-	}
-	return numString.split( '' ).map( ( numChar ) => digitLookup[ numChar ] ).join( '' );
 };
 
 module.exports = ve.dm.MWDocumentReferences;

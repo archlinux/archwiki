@@ -16,69 +16,142 @@ class WikiMapTest extends MediaWikiLangTestCase {
 
 	protected function setUp(): void {
 		parent::setUp();
+		$this->overrideConfigValues( [
+			MainConfigNames::Server => '//this.wiki.org',
+			MainConfigNames::CanonicalServer => 'https://this.wiki.org',
+			MainConfigNames::DBname => 'thiswiki',
+			MainConfigNames::DBprefix => ''
+		] );
+		$this->setMwGlobals( [
+			'wgConf' => new SiteConfiguration(),
+		] );
+	}
 
-		$conf = new SiteConfiguration();
-		$conf->settings = [
+	private function setWgConf() {
+		global $wgConf;
+		$wgConf->settings = [
 			'wgServer' => [
 				'enwiki' => 'http://en.example.org',
 				'ruwiki' => '//ru.example.org',
 				'nopathwiki' => '//nopath.example.org',
 				'thiswiki' => '//this.wiki.org'
 			],
+			'wgCanonicalServer' => [
+				'enwiki' => 'http://en.example.org',
+				'ruwiki' => 'https://ru.example.org',
+				'nopathwiki' => 'https://nopath.example.org',
+				'thiswiki' => 'https://this.wiki.org'
+			],
 			'wgArticlePath' => [
 				'enwiki' => '/w/$1',
 				'ruwiki' => '/wiki/$1',
 			],
 		];
-		$conf->suffixes = [ 'wiki' ];
-		$this->setMwGlobals( 'wgConf', $conf );
+		$wgConf->suffixes = [ 'wiki' ];
 		$this->overrideConfigValues( [
 			MainConfigNames::LocalDatabases => [ 'enwiki', 'ruwiki', 'nopathwiki' ],
-			MainConfigNames::CanonicalServer => '//this.wiki.org',
-			MainConfigNames::DBname => 'thiswiki',
-			MainConfigNames::DBprefix => ''
 		] );
-
-		TestSites::insertIntoDb();
 	}
 
-	public static function provideGetWiki() {
-		// As provided by $wgConf
-		$enwiki = new WikiReference( 'http://en.example.org', '/w/$1' );
-		$ruwiki = new WikiReference( '//ru.example.org', '/wiki/$1' );
-
-		// Created from site objects
-		$nlwiki = new WikiReference( 'https://nl.wikipedia.org', '/wiki/$1' );
-		// enwiktionary doesn't have an interwiki id, thus this falls back to minor = lang code
-		$enwiktionary = new WikiReference( 'https://en.wiktionary.org', '/wiki/$1' );
-
+	public static function provideGetWiki_default() {
+		$current = new WikiReference( 'https://this.wiki.org', '/wiki/$1', '//this.wiki.org' );
 		return [
+			'current' => [ $current, 'thiswiki' ],
 			'unknown' => [ null, 'xyzzy' ],
-			'enwiki (wgConf)' => [ $enwiki, 'enwiki' ],
-			'ruwiki (wgConf)' => [ $ruwiki, 'ruwiki' ],
-			'nlwiki (sites)' => [ $nlwiki, 'nlwiki', false ],
-			'enwiktionary (sites)' => [ $enwiktionary, 'enwiktionary', false ],
-			'non MediaWiki site' => [ null, 'spam', false ],
-			'boguswiki' => [ null, 'boguswiki' ],
-			'nopathwiki' => [ null, 'nopathwiki' ],
+			'enwiki' => [ null, 'enwiki' ],
+			'enwiktionary' => [ null, 'enwiktionary' ],
 		];
 	}
 
+	/** @dataProvider provideGetWiki_default */
+	public function testGetWiki_default( $expected, $wikiId ) {
+		$this->assertEquals( $expected, WikiMap::getWiki( $wikiId ) );
+	}
+
+	public static function provideGetWiki_withWgConf() {
+		$current = new WikiReference( 'https://this.wiki.org', '/wiki/$1', '//this.wiki.org' );
+		$enwiki = new WikiReference( 'http://en.example.org', '/w/$1' );
+		$ruwiki = new WikiReference( 'https://ru.example.org', '/wiki/$1', '//ru.example.org' );
+		return [
+			'current' => [ $current, 'thiswiki' ],
+			'unknown' => [ null, 'xyzzy' ],
+			'enwiki (wgConf)' => [ $enwiki, 'enwiki' ],
+			'ruwiki (wgConf)' => [ $ruwiki, 'ruwiki' ],
+			'nopathwiki (wgConf)' => [ null, 'nopathwiki' ],
+			'enwiktionary' => [ null, 'enwiktionary' ],
+		];
+	}
+
+	/** @dataProvider provideGetWiki_withWgConf */
+	public function testGetWiki_withWgConf( $expected, $wikiId ) {
+		$this->setWgConf();
+
+		$this->assertEquals( $expected, WikiMap::getWiki( $wikiId ) );
+	}
+
 	/**
-	 * @dataProvider provideGetWiki
+	 * Regression test for T440997
+	 *
+	 * Generally it would not make sense for LocalSettings.php to both set
+	 * a setting via $wgConf, and also set it manually to something
+	 * different for the same wiki.
+	 *
+	 * But, auth.wikimedia.org is an example where this happens.
 	 */
-	public function testGetWiki( $expected, $wikiId, $useWgConf = true ) {
-		if ( !$useWgConf ) {
-			$this->setMwGlobals( [
-				'wgConf' => new SiteConfiguration(),
-			] );
-		}
+	public function testGetWiki_withGlobalsDifferentFromWgConf() {
+		global $wgConf;
+		$wgConf->suffixes = [ 'wiki' ];
+		$wgConf->settings = [
+			'wgServer' => [
+				'enwiki' => 'http://en.differ.test',
+				'thiswiki' => 'https://this.differ.test',
+			],
+			'wgCanonicalServer' => [
+				'enwiki' => 'http://en.differ.test',
+				'thiswiki' => 'https://this.differ.test',
+			],
+			'wgArticlePath' => [
+				'default' => '/wiki/$1',
+			],
+		];
+		$this->overrideConfigValues( [
+			MainConfigNames::LocalDatabases => [ 'enwiki', 'thiswiki' ],
+
+			MainConfigNames::DBname => 'thiswiki',
+			MainConfigNames::DBprefix => '',
+			MainConfigNames::Server => 'https://proxy.test',
+			MainConfigNames::CanonicalServer => 'https://proxy.test',
+			MainConfigNames::ArticlePath => '/thiswiki/wiki/$1',
+		] );
+
+		$expected = new WikiReference( 'https://this.differ.test', '/wiki/$1', 'https://this.differ.test' );
+		$this->assertEquals( $expected, WikiMap::getWiki( WikiMap::getCurrentWikiId() ) );
+	}
+
+	public static function provideGetWiki_withSites() {
+		$current = new WikiReference( 'https://this.wiki.org', '/wiki/$1', '//this.wiki.org' );
+		$enwiki = new WikiReference( 'https://en.wikipedia.org', '/wiki/$1' );
+		$nlwiki = new WikiReference( 'https://nl.wikipedia.org', '/wiki/$1' );
+		$enwiktionary = new WikiReference( 'https://en.wiktionary.org', '/wiki/$1' );
+		return [
+			'current' => [ $current, 'thiswiki' ],
+			'unknown' => [ null, 'xyzzy' ],
+			'enwiki' => [ $enwiki, 'enwiki' ],
+			'nlwiki (sites)' => [ $nlwiki, 'nlwiki' ],
+			'enwiktionary (sites)' => [ $enwiktionary, 'enwiktionary' ],
+		];
+	}
+
+	/** @dataProvider provideGetWiki_withSites */
+	public function testGetWiki_withSites( $expected, $wikiId ) {
+		TestSites::insertIntoDb();
 
 		$this->assertEquals( $expected, WikiMap::getWiki( $wikiId ) );
 	}
 
 	public static function provideGetWikiName() {
 		return [
+			'current' => [ 'this.wiki.org', 'thiswiki' ],
 			'unknown' => [ 'xyzzy', 'xyzzy' ],
 			'enwiki' => [ 'en.example.org', 'enwiki' ],
 			'ruwiki' => [ 'ru.example.org', 'ruwiki' ],
@@ -90,11 +163,18 @@ class WikiMapTest extends MediaWikiLangTestCase {
 	 * @dataProvider provideGetWikiName
 	 */
 	public function testGetWikiName( $expected, $wikiId ) {
+		$this->setWgConf();
+		TestSites::insertIntoDb();
 		$this->assertEquals( $expected, WikiMap::getWikiName( $wikiId ) );
 	}
 
 	public static function provideMakeForeignLink() {
 		return [
+			'current' => [
+				'<a class="external" rel="nofollow" href="//this.wiki.org/wiki/Foo">Foo</a>',
+				'thiswiki',
+				'Foo'
+			],
 			'unknown' => [ false, 'xyzzy', 'Foo' ],
 			'enwiki' => [
 				'<a class="external" rel="nofollow" ' .
@@ -123,6 +203,8 @@ class WikiMapTest extends MediaWikiLangTestCase {
 	 * @dataProvider provideMakeForeignLink
 	 */
 	public function testMakeForeignLink( $expected, $wikiId, $page, $text = null ) {
+		$this->setWgConf();
+		TestSites::insertIntoDb();
 		$this->assertEquals(
 			$expected,
 			WikiMap::makeForeignLink( $wikiId, $page, $text )
@@ -131,6 +213,11 @@ class WikiMapTest extends MediaWikiLangTestCase {
 
 	public static function provideForeignUserLink() {
 		return [
+			'current' => [
+				'<a class="external" rel="nofollow" href="//this.wiki.org/wiki/User:Foo">User:Foo</a>',
+				'thiswiki',
+				'Foo'
+			],
 			'unknown' => [ false, 'xyzzy', 'Foo' ],
 			'enwiki' => [
 				'<a class="external" rel="nofollow" ' .
@@ -159,11 +246,14 @@ class WikiMapTest extends MediaWikiLangTestCase {
 	 * @dataProvider provideForeignUserLink
 	 */
 	public function testForeignUserLink( $expected, $wikiId, $user, $text = null ) {
+		$this->setWgConf();
+		TestSites::insertIntoDb();
 		$this->assertEquals( $expected, WikiMap::foreignUserLink( $wikiId, $user, $text ) );
 	}
 
 	public static function provideGetForeignURL() {
 		return [
+			'current' => [ '//this.wiki.org/wiki/Foo', 'thiswiki', 'Foo' ],
 			'unknown' => [ false, 'xyzzy', 'Foo' ],
 			'enwiki' => [ 'http://en.example.org/w/Foo', 'enwiki', 'Foo' ],
 			'enwiktionary (sites)' => [
@@ -184,17 +274,17 @@ class WikiMapTest extends MediaWikiLangTestCase {
 	 * @dataProvider provideGetForeignURL
 	 */
 	public function testGetForeignURL( $expected, $wikiId, $page, $fragment = null ) {
+		$this->setWgConf();
+		TestSites::insertIntoDb();
 		$this->assertEquals( $expected, WikiMap::getForeignURL( $wikiId, $page, $fragment ) );
 	}
 
-	/**
-	 * @covers \MediaWiki\WikiMap\WikiMap::getCanonicalServerInfoForAllWikis()
-	 */
 	public function testGetCanonicalServerInfoForAllWikis() {
+		$this->setWgConf();
 		$expected = [
 			'thiswiki' => [
-				'url' => '//this.wiki.org',
-				'parts' => [ 'scheme' => '', 'host' => 'this.wiki.org', 'delimiter' => '//' ]
+				'url' => 'https://this.wiki.org',
+				'parts' => [ 'scheme' => 'https', 'host' => 'this.wiki.org', 'delimiter' => '://' ]
 			],
 			'enwiki' => [
 				'url' => 'http://en.example.org',
@@ -202,8 +292,8 @@ class WikiMapTest extends MediaWikiLangTestCase {
 					'scheme' => 'http', 'host' => 'en.example.org', 'delimiter' => '://' ]
 			],
 			'ruwiki' => [
-				'url' => '//ru.example.org',
-				'parts' => [ 'scheme' => '', 'host' => 'ru.example.org', 'delimiter' => '//' ]
+				'url' => 'https://ru.example.org',
+				'parts' => [ 'scheme' => 'https', 'host' => 'ru.example.org', 'delimiter' => '://' ]
 			]
 		];
 
@@ -213,6 +303,16 @@ class WikiMapTest extends MediaWikiLangTestCase {
 			true,
 			true
 		);
+	}
+
+	public function testGetWikiFromUrl_default() {
+		$this->assertEquals( 'thiswiki', WikiMap::getWikiFromUrl( 'https://this.wiki.org' ), 'current wiki HTTPS' );
+		$this->assertEquals( 'thiswiki', WikiMap::getWikiFromUrl( 'http://this.wiki.org' ), 'current wiki HTTP' );
+		$this->assertEquals( 'thiswiki', WikiMap::getWikiFromUrl( '//this.wiki.org' ), 'current wiki protocol-relative' );
+
+		$this->assertFalse( WikiMap::getWikiFromUrl( 'http://en.example.org' ), 'unknown farm' );
+		$this->assertFalse( WikiMap::getWikiFromUrl( 'https://en.wiktionary.org' ), 'unknown site' );
+		$this->assertFalse( WikiMap::getWikiFromUrl( 'http://not.defined.org' ), 'unknown' );
 	}
 
 	public static function provideGetWikiFromUrl() {
@@ -237,9 +337,9 @@ class WikiMapTest extends MediaWikiLangTestCase {
 
 	/**
 	 * @dataProvider provideGetWikiFromUrl
-	 * @covers \MediaWiki\WikiMap\WikiMap::getWikiFromUrl()
 	 */
-	public function testGetWikiFromUrl( $url, $wiki ) {
+	public function testGetWikiFromUrl_withWgConf( $url, $wiki ) {
+		$this->setWgConf();
 		$this->assertEquals( $wiki, WikiMap::getWikiFromUrl( $url ) );
 	}
 
@@ -257,16 +357,11 @@ class WikiMapTest extends MediaWikiLangTestCase {
 
 	/**
 	 * @dataProvider provideGetWikiIdFromDbDomain
-	 * @covers \MediaWiki\WikiMap\WikiMap::getWikiIdFromDbDomain()
 	 */
 	public function testGetWikiIdFromDbDomain( $domain, $wikiId ) {
 		$this->assertEquals( $wikiId, WikiMap::getWikiIdFromDbDomain( $domain ) );
 	}
 
-	/**
-	 * @covers \MediaWiki\WikiMap\WikiMap::isCurrentWikiDbDomain()
-	 * @covers \MediaWiki\WikiMap\WikiMap::getCurrentWikiDbDomain()
-	 */
 	public function testIsCurrentWikiDomain() {
 		$this->overrideConfigValue( MainConfigNames::DBmwschema, 'mediawiki' );
 
@@ -304,9 +399,6 @@ class WikiMapTest extends MediaWikiLangTestCase {
 
 	/**
 	 * @dataProvider provideIsCurrentWikiId
-	 * @covers \MediaWiki\WikiMap\WikiMap::isCurrentWikiId()
-	 * @covers \MediaWiki\WikiMap\WikiMap::getCurrentWikiDbDomain()
-	 * @covers \MediaWiki\WikiMap\WikiMap::getWikiIdFromDbDomain()
 	 */
 	public function testIsCurrentWikiId( $wikiId, $db, $schema, $prefix ) {
 		$this->overrideConfigValues( [

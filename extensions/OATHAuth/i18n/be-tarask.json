@@ -68,7 +68,6 @@
 	"oathauth-ui-manage": "Кіраваньне",
 	"oathmanage": "Кіраваньне двухфактарнай аўтэнтыфікацыяй",
 	"oathauth-enable-generic": "Уключыць",
-	"oathauth-disable-generic": "Выключыць",
 	"oathauth-disable-page-title": "Вымыкнуць $1",
 	"oathauth-totp-description": "Альгарытм часовых аднаразовых пароляў (TOTP) — пашырэньне альгарытму аднаразовых пароляў на базе HMAC (HOTP), які стварае адначасны пароль, карыстаючыся ўнікальным значэньнем цяперашняга часу.",
 	"notification-header-oathauth-disable": "Двухфактарная аўтэнтыфікацыя {{GENDER:$2|вашага рахунку}} адключаная.",
@@ -85,8 +84,6 @@
 	"oathauth-notifications-recoverycodesleft-primary": "Праверце налады сваёй двухфактарнай аўтэнтыфікацыі",
 	"oathauth-verify-enabled": "У {{GENDER:$1|$1}} уключаная двухфактарная аўтэнтыфікацыя.",
 	"oathauth-verify-disabled": "У {{GENDER:$1|$1}} ня ўключаная двухфактарная аўтэнтыфікацыя.",
-	"oathauth-prefs-disabledgroups": "Адключан{{PLURAL:$1|1=ая група|ыя групы}}:",
-	"oathauth-prefs-disabledgroups-help": "{{GENDER:$2|Вашае сяброўства}} ў {{PLURAL:$1|гэтай групе|гэтых групах}} спыненае, пакуль вы ня ўключыце [[Special:Manage Two-factor authentication|двухфактарную аўтэнтыфікацыю]].",
 	"oathauth-qrcode-alt": "Сканавальны QR-код з сакрэтным ключом.",
 	"oathauth-authenticator-delete": "Прыбраць",
 	"oathauth-authenticator-delete-text": "прыбраць"

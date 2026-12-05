@@ -6,6 +6,10 @@
  *
  * @param {Object} config Configuration options
  * @param {string} config.type Type of message (e.g., 'warning', 'error')
+ * @param {string} config.name Unique name of the action
+ * @param {string} [config.checkName] Registered name of the check that made the action
+ * @param {string} [config.configAnchor] Anchor of the action's row on Special:EditChecks
+ * @param {boolean} [config.isSystemCheck] The check that made the action is a system check
  * @param {string|jQuery|Function|OO.ui.HtmlSnippet} config.label Title
  * @param {string|jQuery|Function|OO.ui.HtmlSnippet} config.message Body message
  * @param {string|jQuery|Function|OO.ui.HtmlSnippet} [config.footer] Footer message
@@ -15,13 +19,19 @@
  * @param {string} [config.mode] Mode for the action set widget
  * @param {boolean} [config.suggestion] This is a suggestion
  * @param {boolean} [config.experimental] This is an experimental check (not enabled by default)
+ * @param {boolean} [config.collapsible=true] Whether the widget can be expanded out of its collapsed state
  */
 mw.editcheck.EditCheckActionWidget = function MWEditCheckActionWidget( config ) {
 	this.singleAction = config.singleAction;
+	this.collapsible = config.collapsible !== false;
 	this.mode = config.mode || '';
 	this.suggestion = config.suggestion;
 
 	this.name = config.name;
+	// this.name can hold a community rule ID. Metrics need the bounded name.
+	this.checkName = config.checkName || config.name;
+	this.configAnchor = config.configAnchor || this.checkName;
+	this.isSystemCheck = !!config.isSystemCheck;
 
 	this.actions = new OO.ui.ActionSet();
 	this.actions.connect( this, {
@@ -31,6 +41,22 @@ mw.editcheck.EditCheckActionWidget = function MWEditCheckActionWidget( config ) 
 
 	mw.editcheck.EditCheckActionWidget.super.call( this, config );
 
+	if ( config.experimental ) {
+		// only update to experimental lightbulb icon when it's a suggestion; we don't have an experimental check icon atm
+		if ( config.suggestion ) {
+			this.setIcon( 'lightbulbDashed' );
+		}
+		const label = config.suggestion ?
+			ve.msg( 'editcheck-experimental-subheading-suggestion' ) :
+			ve.msg( 'editcheck-experimental-subheading-check' );
+		this.experimentalSubheading = new OO.ui.LabelWidget( {
+			label: $( '<span>' ).addClass( 've-ui-editCheckActionWidget-experimentalSubheading-text' ).text( label ),
+			classes: [ 've-ui-editCheckActionWidget-experimentalSubheading' ]
+		} );
+		this.$element.append( this.experimentalSubheading.$element );
+	}
+
+	this.suggestionFeedbackMenuSelect = null;
 	this.inactiveSelectionElements = null;
 	this.feedbackDeferred = null;
 
@@ -39,13 +65,10 @@ mw.editcheck.EditCheckActionWidget = function MWEditCheckActionWidget( config ) 
 	mw.editcheck.trackActionLinks( this.message.$element, this.name, 'click-learn-more' );
 	ve.targetLinksToNewWindow( this.message.$element[ 0 ] );
 
-	this.prompt = config.prompt && new OO.ui.LabelWidget( {
-		label: config.prompt,
+	const resolvedPrompt = OO.ui.resolveMsg( config.prompt );
+	this.prompt = resolvedPrompt && new OO.ui.LabelWidget( {
+		label: resolvedPrompt,
 		classes: [ 've-ui-editCheckActionWidget-prompt' ]
-	} );
-	this.footer = config.footer && new OO.ui.LabelWidget( {
-		label: config.footer,
-		classes: [ 've-ui-editCheckActionWidget-footer' ]
 	} );
 	this.$actions = $( '<div>' ).addClass( 've-ui-editCheckActionWidget-actions oo-ui-element-hidden' );
 	if ( this.prompt ) {
@@ -69,7 +92,20 @@ mw.editcheck.EditCheckActionWidget = function MWEditCheckActionWidget( config ) 
 		.append( this.message.$element, this.$actions )
 		.addClass( 've-ui-editCheckActionWidget-body' );
 
-	if ( this.footer ) {
+	if ( config.footer ) {
+		if ( config.footerIcon ) {
+			this.footer = new OO.ui.MessageWidget( {
+				icon: config.footerIcon,
+				label: config.footer,
+				inline: true,
+				classes: [ 've-ui-editCheckActionWidget-footer' ]
+			} );
+		} else {
+			this.footer = new OO.ui.LabelWidget( {
+				label: config.footer,
+				classes: [ 've-ui-editCheckActionWidget-footer' ]
+			} );
+		}
 		this.$body.append( this.footer.$element );
 		// TODO: Give this action a more generic event name
 		mw.editcheck.trackActionLinks( this.footer.$element, this.name, 'click-model-card' );
@@ -78,8 +114,11 @@ mw.editcheck.EditCheckActionWidget = function MWEditCheckActionWidget( config ) 
 
 	if ( this.suggestion ) {
 		this.$element.addClass( 've-ui-editCheckActionWidget-suggestion' );
+	}
 
-		const suggestionFeedbackMenuSelect = new OO.ui.ButtonMenuSelectWidget( {
+	// The feedback/report menu doesn't apply to a system-generated follow-up card
+	if ( this.suggestion && !this.isSystemCheck ) {
+		this.suggestionFeedbackMenuSelect = new OO.ui.ButtonMenuSelectWidget( {
 			label: ve.msg( 'visualeditor-feedback-tool' ),
 			icon: 'ellipsis',
 			framed: false,
@@ -91,9 +130,18 @@ mw.editcheck.EditCheckActionWidget = function MWEditCheckActionWidget( config ) 
 				horizontalPosition: 'end',
 				items: [
 					new OO.ui.MenuOptionWidget( {
-						data: '//www.mediawiki.org/wiki/VisualEditor/Suggestion_Mode',
+						data: ve.msg( 'visualeditor-suggestion-link' ),
 						label: ve.msg( 'editcheck-suggestionfeedback-label-about' )
 					} ),
+					new OO.ui.MenuOptionWidget( {
+						// mw.Title escapes the fragment
+						data: 'Special:EditChecks#' + this.configAnchor,
+						label: ve.msg( 'editcheck-suggestionfeedback-label-configuration' )
+					} ),
+					...( config.experimental ? [ new OO.ui.MenuOptionWidget( {
+						data: 'Special:EditChecks#experimental-checks',
+						label: ve.msg( 'editcheck-suggestionfeedback-label-experimental' )
+					} ) ] : [] ),
 					new OO.ui.MenuOptionWidget( {
 						data: 'feedback',
 						label: ve.msg( 'editcheck-suggestionfeedback-label-report' )
@@ -101,34 +149,23 @@ mw.editcheck.EditCheckActionWidget = function MWEditCheckActionWidget( config ) 
 				]
 			}
 		} );
-		suggestionFeedbackMenuSelect.getMenu().on( 'choose', ( menuOption ) => {
+		this.suggestionFeedbackMenuSelect.getMenu().on( 'choose', ( menuOption ) => {
 			const choice = menuOption.getData();
 			if ( choice === 'feedback' ) {
 				this.onFeedbackSelect();
 			} else if ( !choice ) {
 				return;
 			} else {
-				window.open( choice );
+				window.open( mw.libs.ve.resolveUrlOrTitle( choice ) );
 			}
 		} );
-		this.$actions.append( suggestionFeedbackMenuSelect.$element );
-	}
-
-	if ( config.experimental ) {
-		const $warning = new OO.ui.MessageWidget( {
-			type: 'error',
-			label: 'Experimental edit check. For testing purposes only.',
-			inline: true
-		} ).$element.css( {
-			'white-space': 'normal',
-			margin: '0.5em 0'
-		} );
-		this.$actions.append( $warning );
+		this.$actions.append( this.suggestionFeedbackMenuSelect.$element );
 	}
 
 	this.$element
 		.append( this.$body )
-		.addClass( 've-ui-editCheckActionWidget' );
+		.addClass( 've-ui-editCheckActionWidget' )
+		.toggleClass( 've-ui-editCheckActionWidget-frozen', !this.collapsible );
 };
 
 /* Inheritance */
@@ -155,6 +192,21 @@ mw.editcheck.EditCheckActionWidget.static.iconMap.progressive = 'lightbulb';
 /* Methods */
 
 /**
+ * Remove the elements that this widget added outside of its own element
+ *
+ * Call this when the widget is removed from the page.
+ */
+mw.editcheck.EditCheckActionWidget.prototype.destroy = function () {
+	if ( this.suggestionFeedbackMenuSelect ) {
+		const menu = this.suggestionFeedbackMenuSelect.getMenu();
+		// Close the menu first, to remove its document and window handlers
+		menu.toggle( false );
+		// The menu is in the overlay, not in this.$element
+		menu.$element.remove();
+	}
+};
+
+/**
  * Set the mode
  *
  * @param {string} mode
@@ -162,6 +214,20 @@ mw.editcheck.EditCheckActionWidget.static.iconMap.progressive = 'lightbulb';
 mw.editcheck.EditCheckActionWidget.prototype.setMode = function ( mode ) {
 	this.mode = mode;
 	this.actions.setMode( mode );
+};
+
+/**
+ * Set the message body of the widget and add click tracking + link modifiers
+ *
+ * Created solely for use by SourceVerificationEditCheck to update the message body when
+ * citation numbers change. This may be unnecessary if we can just rerender the action instead.
+ *
+ * @param {string|jQuery|Function|OO.ui.HtmlSnippet} message Body message
+ */
+mw.editcheck.EditCheckActionWidget.prototype.setMessage = function ( message ) {
+	this.message.setLabel( message );
+	mw.editcheck.trackActionLinks( this.message.$element, this.name, 'click-learn-more' );
+	ve.targetLinksToNewWindow( this.message.$element[ 0 ] );
 };
 
 /**
@@ -180,10 +246,19 @@ mw.editcheck.EditCheckActionWidget.prototype.onFeedbackSelect = function () {
 				bugsLink: 'https://phabricator.wikimedia.org/maniphest/task/edit/form/1/?project=PHID-PROJ-g4joo7tiwslypfpk5lkv'
 			};
 
+			// TextMatch suggestions are configured on-wiki so their feedback can be directed
+			// to a separate wiki-specific page from other suggestions (T426271).
 			const veConfig = mw.config.get( 'wgVisualEditorConfig' );
-			if ( veConfig.suggestionFeedbackAPIURL ) {
-				feedbackConfig.apiUrl = veConfig.suggestionFeedbackAPIURL;
-				feedbackConfig.title = new mw.Title( veConfig.suggestionFeedbackTitle );
+			const isTextMatch = this.name.indexOf( 'textMatch-' ) === 0;
+			const apiUrl = isTextMatch && veConfig.textMatchFeedbackAPIURL ?
+				veConfig.textMatchFeedbackAPIURL :
+				veConfig.suggestionFeedbackAPIURL;
+			const feedbackTitle = isTextMatch && veConfig.textMatchFeedbackTitle ?
+				veConfig.textMatchFeedbackTitle :
+				veConfig.suggestionFeedbackTitle;
+			if ( apiUrl ) {
+				feedbackConfig.apiUrl = apiUrl;
+				feedbackConfig.title = new mw.Title( feedbackTitle );
 			} else {
 				feedbackConfig.title = new mw.Title( ve.msg( 'visualeditor-suggestionfeedback-link' ) );
 			}
@@ -230,7 +305,7 @@ mw.editcheck.EditCheckActionWidget.prototype.setDisabled = function ( disabled )
  * @fires mw.editcheck.EditCheckActionWidget#togglecollapse
  */
 mw.editcheck.EditCheckActionWidget.prototype.onClick = function ( e ) {
-	if ( this.singleAction ) {
+	if ( this.singleAction || !this.collapsible ) {
 		return;
 	}
 	if ( this.$body[ 0 ].contains( e.target ) ) {
@@ -245,8 +320,13 @@ mw.editcheck.EditCheckActionWidget.prototype.onClick = function ( e ) {
  * Handle mouse enter events on the widget
  */
 mw.editcheck.EditCheckActionWidget.prototype.onMouseEnter = function () {
-	if ( this.inactiveSelectionElements ) {
-		this.inactiveSelectionElements.$selection.addClass( 've-ce-surface-selection-editCheck-highlighted' );
+	if ( this.fetchSelectionElements ) {
+		const selectionElements = this.fetchSelectionElements();
+		if ( selectionElements ) {
+			selectionElements.forEach( ( element ) => {
+				element.$selection.addClass( 've-ce-surface-selection-editCheck-highlighted' );
+			} );
+		}
 	}
 };
 
@@ -254,18 +334,23 @@ mw.editcheck.EditCheckActionWidget.prototype.onMouseEnter = function () {
  * Handle mouse leave events on the widget
  */
 mw.editcheck.EditCheckActionWidget.prototype.onMouseLeave = function () {
-	if ( this.inactiveSelectionElements ) {
-		this.inactiveSelectionElements.$selection.removeClass( 've-ce-surface-selection-editCheck-highlighted' );
+	if ( this.fetchSelectionElements ) {
+		const selectionElements = this.fetchSelectionElements();
+		if ( selectionElements ) {
+			selectionElements.forEach( ( element ) => {
+				element.$selection.removeClass( 've-ce-surface-selection-editCheck-highlighted' );
+			} );
+		}
 	}
 };
 
 /**
  * Set the selection elements for this action
  *
- * @param {ve.ce.SelectionManager.SelectionElements} selectionElements
+ * @param {Function} fetchSelectionElements Function that returns an array of selection elements (ve.ce.SelectionManager.SelectionElements[])
  */
-mw.editcheck.EditCheckActionWidget.prototype.setInactiveSelectionElements = function ( selectionElements ) {
-	this.inactiveSelectionElements = selectionElements;
+mw.editcheck.EditCheckActionWidget.prototype.setFetchSelectionElements = function ( fetchSelectionElements ) {
+	this.fetchSelectionElements = fetchSelectionElements;
 };
 
 /**
@@ -274,6 +359,9 @@ mw.editcheck.EditCheckActionWidget.prototype.setInactiveSelectionElements = func
  * @param {boolean} [collapsed] The new collapsed state, toggles if unset
  */
 mw.editcheck.EditCheckActionWidget.prototype.toggleCollapse = function ( collapsed ) {
+	if ( !this.collapsible ) {
+		collapsed = true;
+	}
 	const previousState = this.collapsed;
 	// Assume that the widget being expanded means the suggestion/check is seen.
 	// (For instrumentation and tagging purposes per T412334)
@@ -292,14 +380,15 @@ mw.editcheck.EditCheckActionWidget.prototype.toggleCollapse = function ( collaps
  * Show a feedback panel
  *
  * @param {Object} data
- * @param {string} data.title
  * @param {string} [data.description]
  * @param {Object[]} data.choices
+ * @param {boolean} [data.allowInSuggestions=false]
+ * @param {boolean} [data.suppressFeedback=false]
  * @return {jQuery.Promise} Promise which resolves when feedback is submitted or is rejected when back is chosen
  */
 mw.editcheck.EditCheckActionWidget.prototype.showFeedback = function ( data ) {
 	const deferred = this.feedbackDeferred = ve.createDeferred();
-	if ( this.suggestion ) {
+	if ( this.suggestion && !data.allowInSuggestions ) {
 		// Suggestions bypass feedback surveys
 		return deferred.resolve().promise();
 	}
@@ -340,19 +429,40 @@ mw.editcheck.EditCheckActionWidget.prototype.showFeedback = function ( data ) {
 		const reason = selectedItem && selectedItem.getData();
 		if ( reason ) {
 			deferred.resolve( reason );
-			ve.track( 'activity.editCheck-' + this.name, { action: 'edit-check-feedback-reason-' + reason } );
+			if ( !data.suppressFeedback ) {
+				ve.track( 'activity.editCheck-' + this.name, { action: 'edit-check-feedback-reason-' + reason } );
+			}
+			// Not gated on suppressFeedback: that hides the per-suggestion event,
+			// and this counter holds no suggestion ID.
+			ve.track( 'stats.mediawiki_editcheck_feedbackReasons_total', 1, {
+				wiki: mw.config.get( 'wgDBname' ),
+				kind: this.checkName,
+				reason
+			} );
 		}
 	} );
 	back.on( 'click', () => {
 		deferred.reject();
 	} );
 
+	// Feedback items might have links in them:
+	ve.targetLinksToNewWindow( form.$element[ 0 ] );
+
 	this.$body.prepend( form.$element );
 
-	ve.track( 'activity.editCheck-' + this.name, { action: 'edit-check-feedback-shown' } );
+	if ( !data.suppressFeedback ) {
+		ve.track( 'activity.editCheck-' + this.name, { action: 'edit-check-feedback-shown' } );
+	}
+	// Denominator for feedbackReasons.
+	ve.track( 'stats.mediawiki_editcheck_feedbackPrompts_total', 1, {
+		wiki: mw.config.get( 'wgDBname' ),
+		kind: this.checkName,
+		platform: mw.editcheck.getPlatform()
+	} );
 	return deferred.promise().always( () => {
 		// HACK: This causes the answerRadioSelect.onDocumentKeyDownHandler to be unbound
-		// Otherwise, it'll swallow certain key events (arrow keys, enter, pagedown/up) forever.
+		// otherwise, it'll swallow certain key events (arrow keys, enter, pagedown/up) forever.
+		// This was fixed upstream in T403828 but the fix doesn't work in Firefox (T430064)
 		answerRadioSelect.$element.trigger( 'blur' );
 		form.$element.remove();
 		this.feedbackDeferred = null;

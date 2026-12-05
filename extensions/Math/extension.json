@@ -2,7 +2,7 @@
 	"name": "Math",
 	"author": [
 		"Tomasz Wegrzanowski",
-		"Brion Vibber",
+		"Brooke Vibber",
 		"Moritz Schubotz",
 		"Derk-Jan Hartman",
 		"André Greiner-Petter",
@@ -14,7 +14,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "parserhook",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"AutoloadNamespaces": {
 		"MediaWiki\\Extension\\Math\\": "src/"
@@ -25,18 +25,15 @@
 		"MediaWiki\\Extension\\Math\\Tests\\MathMockHttpTrait": "tests/phpunit/MathMockHttpTrait.php",
 		"MediaWiki\\Extension\\Math\\Tests\\HookIntegrationSetupTrait": "tests/phpunit/HookIntegrationSetupTrait.php",
 		"MediaWiki\\Extension\\Math\\WikiTexVC\\MMLmappings\\Util\\MMLTestUtilHTML": "tests/phpunit/unit/WikiTexVC/MMLTestUtilHTML.php",
-		"MediaWiki\\Extension\\Math\\WikiTexVC\\MMLmappings\\Util\\MMLTestUtil": "tests/phpunit/unit/WikiTexVC/MMLTestUtil.php",
-		"MediaWiki\\Extension\\Math\\WikiTexVC\\MMLmappings\\Util\\MMLComparator": "tests/phpunit/unit/WikiTexVC/MMLComparator.php"
+		"MediaWiki\\Extension\\Math\\WikiTexVC\\MMLmappings\\Util\\MMLTestUtil": "tests/phpunit/unit/WikiTexVC/MMLTestUtil.php"
 	},
 	"DefaultUserOptions": {
 		"math": "native",
 		"math-popups": "1"
 	},
 	"ExtensionMessagesFiles": {
-		"MathAlias": "Math.alias.php",
 		"MathAliasNoTranslate": "Math.alias.noTranslate.php"
 	},
-	"callback": "MediaWiki\\Extension\\Math\\Hooks::onConfig",
 	"ExtensionFunctions": [
 		"MediaWiki\\Extension\\Math\\Hooks::onExtensionFunctions"
 	],
@@ -52,7 +49,8 @@
 			"services": [
 				"Math.RendererFactory",
 				"UserOptionsLookup",
-				"HookContainer"
+				"HookContainer",
+				"RevisionStore"
 			]
 		},
 		"PreferencesHooksHandler": {
@@ -68,10 +66,7 @@
 			]
 		},
 		"main": {
-			"class": "MediaWiki\\Extension\\Math\\Hooks",
-			"services": [
-				"UserOptionsManager"
-			]
+			"class": "MediaWiki\\Extension\\Math\\Hooks"
 		},
 		"schema": {
 			"class": "MediaWiki\\Extension\\Math\\HookHandlers\\SchemaHooksHandler"
@@ -79,51 +74,64 @@
 	},
 	"Hooks": {
 		"EditPage::showEditForm:initial": "EditPageHooksHandler",
-		"ParserFirstCallInit": "ParserHooksHandler",
 		"ParserAfterTidy": "ParserHooksHandler",
-		"ParserOptionsRegister": "ParserHooksHandler",
+		"ParserFirstCallInit": "ParserHooksHandler",
+		"ParserOptionsDefaults": "ParserHooksHandler",
 		"GetPreferences": "PreferencesHooksHandler",
 		"UserGetDefaultOptions": "PreferencesHooksHandler",
 		"LoadExtensionSchemaUpdates": "schema",
 		"WikibaseClientDataTypes": "MediaWiki\\Extension\\Math\\WikibaseHook::onWikibaseClientDataTypes",
 		"WikibaseRepoDataTypes": "MediaWiki\\Extension\\Math\\WikibaseHook::onWikibaseRepoDataTypes",
 		"SpecialPage_initList": "main",
-		"MaintenanceRefreshLinksInit": "main",
 		"ResourceLoaderGetConfigVars": "ResourceLoaderConfigHandler"
 	},
+	"ParsoidModules": [
+		{
+			"name": "Math",
+			"tags": [
+				{
+					"name": "math",
+					"handler": {
+						"class": "MediaWiki\\Extension\\Math\\HookHandlers\\ParserHooksHandler",
+						"services": [
+							"Math.RendererFactory",
+							"UserOptionsLookup",
+							"HookContainer",
+							"RevisionStore"
+						]
+					}
+				},
+				{
+					"name": "chem",
+					"handler": {
+						"class": "MediaWiki\\Extension\\Math\\HookHandlers\\ParserHooksHandler",
+						"services": [
+							"Math.RendererFactory",
+							"UserOptionsLookup",
+							"HookContainer",
+							"RevisionStore"
+						]
+					}
+				},
+				{
+					"name": "ce",
+					"handler": {
+						"class": "MediaWiki\\Extension\\Math\\HookHandlers\\ParserHooksHandler",
+						"services": [
+							"Math.RendererFactory",
+							"UserOptionsLookup",
+							"HookContainer",
+							"RevisionStore"
+						]
+					}
+				}
+			]
+		}
+	],
 	"config": {
-		"MathDefaultLaTeXMLSetting": {
-			"value": {
-				"format": "xhtml",
-				"whatsin": "math",
-				"whatsout": "math",
-				"0": "pmml",
-				"1": "cmml",
-				"2": "mathtex",
-				"3": "nodefaultresources",
-				"preload": [
-					"LaTeX.pool",
-					"article.cls",
-					"amsmath.sty",
-					"amsthm.sty",
-					"amstext.sty",
-					"amssymb.sty",
-					"eucal.sty",
-					"[dvipsnames]xcolor.sty",
-					"url.sty",
-					"hyperref.sty",
-					"[ids]latexml.sty",
-					"texvc"
-				],
-				"linelength": 90
-			}
-		},
 		"MathDisableTexFilter": {
 			"description": "To access this at run-time, use MathConfig::texCheckDisabled(). Do not use the non-normalized configuration directly.",
 			"value": "new"
-		},
-		"MathEnableExperimentalInputFormats": {
-			"value": false
 		},
 		"MathEntitySelectorFallbackUrl": {
 			"description": "Fallback value for wbEntitySelector if wbRepo is not configured. See https://www.mediawiki.org/wiki/Manual:CORS for cross wiki communication.",
@@ -132,46 +140,6 @@
 		"MathTexMaxLength": {
 			"description": "Maximum string-length of a TeX expression for the Wikibase property type math. See Wikibase documentation on string-limits for other limits https://doc.wikimedia.org/Wikibase/master/php/docs_topics_options.html#autotoc_md317.",
 			"value": 400
-		},
-		"MathTexVCService": {
-			"description": "Determine which TexVC variant is used, currently available: 'mathoid', 'restbase' and 'local' (default).",
-			"value": "local"
-		},
-		"MathSvgRenderer": {
-			"description": "Determine which SVG rendering service is used. Currently available 'mathoid', 'restbase'.",
-			"value": "restbase"
-		},
-		"MathLaTeXMLTimeout": {
-			"value": 240
-		},
-		"MathLaTeXMLUrl": {
-			"value": "https://latexml.formulasearchengine.com/convert"
-		},
-		"MathMathMLTimeout": {
-			"value": 20
-		},
-		"MathMathMLUrl": {
-			"value": "https://mathoid-beta.wmflabs.org"
-		},
-		"MathUseInternalRestbasePath": {
-			"description": "Whether to allow to use of internal RESTBase path instead of $wgMathFullRestbaseURL. Set false if you want to use external RESTBase in any case.",
-			"value": true
-		},
-		"MathInternalRestbaseURL": {
-			"value": null
-		},
-		"MathFullRestbaseURL": {
-			"value": "https://wikimedia.org/api/rest_"
-		},
-		"MathHTTPProxy": {
-			"description": "The HTTP proxy used for contacting RESTBase.",
-			"value": null
-		},
-		"MathConcurrentReqs": {
-			"value": 50
-		},
-		"MathoidCli": {
-			"value": false
 		},
 		"MathValidModes": {
 			"description": "To access this at run-time, use MathConfig::getValidRenderingModes(). Do not use the non-normalized configuration directly.",
@@ -230,10 +198,13 @@
 		"localBasePath": "",
 		"remoteExtPath": "Math",
 		"scripts": [
+			"tests/qunit/mmlFilter.test.js",
+			"tests/qunit/mathjaxSvgReference.test.js",
 			"tests/qunit/ext.math.popup.test.js",
 			"modules/ve-math/tests/ve.dm.Autocomplete.test.js"
 		],
 		"dependencies": [
+			"ext.math.mathjax",
 			"ext.math.visualEditor",
 			"test.VisualEditor"
 		]
@@ -251,8 +222,9 @@
 		},
 		"ext.math.mathjax": {
 			"group": "ext.math",
-			"scripts": [
+			"packageFiles": [
 				"ext.math.mathjax.js",
+				"ext.math.mathjax.mml.js",
 				"mathjax/startup.js"
 			]
 		},
@@ -396,20 +368,6 @@
 		"remoteExtPath": "Math/modules"
 	},
 	"SpecialPages": {
-		"MathShowImage": {
-			"class": "MediaWiki\\Extension\\Math\\SpecialMathShowImage",
-			"services": [
-				"Math.Config",
-				"Math.RendererFactory"
-			]
-		},
-		"MathStatus": {
-			"class": "MediaWiki\\Extension\\Math\\SpecialMathStatus",
-			"services": [
-				"Math.Config",
-				"Math.RendererFactory"
-			]
-		},
 		"MathWikibase": {
 			"class": "MediaWiki\\Extension\\Math\\SpecialMathWikibase",
 			"services": [

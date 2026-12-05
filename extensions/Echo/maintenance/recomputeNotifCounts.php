@@ -5,7 +5,7 @@
  * @ingroup Maintenance
  */
 
-use MediaWiki\Extension\Notifications\DbFactory;
+use MediaWiki\Extension\Notifications\DbDomains;
 use MediaWiki\Extension\Notifications\NotifUser;
 use MediaWiki\Maintenance\Maintenance;
 use MediaWiki\User\User;
@@ -40,8 +40,8 @@ class RecomputeNotifCounts extends Maintenance {
 	}
 
 	public function execute() {
-		$dbFactory = DbFactory::newFromDefault();
-		$dbrEcho = $dbFactory->getEchoDb( DB_REPLICA );
+		$dbrEcho = $this->getServiceContainer()->getConnectionProvider()
+			->getReplicaDatabase( DbDomains::VIRTUAL_DOMAIN );
 
 		$userIDs = $this->getOption( 'user-ids' );
 		$userIDs = $userIDs ? explode( ',', $userIDs ) : null;
@@ -79,12 +79,15 @@ class RecomputeNotifCounts extends Maintenance {
 		}
 
 		$count = 0;
+		$userFactory = $this->getServiceContainer()->getUserFactory();
 		foreach ( $userIterator as $batch ) {
 			foreach ( $batch as $rowOrID ) {
 				if ( is_object( $rowOrID ) && isset( $rowOrID->user_id ) ) {
 					$user = User::newFromRow( $rowOrID );
 				} else {
-					$user = User::newFromId( is_object( $rowOrID ) ? $rowOrID->notification_user : $rowOrID );
+					$user = $userFactory->newFromId(
+						(int)( is_object( $rowOrID ) ? $rowOrID->notification_user : $rowOrID )
+					);
 				}
 				$notifUser = NotifUser::newFromUser( $user );
 				$notifUser->resetNotificationCount();

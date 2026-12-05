@@ -23,7 +23,7 @@
 	"license-name": "MIT",
 	"type": "editor",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"callback": "MediaWiki\\Extension\\VisualEditor\\Hooks::onRegistration",
 	"ServiceWiringFiles": [
@@ -58,6 +58,10 @@
 		"VisualEditorEnableHelpCompletion": {
 			"value": true
 		},
+		"VisualEditorEnableSourceEducationPopup": {
+			"description": "Show education popup for switching to source editor when user enters Visual Editor. The corresponding per-user option is visualeditor-hidesourceswitcheducation.",
+			"value": false
+		},
 		"VisualEditorEnableVisualSectionEditing": {
 			"description": "When opened from a section edit link, only show that section in the editor (like in the wikitext editor). Can be boolean true for desktop and mobile, or 'mobile' for just mobile.",
 			"value": "mobile"
@@ -76,6 +80,12 @@
 			"value": false
 		},
 		"VisualEditorSuggestionFeedbackTitle": {
+			"value": false
+		},
+		"VisualEditorTextMatchFeedbackAPIURL": {
+			"value": false
+		},
+		"VisualEditorTextMatchFeedbackTitle": {
 			"value": false
 		},
 		"VisualEditorPluginModules": {
@@ -162,6 +172,18 @@
 		},
 		"VisualEditorUseSingleEditTab": {
 			"value": false
+		},
+		"VisualEditorEditSuggestionCounts": {
+			"description": "PoC (T432733): Server Side Edit Suggestion Counts config. Lives in VisualEditor only for now; the generic LAC cache-warming approach will move to a proper home (TBD) later. URL template placeholders: {wiki_id}/{page_id}/{revision_id}.",
+			"value": {
+				"enabled": false,
+				"linked_artifact_url_template": "https://linked-artifacts.discovery.wmnet:30443/revisions/v1/edit_suggestions_counts/{wiki_id}/{page_id}/{revision_id}",
+				"linked_artifact_precompute_timeout": 50,
+				"namespaces_enabled": [
+					0
+				],
+				"page_sample_proportion": 1.0
+			}
 		}
 	},
 	"APIModules": {
@@ -193,6 +215,7 @@
 			"services": [
 				"HookContainer",
 				"StatsFactory",
+				"ObjectCacheFactory",
 				"PageEditStash",
 				"SkinFactory",
 				"WikiPageFactory",
@@ -223,9 +246,11 @@
 		"VisualEditorAlias": "VisualEditor.i18n.alias.php"
 	},
 	"Hooks": {
+		"ArticleParserOptions": "VisualEditorHooks",
 		"BeforeInitialize": "VisualEditorHooks",
 		"BeforePageDisplay": "VisualEditorHooks",
 		"ChangeTagsListActive": "VisualEditorHooks",
+		"CommunityConfigurationProvider_initList": "EditCheckCommunityConfiguration",
 		"CustomEditor": "VisualEditorHooks",
 		"DifferenceEngineViewHeader": "VisualEditorHooks",
 		"TextSlotDiffRendererTablePrefix": "VisualEditorHooks",
@@ -240,9 +265,14 @@
 		],
 		"ListDefinedTags": "VisualEditorHooks",
 		"MakeGlobalVariablesScript": "VisualEditorHooks",
+		"MultiContentSave": "EditCheckHooks",
 		"OutputPageBodyAttributes": "VisualEditorHooks",
+		"ParserOptionsDefaults": "VisualEditorHooks",
 		"ParserTestGlobals": "VisualEditorHooks",
-		"PreferencesFormPreSave": "VisualEditorHooks",
+		"PreferencesFormPreSave": [
+			"VisualEditorHooks",
+			"EditCheckHooks"
+		],
 		"RecentChange_save": "VisualEditorHooks",
 		"RedirectSpecialArticleRedirectParams": "VisualEditorHooks",
 		"ResourceLoaderGetConfigVars": "VisualEditorHooks",
@@ -252,18 +282,38 @@
 		],
 		"SkinEditSectionLinks": "VisualEditorHooks",
 		"SkinTemplateNavigation::Universal": "VisualEditorHooks",
+		"UnitTestsList": "EditCheckHooks",
 		"UserLoggedIn": "VisualEditorHooks"
 	},
 	"HookHandlers": {
 		"VisualEditorHooks": {
 			"class": "MediaWiki\\Extension\\VisualEditor\\Hooks",
 			"services": [
+				"ConnectionProvider",
 				"ExtensionRegistry",
-				"VisualEditor.VisualEditorAvailabilityLookup"
+				"VisualEditor.VisualEditorAvailabilityLookup",
+				"LanguageConverterFactory",
+				"MagicWordFactory",
+				"NamespaceInfo",
+				"PermissionManager",
+				"ReadOnlyMode",
+				"ShadowPageLoader",
+				"UrlUtils",
+				"UserOptionsManager",
+				"WikiPageFactory",
+				"HookContainer",
+				"ConfigFactory"
+			],
+			"optional_services": [
+				"MobileFrontend.Context"
 			]
 		},
 		"EditCheckHooks": {
-			"class": "MediaWiki\\Extension\\VisualEditor\\EditCheck\\Hooks"
+			"class": "MediaWiki\\Extension\\VisualEditor\\EditCheck\\Hooks",
+			"services": [
+				"UserOptionsLookup",
+				"UserOptionsManager"
+			]
 		},
 		"betapreferences": {
 			"class": "MediaWiki\\Extension\\VisualEditor\\BetaPreferenceHooks",
@@ -277,6 +327,12 @@
 			"services": [
 				"MainConfig",
 				"ConfigFactory"
+			]
+		},
+		"EditCheckCommunityConfiguration": {
+			"class": "MediaWiki\\Extension\\VisualEditor\\EditCheck\\CommunityConfiguration\\Hooks",
+			"services": [
+				"MainConfig"
 			]
 		}
 	},
@@ -293,10 +349,6 @@
 		"rangefix": {
 			"@todo": "Used outside of VE (DiscussionTools init) so could be upstreamed.",
 			"scripts": "lib/ve/lib/rangefix/rangefix.js"
-		},
-		"spark-md5": {
-			"@todo": "Used outside of VE (NotifyMe) so could be upstreamed.",
-			"scripts": "lib/ve/lib/spark-md5/spark-md5.js"
 		},
 		"ext.visualEditor.supportCheck": {
 			"class": "MediaWiki\\Extension\\VisualEditor\\VisualEditorFileModule",
@@ -371,7 +423,6 @@
 				"mediawiki.page.ready",
 				"mediawiki.storage",
 				"mediawiki.Title",
-				"web2017-polyfills",
 				"mediawiki.user",
 				"mediawiki.util",
 				"mediawiki.cookie",
@@ -397,7 +448,8 @@
 				"modules/ve-mw/preinit/ve.utils.parsoid.js",
 				"modules/ve-mw/preinit/ve.utils.client.js",
 				"modules/ve-mw/preinit/ve.init.mw.ArticleTargetLoader.js",
-				"modules/ve-mw/preinit/ve.init.mw.ArticleTargetSaver.js"
+				"modules/ve-mw/preinit/ve.init.mw.ArticleTargetSaver.js",
+				"modules/ve-mw/preinit/ve.init.mw.ArticleCopyHandler.js"
 			],
 			"dependencies": [
 				"ext.visualEditor.track",
@@ -405,7 +457,6 @@
 				"mediawiki.jqueryMsg",
 				"jquery.textSelection",
 				"mediawiki.api",
-				"web2017-polyfills",
 				"mediawiki.user",
 				"mediawiki.storage"
 			],
@@ -655,10 +706,12 @@
 				"editcheck/modules/EditCheckFactory.js",
 				"editcheck/modules/EditCheckAction.js",
 				"editcheck/modules/EditCheckActionWidget.js",
+				"editcheck/modules/EditCheckGutterSectionIconWidget.js",
 				"editcheck/modules/EditCheckGutterSectionWidget.js",
 				"editcheck/modules/dialogs/EditCheckScrollIntoViewWidget.js",
 				"editcheck/modules/dialogs/EditCheckDialog.js",
 				"editcheck/modules/dialogs/FixedEditCheckDialog.js",
+				"editcheck/modules/dialogs/MobileEditCheckDialog.js",
 				"editcheck/modules/dialogs/SidebarEditCheckDialog.js",
 				"editcheck/modules/dialogs/GutterSidebarEditCheckDialog.js",
 				"editcheck/modules/editchecks/BaseEditCheck.js",
@@ -671,11 +724,19 @@
 				}
 			],
 			"styles": [
-				"editcheck/modules/EditCheck.less"
+				"editcheck/modules/styles/init.less",
+				"editcheck/modules/styles/selections.less",
+				"editcheck/modules/styles/reviewmode.less",
+				"editcheck/modules/styles/EditCheckActionWidget.less",
+				"editcheck/modules/styles/SourceVerificationEditCheck.less",
+				"editcheck/modules/styles/EditCheckGutterSectionIconWidget.less",
+				"editcheck/modules/styles/EditCheckSuggestionsTool.less",
+				"editcheck/modules/dialogs/styles/EditCheckDialog.less",
+				"editcheck/modules/dialogs/styles/EditCheckScrollIntoViewWidget.less",
+				"editcheck/modules/dialogs/styles/GutterSidebarEditCheckDialog.less"
 			],
 			"dependencies": [
-				"ext.visualEditor.core",
-				"ext.visualEditor.mwsave",
+				"ext.visualEditor.articleTarget",
 				"oojs-ui.styles.icons-interactions"
 			],
 			"messages": [
@@ -688,8 +749,14 @@
 				"editcheck-dialog-action-replace",
 				"editcheck-dialog-action-back",
 				"editcheck-dialog-action-submit",
+				"editcheck-dialog-action-done",
 				"editcheck-dialog-scroll-into-view",
 				"editcheck-dialog-toggle",
+				"editcheck-dialog-success-suggestion",
+				"editcheck-dialog-success-check",
+				"editcheck-dialog-publish-path-message",
+				"editcheck-dialog-action-view-more-suggestions",
+				"editcheck-dialog-action-publish",
 				"editcheck-dialog-addref-description",
 				"editcheck-dialog-addref-reject-question",
 				"editcheck-dialog-addref-reject-description",
@@ -697,8 +764,8 @@
 				"editcheck-dialog-addref-reject-common-knowledge",
 				"editcheck-dialog-addref-reject-uncertain",
 				"editcheck-dialog-addref-reject-other",
-				"editcheck-dialog-addref-success-notify",
 				"editcheck-dialog-addref-title",
+				"editcheck-citationneeded-footer",
 				"editcheck-dialog-title",
 				"editcheck-copyvio-title",
 				"editcheck-copyvio-description",
@@ -711,7 +778,16 @@
 				"editcheck-copyvio-keep-permission",
 				"editcheck-copyvio-keep-other",
 				"editcheck-copyvio-keep-notify",
-				"editcheck-copyvio-remove-notify",
+				"editcheck-copyvio-llm-title",
+				"editcheck-copyvio-llm-description",
+				"editcheck-copyvio-llm-policylink",
+				"editcheck-copyvio-llm-action-keep",
+				"editcheck-copyvio-llm-action-remove",
+				"editcheck-copyvio-llm-keep-edited",
+				"editcheck-copyvio-llm-keep-not-ai",
+				"editcheck-copyvio-llm-keep-generated",
+				"editcheck-copyvio-llm-keep-other",
+				"editcheck-copyvio-llm-keep-notify",
 				"editcheck-double-bold-title",
 				"editcheck-double-bold-description",
 				"editcheck-double-bold-descriptionlink",
@@ -728,10 +804,21 @@
 				"editcheck-tone-reject-uncertain",
 				"editcheck-tone-reject-other",
 				"editcheck-tone-thank",
+				"editcheck-sourceveri-title",
+				"editcheck-sourceveri-description",
+				"editcheck-sourceveri-quote-label",
+				"editcheck-sourceveri-go-to-source",
+				"editcheck-sourceveri-model-comments",
+				"editcheck-sourceveri-footer",
+				"editcheck-sourceveri-footerlink",
+				"editcheck-sourceveri-reject-irrelevant",
+				"editcheck-sourceveri-reject-valid-nofix",
+				"editcheck-sourceveri-reject-other",
 				"editcheck-yearlink-title",
 				"editcheck-yearlink-description",
 				"editcheck-yearlink-action-use",
 				"editcheck-action-update-link",
+				"editcheck-action-merge-links",
 				"editcheck-action-remove-link",
 				"editcheck-action-add-caption",
 				"editcheck-action-add-citation",
@@ -743,6 +830,8 @@
 				"editcheck-duplicate-link-title",
 				"editcheck-duplicate-link-description",
 				"editcheck-duplicate-link-descriptionlink",
+				"editcheck-adjacent-link-title",
+				"editcheck-adjacent-link-description",
 				"editcheck-disambiguation-title",
 				"editcheck-disambiguation-description",
 				"editcheck-disambiguation-descriptionlink",
@@ -753,19 +842,36 @@
 				"editcheck-headinglevel-description",
 				"editcheck-headinglevel-descriptionlink",
 				"editcheck-headinglevel-action-adjust",
+				"editcheck-leadlength-title",
+				"editcheck-leadlength-description",
+				"editcheck-leadlength-descriptionlink",
+				"editcheck-leadlength-reject-appropriate",
+				"editcheck-leadlength-reject-uncertain",
+				"editcheck-leadlength-reject-other",
+				"editcheck-leadlength-thank",
 				"editcheck-convertreference-title",
 				"editcheck-convertreference-description",
 				"editcheck-convertreference-descriptionlink",
+				"editcheck-suggestedlink-title",
+				"editcheck-suggestedlink-description",
+				"editcheck-suggestedlink-descriptionlink",
+				"editcheck-suggestedlink-prompt",
+				"editcheck-suggestedlink-action-add-link",
+				"editcheck-suggestedlink-footer",
 				"editcheck-reject-description",
 				"editcheck-review-title",
 				"editcheck-toolbar-suggestions-title",
 				"editcheck-toolbar-suggestions-count",
 				"editcheck-suggestions-turned-on",
 				"editcheck-suggestions-turned-off",
-				"editcheck-suggestions-more-available",
-				"editcheck-suggestions-none-left",
+				"editcheck-suggestions-none",
 				"editcheck-suggestionfeedback-label-about",
 				"editcheck-suggestionfeedback-label-report",
+				"editcheck-suggestionfeedback-label-configuration",
+				"editcheck-experimental-subheading-suggestion",
+				"editcheck-experimental-subheading-check",
+				"editcheck-suggestionfeedback-label-experimental",
+				"visualeditor-suggestion-link",
 				"visualeditor-backbutton-tooltip",
 				"visualeditor-contextitemwidget-label-close",
 				"next",
@@ -774,8 +880,26 @@
 		},
 		"ext.visualEditor.editCheck.special": {
 			"styles": [
-				"editcheck/modules/editCheck.special/editchecks.less",
-				"editcheck/modules/EditCheck.less"
+				"editcheck/modules/editCheck.special/editchecks.less"
+			]
+		},
+		"ext.visualEditor.editCheck.special.widgets": {
+			"packageFiles": [
+				"editcheck/modules/editCheck.special/widgets.js"
+			],
+			"dependencies": [
+				"ext.visualEditor.editCheck",
+				"ext.visualEditor.editCheck.checks"
+			]
+		},
+		"ext.visualEditor.editCheck.headless": {
+			"group": "visualEditorA",
+			"packageFiles": [
+				"editcheck/modules/preinit/ve.editcheck.headlessLoader.js"
+			],
+			"dependencies": [
+				"ext.visualEditor.targetLoader",
+				"ext.visualEditor.editCheck"
 			]
 		},
 		"ext.visualEditor.core.utils": {
@@ -841,7 +965,6 @@
 				"mediawiki.language",
 				"mediawiki.storage",
 				"mediawiki.Title",
-				"web2017-polyfills",
 				"mediawiki.user",
 				"mediawiki.util",
 				"ext.visualEditor.base",
@@ -988,7 +1111,6 @@
 			},
 			"dependencies": [
 				"rangefix",
-				"spark-md5",
 				"jquery.client",
 				"ext.visualEditor.base",
 				"ext.visualEditor.supportCheck",
@@ -1350,6 +1472,7 @@
 				"modules/ve-mw/ui/contextitems/ve.ui.MWAlienAnnotationContextItem.js",
 				"modules/ve-mw/ui/contextitems/ve.ui.MWIncludesContextItem.js",
 				"modules/ve-mw/ui/widgets/ve.ui.MWEducationPopupWidget.js",
+				"modules/ve-mw/ui/widgets/ve.ui.MWSourceEducationPopupWidget.js",
 				"modules/ve-mw/ui/inspectors/ve.ui.MWCommentInspector.js"
 			],
 			"styles": [
@@ -1366,7 +1489,8 @@
 				"modules/ve-mw/ui/styles/tools/ve.ui.MWPopupTool.less",
 				"modules/ve-mw/ui/styles/toolgroups/ve.ui.MWHelpListToolGroup.less",
 				"modules/ve-mw/ui/styles/widgets/ve.ui.MWAceEditorWidget.less",
-				"modules/ve-mw/ui/styles/widgets/ve.ui.MWEducationPopupWidget.less"
+				"modules/ve-mw/ui/styles/widgets/ve.ui.MWEducationPopupWidget.less",
+				"modules/ve-mw/ui/styles/widgets/ve.ui.MWSourceEducationPopupWidget.less"
 			],
 			"skinStyles": {
 				"default": [
@@ -1433,6 +1557,11 @@
 				"visualeditor-annotations-extended-documentation",
 				"visualeditor-mwpredialog-convert",
 				"visualeditor-mwpredialog-title",
+				"visualeditor-sourceswitch-popup-title",
+				"visualeditor-sourceswitch-popup-text",
+				"visualeditor-sourceswitch-popup-wtlink",
+				"visualeditor-sourceswitch-popup-dismiss",
+				"visualeditor-sourceswitch-popup-trysource",
 				"visualeditor-tooltip-non-breaking-space",
 				"visualeditor-version-label",
 				"visualeditor-wikitext-progress",
@@ -1668,9 +1797,11 @@
 				"modules/ve-mw/ui/widgets/ve.ui.MWCategoryPopupWidget.js",
 				"modules/ve-mw/ui/widgets/ve.ui.MWCategoryItemWidget.js",
 				"modules/ve-mw/ui/widgets/ve.ui.MWCategoryWidget.js",
+				"modules/ve-mw/ui/ve.ui.MWMetaDialogPageFactory.js",
+				"modules/ve-mw/ui/ve.ui.MWMetaPage.js",
+				"modules/ve-mw/ui/pages/ve.ui.MWCategoriesPage.js",
 				"modules/ve-mw/ui/pages/ve.ui.MWSettingsPage.js",
 				"modules/ve-mw/ui/pages/ve.ui.MWAdvancedSettingsPage.js",
-				"modules/ve-mw/ui/pages/ve.ui.MWCategoriesPage.js",
 				"modules/ve-mw/ui/pages/ve.ui.MWLanguagesPage.js",
 				"modules/ve-mw/ui/pages/ve.ui.MWTemplatesUsedPage.js",
 				"modules/ve-mw/ui/dialogs/ve.ui.MWMetaDialog.js",
@@ -2021,8 +2152,7 @@
 				"oojs-ui",
 				"ext.visualEditor.diffPage.init.styles",
 				"oojs-ui.styles.icons-accessibility",
-				"oojs-ui.styles.icons-editing-advanced",
-				"web2017-polyfills"
+				"oojs-ui.styles.icons-editing-advanced"
 			],
 			"messages": [
 				"visualeditor-savedialog-review-visual",
@@ -2124,6 +2254,16 @@
 				"modules/ve-mw/ui/ve.ui.MWWikitextDataTransferHandlerFactory.js",
 				"modules/ve-mw/ui/ve.ui.MWWikitextSurface.js",
 				"modules/ve-mw/ui/actions/ve.ui.MWWikitextAction.js",
+				"modules/ve-mw/ui/actions/ve.ui.MWTitleCompletionAction.js",
+				"modules/ve-mw/ui/actions/ve.ui.MWLinkCompletionAction.js",
+				"modules/ve-mw/ui/actions/ve.ui.MWTemplateCompletionAction.js",
+				"modules/ve-mw/ui/actions/ve.ui.MWTagCompletionAction.js",
+				"modules/ve-mw/ui/actions/ve.ui.MWMagicWordCompletionAction.js",
+				{
+					"name": "modules/ve-mw/ui/actions/ve.ui.MWMagicWordCompletionAction.data.js",
+					"callback": "MediaWiki\\Extension\\VisualEditor\\ResourceLoaderData::makeMagicWordData"
+				},
+				"modules/ve-mw/ui/tools/ve.ui.MWNoWikiTool.js",
 				"modules/ve-mw/ui/contextitems/ve.ui.MWWikitextPasteContextItem.js",
 				"modules/ve-mw/ui/inspectors/ve.ui.MWWikitextLinkAnnotationInspector.js",
 				"modules/ve-mw/ui/datatransferhandlers/ve.ui.MWWikitextPlainTextStringTransferHandler.js"
@@ -2133,15 +2273,22 @@
 			],
 			"dependencies": [
 				"mediawiki.editfont.styles",
+				"mediawiki.api",
+				"mediawiki.Title",
+				"mediawiki.widgets",
 				"ext.visualEditor.mwlink",
+				"ext.visualEditor.mwtransclusion",
 				"ext.visualEditor.mwcore",
 				"ext.visualEditor.mediawiki"
 			],
 			"messages": [
 				"visualeditor-dialog-table-caption",
 				"visualeditor-generating-wikitext-progress",
+				"visualeditor-linkcompletion-header",
+				"visualeditor-nowiki-tooltip",
 				"visualeditor-table-format-data",
 				"visualeditor-table-format-header",
+				"visualeditor-templatecompletion-header",
 				"visualeditor-wikitextconvert-convert",
 				"visualeditor-wikitextconvert-message",
 				"visualeditor-wikitextconvert-title"
@@ -2277,6 +2424,9 @@
 			"modules/ve-mw/tests/ve.test.utils.js",
 			"lib/ve/tests/ve.test.js",
 			"modules/ve-mw/tests/preinit/ve.utils.parsoid.test.js",
+			"modules/ve-mw/tests/preinit/ve.init.mw.ArticleTargetSaver.test.js",
+			"modules/ve-mw/tests/preinit/ve.init.mw.DiffLoader.test.js",
+			"modules/ve-mw/tests/preinit/ve.init.mw.ArticleCopyHandler.test.js",
 			"lib/ve/tests/ve.DiffMatchPatch.test.js",
 			"lib/ve/tests/ve.EventSequencer.test.js",
 			"lib/ve/tests/ve.Scheduler.test.js",
@@ -2298,6 +2448,7 @@
 			"lib/ve/tests/dm/ve.dm.BranchNode.test.js",
 			"lib/ve/tests/dm/ve.dm.LeafNode.test.js",
 			"lib/ve/tests/dm/nodes/ve.dm.TextNode.test.js",
+			"modules/ve-mw/tests/dm/nodes/ve.dm.MWExtensionNode.test.js",
 			"modules/ve-mw/tests/dm/nodes/ve.dm.MWTransclusionNode.test.js",
 			"modules/ve-mw/tests/dm/nodes/ve.dm.MWLanguageVariantNode.test.js",
 			"lib/ve/tests/dm/ve.dm.Document.test.js",
@@ -2319,11 +2470,13 @@
 			"lib/ve/tests/dm/ve.dm.ModelRegistry.test.js",
 			"lib/ve/tests/dm/ve.dm.MetaList.test.js",
 			"lib/ve/tests/dm/ve.dm.Scalable.test.js",
+			"lib/ve/tests/dm/ve.dm.TableMatrix.test.js",
 			"lib/ve/tests/dm/selections/ve.dm.LinearSelection.test.js",
 			"lib/ve/tests/dm/selections/ve.dm.NullSelection.test.js",
 			"lib/ve/tests/dm/selections/ve.dm.TableSelection.test.js",
 			"modules/ve-mw/tests/dm/ve.dm.mwExample.js",
 			"modules/ve-mw/tests/dm/ve.dm.Converter.test.js",
+			"modules/ve-mw/tests/dm/metaitems/ve.dm.MWCategoryMetaItem.test.js",
 			"modules/ve-mw/tests/dm/annotations/ve.dm.MWInternalLinkAnnotation.test.js",
 			"modules/ve-mw/tests/dm/models/ve.dm.MWImageModel.test.js",
 			"modules/ve-mw/tests/dm/models/ve.dm.MWTemplateModel.test.js",
@@ -2347,6 +2500,8 @@
 			"modules/ve-mw/tests/ce/ve.ce.ContentBranchNode.test.js",
 			"lib/ve/tests/ce/ve.ce.LeafNode.test.js",
 			"lib/ve/tests/ce/ve.ce.Selection.test.js",
+			"lib/ve/tests/ce/ve.ce.SelectionManager.test.js",
+			"lib/ve/tests/ce/ve.ce.FocusableNode.test.js",
 			"lib/ve/tests/ce/keydownhandlers/ve.ce.LinearArrowKeyDownHandler.test.js",
 			"lib/ve/tests/ce/keydownhandlers/ve.ce.LinearDeleteKeyDownHandler.test.js",
 			"lib/ve/tests/ce/keydownhandlers/ve.ce.LinearEnterKeyDownHandler.test.js",
@@ -2363,11 +2518,13 @@
 			"lib/ve/tests/ui/dialogs/ve.ui.FindAndReplaceDialog.test.js",
 			"lib/ve/tests/ui/dialogs/ve.ui.CommandHelpDialog.test.js",
 			"lib/ve/tests/ui/dialogs/ve.ui.TableDialog.test.js",
+			"lib/ve/tests/ui/ve.ui.Toolbar.test.js",
 			"lib/ve/tests/ui/ve.ui.Trigger.test.js",
 			"lib/ve/tests/ui/ve.ui.TriggerRegistry.test.js",
 			"lib/ve/tests/ui/ve.ui.Sequence.test.js",
 			"lib/ve/tests/ui/ve.ui.DiffElement.test.js",
 			"lib/ve/tests/ui/ve.ui.PreviewElement.test.js",
+			"lib/ve/tests/ui/ve.ui.CompletionWidget.test.js",
 			"modules/ve-mw/tests/ui/ve.ui.DiffElement.test.js",
 			"lib/ve/tests/ui/actions/ve.ui.AnnotationAction.test.js",
 			"lib/ve/tests/ui/actions/ve.ui.BlockquoteAction.test.js",
@@ -2377,6 +2534,9 @@
 			"lib/ve/tests/ui/actions/ve.ui.IndentationAction.test.js",
 			"lib/ve/tests/ui/actions/ve.ui.LinkAction.test.js",
 			"modules/ve-mw/tests/ui/actions/ve.ui.MWLinkAction.test.js",
+			"modules/ve-mw/tests/ui/actions/ve.ui.MWMagicWordCompletionAction.test.js",
+			"modules/ve-mw/tests/ui/actions/ve.ui.MWTagCompletionAction.test.js",
+			"modules/ve-mw/tests/ui/actions/ve.ui.MWTitleCompletionAction.test.js",
 			"lib/ve/tests/ui/actions/ve.ui.ListAction.test.js",
 			"lib/ve/tests/ui/actions/ve.ui.TableAction.test.js",
 			"lib/ve/tests/ui/actions/ve.ui.WindowAction.test.js",
@@ -2387,6 +2547,8 @@
 			"modules/ve-mw/tests/ui/datatransferhandlers/ve.ui.UrlStringTransferHandler.test.js",
 			"modules/ve-mw/tests/ui/contextitems/ve.ui.MWLanguageVariantNodeContextItem.test.js",
 			"modules/ve-mw/tests/ui/dialogs/ve.ui.MWTransclusionDialog.test.js",
+			"modules/ve-mw/tests/init/ve.init.mw.ArticleTargetEvents.test.js",
+			"modules/ve-mw/tests/init/ve.init.mw.Platform.test.js",
 			"modules/ve-mw/tests/init/targets/ve.init.mw.DesktopArticleTarget.test.js",
 			"modules/ve-mw/tests/init/targets/ve.init.mw.ArticleTarget.test.js",
 			"lib/ve/tests/ui/inspectors/ve.ui.FragmentInspector.test.js",
@@ -2399,6 +2561,7 @@
 			"modules/ve-mw/tests/ui/layouts/ve.ui.MWTwoPaneTransclusionDialogLayout.test.js",
 			"modules/ve-mw/tests/ui/pages/ve.ui.MWAddParameterPage.test.js",
 			"modules/ve-mw/tests/ui/pages/ve.ui.MWParameterPage.test.js",
+			"modules/ve-mw/tests/ui/pages/ve.ui.MWTemplatePlaceholderPage.test.js",
 			"modules/ve-mw/tests/ui/widgets/ve.ui.MWParameterCheckboxInputWidget.test.js",
 			"modules/ve-mw/tests/ui/widgets/ve.ui.MWTemplateTitleInputWidget.test.js",
 			"modules/ve-mw/tests/ui/widgets/ve.ui.MWTransclusionOutlineButtonWidget.test.js",
@@ -2450,17 +2613,23 @@
 			"lib/ve/tests/dm/ve.dm.TestRebaseClient.js",
 			"lib/ve/tests/dm/ve.dm.TestRebaseServer.js",
 			"editcheck/modules/tests/utils.js",
+			"editcheck/modules/tests/utils.test.js",
 			"editcheck/modules/tests/BaseEditCheck.test.js",
 			"editcheck/modules/tests/EditCheckAction.test.js",
 			"editcheck/modules/tests/EditCheckFactory.test.js",
+			"editcheck/modules/tests/ExternalLinkEditCheck.test.js",
 			"editcheck/modules/tests/PasteCheck.test.js",
 			"editcheck/modules/tests/YearLinkEditCheck.test.js",
 			"editcheck/modules/tests/HeadingLevelEditCheck.test.js",
+			"editcheck/modules/tests/LeadLengthEditCheck.test.js",
 			"editcheck/modules/tests/DoubleBoldEditCheck.test.js",
 			"editcheck/modules/tests/DuplicateLinkEditCheck.test.js",
 			"editcheck/modules/tests/FakeHeadingEditCheck.test.js",
 			"editcheck/modules/tests/TextMatchEditCheck.test.js",
-			"editcheck/modules/tests/ImageCaptionEditCheck.test.js"
+			"editcheck/modules/tests/ImageCaptionEditCheck.test.js",
+			"editcheck/modules/tests/Controller.test.js",
+			"editcheck/modules/tests/EditCheckDialog.test.js",
+			"editcheck/modules/tests/GutterSidebarEditCheckDialog.test.js"
 		],
 		"dependencies": [
 			"ext.visualEditor.core",
@@ -2478,13 +2647,15 @@
 			"ext.visualEditor.core.mobile",
 			"ext.visualEditor.editCheck",
 			"ext.visualEditor.editCheck.checks",
-			"ext.visualEditor.rebase"
+			"ext.visualEditor.rebase",
+			"ext.visualEditor.diffLoader"
 		],
 		"factory": "MediaWiki\\Extension\\VisualEditor\\VisualEditorDataModule::addOptional",
 		"optional": {
 			"Cite": {
 				"scripts": [
-					"editcheck/modules/tests/AddReferenceEditCheck.test.js"
+					"editcheck/modules/tests/AddReferenceEditCheck.test.js",
+					"editcheck/modules/tests/ConvertReferenceEditCheck.test.js"
 				],
 				"dependencies": [
 					"ext.cite.visualEditor"
@@ -2510,15 +2681,56 @@
 		"visualeditor-hidetabdialog": 0,
 		"visualeditor-newwikitext": 0,
 		"visualeditor-tabs": "remember-last",
-		"visualeditor-editcheck-suggestions-toggle": 1
+		"visualeditor-editcheck-suggestions-toggle": 1,
+		"visualeditor-editcheck-experimental": 0,
+		"visualeditor-hidesourceswitcheducation": 1
+	},
+	"ConditionalUserOptions": {
+		"visualeditor-hidesourceswitcheducation": [
+			[
+				false,
+				[
+					"registered-after",
+					"20260101000000"
+				]
+			]
+		]
 	},
 	"SpecialPages": {
 		"CollabPad": "MediaWiki\\Extension\\VisualEditor\\SpecialCollabPad",
+		"EditCheckHeadless": {
+			"class": "MediaWiki\\Extension\\VisualEditor\\SpecialEditCheckHeadless",
+			"services": [
+				"SkinFactory"
+			]
+		},
 		"EditChecks": {
 			"class": "MediaWiki\\Extension\\VisualEditor\\SpecialEditChecks",
 			"services": [
 				"MainConfig",
 				"ConfigFactory"
+			]
+		}
+	},
+	"DomainEventIngresses": [
+		{
+			"class": "MediaWiki\\Extension\\VisualEditor\\EditCheck\\EditSuggestionCounts\\EditSuggestionCountsPrecomputeIngress",
+			"services": [
+				"JobQueueGroup",
+				"VisualEditor.EditSuggestionCountsConfig"
+			],
+			"events": [
+				"PageLatestRevisionChanged"
+			]
+		}
+	],
+	"JobClasses": {
+		"editSuggestionCountsPrecompute": {
+			"needsPage": false,
+			"class": "MediaWiki\\Extension\\VisualEditor\\EditCheck\\EditSuggestionCounts\\Job\\EditSuggestionCountsPrecomputeJob",
+			"services": [
+				"VisualEditor.EditSuggestionCountsConfig",
+				"HttpRequestFactory"
 			]
 		}
 	},
@@ -2530,6 +2742,30 @@
 		"visualeditor": "MediaWiki\\Config\\GlobalVarConfig::newInstance"
 	},
 	"attributes": {
+		"CommunityConfiguration": {
+			"EditorCapabilities": {
+				"editCheckRedirect": {
+					"class": "MediaWiki\\Extension\\VisualEditor\\EditCheck\\CommunityConfiguration\\EditCheckRedirectEditorCapability"
+				}
+			},
+			"Providers": {
+				"EditCheck": {
+					"store": {
+						"type": "static",
+						"args": [
+							{}
+						]
+					},
+					"validator": {
+						"type": "noop"
+					},
+					"type": "data",
+					"options": {
+						"editorCapability": "editCheckRedirect"
+					}
+				}
+			}
+		},
 		"EventLogging": {
 			"Schemas": {
 				"VisualEditorTemplateDialogUse": "/analytics/legacy/visualeditortemplatedialoguse/1.0.0"

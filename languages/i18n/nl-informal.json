@@ -4,6 +4,7 @@
 			"Bdijkstra",
 			"HanV",
 			"Kars",
+			"Kippenvlees1",
 			"Mainframe98",
 			"Mar(c)",
 			"MarkvA",
@@ -13,8 +14,7 @@
 			"Siebrand",
 			"Southparkfan",
 			"Tedjuh10",
-			"Woytecr",
-			"Kippenvlees1"
+			"Woytecr"
 		]
 	},
 	"search-ignored-headings": " #<!-- leave this line exactly as it is --> <pre>\n# Koppen die worden genegeerd tijdens het zoeken.\n# Wijzigingen worden van kracht als een kop wordt geïndexeerd.\n# Je kunt opnieuw indexeren afdwingen door een nulbewerking te maken.\n# De syntaxis is als volgt:\n#   * Alle tekst vanaf het teken \"#\" tot het einde van de regel wordt gezien als een opmerking;\n#   * Iedere niet-lege regel is de precieze te negeren kop, met het juiste hoofdlettergebruik en degelijke.\nReferenties\nExterne koppelingen\nZie ook\n #</pre> <!-- leave this line exactly as it is -->",
@@ -56,7 +56,6 @@
 	"userlogin-yourname-ph": "Geef je gebruikersnaam op",
 	"userlogin-yourpassword-ph": "Geef je wachtwoord op",
 	"yourpasswordagain": "Typ je wachtwoord nog eens:",
-	"createacct-useuniquepass": "Gebruik liefst een uniek wachtwoord dat je niet op een andere website gebruikt.",
 	"yourdomainname": "Je domein:",
 	"password-change-forbidden": "Je kunt je wachtwoord niet wijzigen in deze wiki.",
 	"externaldberror": "Er is een fout opgetreden bij het aanmelden bij de database of je hebt geen toestemming je externe account bij te werken.",
@@ -67,7 +66,6 @@
 	"createacct-reason-ph": "Waarom je een ander account aanmaakt",
 	"createacct-reason-confirm": "De opgegeven reden is een e-mailadres. Klik nog een keer op \"account aanmaken\" als je dit echt zo bedoelde.",
 	"createacct-submit": "Je account aanmaken",
-	"createacct-benefit-heading": "{{SITENAME}} wordt gemaakt door mensen zoals jij.",
 	"badretype": "De wachtwoorden die je hebt ingevoerd verschillen van elkaar.",
 	"createacct-normalization": "Je gebruikersnaam wordt bijgesteld naar \"$2\" om technische beperkingen.",
 	"nocookieslogin": "{{SITENAME}} gebruikt cookies voor het aanmelden van gebruikers.\nCookies zijn uitgeschakeld in jouw browser.\nZet deze optie aan en probeer het dan nog eens.",
@@ -306,7 +304,6 @@
 	"confirmemail_oncreate": "Er is een bevestigingscode naar je e-mailadres verzonden.\nDeze code is niet nodig om je aan te melden, maar je dient deze wel te bevestigen voordat je de e-mailmogelijkheden van deze wiki kunt gebruiken.",
 	"confirmemail_sendfailed": "{{SITENAME}} kon je bevestigingscode niet verzenden.\nControleer je e-mailadres op ongeldige tekens.\n\nHet e-mailprogramma meldde: $1",
 	"confirmemail_needlogin": "Je moet $1 om je e-mailadres te bevestigen.",
-	"confirmemail_success": "Je e-mailadres is bevestigd.\nJe kunt jezelf nu [[Special:UserLogin|aanmelden]] en {{SITENAME}} gebruiken.",
 	"confirmemail_loggedin": "Je e-mailadres is nu bevestigd.",
 	"confirmemail_body": "Iemand, waarschijnlijk jijzelf, met het IP-adres $1,\nheeft zich met dit e-mailadres geregistreerd als gebruiker \"$2\" op {{SITENAME}}.\n\nOpen de volgende koppeling in je webbrowser om te bevestigen dat je deze gebruiker bent en om de e-mailmogelijkheden op {{SITENAME}} te activeren:\n\n$3\n\nAls je jezelf *niet* hebt aangemeld, volg dan de volgende koppeling om de bevestiging van je e-mailadres te annuleren:\n\n$5\n\nDe bevestigingscode vervalt op $4.",
 	"confirmemail_body_changed": "Iemand, waarschijnlijk jijzelf, met het IP-adres $1,\nheeft het e-mailadres geregistreerd voor gebruiker \"$2\" op {{SITENAME}} gewijzigd naar dit e-mailadres.\n\nOpen de volgende koppeling in je webbrowser om te bevestigen dat je deze gebruiker bent en om de e-mailmogelijkheden op {{SITENAME}} opnieuw te activeren:\n\n$3\n\nAls je jezelf *niet* hebt aangemeld, volg dan de volgende koppeling om de bevestiging van je e-mailadres te annuleren:\n\n$5\n\nDe bevestigingscode vervalt op $4.",

@@ -141,8 +141,8 @@ class FileModule extends Module {
 	 */
 	protected $missingLocalFileRefs = [];
 
-	/** @var array */
-	protected $lessMessages = [];
+	/** @var string[] Message keys */
+	protected array $lessMessages = [];
 
 	/**
 	 * Construct a new module from an options array.
@@ -644,7 +644,7 @@ class FileModule extends Module {
 		}
 
 		// Add any lazily discovered file dependencies from previous module builds.
-		// These are saved as relatative paths.
+		// These are saved as relative paths.
 		foreach ( Module::expandRelativePaths( $this->getFileDependencies( $context ) ) as $file ) {
 			$files[] = $file;
 		}
@@ -689,6 +689,7 @@ class FileModule extends Module {
 
 		$packageFiles = $this->expandPackageFiles( $context );
 		$packageSummaries = [];
+		$packageMain = null;
 		if ( $packageFiles ) {
 			// Extract the minimum needed:
 			// - The 'main' pointer (included as-is).
@@ -698,6 +699,7 @@ class FileModule extends Module {
 			//   'getFileHashes' method tracks their content already.
 			//   It is important that the keys of the $packageFiles['files'] array
 			//   are preserved, as they do affect the module output.
+			$packageMain = $packageFiles['main'];
 			foreach ( $packageFiles['files'] as $fileName => $fileInfo ) {
 				$packageSummaries[$fileName] =
 					$fileInfo['definitionSummary'] ?? $fileInfo['content'] ?? null;
@@ -714,6 +716,7 @@ class FileModule extends Module {
 		$summary[] = [
 			'options' => $options,
 			'packageFiles' => $packageSummaries,
+			'packageMain' => $packageMain,
 			'scripts' => $scriptSummaries,
 			'fileHashes' => $this->getFileHashes( $context ),
 			'messageBlob' => $this->getMessageBlob( $context ),
@@ -1080,8 +1083,7 @@ class FileModule extends Module {
 		if ( $this->getFlip( $context ) ) {
 			$style = CSSJanus::transform(
 				$style,
-				/* $swapLtrRtlInURL = */ true,
-				/* $swapLeftRightInURL = */ false
+				[ 'transformDirInUrl' => true ]
 			);
 			$this->hasGeneratedStyles = true;
 		}
@@ -1180,26 +1182,29 @@ class FileModule extends Module {
 		// If we got a cached value, we have to validate it by getting a checksum of all the
 		// files that were loaded by the parser and ensuring it matches the cached entry's.
 		$data = $cache->get( $key );
+		// T425356: Expand here to avoid implicit reliance on global getcwd() matching MW_INSTALL_PATH.
+		$files = $data ? Module::expandRelativePaths( $data['files'] ) : false;
+
 		if (
 			!$data ||
-			$data['hash'] !== FileContentsHasher::getFileContentsHash( $data['files'] )
+			$data['hash'] !== FileContentsHasher::getFileContentsHash( $files )
 		) {
 			$compiler = $context->getResourceLoader()->getLessCompiler( $vars, $importDirs );
 
 			$css = $compiler->parse( $style, $stylePath )->getCss();
-			// T253055: store the implicit dependency paths in a form relative to any install
-			// path so that multiple version of the application can share the cache for identical
-			// less stylesheets. This also avoids churn during application updates.
 			$files = $compiler->getParsedFiles();
 			$data = [
 				'css'   => $css,
 				'files' => Module::getRelativePaths( $files ),
+				// T253055: store the implicit dependency paths in a form relative to any install
+				// path so that multiple version of the application can share the cache for identical
+				// less stylesheets. This also avoids churn during application updates.
 				'hash'  => FileContentsHasher::getFileContentsHash( $files )
 			];
 			$cache->set( $key, $data, $cache::TTL_DAY );
 		}
 
-		foreach ( Module::expandRelativePaths( $data['files'] ) as $path ) {
+		foreach ( $files as $path ) {
 			$this->localFileRefs[] = $path;
 		}
 

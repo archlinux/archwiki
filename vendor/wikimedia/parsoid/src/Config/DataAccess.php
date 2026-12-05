@@ -5,6 +5,7 @@ namespace Wikimedia\Parsoid\Config;
 
 use Wikimedia\Parsoid\Core\ContentMetadataCollector;
 use Wikimedia\Parsoid\Core\LinkTarget;
+use Wikimedia\Parsoid\Ext\ParsoidExtensionAPI;
 use Wikimedia\Parsoid\Fragments\PFragment;
 use Wikimedia\Parsoid\Utils\UrlUtils;
 
@@ -114,21 +115,25 @@ abstract class DataAccess {
 	}
 
 	/**
-	 * Perform a parse on wikitext
+	 * Perform a parse on wikitext with an optional title override
 	 *
 	 * This replaces PHPParseRequest with onlypst = false, and Batcher.parse()
 	 *
-	 * @todo Parsoid should be able to do this itself.
+	 * @todo This is used mostly for expanding legacy extensions, but Parsoid
+	 * should be able to/could? do this itself.
 	 * @param PageConfig $pageConfig
 	 * @param ContentMetadataCollector $metadata Will collect metadata about
 	 *   the parsed content.
-	 * @param string $wikitext
+	 * @param string|PFragment $wikitext
+	 * @param ?LinkTarget $titleOverride
 	 * @return string Output HTML
 	 */
-	abstract public function parseWikitext(
+	abstract public function parseWikitextWithTitle(
 		PageConfig $pageConfig,
 		ContentMetadataCollector $metadata,
-		string $wikitext
+		string|PFragment $wikitext,
+		?LinkTarget $titleOverride = null,
+		?ParsoidExtensionAPI $extApi = null,
 	): string;
 
 	/**

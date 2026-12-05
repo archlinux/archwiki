@@ -271,7 +271,7 @@ function bindToggleOnSpaceEnter( checkbox, button ) {
 		// Prevent the browser from scrolling when pressing space. The browser will
 		// try to do this unless the "button" element is a button or a checkbox.
 		// Depending on the actual "button" element, this also possibly prevents a
-		// native click event from being triggered so we programatically trigger a
+		// native click event from being triggered so we programmatically trigger a
 		// click event in the keyup handler.
 		event.preventDefault();
 	}
@@ -375,11 +375,11 @@ function bindDismissOnFocusLoss( window, checkbox, button, target ) {
  */
 function bindDismissOnClickLink( checkbox, target ) {
 	function dismissIfClickLinkEvent( event ) {
-		// Handle clicks to links and link children elements
+		// Handle clicks to links and to elements inside links, however deeply nested
 		if (
 			// check that the element wasn't removed from the DOM.
 			event.target && event.target.parentNode &&
-			( event.target.nodeName === 'A' || event.target.parentNode.nodeName === 'A' )
+			event.target.closest( 'a' )
 		) {
 			setCheckedState( checkbox, false );
 		}

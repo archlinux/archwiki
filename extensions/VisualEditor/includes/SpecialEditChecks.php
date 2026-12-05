@@ -8,16 +8,20 @@ namespace MediaWiki\Extension\VisualEditor;
 use MediaWiki\Config\Config;
 use MediaWiki\Config\ConfigFactory;
 use MediaWiki\Content\JsonContent;
+use MediaWiki\Extension\VisualEditor\EditCheck\ConfigMerger;
 use MediaWiki\Extension\VisualEditor\EditCheck\ResourceLoaderData;
 use MediaWiki\Html\Html;
-use MediaWiki\Language\RawMessage;
-use MediaWiki\MediaWikiServices;
+use MediaWiki\Html\TocGeneratorTrait;
+use MediaWiki\Parser\Sanitizer;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\Title;
-use OOUI\MessageWidget;
 
 class SpecialEditChecks extends SpecialPage {
+	use TocGeneratorTrait;
+
 	private readonly Config $config;
+	private readonly EditCheckFileParser $parser;
+	private array $baseDefaultConfig = [];
 
 	/**
 	 * @inheritDoc
@@ -29,6 +33,7 @@ class SpecialEditChecks extends SpecialPage {
 		parent::__construct( 'EditChecks' );
 
 		$this->config = $configFactory->makeConfig( 'visualeditor' );
+		$this->parser = new EditCheckFileParser( $this->getContext() );
 	}
 
 	/**
@@ -55,12 +60,11 @@ class SpecialEditChecks extends SpecialPage {
 			$out->addHTML( Html::element( 'p', [], $this->msg( 'editcheck-specialeditchecks-disabled' )->text() ) );
 			return;
 		}
-		$out->enableOOUI();
 		$out->addModuleStyles( [
-			'oojs-ui.styles.icons-interactions',
 			'ext.visualEditor.editCheck.special',
 			'mediawiki.content.json'
 		] );
+		$out->addModules( 'ext.visualEditor.editCheck.special.widgets' );
 
 		$contentLang = $this->getContext()->getLanguage()->getCode();
 		$dir = dirname( __DIR__ );
@@ -71,6 +75,11 @@ class SpecialEditChecks extends SpecialPage {
 			'AsyncTextCheck.js',
 		];
 		$onWikiConfig = ResourceLoaderData::getConfig( $this->getContext() );
+		$baseCheck = $this->collectChecks( $baseDir . '/BaseEditCheck.js', [], true );
+		if ( isset( $baseCheck[0]['defaultConfig'] ) ) {
+			$baseDefaultConfig = $this->parser->tryJsonDecodeObjectString( $baseCheck[0]['defaultConfig'] );
+			$this->baseDefaultConfig = is_array( $baseDefaultConfig ) ? $baseDefaultConfig : [];
+		}
 
 		$out->addHtml( $this->msg( 'editcheck-specialeditchecks-info' )->parseAsBlock() );
 
@@ -85,7 +94,7 @@ class SpecialEditChecks extends SpecialPage {
 		$experimentalEnabledChecks = $this->collectChecks(
 			$checksDir . '/*.js', [], false, false, true, $onWikiConfig
 		);
-		$abTest = MediaWikiServices::getInstance()->getMainConfig()->get( 'VisualEditorEditCheckABTest' );
+		$abTest = $this->coreConfig->get( 'VisualEditorEditCheckABTest' );
 		if ( $abTest !== null ) {
 			foreach ( [ &$defaultChecks, &$disabledChecks, &$experimentalEnabledChecks ] as &$checks ) {
 				foreach ( $checks as $i => $check ) {
@@ -105,18 +114,18 @@ class SpecialEditChecks extends SpecialPage {
 			}
 		}
 
-		$out->addHTML( Html::element( 'h2', [], $this->msg( 'editcheck-specialeditchecks-header-default' )->text() ) );
+		$this->outputSection( 'default-checks', $this->msg( 'editcheck-specialeditchecks-header-default' )->text() );
 		$out->addHTML( $this->buildTableHtml( $defaultChecks, $onWikiConfig ) );
 
 		if ( $abChecks ) {
-			$out->addHTML( Html::element( 'h2', [],
-				$this->msg( 'editcheck-specialeditchecks-header-abtest' )->text() ) );
+			$this->outputSection( 'abtest-checks', $this->msg( 'editcheck-specialeditchecks-header-abtest' )->text() );
 			$out->addHTML( $this->buildTableHtml( $abChecks, $onWikiConfig ) );
 		}
 
 		if ( $this->coreConfig->get( 'VisualEditorEnableEditCheckSuggestionsBeta' ) ) {
 			// Split beta and experimental checks based on if they are enabled by default
-			$out->addHTML( Html::rawElement( 'h2', [],
+			$this->addTocSection( 'betafeatures', 'editcheck-specialeditchecks-header-betafeatures' );
+			$out->addHTML( Html::rawElement( 'h2', [ 'id' => Sanitizer::escapeIdForAttribute( 'betafeatures' ) ],
 				Html::element( 'a', [
 					'href' => $this->getTitleFor( 'Preferences' )->getLocalURL() . '#mw-prefsection-betafeatures',
 				],
@@ -124,8 +133,10 @@ class SpecialEditChecks extends SpecialPage {
 			);
 			$out->addHTML( $this->buildTableHtml( $experimentalEnabledChecks, $onWikiConfig, true ) );
 
-			$out->addHTML( Html::element( 'h2', [],
-				$this->msg( 'editcheck-specialeditchecks-header-experimental' )->text() ) );
+			$this->outputSection(
+				'experimental-checks',
+				$this->msg( 'editcheck-specialeditchecks-header-experimental' )->text()
+			);
 			$out->addHTML( $this->buildTableHtml( $disabledChecks, $onWikiConfig, true ) );
 		} else {
 			$allExperimentalChecks = array_merge( $experimentalEnabledChecks, $disabledChecks );
@@ -133,25 +144,42 @@ class SpecialEditChecks extends SpecialPage {
 			usort( $allExperimentalChecks, static function ( $a, $b ) {
 				return strcmp( $a['name'], $b['name'] );
 			} );
-			$out->addHTML( Html::element( 'h2', [],
-				$this->msg( 'editcheck-specialeditchecks-header-experimental' )->text() ) );
+			$this->outputSection(
+				'experimental-checks',
+				$this->msg( 'editcheck-specialeditchecks-header-experimental' )->text()
+			);
 			$out->addHTML( $this->buildTableHtml( $allExperimentalChecks, $onWikiConfig, true ) );
 		}
 
 		if ( $unsupportedChecks ) {
-			$out->addHTML( Html::element( 'h2', [],
-				$this->msg( 'editcheck-specialeditchecks-header-unsupported' )->text() ) );
+			$this->outputSection(
+				'unsupported-checks',
+				$this->msg( 'editcheck-specialeditchecks-header-unsupported' )->text()
+			);
 			$out->addHTML( $this->buildTableHtml( $unsupportedChecks, $onWikiConfig ) );
 		}
 
-		$baseCheck = $this->collectChecks( $baseDir . '/BaseEditCheck.js', [], true );
 		if ( isset( $baseCheck[0]['defaultConfig'] ) ) {
-			$out->addHTML( Html::element( 'h2', [], $this->msg( 'editcheck-specialeditchecks-header-base' )->text() ) );
+			$this->outputSection( 'base-check', $this->msg( 'editcheck-specialeditchecks-header-base' )->text() );
 			$out->addHTML( $this->configDetails(
 				$this->jsonTableFromObjectString( $baseCheck[ 0 ]['defaultConfig'] ),
 				isset( $onWikiConfig['*'] ) ? $this->jsonTable( $onWikiConfig['*'] ) : ''
 			) );
 		}
+
+		$out->addTOCPlaceholder( $this->getTocData() );
+	}
+
+	/**
+	 * Output a section header and add it to the TOC.
+	 *
+	 * @param string $id Section ID
+	 * @param string $label Section label
+	 */
+	private function outputSection( string $id, string $label ): void {
+		$out = $this->getOutput();
+		$out->addHTML( Html::element( 'h2', [ 'id' => Sanitizer::escapeIdForAttribute( $id ) ], $label ) );
+		$this->addTocSection( $id, 'rawmessage', $label );
 	}
 
 	/**
@@ -179,48 +207,100 @@ class SpecialEditChecks extends SpecialPage {
 				continue;
 			}
 
-			$name = $this->extractStaticValue( $src, 'name' );
+			$name = $this->parser->extractStaticValue( $src, 'name' );
 
 			// Skip abstract classes (those without a name)
 			if ( !$includeAbstract && $name === '' ) {
 				continue;
 			}
 
-			$checkData = [
+			$checks[] = [
 				'file' => $file,
 				'name' => $name,
-				'title' => $this->extractStaticValue( $src, 'title' ),
-				'description' => $this->extractStaticValue( $src, 'description' ),
-				'prompt' => $this->extractStaticValue( $src, 'prompt' ),
-				'footer' => $this->extractStaticValue( $src, 'footer' ),
-				'choices' => $this->extractStaticValue( $src, 'choices' ),
-				'allowedContentLanguages' => $this->extractStaticValue( $src, 'allowedContentLanguages' ),
-				'defaultConfig' => $this->extractDefaultConfig( $src ),
+				'allowedContentLanguages' => $this->parser->extractStaticValue( $src, 'allowedContentLanguages' ),
+				'defaultConfig' => $this->parser->extractDefaultConfig( $src ),
 			];
-
-			// Filter by showAsCheck value if requested
-			if ( $showAsCheck !== null ) {
-				$showAsCheckValue = $this->getConfigValueFromData( $checkData, $onWikiConfig, 'showAsCheck' ) ?? true;
-				if ( $showAsCheckValue !== $showAsCheck ) {
-					continue;
-				}
-			}
-
-			// Filter by showAsSuggestion value if requested
-			if ( $showAsSuggestion !== null ) {
-				$showAsSuggestionValue =
-					$this->getConfigValueFromData( $checkData, $onWikiConfig, 'showAsSuggestion' ) ?? true;
-				if ( $showAsSuggestionValue !== $showAsSuggestion ) {
-					continue;
-				}
-			}
-
-			$checks[] = $checkData;
 		}
 		usort( $checks, static function ( $a, $b ) {
 			return strcmp( basename( $a['file'] ), basename( $b['file'] ) );
 		} );
-		return $checks;
+
+		$filteredChecks = [];
+		foreach ( $checks as $checkData ) {
+			// Each textMatch rule has its own config, so it can be in a different section from textMatch
+			$entries = [ $checkData ];
+			if ( $checkData['name'] === 'textMatch' ) {
+				array_push( $entries, ...$this->getMatchRuleChecks( $checkData, $onWikiConfig ) );
+			}
+			foreach ( $entries as $entry ) {
+				if ( $showAsCheck !== null &&
+					$this->getShowValue( $entry, $onWikiConfig, 'showAsCheck' ) !== $showAsCheck
+				) {
+					continue;
+				}
+				if ( $showAsSuggestion !== null &&
+					$this->getShowValue( $entry, $onWikiConfig, 'showAsSuggestion' ) !== $showAsSuggestion
+				) {
+					continue;
+				}
+				$filteredChecks[] = $entry;
+			}
+		}
+		return $filteredChecks;
+	}
+
+	/**
+	 * Get check data for each matchRule of the textMatch check.
+	 *
+	 * @param array $checkData textMatch check data
+	 * @param array $onWikiConfig On-wiki configuration overrides
+	 * @return array List of matchRule check data
+	 */
+	private function getMatchRuleChecks( array $checkData, array $onWikiConfig ): array {
+		$matchRules = $this->getConfigValueFromData( $checkData, $onWikiConfig, 'matchRules' )
+			// In T424678 we renamed matchItems to matchRules, but allow 'matchItems'
+			// for backwards compatibility temporarily
+			?? $this->getConfigValueFromData( $checkData, $onWikiConfig, 'matchItems' )
+			?? [];
+		$ruleChecks = [];
+		foreach ( $matchRules as $name => $item ) {
+			$importTitle = null;
+			if ( isset( $item['import'] ) ) {
+				$importTitle = Title::newFromText( $item['import'] );
+				$item = json_decode( $this->msg( $importTitle->getText() )->inContentLanguage()->text(), true );
+			}
+			$ruleChecks[] = [
+				'file' => '',
+				// TextMatchEditCheckAction#getConfigAnchor links to this name. Keep the format the same.
+				'name' => $checkData['name'] . " ($name)",
+				'matchRuleId' => (string)$name,
+				'parent' => $checkData,
+				'allowedContentLanguages' => '',
+				'defaultConfig' => json_encode( $item['config'] ?? '' ),
+				'matchItem' => $item,
+				'importTitle' => $importTitle,
+			];
+		}
+		return $ruleChecks;
+	}
+
+	/**
+	 * Get whether a check shows as a check or as a suggestion.
+	 *
+	 * @param array $checkData Check data
+	 * @param array $onWikiConfig On-wiki configuration overrides
+	 * @param string $key 'showAsCheck' or 'showAsSuggestion'
+	 * @return bool
+	 */
+	private function getShowValue( array $checkData, array $onWikiConfig, string $key ): bool {
+		if ( isset( $checkData['parent'] ) ) {
+			// A matchRule shows only if textMatch and the matchRule both permit it.
+			// Keep these defaults the same as TextMatchRule.static.defaultConfig.
+			$ruleDefaults = [ 'showAsCheck' => false, 'showAsSuggestion' => true ];
+			return $this->getShowValue( $checkData['parent'], $onWikiConfig, $key ) &&
+				(bool)( $checkData['matchItem']['config'][$key] ?? $ruleDefaults[$key] );
+		}
+		return (bool)( $this->getConfigValueFromData( $checkData, $onWikiConfig, $key ) ?? true );
 	}
 
 	/**
@@ -238,7 +318,7 @@ class SpecialEditChecks extends SpecialPage {
 			return Html::element( 'p', [], $this->msg( 'table_pager_empty' )->text() );
 		}
 		$html = Html::openElement( 'table', [ 'class' => 'wikitable mw-editchecks' ] );
-		$html .= Html::rawElement( 'tr', [],
+		$html .= Html::rawElement( 'tr', [ 'class' => 'mw-editchecks-header' ],
 			Html::element( 'th', [ 'class' => 'mw-editchecks-name' ],
 				$this->msg( 'editcheck-specialeditchecks-col-name' )->text() ) .
 			Html::element( 'th', [ 'class' => 'mw-editchecks-appearance' ],
@@ -248,36 +328,6 @@ class SpecialEditChecks extends SpecialPage {
 		);
 		foreach ( $checks as $checkData ) {
 			$html .= $this->buildRowHtml( $checkData, $onWikiConfig, $suggestions );
-			if ( $checkData['name'] === 'textMatch' ) {
-				$matchItems = $this->getConfigValueFromData( $checkData, $onWikiConfig, 'matchItems' ) ?? [];
-				foreach ( $matchItems as $name => $item ) {
-					if ( isset( $item['import'] ) ) {
-						$importTitle = Title::newFromText( $item['import'] );
-						$item = json_decode( $this->msg( $importTitle->getText() )->inContentLanguage()->text(), true );
-					}
-					$mode = $item['mode'] ?? '';
-					// Filter choices to ones containing the mode if requested
-					$choices = array_filter(
-						$checkData['choices'] ?? [],
-						static function ( $choice ) use ( $mode ) {
-							return in_array( $mode, $choice['modes'], true );
-						}
-					);
-					$matchCheckData = [
-						'file' => '',
-						'name' => $checkData['name'] . " ($name)",
-						'title' => $item['title'] ?? '',
-						'description' => new \OOUI\HtmlSnippet( ( new RawMessage( $item['message'] ?? '' ) )->parse() ),
-						'prompt' => $item['prompt'] ?? '',
-						'footer' => $item['footer'] ?? '',
-						'choices' => $choices,
-						'allowedContentLanguages' => '',
-						'defaultConfig' => json_encode( $item['config'] ?? '' ),
-						'matchItem' => $item,
-					];
-					$html .= $this->buildRowHtml( $matchCheckData, $onWikiConfig, $suggestions );
-				}
-			}
 		}
 		$html .= Html::closeElement( 'table' );
 		return $html;
@@ -304,25 +354,31 @@ class SpecialEditChecks extends SpecialPage {
 			$defaultConfig = $this->jsonTableFromObjectString( $checkData['defaultConfig'] );
 		}
 
-		if ( empty( $checkData['title'] ) && empty( $checkData['description'] ) ) {
-			$widget = '';
-		} else {
-			$widget = $this->buildEditCheckActionWidget( $checkData, $suggestions );
-		}
+		$widget = $this->buildWidgetPlaceholder( $checkData, $suggestions );
+		$this->addTocSubSection( $checkData['name'], 'rawmessage', $checkData['name'] );
 
-		$html .= Html::rawElement( 'tr', [],
+		$html .= Html::rawElement( 'tr', [
+			'id' => Sanitizer::escapeIdForAttribute( $checkData['name'] )
+		],
 			Html::rawElement( 'td', [],
 				Html::element( 'strong', [], $checkData['name'] ) .
 				Html::element( 'div', [], basename( $checkData['file'] ) )
 			) .
+			Html::rawElement( 'td', [], $widget ) .
 			Html::rawElement( 'td', [],
-				Html::rawElement(
-					'div',
-					[ 'class' => 've-ui-editCheckDialog' ],
-					$widget
-				)
-			) .
-			Html::rawElement( 'td', [],
+				( isset( $checkData['importTitle'] ) ?
+					Html::rawElement( 'p', [],
+						$this->msg( 'editcheck-specialeditchecks-imported-configs' )
+							->rawParams(
+								Html::element(
+									'a',
+									[ 'href' => $checkData['importTitle']->getLocalURL() ],
+									$checkData['importTitle']->getPrefixedText()
+								)
+							)
+							->parse()
+					) : ''
+				) .
 				( $defaultConfig !== '' || $override !== '' ?
 					$this->configDetails( $defaultConfig, $override ) : ''
 				) .
@@ -334,85 +390,46 @@ class SpecialEditChecks extends SpecialPage {
 		return $html;
 	}
 
-	private function buildEditCheckActionWidget( array $checkData, bool $suggestion ): MessageWidget {
-		$widget = new MessageWidget(
-			[
-				'type' => $suggestion ? 'progressive' : 'warning',
-				'icon' => $suggestion ? 'lightbulb' : null,
-				'label' => $checkData['title'] ?: "\u{00A0}",
-				'classes' => [ 've-ui-editCheckActionWidget' ]
-			]
-		);
-		if ( $suggestion ) {
-			$widget->clearFlags()->setFlags( [ 'progressive' ] );
-		}
-		if ( $suggestion ) {
-			$widget->addClasses( [ 've-ui-editCheckActionWidget-suggestion' ] );
-		}
-		$actions = new \OOUI\Tag( 'div' );
-		$actions->addClasses( [ 've-ui-editCheckActionWidget-actions' ]	);
-		if ( $checkData['prompt'] ) {
-			$actions
-				->addClasses( [ 've-ui-editCheckActionWidget-actions-prompted' ] )
-				->appendContent(
-					new \OOUI\LabelWidget( [
-						'label' => $checkData['prompt'],
-						'classes' => [ 've-ui-editCheckActionWidget-prompt' ]
-					] ),
-				);
-		}
-		$body = ( new \OOUI\Tag( 'div' ) )->addClasses( [ 've-ui-editCheckActionWidget-body' ] );
-		$widget->appendContent(
-			$body
-				->appendContent( new \OOUI\LabelWidget( [ 'label' => $checkData['description'] ] ) )
-				->appendContent( $actions )
-		);
-		if ( $checkData['footer'] ) {
-			$body->appendContent(
-				new \OOUI\LabelWidget( [
-					'label' => $checkData['footer'],
-					'classes' => [ 've-ui-editCheckActionWidget-footer' ]
-				] ),
-			);
-		}
-
-		if ( !empty( $checkData['choices'] ) ) {
-			foreach ( $checkData['choices'] as $choice ) {
-				$actionButton = new \OOUI\ButtonWidget( [
-					'label' => $choice[ 'label' ],
-					'flags' => $choice['flags'] ?? [],
-					'icon' => $choice['icon'] ?? null,
-					'classes' => [ 'oo-ui-actionWidget' ],
-				] );
-				$actions->appendContent( $actionButton );
-			}
-		}
-		return $widget;
+	/**
+	 * Build the element into which the client shows the check cards.
+	 *
+	 * The client uses the editor code for the cards, so they look the same as in the editor.
+	 *
+	 * @param array $checkData Edit check data
+	 * @param bool $suggestion
+	 * @return string
+	 */
+	private function buildWidgetPlaceholder( array $checkData, bool $suggestion ): string {
+		$matchRuleId = $checkData['matchRuleId'] ?? null;
+		return Html::element( 'div', [
+			'class' => 've-ui-editCheckDialog mw-editchecks-widget',
+			'data-check' => $matchRuleId === null ? $checkData['name'] : 'textMatch',
+			'data-match-rule' => $matchRuleId,
+			'data-suggestion' => $suggestion ? '1' : null,
+		] );
 	}
 
 	/**
-	 * Get a configuration value for a given check from on-wiki config or default config.
+	 * Get a configuration value for a given check, merged in the same sequence as the client.
 	 *
 	 * @param array $checkData Check metadata
 	 * @param array $onWikiConfig On-wiki configuration overrides
 	 * @param string $key Configuration key to retrieve
-	 * @return mixed|null JSON encoded value or null if not found
+	 * @return mixed|null Value, or null if not found
 	 */
 	private function getConfigValueFromData( array $checkData, array $onWikiConfig, string $key ) {
-		// Check on-wiki config first
-		if ( isset( $onWikiConfig[$checkData['name']] ) &&
-			is_array( $onWikiConfig[$checkData['name']] ) &&
-			array_key_exists( $key, $onWikiConfig[$checkData['name']] )
-		) {
-			return $onWikiConfig[$checkData['name']][$key];
-		} elseif ( $checkData['defaultConfig'] !== '' ) {
-			// Fallback to default config
-			$defaultConfig = $this->tryJsonDecodeObjectString( $checkData['defaultConfig'] );
-			if ( is_array( $defaultConfig ) && array_key_exists( $key, $defaultConfig ) ) {
-				return $defaultConfig[$key];
-			}
-		}
-		return null;
+		$defaultConfig = $checkData['defaultConfig'] !== '' ?
+			$this->parser->tryJsonDecodeObjectString( $checkData['defaultConfig'] ) :
+			null;
+		$sharedConfig = $onWikiConfig['*'] ?? null;
+		$checkConfig = $onWikiConfig[$checkData['name']] ?? null;
+		$config = ConfigMerger::merge(
+			$this->baseDefaultConfig,
+			is_array( $defaultConfig ) ? $defaultConfig : [],
+			is_array( $sharedConfig ) ? $sharedConfig : [],
+			is_array( $checkConfig ) ? $checkConfig : []
+		);
+		return $config[$key] ?? null;
 	}
 
 	/**
@@ -466,176 +483,6 @@ class SpecialEditChecks extends SpecialPage {
 	}
 
 	/**
-	 * Build a regex for matching supported message-call expressions.
-	 *
-	 * @param bool $anchored Whether to anchor the pattern to the whole string
-	 * @return string
-	 */
-	private function getMessageExpressionPattern( bool $anchored ): string {
-		$start = $anchored ? '^' : '\b';
-		$end = $anchored ? '$' : '';
-		$pattern =
-			'/' .
-			$start .
-			'(ve\.msg|ve\.htmlMsg|ve\.deferHtmlMsg|ve\.deferJQueryMsg|mw\.msg|OO\.ui\.deferMsg)' .
-			"\\s*\\(\\s*(\"|')" .
-			"([^\"']+)" .
-			"\\2(.*?)\\)" .
-			$end .
-			'/s';
-		return $pattern;
-	}
-
-	/**
-	 * Parse a JS message expression and return the rendered message.
-	 *
-	 * @param string $expr
-	 * @return string|\OOUI\HtmlSnippet Empty string if the expression doesn't match.
-	 */
-	private function parseMessage( string $expr ) {
-		// Message calls:
-		// - ve.msg(...)
-		// - ve.htmlMsg(...)
-		// - ve.deferHtmlMsg(...)
-		// - ve.deferJQueryMsg(...)
-		// - mw.msg(...)
-		// - OO.ui.deferMsg(...)
-		if ( preg_match( $this->getMessageExpressionPattern( true ), $expr, $mm ) ) {
-			$argsStr = $mm[4];
-			$args = [];
-			if ( preg_match_all( '/,\s*([\"\\\'])(.*?)\1/', $argsStr, $am, PREG_SET_ORDER ) ) {
-				foreach ( $am as $a ) {
-					$args[] = $a[2];
-				}
-			}
-			$msg = $this->getContext()->msg( $mm[3], ...$args );
-			switch ( $mm[1] ) {
-				case 've.htmlMsg':
-				case 've.deferHtmlMsg':
-				case 've.deferJQueryMsg':
-					return new \OOUI\HtmlSnippet( $msg->parse() );
-				default:
-					return $msg->text();
-			}
-		}
-
-		return '';
-	}
-
-	/**
-	 * Extract a static property value.
-	 *
-	 * @param string $src Source code
-	 * @param string $prop Property name
-	 * @return string|array|null|\OOUI\HtmlSnippet
-	 */
-	private function extractStaticValue( string $src, string $prop ) {
-		$expr = $this->extractStaticAssignmentExpression( $src, $prop );
-		if ( $expr === null ) {
-			return null;
-		}
-
-		// Literal
-		if ( preg_match( '/^([\"\\\'])(.*?)\1$/', $expr, $mm ) ) {
-			if ( $prop === 'name' ) {
-				return $mm[2];
-			} else {
-				return new \OOUI\HtmlSnippet( $mm[2] );
-			}
-		}
-
-		$message = $this->parseMessage( $expr );
-		if ( $message !== '' ) {
-			return $message;
-		}
-
-		// For non-literal, non-message values, only expose data we explicitly care about.
-		// The common use-case here is extracting multi-line arrays/objects like `static.choices = [ ... ];`.
-		if ( $prop === 'choices' || $prop === 'allowedContentLanguages' ) {
-			return $this->tryJsonDecodeObjectString( $expr );
-		}
-
-		return null;
-	}
-
-	/**
-	 * Extract the full RHS expression of a `static.<prop> = ...;` assignment.
-	 *
-	 * @param string $src Code
-	 * @param string $prop Property name
-	 * @return string|null RHS expression or null if not found
-	 */
-	private function extractStaticAssignmentExpression( string $src, string $prop ): ?string {
-		$pattern = '/static\s*\.\s*' . preg_quote( $prop, '/' ) . '\s*=\s*/';
-		if ( !preg_match( $pattern, $src, $m, PREG_OFFSET_CAPTURE ) ) {
-			return null;
-		}
-		$start = $m[ 0 ][ 1 ] + strlen( $m[ 0 ][ 0 ] );
-		$end = strpos( $src, ';', $start );
-		if ( $end === false ) {
-			return trim( substr( $src, $start ) );
-		}
-		return trim( substr( $src, $start, $end - $start ) );
-	}
-
-	/**
-	 * Extract the defaultConfig object literal from the source code.
-	 */
-	private function extractDefaultConfig( string $src ): string {
-		// Capture object literal used as overrides in ve.extendObject(..., {...}) or a direct object.
-		if (
-			preg_match(
-				'/static\s*\.\s*defaultConfig\s*=' .
-				'\s*ve\.extendObject\s*\(\s*\{.*?\}\s*,\s*[^,]+,\s*(\{[\s\S]*?\})\s*\)\s*;/',
-				$src, $m )
-		) {
-			return $m[ 1 ];
-		}
-		if ( preg_match( '/static\s*\.\s*defaultConfig\s*=\s*(\{[\s\S]*?\})\s*;/', $src, $m ) ) {
-			return $m[ 1 ];
-		}
-		return '';
-	}
-
-	/**
-	 * Attempt to convert a JS object literal to valid JSON for display.
-	 * Returns pretty-printed JSON string or null on failure.
-	 *
-	 * @param string $js JS object literal
-	 * @return mixed|null JSON decoded data or null on failure
-	 */
-	private function tryJsonDecodeObjectString( string $js ) {
-		$src = trim( $js );
-		// Remove comments
-		$src = preg_replace( '/\/\/.*?(?=\n|$)/', '', $src );
-		$src = preg_replace( '/\/\*[\s\S]*?\*\//', '', $src );
-		// Remove trailing commas before } or ]
-		$src = preg_replace( '/,\s*(\}|\])/', '$1', $src );
-		// Replace undefined with null
-		$src = preg_replace( '/\bundefined\b/', 'null', $src );
-		// Quote unquoted keys: { key: ... } or , key: ...
-		$src = preg_replace( '/([\{,]\s*)([A-Za-z_$][A-Za-z0-9_$]*)\s*:/', '$1"$2":', $src );
-		// Message expressions, e.g. ve.msg('...'), OO.ui.deferMsg('...'), mw.msg('...')
-		$messageExprPattern = $this->getMessageExpressionPattern( false );
-		$src = preg_replace_callback(
-			$messageExprPattern,
-			function ( $mm ) {
-				return json_encode( (string)$this->parseMessage( $mm[0] ) );
-			},
-			$src
-		);
-
-		$src = $this->convertSingleQuotedToDoubleQuoted( $src );
-
-		// Try decode
-		$data = json_decode( $src, true );
-		if ( json_last_error() !== JSON_ERROR_NONE ) {
-			return null;
-		}
-		return $data;
-	}
-
-	/**
 	 * Attempt to convert a JS object literal to a table for display.
 	 * If it can't be parsed, returns the escaped source in a <pre> instead.
 	 *
@@ -643,57 +490,9 @@ class SpecialEditChecks extends SpecialPage {
 	 * @return string HTML
 	 */
 	private function jsonTableFromObjectString( string $js ): string {
-		$data = $this->tryJsonDecodeObjectString( $js );
+		$data = $this->parser->tryJsonDecodeObjectString( $js );
 
 		return $data === null ? Html::element( 'pre', [], $js ) : $this->jsonTable( $data );
-	}
-
-	/**
-	 * Convert all JS single-quoted string literals to double-quoted, handling escapes.
-	 */
-	private function convertSingleQuotedToDoubleQuoted( string $code ): string {
-		$out = '';
-		$len = strlen( $code );
-		$inSingle = false;
-		$inDouble = false;
-		$escape = false;
-		for ( $i = 0; $i < $len; $i++ ) {
-			$ch = $code[$i];
-			if ( $escape ) {
-				// Preserve escaped char, but if we are in a single-quoted string
-				// and the escaped char is a single quote, drop the escape
-				if ( $inSingle && $ch === '\'' ) {
-					$out .= '\'';
-				} else {
-					$out .= '\\' . $ch;
-				}
-				$escape = false;
-				continue;
-			}
-			if ( $ch === '\\' ) {
-				$escape = true;
-				continue;
-			}
-			if ( !$inDouble && $ch === '\'' ) {
-				// Toggle single-quoted string; replace quote with double quote
-				$inSingle = !$inSingle;
-				$out .= '"';
-				continue;
-			}
-			if ( !$inSingle && $ch === '"' ) {
-				// Track double quotes to avoid interfering while inside
-				$inDouble = !$inDouble;
-				$out .= '"';
-				continue;
-			}
-			// Inside single-quoted string: ensure double quotes are escaped
-			if ( $inSingle && $ch === '"' ) {
-				$out .= '\\"';
-				continue;
-			}
-			$out .= $ch;
-		}
-		return $out;
 	}
 
 	/**

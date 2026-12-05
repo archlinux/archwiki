@@ -1,11 +1,61 @@
 'use strict';
 
 const midEditListeners = [ 'onDocumentChange', 'onBranchNodeChange' ];
+// System messages have no listener. #registerSystemMessage adds them to the 'systemMessages'
+// action list, which actionsByListener, #getActions and #removeAction accept as a listener.
+const midEditActionLists = [ ...midEditListeners, 'systemMessages' ];
 
 /**
  * EditCheck controller
  *
  * Manages triggering and updating edit checks.
+ *
+ * Lifecycle:
+ *
+ * - init.js makes one controller for each article target. The controller
+ *   connects to each new surface on surfaceReady, which includes a section
+ *   switch. When the surface is destroyed, it closes its sidebar and clears
+ *   its state.
+ * - A first refresh runs soon after the controller connects to a surface.
+ *   Actions found in this refresh are not "new", because they are restored
+ *   or are suggestions that the user did not cause. A refresh runs the
+ *   checks of the mid-edit listeners at the same time.
+ * - Mid-edit, an undo stack change runs the onDocumentChange checks. A
+ *   selection in a different branch node runs the onBranchNodeChange checks,
+ *   if the document changed after their last run. updateForListener keeps an
+ *   existing action when it finds an equal one, so that the action keeps its
+ *   state. The exception is a check that is equal to a suggestion: the check
+ *   replaces the suggestion. updateForListener emits actionsUpdatedProgress
+ *   for each action when it arrives. Until all checks for the listener are
+ *   finished, a new action is pending. When they are finished,
+ *   updateForListener emits actionsUpdated if the list of actions changed,
+ *   or if an action was replaced. If a newer run for the same listener
+ *   started before this, updateForListener ignores the results of the older
+ *   run and does not emit actionsUpdated for it.
+ * - Before save, the onBeforeSave checks run and inBeforeSave is true.
+ *   getActions then gives only the pre-save actions.
+ *
+ * Dialogs:
+ *
+ * - Mid-edit, the controller opens one sidebar with showSidebar, when the
+ *   first action that it can show arrives: sidebarEditCheckDialog on
+ *   desktop, or gutterSidebarEditCheckDialog on mobile. On mobile, a gutter
+ *   icon opens mobileEditCheckDialog, with a scope that limits it to the
+ *   actions of that part of the page. A click on a different icon while it
+ *   is open replaces its scope.
+ * - Before save, the controller opens fixedEditCheckDialog if there are
+ *   pre-save actions.
+ * - A dialog reads its actions from getDisplayActions, in its setup and on
+ *   each actionsUpdated, and keeps only the actions in its scope.
+ *   getDisplayActions includes the pending actions. The window
+ *   manager runs the setup some time after the open request, and a dialog
+ *   gets no events before its setup. The read in setup includes the updates
+ *   that occur while the dialog opens. A showSidebar call while the sidebar
+ *   opens adds its new actions to the data that the setup reads.
+ *   ensureActionIsShown waits until the sidebar is open before it focuses
+ *   an action.
+ * - Each dialog ignores action updates from the mode that it is not in:
+ *   pre-save or mid-edit.
  *
  * @class EditCheckController
  * @constructor
@@ -30,23 +80,25 @@ function Controller( target, config ) {
 	// Suppress suggestions without affecting user config or toolbar state, used by external tools
 	this.suppressSuggestions = false;
 
-	// These are not in clearState as we want them to persist when switching sections (surface reload)
+	// These are not in clearState as we may want them to persist when switching sections (surface reload)
 	this.lastAvailableSuggestionCount = 0;
-	this.lastTargetSection = null;
 
 	this.clearState();
 
 	const teardownCheck = () => !!this.surface;
 
-	this.onDocumentChangeDebounced = ve.debounceWithTest( teardownCheck, this.onDocumentChange.bind( this ), 100 );
+	this.onUndoStackChangeDebounced = ve.debounceWithTest( teardownCheck, this.onUndoStackChange.bind( this ), 100 );
 	this.onPositionDebounced = ve.debounceWithTest( teardownCheck, this.onPosition.bind( this ), 100 );
 	this.onSelectDebounced = ve.debounceWithTest( teardownCheck, this.onSelect.bind( this ), 100 );
 	this.onContextChangeDebounced = ve.debounceWithTest( teardownCheck, this.onContextChange.bind( this ), 100 );
-	this.updatePositionsDebounced = ve.debounceWithTest( teardownCheck, this.updatePositions.bind( this ) );
+	this.updatePositionsDebounced = ve.debounceWithTest( teardownCheck, this.updatePositions.bind( this ), 50 );
 	this.updateSuggestionCountDebounced = ve.debounceWithTest( teardownCheck, this.updateSuggestionCount.bind( this ), 500 );
 
-	// Don't run a scroll if the previous animation is still running (which is jQuery 'fast' === 200ms)
-	this.scrollActionIntoViewDebounced = ve.debounceWithTest( teardownCheck, this.scrollActionIntoView.bind( this ), 200, true );
+	this.target.connect( this, {
+		virtualKeyboardChange: 'onVirtualKeyboardChange'
+	} );
+
+	this.scrollActionIntoViewDebounced = ve.debounceWithTest( teardownCheck, this.scrollActionIntoView.bind( this ) );
 
 	this.perf = new mw.editcheck.EditCheckPerformance( this );
 }
@@ -61,7 +113,8 @@ OO.mixinClass( Controller, OO.EventEmitter );
  * Actions for a given listener are updated
  *
  * @event EditCheckController#actionsUpdated
- * @param {string} listener The listener type (e.g. 'onBeforeSave')
+ * @param {string} listener The action list that changed: a listener type (e.g. 'onBeforeSave'),
+ *  or 'systemMessages' for the actions from #registerSystemMessage
  * @param {mw.editcheck.EditCheckAction[]} actions All current actions
  * @param {mw.editcheck.EditCheckAction[]} newActions Actions newly added
  * @param {mw.editcheck.EditCheckAction[]} discardedActions Actions newly removed
@@ -92,12 +145,22 @@ OO.mixinClass( Controller, OO.EventEmitter );
  * @event EditCheckController#position
  */
 
+/**
+ * The selected branch node has changed
+ *
+ * @event EditCheckController#branchNodeChange
+ * @param {ve.dm.BranchNode} branchNode
+ */
+
 /* Methods */
 
 /**
  * Reset controller state (on init or teardown)
  */
 Controller.prototype.clearState = function () {
+	if ( this.systemMessages ) {
+		[ ...this.systemMessages.keys() ].forEach( ( action ) => this.forgetSystemMessage( action ) );
+	}
 	this.actionsByListener = {};
 	this.surface = null;
 	this.inBeforeSave = false;
@@ -107,8 +170,15 @@ Controller.prototype.clearState = function () {
 	this.ignoreNextSelectionChange = null;
 	this.taggedFragments = {};
 	this.taggedIds = {};
+	this.ephemeralTags = [];
+	// State of each system message action from #registerSystemMessage
+	this.systemMessages = new Map();
 	this.lastBranchNodeChangeHistoryPointer = null;
-	this.notifySwitchedToFullPage = false;
+	this.refreshDeferred = null;
+	this.sidebarOpeningPromise = null;
+	this.sidebarOpeningNewActions = null;
+	this.runsByListener = {};
+	this.pendingActionsByListener = {};
 };
 
 /**
@@ -126,6 +196,7 @@ Controller.prototype.setup = function () {
 			// has references added. As such, disable in source mode for now.
 			return;
 		}
+		// TODO: Consider if suggestions are possible as well
 		if ( !this.editChecksArePossible() ) {
 			return;
 		}
@@ -137,11 +208,13 @@ Controller.prototype.setup = function () {
 		window.dispatchEvent( new Event( 'resize' ) );
 
 		this.surface.getView().connect( this, {
-			position: 'onPositionDebounced',
-			focus: 'onSurfaceFocus'
+			position: 'onPositionDebounced'
 		} );
 		this.surface.getModel().connect( this, {
-			undoStackChange: 'onDocumentChangeDebounced',
+			// The less-frequent undoStackChange is used for updating actions
+			undoStackChange: 'onUndoStackChangeDebounced',
+			// documentUpdate is used for updating highlights
+			documentUpdate: 'onDocumentUpdate',
 			select: 'onSelectDebounced',
 			contextChange: 'onContextChangeDebounced'
 		} );
@@ -153,20 +226,6 @@ Controller.prototype.setup = function () {
 
 		this.on( 'branchNodeChange', this.onBranchNodeChange, null, this );
 		this.on( 'actionsUpdated', this.onActionsUpdated, null, this );
-
-		if (
-			target.section === null &&
-			this.lastTargetSection !== null
-		) {
-			this.notifySwitchedToFullPage = true;
-			this.surface.getModel().getDocument().once( 'transact', () => {
-				// We only show the notification if the number of suggestions changes
-				// due to switching to full page, so clear this after the user starts editing.
-				this.notifySwitchedToFullPage = false;
-			} );
-		}
-
-		this.lastTargetSection = target.section;
 
 		// Run on load (e.g. recovering from auto-save)
 		this.inSetup = true;
@@ -191,6 +250,15 @@ Controller.prototype.setup = function () {
 	}, null, this );
 
 	this.setupPreSaveProcess();
+};
+
+/**
+ * Get the current VE target
+ *
+ * @return {ve.init.mw.Target}
+ */
+Controller.prototype.getTarget = function () {
+	return this.target;
 };
 
 /**
@@ -236,19 +304,28 @@ Controller.prototype.editChecksArePossible = function () {
 		// Suggestions override user checks so assume something can be shown
 		return true;
 	}
-	return [ 'onBeforeSave', 'onDocumentChange' ].some(
+	return [ 'onBeforeSave', 'onDocumentChange', 'onBranchNodeChange' ].some(
 		( listener ) => mw.editcheck.editCheckFactory.getNamesByListener( listener ).some(
-			( checkName ) => {
-				const check = mw.editcheck.editCheckFactory.create( checkName, this );
-				try {
-					return check.canBeShown( this.surface.getModel().getDocument() );
-				} catch ( e ) {
-					mw.log.error( `Error checking canBeShown for ${ checkName }`, e );
-					return false;
-				}
-			}
+			( checkName ) => this.canBeShown( checkName )
 		)
 	);
+};
+
+/**
+ * Check if a given edit check could be run for the current user/context
+ *
+ * @param {string} checkName Check name
+ * @param {boolean} [suggestion=false] Whether we are checking for suggestion mode
+ * @return {boolean}
+ */
+Controller.prototype.canBeShown = function ( checkName, suggestion = false ) {
+	const check = mw.editcheck.editCheckFactory.create( checkName, this );
+	try {
+		return check.canBeShown( this.surface.getModel().getDocument(), suggestion );
+	} catch ( e ) {
+		mw.log.error( `Error checking canBeShown for ${ checkName }`, e );
+		return false;
+	}
 };
 
 /**
@@ -291,20 +368,34 @@ Controller.prototype.refresh = function ( useCache ) {
 		this.emit( 'actionsUpdated', 'onBeforeSave', actions, [], [], false );
 		return deferred.resolve( actions ).promise();
 	} else {
-		// Use a process so that updateForListener doesn't run twice in parallel,
-		// which causes problems as the active actions list can change.
-		// TODO: this causes problems if the refresh triggers a sidebar opening
-		// and both listeners have actions, as the second actionsUpdated won't be
-		// caught by the still-opening sidebar.
-		const process = new OO.ui.Process();
-		midEditListeners.forEach(
-			( listener ) => process.next( () => this.updateForListener( listener, true ) )
-		);
-		process.execute().always( () => {
+		// Run the listeners at the same time, so that a slow check for one
+		// listener does not delay the checks for the other. Start each in its
+		// own idle callback, so that their synchronous work is not one long
+		// task. The timeout limits the delay when the page is busy.
+		const runs = midEditListeners.map( ( listener ) => new Promise( ( resolve ) => {
+			mw.requestIdleCallback( () => {
+				try {
+					resolve( this.updateForListener( listener, true ) );
+				} catch ( error ) {
+					mw.log.error( 'Could not update for listener: ' + listener, error );
+					resolve( [] );
+				}
+			}, { timeout: 300 } );
+		} ) );
+		Promise.all( runs ).then( () => {
 			deferred.resolve( this.getActions() );
 		} );
 		return deferred.promise();
 	}
+};
+
+/**
+ * Wait for the sidebar to be shown, if it is being opened
+ *
+ * @return {jQuery.Promise}
+ */
+Controller.prototype.whenSidebarShown = function () {
+	return this.sidebarOpeningPromise || ve.createDeferred().resolve().promise();
 };
 
 /**
@@ -319,7 +410,10 @@ Controller.prototype.toggleSuggestionsVisible = function () {
 		ve.userConfig( 'visualeditor-editcheck-suggestions-toggle', this.suggestionsVisible );
 	}
 	mw.notify(
-		ve.msg( this.suggestionsVisible ? 'editcheck-suggestions-turned-on' : 'editcheck-suggestions-turned-off' ),
+		ve.msg( this.suggestionsVisible ?
+			( this.lastAvailableSuggestionCount > 0 ? 'editcheck-suggestions-turned-on' : 'editcheck-suggestions-none' ) :
+			'editcheck-suggestions-turned-off'
+		),
 		{ tag: 'editcheck-suggestions-toggle', type: 'notice' }
 	);
 
@@ -379,17 +473,46 @@ Controller.prototype.updateSuggestionCount = function ( count ) {
  * @fires EditCheckController#actionsUpdatedProgress
  */
 Controller.prototype.updateForListener = function ( listener, fromRefresh ) {
+	if ( !this.surface ) {
+		// The controller has been destroyed while this was waiting to be called;
+		// just abandon early with a claim there were no checks found, in case any
+		// listeners try to do something.
+		return Promise.resolve( [] );
+	}
 	if ( this.surface.getModel().isStaging() ) {
 		return Promise.resolve( this.getActions( listener ) );
 	}
+	const run = {};
+	this.runsByListener[ listener ] = run;
+	// Actions that arrive before all checks for this listener finish
+	const pending = [];
+	this.pendingActionsByListener[ listener ] = pending;
+	const clearPending = () => {
+		if ( this.pendingActionsByListener[ listener ] === pending ) {
+			delete this.pendingActionsByListener[ listener ];
+		}
+	};
 	const onProgress = ( action ) => {
 		const existing = this.getActions( listener );
 		const oldAction = existing.find( ( existingAction ) => action.equals( existingAction ) );
 		if ( oldAction && !( oldAction.isSuggestion() && !action.isSuggestion() ) ) {
 			// Let a new non-suggestion take over from an old suggestion
+			if ( oldAction.updateFrom( action ) ) {
+				oldAction.refreshWidget();
+			}
 			action = oldAction;
 		}
+		if ( this.runsByListener[ listener ] !== run ) {
+			// A newer run for this listener replaced this run
+			return;
+		}
+		if ( !existing.includes( action ) ) {
+			pending.push( action );
+			// The user can see and use a pending action before the run finishes
+			this.trackAction( action );
+		}
 		this.emit( 'actionsUpdatedProgress', listener, action, oldAction );
+		this.onActionStreamed( listener );
 	};
 	let actionsPromise;
 	// Create all actions for this listener
@@ -406,30 +529,44 @@ Controller.prototype.updateForListener = function ( listener, fromRefresh ) {
 	} else {
 		actionsPromise = mw.editcheck.editCheckFactory.createAllActionsByListener( this, listener, this.surface.getModel(), false, onProgress );
 	}
-	return actionsPromise
+	actionsPromise = actionsPromise
 		.then( ( actionsFromListener ) => {
+			clearPending();
+			if ( this.runsByListener[ listener ] !== run ) {
+				// A newer run for this listener started, or the surface was
+				// destroyed. The results of this run are out of date.
+				return this.getActions( listener );
+			}
 			// Get the existing actions for this listener
 			const existing = this.getActions( listener );
 
 			// Try to match each new action to an existing one (to preserve state)
+			const replacements = [];
 			const actions = actionsFromListener.map( ( action ) => {
 				const oldAction = existing.find( ( existingAction ) => action.equals( existingAction ) );
 				if ( oldAction && !( oldAction.isSuggestion() && !action.isSuggestion() ) ) {
-					// Let a new non-suggestion take over from an old suggestion
 					return oldAction;
+				}
+				if ( oldAction ) {
+					// Let a new non-suggestion take over from an old suggestion.
+					// It is not new to the user, but the dialogs must draw it again.
+					replacements.push( action );
+					if ( this.focusedAction === oldAction ) {
+						this.focusedAction = action;
+					}
 				}
 				return action;
 			} );
 
+			// A real event checks the current text again, so the text is no
+			// longer stale. The 'revising' tag stays until the selection
+			// leaves the action, and any run can find that it was cleared.
 			let staleUpdated = false;
-			if ( !fromRefresh ) {
-				actions.forEach( ( action ) => {
-					if ( action.isStale() ) {
-						action.updateStale( false );
-						staleUpdated = true;
-					}
-				} );
-			}
+			actions.forEach( ( action ) => {
+				if ( action.isStale() && action.updateStale( !fromRefresh ) ) {
+					staleUpdated = true;
+				}
+			} );
 
 			// Update the actions for this listener
 			this.actionsByListener[ listener ] = actions;
@@ -437,14 +574,16 @@ Controller.prototype.updateForListener = function ( listener, fromRefresh ) {
 			let newActions = actions.filter( ( action ) => existing.every( ( oldAction ) => !action.equals( oldAction ) ) );
 			const discardedActions = existing.filter( ( action ) => actions.every( ( newAction ) => !action.equals( newAction ) ) );
 
-			newActions.forEach( ( action ) => {
-				action.once( 'shown', this.onActionShown.bind( this, action ) );
-				action.once( 'seen', this.onActionSeen.bind( this, action ) );
-				action.on( 'act', this.onActionAct, [ action ], this );
-			} );
+			[ ...newActions, ...replacements ]
+				// Pending actions are tracked from when they arrive
+				.filter( ( action ) => !pending.includes( action ) )
+				.forEach( ( action ) => this.trackAction( action ) );
 
 			// If the actions list changed, update
-			if ( fromRefresh || staleUpdated || actions.length !== existing.length || newActions.length || discardedActions.length ) {
+			if (
+				fromRefresh || staleUpdated || actions.length !== existing.length ||
+				newActions.length || discardedActions.length || replacements.length
+			) {
 				if ( this.inSetup ) {
 					// Any actions that are present during initial setup
 					// shouldn't be treated as being "new". They're either
@@ -468,6 +607,101 @@ Controller.prototype.updateForListener = function ( listener, fromRefresh ) {
 			mw.log.error( 'Could not update for listener: ' + listener, error );
 			return [];
 		} );
+	actionsPromise.then( clearPending, clearPending );
+	return actionsPromise;
+};
+
+/**
+ * Record when an action is shown, seen or used
+ *
+ * @param {mw.editcheck.EditCheckAction} action
+ */
+Controller.prototype.trackAction = function ( action ) {
+	action.once( 'shown', this.onActionSeenOrShown.bind( this, action, 'shown' ) );
+	action.once( 'seen', this.onActionSeenOrShown.bind( this, action, 'seen' ) );
+	action.on( 'act', this.onActionAct, [ action ], this );
+	action.on( 'complete', this.onActionCompleted, [ action ], this );
+};
+
+/**
+ * Get the current actions, and the mid-edit actions that are pending
+ *
+ * A pending action arrived before all checks for its listener finished. As
+ * when the checks finish, a check replaces an equal suggestion, and other
+ * equal actions are shown once.
+ *
+ * @return {mw.editcheck.EditCheckAction[]} Actions
+ */
+Controller.prototype.getActionsWithPending = function () {
+	const actions = this.getActions();
+	if ( this.inBeforeSave ) {
+		return actions;
+	}
+	// This runs for each streamed action, and a page can have thousands of actions.
+	// Equal actions have equal selections, thus their covering ranges start at the same offset.
+	// Compare only actions with the same start offset.
+	const getKey = ( action ) => {
+		const range = action.fragments.length ? action.fragments[ 0 ].getSelection().getCoveringRange() : null;
+		return range ? range.start : -1;
+	};
+	let indexesByKey = null;
+	const addIndex = ( key, index ) => {
+		if ( !indexesByKey.has( key ) ) {
+			indexesByKey.set( key, [] );
+		}
+		indexesByKey.get( key ).push( index );
+	};
+	midEditListeners.forEach( ( listener ) => {
+		( this.pendingActionsByListener[ listener ] || [] ).forEach( ( action ) => {
+			if ( this.suppressSuggestions && action.isSuggestion() ) {
+				return;
+			}
+			if ( !indexesByKey ) {
+				// Make the index only when an action is pending. Usually no action is pending.
+				indexesByKey = new Map();
+				actions.forEach( ( listAction, i ) => addIndex( getKey( listAction ), i ) );
+			}
+			const key = getKey( action );
+			const index = ( indexesByKey.get( key ) || [] ).find( ( i ) => actions[ i ].equals( action ) );
+			if ( index === undefined ) {
+				addIndex( key, actions.length );
+				actions.push( action );
+			} else if ( actions[ index ].isSuggestion() && !action.isSuggestion() ) {
+				actions[ index ] = action;
+			}
+		} );
+	} );
+	actions.sort( mw.editcheck.EditCheckAction.static.compareStarts );
+	return actions;
+};
+
+/**
+ * Get the actions that a dialog can show
+ *
+ * @return {mw.editcheck.EditCheckAction[]} Actions
+ */
+Controller.prototype.getDisplayActions = function () {
+	return this.filterActionsForDisplay( this.getActionsWithPending() );
+};
+
+/**
+ * Handle an action that arrives before all checks for its listener finish
+ *
+ * Show it now, so that the user does not wait for the slowest check.
+ *
+ * @param {string} listener
+ */
+Controller.prototype.onActionStreamed = function ( listener ) {
+	if ( listener === 'onBeforeSave' || this.inBeforeSave || !this.surface ) {
+		return;
+	}
+	// The suggestion count and indicators wait for all checks to finish.
+	// Until then, the list still has the old actions that the run removes.
+	if ( this.getDisplayActions().length ) {
+		// New actions get the focus when all checks finish, after the rules
+		// for setup and suppressed suggestions apply
+		this.showSidebar( [] );
+	}
 };
 
 /**
@@ -513,25 +747,29 @@ Controller.prototype.removeAction = function ( listener, action, rejected ) {
  *
  * @param {mw.editcheck.EditCheckAction} action Action to focus
  * @param {boolean} [scrollTo] Scroll action's selection into view
- * @param {boolean} [alignToTop] Align selection to top of page when scrolling
+ * @param {Object} [scrollConfig] Configuration for scrolling
+ * @return {jQuery.Promise} Promise resolved when scrolling is complete
  * @fires EditCheckController#focusAction
  * @fires EditCheckController#position
  */
-Controller.prototype.focusAction = function ( action, scrollTo, alignToTop ) {
+Controller.prototype.focusAction = function ( action, scrollTo, scrollConfig ) {
 	if ( !scrollTo && action === this.focusedAction ) {
 		// Don't emit unnecessary events if there is no change or scroll
-		return;
+		return ve.createDeferred().resolve().promise();
 	}
 
 	this.focusedAction = action;
 
+	let scrollPromise;
 	if ( scrollTo ) {
-		this.scrollActionIntoViewDebounced( action, alignToTop );
+		scrollPromise = this.scrollActionIntoView( action, scrollConfig );
 	}
 
 	this.emit( 'focusAction', action, this.getActions().indexOf( action ), scrollTo );
 
 	this.updatePositionsDebounced();
+
+	return scrollPromise || ve.createDeferred().resolve().promise();
 };
 
 /**
@@ -541,19 +779,44 @@ Controller.prototype.focusAction = function ( action, scrollTo, alignToTop ) {
  * so the contents can be seen.
  *
  * @param {mw.editcheck.EditCheckAction} action Action to focus
- * @param {boolean} [alignToTop] Align selection to top of page when scrolling
+ * @param {Object|boolean} [scrollConfig] Configuration for scrolling or (deprecated) a boolean to set alignToTop
  */
-Controller.prototype.ensureActionIsShown = function ( action, alignToTop ) {
-	if ( OO.ui.isMobile() ) {
+Controller.prototype.ensureActionIsShown = function ( action, scrollConfig ) {
+	if ( scrollConfig === true ) {
+		scrollConfig = { alignToTop: true };
+	}
+	// If this is called directly from refresh then the sidebar was opened
+	// by an actionsUpdated that *immediately* precedes this call, so it
+	// can still be opening. A dialog gets no events before its setup.
+	this.whenSidebarShown().then( () => {
+		if ( !this.surface ) {
+			// The surface was destroyed while we waited
+			return;
+		}
+		if ( !OO.ui.isMobile() ) {
+			this.focusAction( action, true, scrollConfig );
+			return;
+		}
 		const currentWindow = this.surface.getSidebarDialogs().getCurrentWindow();
 		if ( !currentWindow || currentWindow.constructor.static.name !== 'gutterSidebarEditCheckDialog' ) {
 			return;
 		}
-		// This will ultimately focus the action and scroll it into view as well:
-		currentWindow.showDialogWithAction( action, true );
-	} else {
-		this.focusAction( action, true, alignToTop );
-	}
+		currentWindow.whenActionsRendered().then( () => {
+			// This will ultimately focus the action and scroll it into view as well:
+			currentWindow.showDialogWithAction( action, ve.extendObject( { alignToTop: true }, scrollConfig ) );
+		} );
+	} );
+};
+
+/**
+ * Scroll to the action nearest the user's current position
+ *
+ * @param {string} [direction] If actions exist both above and below, it will scroll in this direction
+ * @return {boolean} An action was found and focused
+ */
+Controller.prototype.scrollToNearestAction = function ( direction ) {
+	const currentWindow = this.surface.getSidebarDialogs().getCurrentWindow();
+	return !!( currentWindow && currentWindow.scrollToNearestAction && currentWindow.scrollToNearestAction( direction ) );
 };
 
 /**
@@ -574,7 +837,7 @@ Controller.prototype.getActions = function ( listener ) {
 		}
 		return lsActions;
 	}
-	const listeners = this.inBeforeSave ? [ 'onBeforeSave' ] : midEditListeners;
+	const listeners = this.inBeforeSave ? [ 'onBeforeSave' ] : midEditActionLists;
 	let actions = [].concat( ...listeners.map( ( lr ) => this.actionsByListener[ lr ] || [] ) );
 	if ( this.suppressSuggestions ) {
 		actions = actions.filter( ( action ) => !action.isSuggestion() );
@@ -584,12 +847,11 @@ Controller.prototype.getActions = function ( listener ) {
 };
 
 /**
- * Handle focus events from the surface view
+ * Handle virtual keyboard change events from the target
  */
-Controller.prototype.onSurfaceFocus = function () {
+Controller.prototype.onVirtualKeyboardChange = function () {
 	// On mobile we want to close the drawer if the keyboard is shown
-	// A native cursor selection means the keyboard will be visible
-	if ( OO.ui.isMobile() && !this.inBeforeSave && this.target.isVirtualKeyboardOpen() ) {
+	if ( this.surface && OO.ui.isMobile() && !this.inBeforeSave && this.target.isVirtualKeyboardOpen() ) {
 		this.closeDialog( 'mobile-keyboard' );
 	}
 };
@@ -604,8 +866,150 @@ Controller.prototype.onSelect = function () {
 		this.ignoreNextSelectionChange = null;
 		return;
 	}
+	this.clearEphemeralTagsForSelection();
+	this.emitBranchNodeChangeIfNeeded();
 	if ( !OO.ui.isMobile() ) {
 		this.focusActionForSelection();
+	}
+};
+
+/**
+ * Register an ephemeral tag, to be cleared once the selection leaves its range
+ *
+ * @param {string} name Tag namespace (check name)
+ * @param {string} tag Tag
+ * @param {ve.dm.SurfaceFragment} fragment The tagged fragment, as stored in taggedFragments
+ */
+Controller.prototype.registerEphemeralTag = function ( name, tag, fragment ) {
+	this.ephemeralTags.push( { name, tag, fragment } );
+};
+
+/**
+ * Register a system message tied to a fragment
+ *
+ * Shown as an EditCheckAction card at a resolved action's location.
+ *
+ * The action is added at once, so that a dialog whose last action completed
+ * has the message to show, and does not close.
+ *
+ * @param {ve.dm.SurfaceFragment} fragment Fragment where the resolved action was
+ * @param {Object} config EditCheckAction configuration
+ * @param {string} [config.messageType='success'] Name of a static.messageTypes entry to use as a base
+ * @param {boolean} [config.dismissOnOtherFocus] If this suggestion card should be dismissed as soon as user moves on
+ *  to a different check or suggestion
+ * @return {Promise} Resolves when the action is announced as new
+ * @fires EditCheckController#actionsUpdated
+ */
+Controller.prototype.registerSystemMessage = function ( fragment, config ) {
+	const messageTypes = mw.editcheck.SystemMessageEditCheck.static.messageTypes;
+	const actionConfig = ve.extendObject( {}, messageTypes[ config.messageType ] || messageTypes.success, config );
+	const action = new mw.editcheck.EditCheckAction( ve.extendObject( {}, actionConfig, {
+		check: mw.editcheck.editCheckFactory.create( mw.editcheck.SystemMessageEditCheck.static.name, this ),
+		fragments: [ fragment ]
+	} ) );
+	const message = { originalData: fragment.getData() };
+	this.systemMessages.set( action, message );
+	this.actionsByListener.systemMessages = ( this.actionsByListener.systemMessages || [] ).concat( action );
+	this.trackAction( action );
+
+	if ( actionConfig.dismissOnOtherFocus ) {
+		message.onOtherFocus = ( focusedAction ) => {
+			if ( focusedAction && focusedAction !== action ) {
+				this.removeSystemMessage( action );
+			}
+		};
+		this.on( 'focusAction', message.onOtherFocus );
+	}
+
+	// Auto-dismiss after the specified time
+	// (if not specified, this message type stays until the user acts on it or navigates away)
+	if ( actionConfig.autoDismiss ) {
+		message.autoDismissTimeout = setTimeout( () => this.removeSystemMessage( action ), actionConfig.autoDismiss );
+	}
+
+	// This can occur in an actionsUpdated handler, so do not emit the event again until it is finished
+	return Promise.resolve().then( () => {
+		if ( this.systemMessages.has( action ) ) {
+			this.emit( 'actionsUpdated', 'systemMessages', this.getActions(), [ action ], [], false );
+		}
+	} );
+};
+
+/**
+ * Remove a system message and its action
+ *
+ * @param {mw.editcheck.EditCheckAction} action Action of the system message
+ */
+Controller.prototype.removeSystemMessage = function ( action ) {
+	if ( this.forgetSystemMessage( action ) ) {
+		this.removeAction( 'systemMessages', action, false );
+	}
+};
+
+/**
+ * Stop the timeout and the focus handler of a system message, and forget its state
+ *
+ * @private
+ * @param {mw.editcheck.EditCheckAction} action Action of the system message
+ * @return {boolean} The system message was registered
+ */
+Controller.prototype.forgetSystemMessage = function ( action ) {
+	const message = this.systemMessages.get( action );
+	if ( !message ) {
+		// Already removed, e.g. by the user or because it was stale
+		return false;
+	}
+	this.systemMessages.delete( action );
+	clearTimeout( message.autoDismissTimeout );
+	if ( message.onOtherFocus ) {
+		this.off( 'focusAction', message.onOtherFocus );
+	}
+	return true;
+};
+
+/**
+ * Remove any system messages whose fragments changed, e.g. by an undo
+ */
+Controller.prototype.dropStaleSystemMessages = function () {
+	[ ...this.systemMessages ]
+		.filter( ( [ action, message ] ) => !ve.compare( action.fragments[ 0 ].getData(), message.originalData ) )
+		.forEach( ( [ action ] ) => this.removeSystemMessage( action ) );
+};
+
+/**
+ * Stop clearing a tag when the selection leaves its range
+ *
+ * @param {ve.dm.SurfaceFragment} fragment The tagged fragment, as given to #registerEphemeralTag
+ */
+Controller.prototype.unregisterEphemeralTag = function ( fragment ) {
+	this.ephemeralTags = this.ephemeralTags.filter( ( entry ) => entry.fragment !== fragment );
+};
+
+/**
+ * Clear any ephemeral tags whose range the selection has left, and refresh if so
+ */
+Controller.prototype.clearEphemeralTagsForSelection = function () {
+	// Debounced via onSelect; may fire after teardown.
+	if ( !this.surface || !this.ephemeralTags.length ) {
+		return;
+	}
+	const covering = this.surface.getModel().getSelection().getCoveringRange();
+	let cleared = false;
+	this.ephemeralTags = this.ephemeralTags.filter( ( entry ) => {
+		const range = entry.fragment.getSelection().getCoveringRange();
+		if ( range && covering && range.containsRange( covering ) ) {
+			return true;
+		}
+		const tagged = this.taggedFragments[ entry.name ] && this.taggedFragments[ entry.name ][ entry.tag ];
+		const index = tagged ? tagged.indexOf( entry.fragment ) : -1;
+		if ( index !== -1 ) {
+			tagged.splice( index, 1 );
+		}
+		cleared = true;
+		return false;
+	} );
+	if ( cleared ) {
+		this.refresh();
 	}
 };
 
@@ -626,11 +1030,6 @@ Controller.prototype.focusActionForSelection = function () {
 	}
 
 	const selection = this.surface.getModel().getSelection();
-
-	if ( !this.inBeforeSave && this.updateCurrentBranchNodeFromSelection( selection ) ) {
-		this.emit( 'branchNodeChange', this.branchNode );
-	}
-
 	const actions = this.getActions();
 
 	if ( actions.length === 0 || selection.isNull() ) {
@@ -638,14 +1037,18 @@ Controller.prototype.focusActionForSelection = function () {
 		return;
 	}
 
+	// Prefer a system message over whatever it's following up on when both overlap the same selection
+	const preferAction = ( candidates ) => candidates.find( ( action ) => action.check.isSystemCheck() ) ||
+		candidates[ candidates.length - 1 ];
+
 	// First check if the selection matches any action's #getFocusSelection as this
 	// is more specific than highlights.
 	const focusSelectionActions = actions.filter(
 		( action ) => action.getFocusSelection().getCoveringRange().containsRange( selection.getCoveringRange() )
 	);
 	if ( focusSelectionActions.length > 0 ) {
-		// Focus the last action returned, because it should be the most-specific
-		this.focusAction( focusSelectionActions[ focusSelectionActions.length - 1 ], false );
+		// Focus the last action returned (among non-system messages), because it should be the most-specific
+		this.focusAction( preferAction( focusSelectionActions ), false );
 		return;
 	}
 
@@ -654,7 +1057,7 @@ Controller.prototype.focusActionForSelection = function () {
 			( highlightSelection ) => highlightSelection.getCoveringRange().containsRange( selection.getCoveringRange() ) ) );
 
 	if ( highlightSelectionsActions.length > 0 ) {
-		this.focusAction( highlightSelectionsActions[ highlightSelectionsActions.length - 1 ], false );
+		this.focusAction( preferAction( highlightSelectionsActions ), false );
 		return;
 	}
 };
@@ -689,20 +1092,35 @@ Controller.prototype.onContextChange = function () {
  * @param {boolean} passive Event is passive (don't scroll)
  */
 Controller.prototype.onPosition = function ( passive ) {
+	// Layout changed, so rects are stale; core's SelectionManager redraws on this event for the
+	// same reason. Without this, actions found while the surface had no layout box are never
+	// drawn. (E.g. while the mobile anonwarning was covering the surface.)
 	this.updatePositionsDebounced();
 
 	if ( !passive && this.getActions().length && this.focusedAction && this.surface.getView().reviewMode ) {
-		this.scrollActionIntoViewDebounced( this.focusedAction, !OO.ui.isMobile() );
+		this.scrollActionIntoViewDebounced( this.focusedAction, { alignToTop: !OO.ui.isMobile() } );
 	}
 };
 
 /**
- * Handle changes to the document model (undoStackChange)
+ * Handle changes to the model's undo stack
+ *
+ * This less-frequent event is used for updating actions.
  */
-Controller.prototype.onDocumentChange = function () {
+Controller.prototype.onUndoStackChange = function () {
 	if ( !this.inBeforeSave ) {
+		this.dropStaleSystemMessages();
 		this.updateForListener( 'onDocumentChange' );
 	}
+};
+
+/**
+ * Handle changes to the document model
+ *
+ * This event is only used for updating highlights.
+ */
+Controller.prototype.onDocumentUpdate = function () {
+	this.updatePositionsDebounced();
 };
 
 /**
@@ -756,8 +1174,30 @@ Controller.prototype.onActionsUpdated = function ( listener, actions, newActions
 	if ( listener === 'onBeforeSave' ) {
 		return;
 	}
-	const suggestionRanges = actions.filter( ( action ) => action.isSuggestion() ).map( ( action ) => action.getFocusSelection().getCoveringRange() );
-	const suggestionCount = suggestionRanges.length;
+	this.updateSuggestionIndicators( actions );
+
+	const visibleNewActions = this.filterActionsForDisplay( newActions );
+	if ( !this.filterActionsForDisplay( actions ).length ) {
+		return;
+	}
+	this.showSidebar( visibleNewActions ).then( () => {
+		if ( visibleNewActions.length ) {
+			// Check if any new actions are relevant to our current selection:
+			this.emitBranchNodeChangeIfNeeded();
+			this.focusActionForSelection();
+		}
+	} );
+};
+
+/**
+ * Update the suggestion count and the edit-full-page indicators
+ *
+ * @param {mw.editcheck.EditCheckAction[]} actions All current mid-edit actions
+ */
+Controller.prototype.updateSuggestionIndicators = function ( actions ) {
+	// System messages and any other future system checks shouldn't affect suggestion count
+	actions = actions.filter( ( action ) => !action.check.isSystemCheck() );
+	const suggestionCount = actions.filter( ( action ) => action.isSuggestion() ).length;
 	let availableSuggestionCount = suggestionCount;
 	const target = this.target;
 	if ( target.enableVisualSectionEditing && target.section !== null ) {
@@ -773,12 +1213,10 @@ Controller.prototype.onActionsUpdated = function ( listener, actions, newActions
 			target.switchToFullPageButtonTop.$label.append( this.editFullPageIndicatorTop.$element );
 			target.switchToFullPageButtonBottom.$label.append( this.editFullPageIndicatorBottom.$element );
 		}
-		const attachedRootRange = this.surface.getModel().getDocument().getAttachedRoot().getOuterRange();
-		availableSuggestionCount = suggestionRanges.filter( ( range ) => attachedRootRange.containsRange( range ) ).length;
-		const hasActionsAbove = suggestionRanges.some( ( range ) => range.end < attachedRootRange.start );
-		const hasActionsBelow = suggestionRanges.some( ( range ) => range.start > attachedRootRange.end );
-		this.editFullPageIndicatorTop.toggle( hasActionsAbove );
-		this.editFullPageIndicatorBottom.toggle( hasActionsBelow );
+		const placement = this.getSuggestionPlacement( actions );
+		availableSuggestionCount = placement.inSection;
+		this.editFullPageIndicatorTop.toggle( placement.hasAbove );
+		this.editFullPageIndicatorBottom.toggle( placement.hasBelow );
 	}
 
 	// Ignore a count of 0 during initial setup
@@ -786,58 +1224,71 @@ Controller.prototype.onActionsUpdated = function ( listener, actions, newActions
 		this.updateSuggestionCountDebounced( suggestionCount );
 	}
 
-	if ( this.suggestionsVisible && !this.suppressSuggestions ) {
-		// Notify once when the user has completed/declined all suggestions.
-		if ( this.lastAvailableSuggestionCount > 0 && availableSuggestionCount === 0 ) {
-			mw.notify( ve.msg( 'editcheck-suggestions-none-left' ), {
-				tag: 'editcheck-suggestions-none-left',
-				type: 'notice'
-			} );
-		}
-		// After switching to full-page, notify if more suggestions become available.
-		if ( this.notifySwitchedToFullPage ) {
-			if ( availableSuggestionCount > this.lastAvailableSuggestionCount ) {
-				mw.notify( ve.msg( 'editcheck-suggestions-more-available' ), {
-					tag: 'editcheck-suggestions-more-available',
-					type: 'notice'
-				} );
-			}
-			this.notifySwitchedToFullPage = false;
-		}
-	}
-
 	this.lastAvailableSuggestionCount = availableSuggestionCount;
+};
 
-	const visibleActions = this.filterActionsForDisplay( actions );
-	const visibleNewActions = this.filterActionsForDisplay( newActions );
+/**
+ * Find where suggestions are, compared to the section that is being edited
+ *
+ * @param {mw.editcheck.EditCheckAction[]} actions
+ * @return {{inSection: number, hasAbove: boolean, hasBelow: boolean}} Number of
+ *  suggestions in the section, and if there are suggestions above or below it
+ */
+Controller.prototype.getSuggestionPlacement = function ( actions ) {
+	const attachedRootRange = this.surface.getModel().getDocument().getAttachedRoot().getOuterRange();
+	const ranges = actions.filter( ( action ) => action.isSuggestion() )
+		.map( ( action ) => action.getFocusSelection().getCoveringRange() );
+	return {
+		inSection: ranges.filter( ( range ) => attachedRootRange.containsRange( range ) ).length,
+		hasAbove: ranges.some( ( range ) => range.end < attachedRootRange.start ),
+		hasBelow: ranges.some( ( range ) => range.start > attachedRootRange.end )
+	};
+};
 
-	if ( !visibleActions.length ) {
-		return;
-	}
+/**
+ * Open the mid-edit sidebar, if it is not open
+ *
+ * The sidebar reads the actions from the controller in its setup.
+ *
+ * @param {mw.editcheck.EditCheckAction[]} newActions Newly added actions, which the sidebar can focus
+ * @return {jQuery.Promise} Promise which resolves when the sidebar is open
+ */
+Controller.prototype.showSidebar = function ( newActions ) {
 	const windowName = OO.ui.isMobile() ? 'gutterSidebarEditCheckDialog' : 'sidebarEditCheckDialog';
-	let shownPromise;
-	const currentWindow = this.surface.getSidebarDialogs().getCurrentWindow();
-	if ( !currentWindow || currentWindow.constructor.static.name !== windowName ) {
-		target.$element.addClass( 've-ui-editCheck-sidebar-active' );
-		const windowAction = ve.ui.actionFactory.create( 'window', this.surface, 'check' );
-		shownPromise = windowAction.open(
-			windowName,
-			{ inBeforeSave: this.inBeforeSave, visibleActions, visibleNewActions, controller: this }
-		).then( ( instance ) => {
-			ve.track( 'activity.editCheckDialog', { action: 'window-open-from-check-midedit' } );
-			instance.closed.then( () => {
-				target.$element.removeClass( 've-ui-editCheck-sidebar-active' );
-			} );
-		} );
-	} else {
-		shownPromise = ve.createDeferred().resolve().promise();
+	if ( this.sidebarOpeningPromise ) {
+		// A second open before the first one finishes never resolves, so wait
+		// for the first one. Its setup can occur after the current window is
+		// set, and it reads the new actions then, so add these to them.
+		this.sidebarOpeningNewActions.push( ...newActions );
+		return this.sidebarOpeningPromise;
 	}
-	shownPromise.then( () => {
-		if ( visibleNewActions.length ) {
-			// Check if any new actions are relevant to our current selection:
-			this.focusActionForSelection();
+	const currentWindow = this.surface.getSidebarDialogs().getCurrentWindow();
+	if ( currentWindow && currentWindow.constructor.static.name === windowName ) {
+		return ve.createDeferred().resolve().promise();
+	}
+	const target = this.target;
+	target.$element.addClass( 've-ui-editCheck-sidebar-active' );
+	const windowAction = ve.ui.actionFactory.create( 'window', this.surface, 'check' );
+	// Copy, because later calls add to this array
+	const openingNewActions = newActions.slice();
+	const openingPromise = windowAction.open(
+		windowName,
+		{ inBeforeSave: this.inBeforeSave, newActions: openingNewActions, controller: this }
+	).then( ( instance ) => {
+		ve.track( 'activity.editCheckDialog', { action: 'window-open-from-check-midedit' } );
+		instance.closed.then( () => {
+			target.$element.removeClass( 've-ui-editCheck-sidebar-active' );
+		} );
+	} );
+	this.sidebarOpeningPromise = openingPromise;
+	this.sidebarOpeningNewActions = openingNewActions;
+	openingPromise.always( () => {
+		if ( this.sidebarOpeningPromise === openingPromise ) {
+			this.sidebarOpeningPromise = null;
+			this.sidebarOpeningNewActions = null;
 		}
 	} );
+	return openingPromise;
 };
 
 /**
@@ -854,18 +1305,29 @@ Controller.prototype.onActionsUpdated = function ( listener, actions, newActions
 Controller.prototype.setupPreSaveProcess = function () {
 	const target = this.target;
 	const preSaveProcess = target.getPreSaveProcess();
+	const trackPreSaveCheck = function ( kind ) {
+		ve.track( 'stats.mediawiki_editcheck_preSaveChecks_total', 1, {
+			wiki: mw.config.get( 'wgDBname' ),
+			kind
+		} );
+	};
 	preSaveProcess.next( () => {
 		const surface = target.getSurface();
 		if ( surface.getMode() !== 'visual' ) {
 			return;
 		}
-		ve.track( 'stats.mediawiki_editcheck_preSaveChecks_total', 1, { kind: 'Available' } );
+		trackPreSaveCheck( 'Available' );
 
 		const oldFocusedAction = this.focusedAction;
 		this.inBeforeSave = true;
 		return this.updateForListener( 'onBeforeSave' ).then( ( actions ) => {
+			if ( !this.surface ) {
+				// The user left the editing session during the time checks were being generated.
+				trackPreSaveCheck( 'Abandoned' );
+				return ve.createDeferred().reject().promise();
+			}
 			if ( actions.length ) {
-				ve.track( 'stats.mediawiki_editcheck_preSaveChecks_total', 1, { kind: 'Shown' } );
+				trackPreSaveCheck( 'Shown' );
 
 				this.setupToolbar( target );
 
@@ -880,10 +1342,10 @@ Controller.prototype.setupPreSaveProcess = function () {
 				return this.closeSidebars( 'preSaveProcess' ).then( () => this.closeDialog( 'preSaveProcess' ).then( () => {
 					target.onContainerScroll();
 					const windowAction = ve.ui.actionFactory.create( 'window', surface, 'check' );
-					return windowAction.open( 'fixedEditCheckDialog', { inBeforeSave: true, actions, controller: this } )
+					return windowAction.open( 'fixedEditCheckDialog', { inBeforeSave: true, controller: this } )
 						.then( ( instance ) => {
 							ve.track( 'activity.editCheckDialog', { action: 'window-open-from-check-presave' } );
-							this.scrollActionIntoViewDebounced( this.focusedAction, true );
+							this.scrollActionIntoViewDebounced( this.focusedAction, { alignToTop: true } );
 
 							instance.closed.then( () => {}, () => {} ).then( () => {
 								surface.getView().setReviewMode( false );
@@ -897,7 +1359,7 @@ Controller.prototype.setupPreSaveProcess = function () {
 									// Someone clicking "read" to leave the article
 									// will trigger the closing of this; in that
 									// case, just abandon what we're doing
-									ve.track( 'stats.mediawiki_editcheck_preSaveChecks_total', 1, { kind: 'Abandoned' } );
+									trackPreSaveCheck( 'Abandoned' );
 									return ve.createDeferred().reject().promise();
 								}
 								this.restoreToolbar( target );
@@ -915,13 +1377,13 @@ Controller.prototype.setupPreSaveProcess = function () {
 									// before showing save dialog to give user time
 									// to see success notification.
 									setTimeout( () => {
-										ve.track( 'stats.mediawiki_editcheck_preSaveChecks_total', 1, { kind: 'Completed' } );
+										trackPreSaveCheck( 'Completed' );
 										delay.resolve();
 									}, !OO.ui.isMobile() && data.action !== 'reject' ? 2000 : 0 );
 									return delay.promise();
 								} else {
 									// closed via "back" or otherwise
-									ve.track( 'stats.mediawiki_editcheck_preSaveChecks_total', 1, { kind: 'Abandoned' } );
+									trackPreSaveCheck( 'Abandoned' );
 									return ve.createDeferred().reject().promise();
 								}
 							} );
@@ -931,7 +1393,7 @@ Controller.prototype.setupPreSaveProcess = function () {
 				this.inBeforeSave = false;
 				// Counterpart to earlier preSaveChecksShown, for use in tracking
 				// errors in check-generation:
-				ve.track( 'stats.mediawiki_editcheck_preSaveChecks_total', 1, { kind: 'NotShown' } );
+				trackPreSaveCheck( 'NotShown' );
 			}
 		} );
 	} );
@@ -997,8 +1459,9 @@ Controller.prototype.restoreToolbar = function ( target ) {
  * Redraw selection highlights
  */
 Controller.prototype.drawSelections = function () {
-	const actions = this.filterActionsForDisplay( this.getActions() );
+	const allActions = this.filterActionsForDisplay( this.getActions() );
 	const surfaceView = this.surface.getView();
+	const selectionManager = surfaceView.getSelectionManager();
 	const activeSelections = this.focusedAction ? this.focusedAction.getHighlightSelections().map(
 		( selection ) => ve.ce.Selection.static.newFromModel( selection, surfaceView )
 	) : [];
@@ -1007,88 +1470,88 @@ Controller.prototype.drawSelections = function () {
 	}
 	const isStale = !!this.focusedAction && this.focusedAction.isStale();
 	const showGutter = !isStale && !OO.ui.isMobile();
-	const activeOptions = { showGutter, showRects: !isStale, showBounding: isStale };
+	const activeOptions = {
+		showGutter,
+		showRects: !isStale,
+		showBounding: isStale,
+		wrapperClass: 've-ce-surface-selections-editCheck-active' +
+			( isStale ? ' ve-ce-surface-selections-editCheck-stale' : '' )
+	};
+	const inactiveOptions = {
+		showGutter,
+		showRects: true,
+		wrapperClass: 've-ce-surface-selections-editCheck-inactive'
+	};
 
 	if ( this.inBeforeSave ) {
 		// Review mode grays out everything that's not highlighted:
 		const highlightNodes = [];
-		actions.forEach( ( action ) => {
+		allActions.forEach( ( action ) => {
 			action.getHighlightSelections().forEach( ( selection ) => {
 				highlightNodes.push( ...surfaceView.getDocument().selectNodes( selection.getCoveringRange(), 'branches' ).map( ( spec ) => spec.node ) );
 			} );
 		} );
 		surfaceView.setReviewMode( true, highlightNodes );
-		// The following classes are used here:
-		// * ve-ce-surface-selections-editCheck-active
-		surfaceView.getSelectionManager().drawSelections( 'editCheck-active', activeSelections, activeOptions );
-		return;
-	}
-
-	if ( actions.length === 0 ) {
-		// Clear any previously drawn selections
-		surfaceView.getSelectionManager().drawSelections( 'editCheck-active', [] );
-		surfaceView.getSelectionManager().drawSelections( 'editCheck-inactive', [] );
-		return;
-	}
-	const inactiveOptions = { showGutter, showRects: true };
-
-	const inactiveSelections = [];
-	actions.forEach( ( action ) => {
-		const isActive = ( action === this.focusedAction );
-		action.getHighlightSelections().forEach( ( selection ) => {
-			const selectionView = ve.ce.Selection.static.newFromModel( selection, surfaceView );
-			if ( isActive ) {
-				activeSelections.push( selectionView );
-			} else {
-				inactiveSelections.push( selectionView );
-			}
-		} );
-	} );
-
-	if ( isStale && activeSelections.length ) {
-		// When in reviewing a check (stale), suppress all inactive selections that overlap with the active selection (T420712).
-		const activeRange = activeSelections[ 0 ].getModel().getCoveringRange();
-		for ( let i = inactiveSelections.length - 1; i >= 0; i-- ) {
-			if ( activeRange.overlapsRange( inactiveSelections[ i ].getModel().getCoveringRange() ) ) {
-				inactiveSelections.splice( i, 1 );
-			}
+		if ( this.focusedAction ) {
+			selectionManager.drawSelections( 'editCheck-active-' + this.focusedAction.getType(), activeSelections, activeOptions );
 		}
+		return;
 	}
+	[ 'warning', 'error', 'progressive', 'success' ].forEach( ( type ) => {
+		const actions = allActions.filter( ( action ) => action.getType() === type );
 
-	// The following classes are used here:
-	// * ve-ce-surface-selections-editCheck-active
-	// * ve-ce-surface-selections-editCheck-inactive
-	surfaceView.getSelectionManager().drawSelections( 'editCheck-active', activeSelections, activeOptions );
-	surfaceView.getSelectionManager().drawSelections( 'editCheck-inactive', inactiveSelections, inactiveOptions );
+		if ( actions.length === 0 ) {
+			// Clear any previously drawn selections
+			selectionManager.drawSelections( 'editCheck-active-' + type, [] );
+			selectionManager.drawSelections( 'editCheck-inactive-' + type, [] );
+			return;
+		}
 
-	// Add 'type' classes
-	actions.forEach( ( action ) => {
-		const type = action.getType();
-		const isActive = action === this.focusedAction;
-		const isPending = action.isTagged( 'pending' );
-		action.getHighlightSelections().forEach( ( selection ) => {
-			if ( !isActive && !showGutter ) {
-				// Optimization: When showGutter is false inactive selections currently render nothing
+		const inactiveSelections = [];
+		actions.forEach( ( action ) => {
+			if ( action === this.focusedAction ) {
 				return;
 			}
-			const selectionElements = surfaceView.getSelectionManager().getCachedSelectionElements(
-				isActive ? 'editCheck-active' : 'editCheck-inactive', selection, isActive ? activeOptions : inactiveOptions
-			);
-			if ( !isActive && action.widget ) {
-				action.widget.setInactiveSelectionElements( selectionElements );
-			}
-			if ( selectionElements ) {
-				// The following classes are used here:
-				// * ve-ce-surface-selection-editCheck-error
-				// * ve-ce-surface-selection-editCheck-warning
-				// * ve-ce-surface-selection-editCheck-notice
-				// * ve-ce-surface-selection-editCheck-success
-				selectionElements.$selection.addClass( 've-ce-surface-selection-editCheck-' + type );
-				if ( isPending ) {
-					selectionElements.$selection.addClass( 've-ce-surface-selection-editCheck-pending' );
-				}
+			action.getHighlightSelections().forEach( ( selection ) => {
+				const selectionView = ve.ce.Selection.static.newFromModel( selection, surfaceView );
+				inactiveSelections.push( selectionView );
+			} );
+			if ( action.widget ) {
+				action.widget.setFetchSelectionElements( () => {
+					const selectionElements = [];
+					action.getHighlightSelections().forEach( ( selection ) => {
+						const element = selectionManager.getCachedSelectionElements( 'editCheck-inactive-' + type, selection, inactiveOptions );
+						if ( element ) {
+							selectionElements.push( element );
+						}
+					} );
+					return selectionElements;
+				} );
 			}
 		} );
+
+		if ( isStale && activeSelections.length ) {
+			// When in reviewing a check (stale), suppress all inactive selections that overlap with the active selection (T420712).
+			const activeRange = activeSelections[ 0 ].getModel().getCoveringRange();
+			for ( let i = inactiveSelections.length - 1; i >= 0; i-- ) {
+				if ( activeRange.overlapsRange( inactiveSelections[ i ].getModel().getCoveringRange() ) ) {
+					inactiveSelections.splice( i, 1 );
+				}
+			}
+		}
+
+		// The following classes are used here:
+		// * ve-ce-surface-selections-editCheck-active-warning
+		// * ve-ce-surface-selections-editCheck-active-error
+		// * ve-ce-surface-selections-editCheck-active-progressive
+		// * ve-ce-surface-selections-editCheck-active-success
+		// * ve-ce-surface-selections-editCheck-inactive-warning
+		// * ve-ce-surface-selections-editCheck-inactive-error
+		// * ve-ce-surface-selections-editCheck-inactive-progressive
+		// * ve-ce-surface-selections-editCheck-inactive-success
+		selectionManager.drawSelections( 'editCheck-inactive-' + type, inactiveSelections, inactiveOptions );
+		const activeSelectionsForType = this.focusedAction && this.focusedAction.getType() === type ? activeSelections : [];
+		selectionManager.drawSelections( 'editCheck-active-' + type, activeSelectionsForType, activeOptions );
 	} );
 };
 
@@ -1096,29 +1559,18 @@ Controller.prototype.drawSelections = function () {
  * Scrolls an action's selection into view
  *
  * @param {mw.editcheck.EditCheckAction} action
- * @param {boolean} [alignToTop] Align the selection to the top of the viewport
+ * @param {Object} [scrollConfig] Configuration for scrolling
+ * @return {jQuery.Promise} Promise resolved when scrolling is complete
  */
-Controller.prototype.scrollActionIntoView = function ( action, alignToTop ) {
+Controller.prototype.scrollActionIntoView = function ( action, scrollConfig ) {
 	// scrollSelectionIntoView scrolls to the focus of a selection, but we
 	// want the very beginning to be in view, so collapse it:
 	const selection = action.getHighlightSelections()[ 0 ].collapseToStart();
-	const padding = ve.copy( this.surface.getPadding() );
 
-	padding.top += 10;
-	padding.bottom += 10;
-
-	if ( ve.ui.FixedEditCheckDialog.static.position === 'below' ) {
-		// TODO: ui.surface getPadding should really be fixed for this
-		const currentWindow = this.surface.getToolbarDialogs( ve.ui.FixedEditCheckDialog.static.position ).getCurrentWindow();
-		if ( currentWindow ) {
-			padding.bottom += currentWindow.getContentHeight();
-		}
-	}
-	this.surface.scrollSelectionIntoView( selection, {
+	return this.surface.scrollSelectionIntoView( selection, ve.extendObject( {
 		animate: true,
-		padding,
-		alignToTop
-	} );
+		extraPadding: { top: 10, bottom: OO.ui.isMobile() ? 200 : 10 }
+	}, scrollConfig ) );
 };
 
 /**
@@ -1129,7 +1581,7 @@ Controller.prototype.scrollActionIntoView = function ( action, alignToTop ) {
  */
 Controller.prototype.closeDialog = function ( action ) {
 	const currentWindow = this.surface.getToolbarDialogs( ve.ui.FixedEditCheckDialog.static.position ).getCurrentWindow();
-	if ( currentWindow && currentWindow.constructor.static.name === 'fixedEditCheckDialog' ) {
+	if ( currentWindow && ( currentWindow.constructor.static.name === 'mobileEditCheckDialog' || currentWindow.constructor.static.name === 'fixedEditCheckDialog' ) ) {
 		// .always is not chainable
 		return currentWindow.close( action ? { action } : undefined ).closed.then( () => {}, () => {} );
 	}
@@ -1169,34 +1621,71 @@ Controller.prototype.updateCurrentBranchNodeFromSelection = function ( selection
 	return false;
 };
 
-/**
- * Handle instrumentation and tracking when an action is shown
+/*
+ * Emit the branchNodeChange event if it's appropriate to do so
  *
- * @param {mw.editcheck.EditCheckAction} action that was shown
+ * That means: we're not in beforeSave and the selection has moved since
+ * this was last checked.
+ *
+ * @fires EditCheckController#branchNodeChange
  */
-Controller.prototype.onActionShown = function ( action ) {
-	const moment = this.inBeforeSave ? 'presave' : 'midedit';
-	if ( action.isSuggestion() ) {
-		ve.track( 'activity.editCheck-' + action.getName(), { action: 'suggestion-shown-' + moment } );
-	} else {
-		mw.editcheck.checksShown[ action.getName() ] = true;
-		ve.track( 'activity.editCheck-' + action.getName(), { action: 'check-shown-' + moment } );
+Controller.prototype.emitBranchNodeChangeIfNeeded = function () {
+	const selection = this.surface.getModel().getSelection();
+
+	if ( !this.inBeforeSave && this.updateCurrentBranchNodeFromSelection( selection ) ) {
+		this.emit( 'branchNodeChange', this.branchNode );
 	}
 };
+
 /**
- * Handle instrumentation and tracking when an action is marked as seen
+ * Count one lifecycle event against the community-defined rule that caused it
  *
- * @param {mw.editcheck.EditCheckAction} action that was seen
+ * The rule ID has no fixed set of values, so a cross with the check labels
+ * makes too many series.
+ *
+ * @param {mw.editcheck.EditCheckAction} action
+ * @param {string} event Lifecycle event: 'shown', 'seen', or the choice taken
  */
-Controller.prototype.onActionSeen = function ( action ) {
-	const moment = this.inBeforeSave ? 'presave' : 'midedit';
-	if ( action.isSuggestion() ) {
-		mw.editcheck.suggestionsSeen[ action.getName() ] = true;
-		ve.track( 'activity.editCheck-' + action.getName(), { action: 'suggestion-seen-' + moment } );
-	} else {
-		mw.editcheck.checksSeen[ action.getName() ] = true;
-		ve.track( 'activity.editCheck-' + action.getName(), { action: 'check-seen-' + moment } );
+Controller.prototype.trackRule = function ( action, event ) {
+	const ruleId = action.getRuleId();
+	if ( ruleId === null ) {
+		return;
 	}
+	ve.track( 'stats.mediawiki_editcheck_rules_total', 1, {
+		wiki: mw.config.get( 'wgDBname' ),
+		kind: action.check.getName(),
+		rule: mw.editcheck.sanitizeStatsvLabel( ruleId ),
+		event
+	} );
+};
+
+/**
+ * Handle instrumentation and tracking when an action is shown or marked as seen
+ *
+ * @param {mw.editcheck.EditCheckAction} action Action that was seen or shown
+ * @param {string} seenOrShown Whether the action was 'seen' or 'shown'
+ */
+Controller.prototype.onActionSeenOrShown = function ( action, seenOrShown ) {
+	const moment = this.inBeforeSave ? 'presave' : 'midedit';
+	const name = action.getName();
+	const type = action.isSuggestion() ? 'suggestion' : 'check';
+	const data = { action: `${ type }-${ seenOrShown }-${ moment }${ action.getTrackingIdSuffix() }` };
+	if ( action.isSuggestion() ) {
+		mw.editcheck.state.suggestions[ seenOrShown ][ name ] = true;
+	} else {
+		mw.editcheck.state.checks[ seenOrShown ][ name ] = true;
+	}
+	ve.track( `activity.editCheck-${ name }`, data );
+	// The EventLogging event above is sampled and only readable in Superset,
+	// so keep an unsampled counter for Grafana.
+	ve.track( 'stats.mediawiki_editcheck_actions_total', 1, {
+		wiki: mw.config.get( 'wgDBname' ),
+		kind: action.check.getName(),
+		type,
+		event: seenOrShown,
+		moment
+	} );
+	this.trackRule( action, seenOrShown );
 };
 
 /**
@@ -1207,20 +1696,75 @@ Controller.prototype.onActionSeen = function ( action ) {
  * @param {string} actionTaken name of the action taken
  */
 Controller.prototype.onActionAct = function ( action, promise, actionTaken ) {
-	ve.track( 'activity.editCheck-' + action.getName(), {
-		action: ( action.isSuggestion() ? 'suggestion-' : '' ) + 'action-' + ( actionTaken || 'unknown' )
+	const name = action.getName();
+	const type = action.isSuggestion() ? 'suggestion' : 'check';
+	const data = {
+		action: ( action.isSuggestion() ? 'suggestion-' : '' ) + 'action-' + ( actionTaken || 'unknown' ) + action.getTrackingIdSuffix()
+	};
+	ve.track( `activity.editCheck-${ name }`, data );
+	// Each check declares its choices in static.choices, so `act` stays bounded.
+	ve.track( 'stats.mediawiki_editcheck_actionsTaken_total', 1, {
+		wiki: mw.config.get( 'wgDBname' ),
+		kind: action.check.getName(),
+		type,
+		act: actionTaken || 'unknown',
+		moment: this.inBeforeSave ? 'presave' : 'midedit'
 	} );
-	const dismissalActions = [ 'dismiss', 'reject', 'keep' ];
-	if ( dismissalActions.includes( actionTaken ) ) {
+	this.trackRule( action, actionTaken || 'unknown' );
+	if ( action.check.constructor.static.dismissalActions.includes( actionTaken ) ) {
 		// These are actions that represent "don't change anything", and so
 		// don't count as the check having been used
 		return;
 	}
 	if ( action.isSuggestion() ) {
-		mw.editcheck.suggestionsUsed[ action.getName() ] = true;
+		mw.editcheck.state.suggestions.used[ name ] = true;
 	} else {
-		mw.editcheck.checksUsed[ action.getName() ] = true;
+		mw.editcheck.state.checks.used[ name ] = true;
 	}
+};
+
+Controller.prototype.onActionCompleted = function ( action, message ) {
+	if ( this.inBeforeSave ) {
+		// SystemMessageEditCheck has no onBeforeSave listener so a message
+		// registered here wouldn't show until we're back mid-edit, at which point
+		// it could suddenly appear alongside unrelated ones - which we don't want
+		return;
+	}
+	const config = {
+		title: message || action.check.constructor.static.successResult || OO.ui.deferMsg(
+			action.suggestion ? 'editcheck-dialog-success-suggestion' : 'editcheck-dialog-success-check'
+		),
+		suggestion: action.suggestion
+	};
+	if ( action.isSuggestion() && this.consumePublishPath() ) {
+		config.messageType = 'publishPath';
+		config.dismissOnOtherFocus = true;
+		const hasOtherSuggestions = this.getActions().some(
+			( candidate ) => candidate !== action && candidate.isSuggestion() && !candidate.check.isSystemCheck()
+		);
+		if ( !hasOtherSuggestions ) {
+			config.choices = mw.editcheck.SystemMessageEditCheck.static.messageTypes.publishPath.choices
+				.filter( ( choice ) => choice.action !== 'viewMoreSuggestions' );
+		}
+	}
+	this.registerSystemMessage( action.fragments[ action.fragments.length - 1 ], config );
+};
+
+/**
+ * Check if the publish path card can show, and if so, do not show it again
+ *
+ * @return {boolean} The publish path card can show
+ */
+Controller.prototype.consumePublishPath = function () {
+	if ( !mw.editcheck.showPublishPath ) {
+		return false;
+	}
+	mw.editcheck.showPublishPath = false;
+	if ( !mw.user.isAnon() ) {
+		new mw.Api().saveOption( 'visualeditor-editcheck-showpublishpath', '0' );
+		mw.user.options.set( 'visualeditor-editcheck-showpublishpath', '0' );
+	}
+	return true;
 };
 
 module.exports = {

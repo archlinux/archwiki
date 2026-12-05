@@ -19,6 +19,7 @@ use MediaWiki\Context\IContextSource;
 use MediaWiki\Exception\HttpError;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MainConfigNames;
+use MediaWiki\MediaWikiServices;
 use MediaWiki\Page\Article;
 use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\ParserOptions;
@@ -27,6 +28,7 @@ use MediaWiki\Permissions\RestrictionStore;
 use MediaWiki\Request\ContentSecurityPolicy;
 use MediaWiki\Revision\RevisionLookup;
 use MediaWiki\Revision\SlotRecord;
+use MediaWiki\Title\Title;
 use MediaWiki\User\UserFactory;
 use MediaWiki\User\UserRigorOptions;
 use Wikimedia\Timestamp\TimestampFormat as TS;
@@ -77,52 +79,83 @@ class RawAction extends FormlessAction {
 		$response = $request->response();
 		$config = $this->context->getConfig();
 
-		if ( $this->getOutput()->checkLastModified(
-			$this->getWikiPage()->getTouched()
-		) ) {
+		// Handle If-Not-Modified HTTP 304 response, same as ViewAction::show on pageviews
+		//
+		// FIXME: When OutputPage::checkLastModified responds with HTTP 304, it sets a
+		// different Cache-Control value than RawAction does for HTTP 200 responses.
+		//
+		// RawAction is called from ActionEntryPoint::performAction, which uses
+		// OutputPage::setCdnMaxage to set `s-maxage=$wgCdnMaxAge` on canonical CSS/JSON/JS
+		// action=raw URLs that we purge after edit. RawAction uses OutputPage::disable and
+		// makes its own HTTP response which ignores OutputPage::setCdnMaxage.
+		// Except... we reuse OutputPage::checkLastModified here,
+		// which brings it back to live for the HTTP 304 response (when $wgUseCdn is on),
+		// or worse replace it with CC:private (when $wgUseCdn is off).
+		if ( $this->getOutput()->checkLastModified( $this->getWikiPage()->getTouched() ) ) {
 			// Client cache fresh and headers sent, nothing more to do.
 			return null;
 		}
 
 		$contentType = $this->getContentType();
+		$title = $this->getTitle();
 
-		$maxage = $request->getInt( 'maxage', $config->get( MainConfigNames::CdnMaxAge ) );
-		$smaxage = $request->getIntOrNull( 'smaxage' );
-		if ( $smaxage === null ) {
+		if (
+			$contentType === 'text/css' ||
+			$contentType === 'application/json' ||
+			$contentType === 'text/javascript'
+		) {
+			// Browsers may cache CSS/JSON/JS unconditionally for 5 minutes.
+			//
+			// This is designed to match ResourceLoader ($wgResourceLoaderMaxage) and its
+			// 5-minute propagation via the startup module.
+			$maxage = 300;
+
+			$htmlCacheUpdater = MediaWikiServices::getInstance()->getHTMLCacheUpdater();
 			if (
-				$contentType === 'text/css' ||
-				$contentType === 'application/json' ||
-				$contentType === 'text/javascript'
+				$config->get( MainConfigNames::UseCdn ) &&
+				$request->matchURLForCDN( $htmlCacheUpdater->getUrls( $title ) )
 			) {
-				// CSS/JSON/JS raw content has its own CDN max age configuration.
-				// Note: HTMLCacheUpdater::getUrls() includes action=raw for css/json/js
-				// pages, so if using the canonical url, this will get HTCP purges.
-				$smaxage = intval( $config->get( MainConfigNames::ForcedRawSMaxage ) );
+				// Enable full CDN cache for canonical URLs (T279120),
+				// same as ActionEntryPoint::performAction on pageviews. These are purged on edit.
+				$smaxage = $config->get( MainConfigNames::CdnMaxAge );
 			} else {
-				// No CDN cache for anything else
-				$smaxage = 0;
+				// Basic CDN cache for non-canonical CSS/JSON/JS import to reduce load (T279120)
+				//
+				// CSS/JSON/JS import with oldid or curid param, or other non-canonical.
+				//
+				// This is designed to match the 1h CDN cache for non-canonical pageview URLs,
+				// set by ActionEntryPoint::performAction.
+				$smaxage = 3600;
 			}
+		} else {
+			// Basic CDN cache for non-canonical action=raw wikitext to reduce load (T279120)
+			//
+			// This is designed to match the 5min cache for "current" content without purges
+			// set by MediaWiki\Rest\Handler\Helper\PageContentHelper::MAX_AGE_200.
+			$maxage = 5;
+			$smaxage = 5;
 		}
 
 		// Set standard Vary headers so cache varies on cookies and such (T125283)
 		$response->header( $this->getOutput()->getVaryHeader() );
 
-		// Output may contain user-specific data;
-		// vary generated content for open sessions on private wikis
-		$privateCache = !$this->permissionManager->isEveryoneAllowed( 'read' ) &&
-			( $smaxage === 0 || $request->getSession()->isPersistent() );
-		// Don't accidentally cache cookies if the user is registered (T55032)
-		$privateCache = $privateCache || $this->getUser()->isRegistered();
-		$mode = $privateCache ? 'private' : 'public';
-		$response->header(
-			'Cache-Control: ' . $mode . ', s-maxage=' . $smaxage . ', max-age=' . $maxage
+		$privateCache = (
+			// Disable CDN cache on private wikis if the request has any session
+			( !$this->permissionManager->isEveryoneAllowed( 'read' ) && $request->getSession()->isPersistent() )
+			// Disable CDN cache for all logged-in users even on public wikis,
+			// to avoid accidentally caching personal session cookies (T55032)
+			|| $this->getUser()->isRegistered()
 		);
+		if ( $privateCache ) {
+			$response->header( "Cache-Control: private, must-revalidate, max-age=$maxage" );
+		} else {
+			$response->header( "Cache-Control: public, s-maxage=$smaxage, max-age=$maxage" );
+		}
 
 		// In the event of user JS, don't allow loading a user JS/CSS/Json
 		// subpage that has no registered user associated with, as
 		// someone could register the account and take control of the
 		// JS/CSS/Json page.
-		$title = $this->getTitle();
 		if ( $title->isUserConfigPage() && $contentType !== 'text/x-wiki' ) {
 			// not using getRootText() as we want this to work
 			// even if subpages are disabled.
@@ -151,39 +184,60 @@ class RawAction extends FormlessAction {
 		// but for now be more permissive. Allowing protected pages outside
 		// NS_USER and NS_MEDIAWIKI in particular should be considered a temporary
 		// allowance.
-		$pageRestrictions = $this->restrictionStore->getRestrictions( $title, 'edit' );
 		if (
 			$contentType === 'text/javascript' &&
 			!$title->isUserJsConfigPage() &&
-			!$title->inNamespace( NS_MEDIAWIKI ) &&
-			!in_array( 'sysop', $pageRestrictions ) &&
-			!in_array( 'editprotected', $pageRestrictions )
+			!$title->inNamespace( NS_MEDIAWIKI )
 		) {
-
-			$log = LoggerFactory::getInstance( "security" );
-			$log->info( "Blocked loading unprotected JS {title} for {user}",
-				[
-					'user' => $this->getUser()->getName(),
-					'title' => $title->getPrefixedDBkey(),
-				]
-			);
-			throw new HttpError( 403, wfMessage( 'unprotected-js' ) );
+			$pageRestrictions = $this->restrictionStore->getRestrictions( $title, 'edit' );
+			if ( !in_array( 'sysop', $pageRestrictions ) &&
+				!in_array( 'editprotected', $pageRestrictions )
+			) {
+				$log = LoggerFactory::getInstance( "security" );
+				$log->info( "Blocked loading unprotected JS {title} for {user}",
+					[
+						'user' => $this->getUser()->getName(),
+						'title' => $title->getPrefixedDBkey(),
+					]
+				);
+				throw new HttpError( 403, wfMessage( 'unprotected-js' ) );
+			}
 		}
 
 		// Content-Type: text/javascript should only work when the following are true:
 		// page is in User subpage or Mediawiki namespace
 		// page title ends in .js or .vue
 		// page content type is CONTENT_MODEL_JAVASCRIPT or CONTENT_MODEL_VUE
-		// currntly only logging to determine how many pages would be impacted by this change
-		if ( $contentType === 'text/javascript' ) {
+		// currently only logging to determine how many pages would be impacted by this change
+		// checking only for pages that exist
+		if ( $contentType === 'text/javascript' && $title->exists() ) {
 			if ( !( $title->isSiteJsConfigPage() || $title->isUserJsConfigPage() ) ) {
+				$redirectTarget = MediaWikiServices::getInstance()
+					->getRedirectLookup()
+					->getRedirectTarget( $title );
+				$redirectTitle = $redirectTarget ? Title::newFromLinkTarget( $redirectTarget ) : null;
+				$isRedirectToJsConfigPage = $redirectTitle &&
+					( $redirectTitle->isSiteJsConfigPage() || $redirectTitle->isUserJsConfigPage() );
+
 				$log = LoggerFactory::getInstance( "security" );
-				$log->info( "Did not block loading unprotected JS {title} for {user} with more restrictions",
-					[
-						'user' => $this->getUser()->getName(),
-						'title' => $title->getPrefixedDBkey(),
-					]
-				);
+				if ( $isRedirectToJsConfigPage ) {
+					$log->info(
+						"Did not block loading JS redirect {title} to {redirectTarget} "
+							. "for {user} with more restrictions",
+						[
+							'user' => $this->getUser()->getName(),
+							'title' => $title->getPrefixedDBkey(),
+							'redirectTarget' => $redirectTitle->getPrefixedDBkey(),
+						]
+					);
+				} else {
+					$log->info( "Did not block loading unprotected JS {title} for {user} with more restrictions",
+						[
+							'user' => $this->getUser()->getName(),
+							'title' => $title->getPrefixedDBkey(),
+						]
+					);
+				}
 			}
 		}
 

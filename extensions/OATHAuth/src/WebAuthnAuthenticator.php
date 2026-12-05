@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 /**
  * @license GPL-2.0-or-later
@@ -9,17 +10,19 @@ namespace MediaWiki\Extension\OATHAuth;
 use Cose\Algorithms;
 use Exception;
 use MediaWiki\Auth\AuthManager;
-use MediaWiki\Context\IContextSource;
+use MediaWiki\Config\ServiceOptions;
 use MediaWiki\Extension\OATHAuth\HTMLForm\KeySessionStorageTrait;
 use MediaWiki\Extension\OATHAuth\Key\WebAuthnKey;
 use MediaWiki\Extension\OATHAuth\Module\RecoveryCodes;
 use MediaWiki\Extension\OATHAuth\Module\WebAuthn;
+use MediaWiki\MainConfigNames;
 use MediaWiki\Request\WebRequest;
 use MediaWiki\Status\Status;
 use MediaWiki\User\UserFactory;
 use MediaWiki\Utils\UrlUtils;
 use MediaWiki\WikiMap\WikiMap;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 use Throwable;
 use Webauthn\AuthenticatorAssertionResponse;
 use Webauthn\AuthenticatorSelectionCriteria;
@@ -38,7 +41,6 @@ use Webauthn\PublicKeyCredentialUserEntity;
  * the authentication process
  */
 class WebAuthnAuthenticator {
-
 	use KeySessionStorageTrait;
 
 	private const string SESSION_KEY = 'webauthn_session_data';
@@ -48,19 +50,28 @@ class WebAuthnAuthenticator {
 
 	private const int MAX_ACTIVE_CHALLENGES = 5;
 
+	/** @internal Only public for service wiring usage. */
+	public const CONSTRUCTOR_OPTIONS = [
+		MainConfigNames::Sitename,
+		MainConfigNames::Server,
+		'WebAuthnRelyingPartyID',
+		'WebAuthnRelyingPartyName',
+	];
+
 	private ?string $serverId;
 
 	public function __construct(
+		private readonly ServiceOptions $options,
 		private readonly OATHUserRepository $userRepo,
 		private readonly WebAuthn $module,
 		private readonly RecoveryCodes $recoveryCodesModule,
 		private readonly OATHAuthLogger $oathLogger,
-		private readonly IContextSource $context,
 		private readonly LoggerInterface $logger,
 		private readonly AuthManager $authManager,
 		private readonly UrlUtils $urlUtils,
 		private readonly UserFactory $userFactory,
 	) {
+		$this->options->assertRequiredOptions( self::CONSTRUCTOR_OPTIONS );
 		$this->serverId = $this->getServerId();
 	}
 
@@ -102,18 +113,22 @@ class WebAuthnAuthenticator {
 	/**
 	 * Initiate a new passwordless authentication session.
 	 *
-	 * This returns a credential request that is not specific to any given user.
+	 * This returns a credential request that is not specific to any given user, unless $user is set.
+	 * @param ?OATHUser $user If set, make the credential request specific to this user's keys.
+	 *   Only use this when reauthenticating a user who is already logged in.
 	 */
-	public function startPasswordlessAuthentication(): Status {
-		return $this->startAuthenticationInternal( null, true );
+	public function startPasswordlessAuthentication( ?OATHUser $user = null ): Status {
+		return $this->startAuthenticationInternal( $user, true );
 	}
 
 	private function startAuthenticationInternal( ?OATHUser $user, bool $userVerificationRequired ): Status {
 		if ( $user ) {
 			$canAuthenticate = $this->canAuthenticate( $user );
 			if ( !$canAuthenticate->isGood() ) {
-				$this->logger->error(
-					"User {$user->getUser()->getName()} cannot authenticate"
+				$this->logger->info(
+					"User {user} cannot authenticate using WebAuthn", [
+						'user' => $user->getUser()->getName(),
+					]
 				);
 				return $canAuthenticate;
 			}
@@ -157,8 +172,10 @@ class WebAuthnAuthenticator {
 	): Status {
 		$canAuthenticate = $this->canAuthenticate( $user );
 		if ( !$canAuthenticate->isGood() ) {
-			$this->logger->error(
-				"User {$user->getUser()->getName()} lost authenticate ability mid-request"
+			$this->logger->warning(
+				"User {user} lost ability to authenticate using WebAuthn mid-request", [
+					'user' => $user->getUser()->getName(),
+				]
 			);
 			return $canAuthenticate;
 		}
@@ -178,9 +195,13 @@ class WebAuthnAuthenticator {
 			'credential' => $credential
 		];
 
+		// TODO: At some point we may start preventing login using known bad/deprecated algorithms etc in keys.
+		// Will need to handle the exception similar to continueRegistration
 		if ( $this->module->verify( $user, $verificationData ) ) {
 			$this->logger->info(
-				"User {$user->getUser()->getName()} logged in using WebAuthn"
+				"User {user} logged in using WebAuthn", [
+					'user' => $user->getUser()->getName(),
+				]
 			);
 			return Status::newGood( $user );
 		}
@@ -198,8 +219,8 @@ class WebAuthnAuthenticator {
 	public function startRegistration( OATHUser $user, bool $passkeyMode = false ): Status {
 		$canRegister = $this->canRegister( $user );
 		if ( !$canRegister->isGood() ) {
-			$this->logger->error(
-				"User {$user->getUser()->getName()} cannot register a credential"
+			$this->logger->info(
+				"User {user} cannot register a WebAuthn credential"
 			);
 			return $canRegister;
 		}
@@ -219,9 +240,11 @@ class WebAuthnAuthenticator {
 	): Status {
 		$canRegister = $this->canRegister( $user );
 		if ( !$canRegister->isGood() ) {
-			$username = $user->getUser()->getName();
-			$this->logger->error(
-				"User $username lost registration ability mid-request"
+			$this->logger->warning(
+				"User {user} lost ability to register using WebAuthn ability mid-request",
+				[
+					'user' => $user->getUser()->getName(),
+				]
 			);
 			return $canRegister;
 		}
@@ -242,10 +265,20 @@ class WebAuthnAuthenticator {
 				$registerInfo,
 				$user
 			);
-			if ( $passkeyMode ) {
-				$key->setPasswordlessSupport( true );
-			}
+
 			if ( $registered ) {
+				if ( $passkeyMode ) {
+					// Passwordless (passkey) credentials must use User Verification.
+					// Only mark the key as passwordless-capable if the credential was
+					// actually registered with UV; otherwise refuse to register it.
+					if ( !$key->wasUserVerified() ) {
+						throw new RuntimeException(
+							'Passwordless registration requires user verification, ' .
+							'but the credential was registered without it'
+						);
+					}
+					$key->setPasswordlessSupport( true );
+				}
 				$this->userRepo->createKey(
 					$user,
 					$this->module,
@@ -259,15 +292,17 @@ class WebAuthnAuthenticator {
 				);
 
 				$this->clearPendingRequests( PublicKeyCredentialCreationOptions::class );
+
 				return Status::newGood();
 			}
+		} catch ( DeprecatedKeyException $ex ) {
+			return Status::newFatal( $ex->getMessage() );
 		} catch ( Exception $ex ) {
 			$this->logger->warning( 'WebAuthn registration failed due to: {message}', [
 				'message' => $ex->getMessage(),
 				'exception' => $ex,
 				'user' => $user->getUser()->getName(),
 			] );
-			return Status::newFatal( 'oathauth-webauthn-error-registration-failed' );
 		}
 		return Status::newFatal( 'oathauth-webauthn-error-registration-failed' );
 	}
@@ -346,6 +381,10 @@ class WebAuthnAuthenticator {
 		$keys = $user ? WebAuthn::getWebAuthnKeys( $user ) : [];
 		$credentialDescriptors = [];
 		foreach ( $keys as $key ) {
+			// If user verification is required, skip keys that don't support UV
+			if ( $userVerificationRequired && !$key->supportsPasswordlessLogin() ) {
+				continue;
+			}
 			$credentialDescriptors[] = new PublicKeyCredentialDescriptor(
 				$key->getType(),
 				$key->getAttestedCredentialData()->credentialId,
@@ -376,7 +415,7 @@ class WebAuthnAuthenticator {
 
 		// Exclude all already registered keys for user
 		/** @var WebAuthnKey[] $webauthnKeys */
-		$webauthnKeys = $user->getKeysForModule( WebAuthn::MODULE_ID );
+		$webauthnKeys = $user->getKeysForModule( WebAuthn::MODULE_NAME );
 		'@phan-var WebAuthnKey[] $webauthnKeys';
 		$excludedPublicKeyDescriptors = array_map( static fn ( $key ) => new PublicKeyCredentialDescriptor(
 			PublicKeyCredentialDescriptor::CREDENTIAL_TYPE_PUBLIC_KEY,
@@ -404,10 +443,6 @@ class WebAuthnAuthenticator {
 			new PublicKeyCredentialParameters(
 				'public-key',
 				Algorithms::COSE_ALGORITHM_EDDSA
-			),
-			new PublicKeyCredentialParameters(
-				'public-key',
-				Algorithms::COSE_ALGORITHM_RS1
 			),
 			new PublicKeyCredentialParameters(
 				'public-key',
@@ -446,12 +481,12 @@ class WebAuthnAuthenticator {
 	 * Get identifier for this server
 	 */
 	private function getServerId(): ?string {
-		$rpId = $this->context->getConfig()->get( 'WebAuthnRelyingPartyID' );
+		$rpId = $this->options->get( 'WebAuthnRelyingPartyID' );
 		if ( $rpId && is_string( $rpId ) ) {
 			return $rpId;
 		}
 
-		$server = $this->context->getConfig()->get( 'Server' );
+		$server = $this->options->get( MainConfigNames::Server );
 		$serverBits = $this->urlUtils->parse( $server );
 		if ( $serverBits !== null ) {
 			return $serverBits['host'];
@@ -464,14 +499,10 @@ class WebAuthnAuthenticator {
 	 * Get the name for this server
 	 */
 	private function getServerName(): string {
-		$serverName = $this->context->getConfig()->get( 'WebAuthnRelyingPartyName' );
+		$serverName = $this->options->get( 'WebAuthnRelyingPartyName' );
 		if ( $serverName && is_string( $serverName ) ) {
 			return $serverName;
 		}
-		if ( $this->context->getConfig()->has( 'Sitename' ) ) {
-			return $this->context->getConfig()->get( 'Sitename' );
-		}
-
-		return WikiMap::getCurrentWikiId();
+		return $this->options->get( MainConfigNames::Sitename ) ?? WikiMap::getCurrentWikiId();
 	}
 }

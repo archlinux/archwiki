@@ -184,7 +184,7 @@ class ParsoidTest extends \PHPUnit\Framework\TestCase {
 		$this->assertEquals( PHPUtils::jsonDecode( $expected['parsoid'] ?? 'null' ), $encoded['parsoid'] ?? null );
 		$this->assertEquals( PHPUtils::jsonDecode( $expected['mw'] ?? 'null' ), $encoded['mw'] ?? null );
 		$this->assertEquals( PHPUtils::jsonDecode( $expected['counters'] ?? 'null' ), $encoded['counters'] ?? null );
-		$this->assertEquals( $expected['version'] ?? null, $encoded['version'] );
+		$this->assertEquals( $expected['contentVersion'] ?? null, $encoded['contentVersion'] );
 		if ( isset( $expected['headers'] ) ) {
 			$this->assertEquals( $expected['headers'] ?? null, $encoded['headers'] );
 		}
@@ -206,7 +206,7 @@ class ParsoidTest extends \PHPUnit\Framework\TestCase {
 					'parsoid' => '{"ids":{"mwAA":{"dsr":[0,48,0,0]},"mwAQ":{"dsr":[50,98,0,0]}},"offsetType":"ucs2"}',
 					'mw' => '{"ids":[]}',
 					'counters' => '{"nodedata":2,"annotation":0,"transclusion":1}',
-					'version' => self::$defaultContentVersion,
+					'contentVersion' => self::$defaultContentVersion,
 				],
 				[
 					'inputOffsetType' => 'byte',
@@ -230,7 +230,7 @@ class ParsoidTest extends \PHPUnit\Framework\TestCase {
 					'parsoid' => '{"ids":{"mwAA":{"dsr":[0,49,0,0]},"mwAQ":{"dsr":[51,100,0,0]}},"offsetType":"byte"}',
 					'mw' => '{"ids":[]}',
 					'counters' => '{"nodedata":2,"annotation":0,"transclusion":1}',
-					'version' => self::$defaultContentVersion,
+					'contentVersion' => self::$defaultContentVersion,
 				],
 				[
 					'inputOffsetType' => 'ucs2',
@@ -252,7 +252,7 @@ class ParsoidTest extends \PHPUnit\Framework\TestCase {
 					'parsoid' => '{"ids":[],"offsetType":"byte"}',
 					'mw' => '{"ids":[]}',
 					'counters' => '{"nodedata":-1,"annotation":-1,"transclusion":-1}',
-					'version' => self::$defaultContentVersion,
+					'contentVersion' => self::$defaultContentVersion,
 				],
 				[
 					'body_only' => true,
@@ -271,7 +271,7 @@ class ParsoidTest extends \PHPUnit\Framework\TestCase {
 					'parsoid' => '{"ids":{"mwAA":{"dsr":[0,24,0,0]},"mwAQ":{"dsr":[0,23,0,0]},"mwAg":{"stx":"piped","a":{"href":"./Not_an_article"},"sa":{"href":"Not an article"},"dsr":[0,23,17,2]}},"offsetType":"byte"}',
 					'mw' => '{"ids":[]}',
 					'counters' => '{"nodedata":2,"annotation":0,"transclusion":1}',
-					'version' => self::$defaultContentVersion,
+					'contentVersion' => self::$defaultContentVersion,
 				],
 				[
 					'body_only' => true,
@@ -292,141 +292,14 @@ class ParsoidTest extends \PHPUnit\Framework\TestCase {
 					'parsoid' => '{"ids":[],"offsetType":"byte"}',
 					'mw' => '{"ids":[]}',
 					'counters' => '{"nodedata":-1,"annotation":-1,"transclusion":-1}',
-					'version' => self::$defaultContentVersion,
+					'contentVersion' => self::$defaultContentVersion,
 				],
 				[
 					'body_only' => true,
 				],
-			],
-			// Language Variant conversion endpoint
-			"variant test 1" => [
-				'variant',
-				[
-					'html' => '<p>абвг abcd x</p>',
-					'parsoid' => null,
-					'mw' => null,
-					'counters' => '{"nodedata":-1,"annotation":0,"transclusion":1}',
-				],
-				[
-					'html' => '<p data-mw-variant-lang="sr-ec">abvg <span typeof="mw:LanguageVariant" data-mw-variant=\'{"rt":true,"twoway":[{"l":"sr-ec","t":"abcd"},{"l":"sr-el","t":"abcd"}]}\'>abcd</span> x</p>',
-					'parsoid' => '{"ids":[],"offsetType":"byte"}',
-					'mw' => '{"ids":[]}',
-					'counters' => '{"nodedata":-1,"annotation":-1,"transclusion":-1}',
-					'version' => self::$defaultContentVersion,
-				],
-				[
-					'body_only' => true,
-					'pageLanguage' => new Bcp47CodeValue( 'sr' ),
-					'variant' => [
-						'wikitext' => new Bcp47CodeValue( 'sr-Cyrl' ),
-						'html' => new Bcp47CodeValue( 'sr-Latn' ),
-					]
-				]
-			],
-			"variant test 2" => [
-				'variant',
-				[
-					'html' => '<p>абвг abcd x</p>',
-					'parsoid' => null,
-					'mw' => null,
-					'counters' => '{"nodedata":-1,"annotation":0,"transclusion":1}',
-				],
-				[
-					'html' => '<p data-mw-variant-lang="sr-el"><span typeof="mw:LanguageVariant" data-mw-variant=\'{"rt":true,"twoway":[{"l":"sr-el","t":"абвг"},{"l":"sr-ec","t":"абвг"}]}\'>абвг</span> абцд x</p>',
-					'parsoid' => '{"ids":[],"offsetType":"byte"}',
-					'mw' => '{"ids":[]}',
-					'counters' => '{"nodedata":-1,"annotation":-1,"transclusion":-1}',
-					'version' => self::$defaultContentVersion,
-				],
-				[
-					'body_only' => true,
-					'pageLanguage' => new Bcp47CodeValue( 'sr' ),
-					'variant' => [
-						'wikitext' => new Bcp47CodeValue( 'sr-Latn' ),
-						'html' => new Bcp47CodeValue( 'sr-Cyrl' ),
-					]
-				]
-			],
-			"variant test 3" => [
-				'variant',
-				[
-					'html' => '<body id="mwAA" lang="en" class="mw-content-ltr sitedir-ltr ltr mw-body-content parsoid-body mediawiki mw-parser-output" dir="ltr"><p id="mwAQ"><b id="mwAg">abcd</b></p></body>',
-					'parsoid' => '{"ids":{"mwAA":{"dsr":[0,11,0,0]},"mwAQ":{"dsr":[0,10,0,0]},"mwAg":{"dsr":[0,10,3,3]}},"offsetType":"byte"}',
-					'mw' => '{"ids":[]}',
-					'counters' => '{"nodedata":2,"annotation":0,"transclusion":1}',
-				],
-				[
-					'html' => '<p id="mwAQ" data-mw-variant-lang="sr-el"><b id="mwAg">абцд</b></p>',
-					'parsoid' => '{"ids":{"mwAA":{"dsr":[0,11,0,0]},"mwAQ":{"dsr":[0,10,0,0]},"mwAg":{"dsr":[0,10,3,3]}},"offsetType":"byte"}',
-					'mw' => '{"ids":[]}',
-					'counters' => '{"nodedata":2,"annotation":0,"transclusion":1}',
-					'version' => self::$defaultContentVersion,
-				],
-				[
-					'body_only' => true,
-					'pageLanguage' => new Bcp47CodeValue( 'sr' ),
-					'variant' => [
-						'wikitext' => new Bcp47CodeValue( 'sr-Latn' ),
-						'html' => new Bcp47CodeValue( 'sr-Cyrl' ),
-					]
-				]
-			],
-			// Note that id attributes are preserved, even if no data-parsoid
-			// is provided.
-			"variant test 4" => [
-				'variant',
-				[
-					'html' => '<body id="mwAA" lang="en" class="mw-content-ltr sitedir-ltr ltr mw-body-content parsoid-body mediawiki mw-parser-output" dir="ltr"><p id="mwAQ"><b id="mwAg">abcd</b></p></body>',
-					'parsoid' => null,
-					'mw' => null,
-					'counters' => '{"nodedata":-1,"annotation":0,"transclusion":1}',
-				],
-				[
-					'html' => '<p id="mwAQ" data-mw-variant-lang="sr-el"><b id="mwAg">абцд</b></p>',
-					'parsoid' => '{"ids":[],"offsetType":"byte"}',
-					'mw' => '{"ids":[]}',
-					'counters' => '{"nodedata":-1,"annotation":-1,"transclusion":-1}',
-					'version' => self::$defaultContentVersion,
-				],
-				[
-					'body_only' => true,
-					'pageLanguage' => new Bcp47CodeValue( 'sr' ),
-					'variant' => [
-						'wikitext' => new Bcp47CodeValue( 'sr-Latn' ),
-						'html' => new Bcp47CodeValue( 'sr-Cyrl' ),
-					]
-				]
 			],
 		];
 		// phpcs:enable Generic.Files.LineLength.TooLong
-	}
-
-	/**
-	 * @covers ::implementsLanguageConversionBcp47
-	 * @dataProvider provideImplementsLanguageConversionBcp47
-	 */
-	public function testImplementsLanguageConversionBcp47( string $htmlVariantCode, $expected ) {
-		$opts = [];
-
-		$siteConfig = new MockSiteConfig( $opts );
-		$dataAccess = new MockDataAccess( $siteConfig, $opts );
-		$parsoid = new Parsoid( $siteConfig, $dataAccess );
-
-		$pageContent = new MockPageContent( [ 'main' => '' ] );
-		$pageConfig = new MockPageConfig( $siteConfig, $opts, $pageContent );
-
-		$actual = $parsoid->implementsLanguageConversionBcp47( $pageConfig, new Bcp47CodeValue( $htmlVariantCode ) );
-		$this->assertEquals( $expected, $actual );
-	}
-
-	public static function provideImplementsLanguageConversionBcp47() {
-		yield 'Variant conversion is implemented for en-x-piglatin' => [
-			'en-x-piglatin', true
-		];
-
-		yield 'Variant conversion is not implemented for kk-latn' => [
-			'kk-latn', false
-		];
 	}
 
 	/**
@@ -444,12 +317,15 @@ class ParsoidTest extends \PHPUnit\Framework\TestCase {
 		$pageConfig = new MockPageConfig( $siteConfig, $opts, $pageContent );
 		$parsoid->wikitext2html( $pageConfig );
 
-		$metrics = $siteConfig->metrics();
+		$metrics = $siteConfig->getMockMetrics();
 		$this->assertInstanceOf( MockMetrics::class, $metrics );
 		$log = $metrics->log;
-		$this->assertContains(
-			[ 'timing', 'entry.wt2html.pageWithOldid.size.input', 17.0 ],
-			$log
+		$this->assertSame(
+			[ 'histogram', 'wt2html_size_input_bytes', 17.0,
+				[ 0.0, 5000.0, 10000.0 ],
+				[ 'type' => 'pageWithOldid' ]
+			],
+			$log[3]
 		);
 	}
 
@@ -470,18 +346,18 @@ class ParsoidTest extends \PHPUnit\Framework\TestCase {
 		$wt = $parsoid->html2wikitext( $pageConfig, $html );
 		$this->assertEquals( 'hiho', $wt );
 
-		$metrics = $siteConfig->metrics();
+		$metrics = $siteConfig->getMockMetrics();
 		$this->assertInstanceOf( MockMetrics::class, $metrics );
 		$log = $metrics->log;
-		$this->assertCount( 14, array_filter( $log, static fn ( $elem ) => $elem[0] === 'timing' ) );
+		$this->assertCount( 7, array_filter( $log, static fn ( $elem ) => $elem[0] === 'timing' ) );
 		$this->assertCount( 3, array_filter( $log, static fn ( $elem ) => $elem[0] === 'histogram' ) );
-		$this->assertEquals(
-			[ 'timing', 'entry.html2wt.size.input', 11.0 ],
-			$log[6]
+		$this->assertSame(
+			[ 'timing', 'legacy_html2wt_size_input_bytes', 11000.0 ],
+			$log[3]
 		);
-		$this->assertEquals(
-			[ 'timing', 'entry.html2wt.size.output', 4.0 ],
-			$log[11]
+		$this->assertSame(
+			[ 'timing', 'legacy_html2wt_size_output_bytes', 4000.0 ],
+			$log[6]
 		);
 	}
 

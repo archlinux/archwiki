@@ -59,6 +59,51 @@ class UrlUtilsTest extends MediaWikiUnitTestCase {
 		$this->assertSame( $expected, $urlUtils->getServer( $defaultProto ) );
 	}
 
+	public static function provideGetCanonicalServer() {
+		yield 'wgServer HTTP' => [
+			[
+				UrlUtils::SERVER => 'http://example.org',
+				UrlUtils::CANONICAL_SERVER => false,
+				UrlUtils::INTERNAL_SERVER => false,
+			],
+			'http://example.org',
+		];
+		yield 'wgServer HTTPS' => [
+			[
+				UrlUtils::SERVER => 'https://example.org',
+				UrlUtils::CANONICAL_SERVER => false,
+				UrlUtils::INTERNAL_SERVER => false,
+			],
+			'https://example.org',
+		];
+		yield 'wgServer protocol-relative' => [
+			[
+				UrlUtils::SERVER => '//example.org',
+				UrlUtils::CANONICAL_SERVER => false,
+				UrlUtils::INTERNAL_SERVER => false,
+			],
+			'http://example.org',
+		];
+		yield 'wgServer protocol-relative and HTTPS wgCanonicalServer' => [
+			[
+				UrlUtils::SERVER => '//example.org',
+				UrlUtils::SERVER => 'https://example.org',
+				UrlUtils::INTERNAL_SERVER => false,
+			],
+			'https://example.org',
+		];
+	}
+
+	/**
+	 * @dataProvider provideGetCanonicalServer
+	 * @param array $options
+	 * @param string $expected
+	 */
+	public function testGetCanonicalServer( array $options, string $expected ): void {
+		$urlUtils = new UrlUtils( $options );
+		$this->assertSame( $expected, $urlUtils->getCanonicalServer() );
+	}
+
 	/**
 	 * @dataProvider \MediaWiki\Tests\Unit\Utils\UrlUtilsProviders::provideAssemble
 	 */
@@ -110,6 +155,49 @@ class UrlUtilsTest extends MediaWikiUnitTestCase {
 			ksort( $actual );
 		}
 		$this->assertSame( $expected, $actual );
+	}
+
+	public function testParseValidProtocols(): void {
+		$urlUtils = new UrlUtils( [ UrlUtils::VALID_PROTOCOLS => [
+			'unknown:',
+		] ] );
+		$this->assertArrayEquals( [
+			'scheme' => 'unknown',
+			'host' => 'test',
+			'path' => '/',
+			'delimiter' => ':', // delimiter matches how the protocol was given in the constructor
+		], $urlUtils->parse( 'unknown://test/' ) );
+		$this->assertArrayEquals( [
+			'scheme' => 'unknown',
+			'host' => '',
+			'path' => 'test',
+			'delimiter' => ':', // delimiter matches how the protocol was given in the constructor
+		], $urlUtils->parse( 'unknown:test' ) );
+		$this->assertSame( null, $urlUtils->parse( 'unknown2:test' ) );
+		$this->assertSame( null, $urlUtils->parse( 'invalid_protocol://test/' ) );
+	}
+
+	public function testParseValidAllProtocols(): void {
+		$urlUtils = new UrlUtils( [ UrlUtils::VALID_PROTOCOLS => UrlUtils::ALL_PROTOCOLS ] );
+		$this->assertArrayEquals( [
+			'scheme' => 'unknown',
+			'host' => 'test',
+			'path' => '/',
+			'delimiter' => '://', // delimiter matches the input
+		], $urlUtils->parse( 'unknown://test/' ) );
+		$this->assertArrayEquals( [
+			'scheme' => 'unknown',
+			'host' => '',
+			'path' => 'test',
+			'delimiter' => ':', // delimiter matches the input
+		], $urlUtils->parse( 'unknown:test' ) );
+		$this->assertArrayEquals( [
+			'scheme' => 'unknown2',
+			'host' => '',
+			'path' => 'test',
+			'delimiter' => ':', // delimiter matches the input
+		], $urlUtils->parse( 'unknown2:test' ) );
+		$this->assertSame( null, $urlUtils->parse( 'invalid_protocol://test/' ) );
 	}
 
 	public function testExpandIRI(): void {

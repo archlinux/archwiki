@@ -42,6 +42,7 @@
 	"visualeditor-ca-editsource-section": "вики-текстны үзгәртү",
 	"visualeditor-ca-editsource-section-hint": "«$1» бүлегенең кодын төзәт",
 	"visualeditor-categories-tool": "Төркемнәр",
+	"visualeditor-config-save-invalid-schema": "Көйләнмәләрдә хата бар: $1",
 	"visualeditor-changedesc-mwcategory-sortkey-changed": "Тәртипләү ачкычы элек $1 иде, хәзер — $2",
 	"visualeditor-changedesc-mwcategory-sortkey-set": "Тәртипләү ачкычы хәзер: $1",
 	"visualeditor-changedesc-mwcategory-sortkey-unset": "Тәртипләү ачкычы сүндерелде: $1",

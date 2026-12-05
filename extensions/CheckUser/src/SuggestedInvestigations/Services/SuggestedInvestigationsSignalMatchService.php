@@ -14,6 +14,7 @@ use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Signals\SuggestedInves
 use MediaWiki\JobQueue\JobQueueGroup;
 use MediaWiki\User\UserIdentity;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 
 /**
  * Service that matches signals against users when events occur.
@@ -30,6 +31,7 @@ class SuggestedInvestigationsSignalMatchService {
 	public const EVENT_CONFIRM_EMAIL = 'confirmemail';
 	public const EVENT_SUCCESSFUL_EDIT = 'successfuledit';
 	public const EVENT_CHECKUSER_PRIVATE_EVENT = 'checkuser-private-event';
+	public const EVENT_CLIENT_HINTS_SAVED = 'client-hints-saved';
 
 	public function __construct(
 		private readonly ServiceOptions $options,
@@ -61,6 +63,9 @@ class SuggestedInvestigationsSignalMatchService {
 	 * @param array $extraData An array of extra data associated with the event that is set based on the
 	 *   $eventType. Currently the following values are supported:
 	 *   * 'revId' - Set when event type is {@link self::EVENT_SUCCESSFUL_EDIT}. The revision ID of the edit.
+	 *   * 'headers' - A map of lowercased HTTP request header name to value, for the request headers
+	 *     configured via $wgCheckUserSuggestedInvestigationsRequestHeaders that were present in the
+	 *     triggering request.
 	 */
 	public function matchSignalsAgainstUser( UserIdentity $userIdentity, string $eventType, array $extraData ): void {
 		// Don't attempt to evaluate signals unless the feature is enabled, as we may not have database tables
@@ -113,6 +118,7 @@ class SuggestedInvestigationsSignalMatchService {
 		SuggestedInvestigationsCaseUser $user,
 		SuggestedInvestigationsSignalMatchResult $signal
 	): void {
+		// Check for invalid cases from replicas. It's not critical, we can live with slight drift here
 		$invalidCasesWithExactMatch = $this->caseLookup->getCasesForSignal( $signal, [ CaseStatus::Invalid ] );
 		if ( $invalidCasesWithExactMatch ) {
 			// Ignore the signal if there's an invalid case already
@@ -127,7 +133,15 @@ class SuggestedInvestigationsSignalMatchService {
 			return;
 		}
 
-		$mergeableCases = $this->caseLookup->getMergeableCasesForSignal( $signal );
+		// Decide on create/update in a critical section and use primary DB for that
+		// For some requests it might happen that two similar events are triggered at the same time,
+		// so we'd like to avoid a possibility of creating duplicate cases
+		$lock = $this->caseLookup->getScopedLockForSignal( $signal, 5 );
+		if ( $lock === null ) {
+			throw new RuntimeException( "Unable to acquire a lock for signal {$signal->getName()}" );
+		}
+
+		$mergeableCases = $this->caseLookup->getMergeableCasesForSignal( $signal, true );
 		if ( count( $mergeableCases ) === 0 ) {
 			$this->createNewCase( $user, $signal );
 		} else {

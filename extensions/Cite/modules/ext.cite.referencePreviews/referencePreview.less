@@ -46,13 +46,24 @@
 		display: none;
 	}
 
+	footer {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+
+		.mwe-popups-settings {
+			margin-left: auto;
+		}
+	}
+
 	.mwe-popups-extract {
 		margin-right: 0;
 		max-height: inherit;
+		margin-bottom: 55px;
 
 		.mwe-popups-scroll {
 			// This is how the @previewFooterHeight in popup.less is calculated
-			@marginBottom: @popupPadding + 34px;
+			@marginBottom: @popupPadding + 39px;
 			// Same as @previewPointerHeight in popup.less
 			@pointerHeight: 8px;
 			max-height: 401px - @popupPadding - @marginBottom + @pointerHeight;
@@ -71,22 +82,30 @@
 
 		.mwe-popups-fade {
 			position: absolute;
-			width: 100%;
+			width: @size-full;
 			height: @lineHeight;
-			background-color: transparent;
-			background-image: linear-gradient( rgba( 255, 255, 255, 0 ), rgba( 255, 255, 255, 1 ) );
-			opacity: 0;
+			background-color: @background-color-transparent;
+			background-image: linear-gradient( @background-color-transparent, @background-color-base );
+			opacity: @opacity-transparent;
 			pointer-events: none; // Allows clicking "through" the element
-			transition: opacity 250ms ease;
+			transition: @transition-property-fade @transition-duration-medium @transition-timing-function-system;
 		}
 
 		&.mwe-popups-fade-out .mwe-popups-fade {
-			opacity: 1;
+			opacity: @opacity-base;
 		}
 	}
 
+	.mwe-popups-reflist-link-hidden {
+		display: none;
+	}
+
+	.mwe-popups-reflist-link {
+		text-decoration: none;
+	}
+
 	.mwe-collapsible-placeholder {
-		font-weight: bold;
+		font-weight: @font-weight-bold;
 		margin: 1em 0;
 		position: relative;
 	}
@@ -94,4 +113,8 @@
 	.mw-reference-previews-parent {
 		margin-bottom: 1em;
 	}
+}
+
+.mwe-popups-ref-highlight {
+	background-color: @background-color-progressive-subtle;
 }

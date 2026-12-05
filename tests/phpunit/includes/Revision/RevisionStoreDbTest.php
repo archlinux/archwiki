@@ -453,7 +453,7 @@ class RevisionStoreDbTest extends MediaWikiIntegrationTestCase {
 		$keys = array_combine( $keys, $keys );
 		$fields = array_intersect_key( $queryInfo['fields'], $keys ) + $keys;
 
-		// assertSelect() fails unless the orders match.
+		// assertResultSet() fails unless the orders match.
 		ksort( $fields );
 		ksort( $row );
 
@@ -1853,7 +1853,7 @@ class RevisionStoreDbTest extends MediaWikiIntegrationTestCase {
 	 * @return bool|RevisionStoreRecord the revision created, or false if missing
 	 */
 	private function createRevisionStoreCacheRecord( $page, $store ) {
-		$user = MediaWikiIntegrationTestCase::getMutableTestUser()->getUser();
+		$user = MediaWikiIntegrationTestCase::getMutableTestUser()->getUserIdentity();
 		$summary = CommentStoreComment::newUnsavedComment( __METHOD__ );
 		$rev = $page->newPageUpdater( $user )
 			->setContent( SlotRecord::MAIN, new WikitextContent( __METHOD__ ) )
@@ -2820,11 +2820,10 @@ class RevisionStoreDbTest extends MediaWikiIntegrationTestCase {
 		$this->assertNull( $actorId, 'New actor has no actor_id' );
 
 		$page = $this->getTestPage();
-		$rev = new MutableRevisionRecord( $page->getTitle() );
-		$rev->setTimestamp( '20180101000000' )
+		$rev = MutableRevisionRecord::newFromContent( $page->getTitle(), new WikitextContent( 'Text' ) )
+			->setTimestamp( '20180101000000' )
 			->setComment( CommentStoreComment::newUnsavedComment( 'test' ) )
 			->setUser( $user )
-			->setContent( SlotRecord::MAIN, new WikitextContent( 'Text' ) )
 			->setPageId( $page->getId() );
 
 		$return = $this->getServiceContainer()->getRevisionStore()->insertRevisionOn( $rev, $this->getDb() );
@@ -2897,11 +2896,10 @@ class RevisionStoreDbTest extends MediaWikiIntegrationTestCase {
 			->caller( __METHOD__ )
 			->execute();
 
-		$rev = new MutableRevisionRecord( $page->getTitle() );
-		$rev->setTimestamp( '20180101000000' )
+		$rev = MutableRevisionRecord::newFromContent( $page->getTitle(), new WikitextContent( 'Text' ) )
+			->setTimestamp( '20180101000000' )
 			->setComment( CommentStoreComment::newUnsavedComment( 'test' ) )
 			->setUser( $this->getTestUser()->getUser() )
-			->setContent( SlotRecord::MAIN, new WikitextContent( 'Text' ) )
 			->setPageId( $page->getId() );
 
 		$store = $this->getServiceContainer()->getRevisionStore();
@@ -2929,7 +2927,6 @@ class RevisionStoreDbTest extends MediaWikiIntegrationTestCase {
 		$this->assertStatusGood( $editStatus, 'must create revision 1' );
 		$revRecord1 = $editStatus->getNewRevision();
 
-		$contentAddress = $revRecord1->getSlot( SlotRecord::MAIN )->getAddress();
 		$blobStatus = StatusValue::newGood( [] );
 		$blobStatus->warning( 'internalerror_info', 'oops!' );
 

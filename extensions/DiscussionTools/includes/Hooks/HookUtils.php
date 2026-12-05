@@ -59,10 +59,12 @@ class HookUtils {
 	/**
 	 * @var string[] List of configurable sub-features, used to generate:
 	 *  - Feature override global: $wgDiscussionTools_FEATURE
+	 *
+	 * Feature setting can be 'available', 'unavailable' or 'default'. If set
+	 * to 'default' and $wgDiscussionToolsBeta is true, the feature will be
+	 * available only to users who have enabled the beta feature.
 	 */
-	public const CONFIGS = [
-		self::VISUALENHANCEMENTS
-	];
+	public const CONFIGS = [];
 
 	public const FEATURES_CONFLICT_WITH_GADGET = [
 		self::REPLYTOOL,
@@ -85,33 +87,26 @@ class HookUtils {
 		'notalk',
 		'archivedtalk',
 	];
-	private static array $propCache = [];
 
 	/**
-	 * Check if a title has a page prop, and use an in-memory cache to avoid extra queries
+	 * Check if a title has a page prop.
 	 *
 	 * @param Title $title Title
 	 * @param string $prop Page property
 	 * @return bool Title has page property
 	 */
-	public static function hasPagePropCached( Title $title, string $prop ): bool {
+	private static function hasPageProp( Title $title, string $prop ): bool {
 		Assert::parameter(
 			in_array( $prop, self::CACHED_PAGE_PROPS, true ),
 			'$prop',
 			'must be one of the cached properties'
 		);
 		$id = $title->getArticleId();
-		if ( !isset( self::$propCache[ $id ] ) ) {
-			$services = MediaWikiServices::getInstance();
-			// Always fetch all of our properties, we need to check several of them on most requests
-			$pagePropsPerId = $services->getPageProps()->getProperties( $title, self::CACHED_PAGE_PROPS );
-			if ( $pagePropsPerId ) {
-				self::$propCache += $pagePropsPerId;
-			} else {
-				self::$propCache[ $id ] = [];
-			}
-		}
-		return isset( self::$propCache[ $id ][ $prop ] );
+
+		// Optimization: Always load our props together to warm their cache at once (T347123)
+		$services = MediaWikiServices::getInstance();
+		$pagePropsPerId = $services->getPageProps()->getProperties( $title, self::CACHED_PAGE_PROPS );
+		return isset( $pagePropsPerId[ $id ][ $prop ] );
 	}
 
 	/**
@@ -171,7 +166,7 @@ class HookUtils {
 		}
 
 		$parserOutput = $status->getValue();
-		$html = $parserOutput->getRawText();
+		$html = $parserOutput->getContentHolderText();
 
 		// Run the discussion parser on it
 		$doc = DOMUtils::parseHTML( $html );
@@ -324,44 +319,33 @@ class HookUtils {
 			return false;
 		}
 
-		// ARCHIVEDTALK/NOTALK magic words
-		if ( static::hasPagePropCached( $title, 'notalk' ) ) {
-			return false;
-		}
-		if (
-			$feature === static::REPLYTOOL &&
-			static::hasPagePropCached( $title, 'archivedtalk' )
-		) {
-			return false;
-		}
+		$noTalk = static::hasPageProp( $title, 'notalk' );
+		$archivedTalk = static::hasPageProp( $title, 'archivedtalk' );
+		$newSectionLink = static::hasPageProp( $title, 'newsectionlink' );
+		// Talk namespaces, and other namespaces where the signature button is shown in wikitext
+		// editor using $wgExtraSignatureNamespaces (T249036)
+		$wantSignatures = MediaWikiServices::getInstance()->getNamespaceInfo()
+			->wantSignatures( $title->getNamespace() );
 
-		$services = MediaWikiServices::getInstance();
+		// ARCHIVEDTALK/NOTALK magic words
+		if ( $noTalk || ( $feature === static::REPLYTOOL && $archivedTalk ) ) {
+			return false;
+		}
 
 		if ( $feature === static::VISUALENHANCEMENTS ) {
 			$dtConfig = MediaWikiServices::getInstance()->getConfigFactory()->makeConfig( 'discussiontools' );
 			// Visual enhancements are only enabled on talk namespaces (T325417) ...
 			return $title->isTalkPage() || (
 				// ... or __NEWSECTIONLINK__ (T331635) or __ARCHIVEDTALK__ (T374198) pages
-				(
-					static::hasPagePropCached( $title, 'newsectionlink' ) ||
-					static::hasPagePropCached( $title, 'archivedtalk' )
-				) &&
+				( $newSectionLink || $archivedTalk ) &&
 				// excluding the main namespace, unless it has been configured for signatures
-				(
-					!$title->inNamespace( NS_MAIN ) ||
-					$services->getNamespaceInfo()->wantSignatures( $title->getNamespace() )
-				)
+				( !$title->inNamespace( NS_MAIN ) || $wantSignatures )
 			);
 		}
 
 		// Check that the page supports discussions.
-		return (
-			// Talk namespaces, and other namespaces where the signature button is shown in wikitext
-			// editor using $wgExtraSignatureNamespaces (T249036)
-			$services->getNamespaceInfo()->wantSignatures( $title->getNamespace() ) ||
-			// Treat pages with __NEWSECTIONLINK__ as talk pages (T245890)
-			static::hasPagePropCached( $title, 'newsectionlink' )
-		);
+		// Treat pages with __NEWSECTIONLINK__ as talk pages (T245890)
+		return $wantSignatures || $newSectionLink;
 	}
 
 	/**
@@ -461,9 +445,9 @@ class HookUtils {
 		//   - This is the current revision of a non-redirect in a talk namespace or...
 		//   - __NEWSECTIONLINK__ is present (OutputPage::showNewSectionLink)
 		return (
-			!static::hasPagePropCached( $title, 'nonewsectionlink' ) &&
+			!static::hasPageProp( $title, 'nonewsectionlink' ) &&
 			( ( $title->isTalkPage() && !$title->isRedirect() && $output->isRevisionCurrent() ) ||
-				static::hasPagePropCached( $title, 'newsectionlink' ) )
+				static::hasPageProp( $title, 'newsectionlink' ) )
 		);
 	}
 

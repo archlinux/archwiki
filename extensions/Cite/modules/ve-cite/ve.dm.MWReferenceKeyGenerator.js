@@ -1,5 +1,8 @@
 'use strict';
 
+const { citeAutonameTemplateMap } = require( './ve.ui.citeAutonameTemplates.json' );
+const { referenceAutonamePrefix } = require( './ve.ui.referenceNameMessages.json' );
+
 /**
  * Helper class to manage name and listKey generation.
  *
@@ -52,43 +55,213 @@ ve.dm.MWReferenceKeyGenerator = {
 	},
 
 	/**
+	 * A wrapper around the imported variable (generated in PHP, loaded with ResourceLoader)
+	 * to make this easier to test.
+	 *
+	 * @return {string|null}
+	 */
+	getReferenceAutonamePrefix() {
+		return referenceAutonamePrefix;
+	},
+
+	/**
+	 * Map a Cite template to its autoname template, using a fallback if available
+	 *
+	 * @param {string|undefined} citeTemplate
+	 * @param {Object} templateMap Cite template to "Autoname for Cite template" map. Only pass a parameter for testing
+	 * @return {string|undefined}
+	 */
+	getCitationAutonameTemplate: function ( citeTemplate, templateMap = citeAutonameTemplateMap ) {
+		if ( citeTemplate in templateMap ) {
+			return templateMap[ citeTemplate ];
+		} else if ( '*' in templateMap ) {
+			return templateMap[ '*' ];
+		}
+	},
+
+	/**
+	 * Get an autoname prefix for a listKey from the documents permanent store.
+	 *
+	 * @param {ve.dm.Document} doc
+	 * @param {string} listIndex
+	 * @return {string|undefined}
+	 */
+	getStoredAutonamePrefix: function ( doc, listIndex ) {
+		const storageKey = 'autonamePrefix-' + listIndex;
+		return this.normalizeName( doc.getStorage( storageKey ) );
+	},
+
+	/**
+	 * Set an autoname prefix for a listKey from the documents permanent store.
+	 *
+	 * @param {string|undefined} prefix
+	 * @param {ve.dm.Document} doc
+	 * @param {number} listIndex
+	 */
+	setStoredAutonamePrefix: function ( prefix, doc, listIndex ) {
+		const storageKey = 'autonamePrefix-' + listIndex;
+		doc.setStorage( storageKey, prefix );
+	},
+
+	/**
+	 * Test if we need to create an autoname prefix
+	 *
+	 * @param {string} mainListKey
+	 * @param {number} mainListIndex
+	 * @param {ve.dm.InternalListNodeGroup} nodeGroup
+	 * @return {boolean}
+	 */
+	isPrefixNameNeeded: function ( mainListKey, mainListIndex, nodeGroup ) {
+		if ( ve.dm.MWReferenceKeyGenerator.isLiteralListKey( mainListKey ) ) {
+			return false;
+		}
+
+		const mainReuses = ve.dm.MWReferenceNode.static.getRefsWithSameMain(
+			mainListIndex,
+			nodeGroup
+		);
+
+		return mainReuses && mainReuses.length > 1;
+	},
+
+	/**
+	 * Get an autoname prefix by applying an autoname template on a references template
+	 * content.  Only works on references with a single template transclusion.
+	 *
+	 * @async
+	 * @param {ve.dm.MWTransclusionNode} transclusionNode
+	 * @param {ve.dm.Document} doc
+	 * @param {string|undefined} autonameTemplate
+	 * @return {string|undefined}
+	 */
+	getAutonamePrefixFromTemplate: async function ( transclusionNode, doc, autonameTemplate ) {
+		if ( !autonameTemplate ) {
+			return;
+		}
+
+		// Clone the transclusion node to avoid manipulating the actual one
+		const clonedNode = ve.dm.nodeFactory.createFromElement(
+			ve.copy( transclusionNode.getElement() )
+		);
+		clonedNode.setDocument( doc );
+
+		// Get raw the transclusion data from 'mw'
+		const transclusionMW = clonedNode.getAttribute( 'mw' );
+		const transclusionPart = transclusionMW && transclusionMW.parts && transclusionMW.parts[ 0 ];
+		const params = ve.getProp( transclusionPart, 'template', 'params' );
+
+		if ( !params ) {
+			return;
+		}
+
+		// Overwrite the transclusion data using a different template name
+		transclusionMW.parts[ 0 ] = {
+			template: {
+				target: {
+					wt: autonameTemplate,
+					href: './Template:' + autonameTemplate
+				},
+				// Keep the original params and values
+				params: params
+			}
+		};
+
+		// Write back to the node
+		clonedNode.element.attributes.mw = transclusionMW;
+
+		const response = await ve.init.target.parseWikitextFragment(
+			clonedNode.getWikitext(),
+			true,
+			doc
+		);
+
+		if ( ve.getProp( response, 'visualeditor', 'result' ) !== 'success' ) {
+			return;
+		}
+
+		return this.normalizeName( $( response.visualeditor.content ).text() );
+	},
+
+	/**
+	 * @param {ve.dm.InternalItemNode} internalItem
+	 * @return {string|undefined} The citation type's autoname,
+	 * or undefined if it isn't a recognized template transclusion
+	 */
+	getCitationAutonamePrefix: function ( internalItem ) {
+		const matchingToolDefinition = ve.ui.MWCitationDialog.static.getToolDefinitionFromInternalItem( internalItem );
+		// Use the "-autoname" value from PHP if available
+		return matchingToolDefinition && (
+			this.normalizeName( matchingToolDefinition.autoname )
+		);
+	},
+
+	/**
+	 * Normalize an auto-generated reference name.
+	 *
+	 * @param {string|null|undefined} rawName The raw name to normalize
+	 * @return {string} The normalized name
+	 */
+	normalizeName: function ( rawName ) {
+		let name = rawName || '';
+
+		// Remove disallowed characters: < > " ' / \ =
+		name = name.replace( /[<>"'/\\=]+/g, '' );
+
+		// Normalize multiple whitespaces to only one simple space
+		name = name.replace( /\s+/g, ' ' );
+
+		// Remove leading and trailing whitespace
+		name = name.trim();
+
+		return name;
+	},
+
+	/**
+	 * @param {ve.dm.InternalItemNode} internalItem
+	 * @return {string|undefined} The autoname prefix if a valid one was found, or undefined otherwise
+	 */
+	getAutonamePrefixFromInternalItem: function ( internalItem ) {
+		// try to build citation type autoname prefix
+		const citationAutonamePrefix = this.getCitationAutonamePrefix( internalItem );
+
+		if ( citationAutonamePrefix ) {
+			return citationAutonamePrefix;
+		}
+
+		return this.normalizeName( this.getReferenceAutonamePrefix() );
+	},
+
+	/**
 	 * Generate the name for a given reference
 	 *
 	 * @param {Object} attributes
 	 * @param {ve.dm.InternalList} internalList
 	 * @param {boolean} [isReused=false]
+	 * @param {boolean} [betterAutonames=false] // feature flag if better autonames should be used
 	 * @return {string|undefined} literal or auto generated name
 	 */
-	generateName: function ( attributes, internalList, isReused ) {
+	generateName: function ( attributes, internalList, isReused, betterAutonames ) {
 		const listKey = attributes.mainListKey || attributes.listKey;
+		const listIndex = attributes.mainListIndex !== undefined ? attributes.mainListIndex : attributes.listIndex;
 		const name = this.extractNameFromListKey( listKey );
-
-		// use literal name
 		if ( name ) {
 			return name;
 		}
-
-		// Auto-generate a new name when it's a sub-ref (i.e. it's linked to a main ref's listIndex)
-		// or it's a reused main ref that's either reused as is or has sub-refs
-		if ( attributes.mainListIndex !== undefined || isReused ) {
-			return internalList.getNodeGroup( attributes.listGroup ).getUniqueListKey(
-				listKey,
-				'literal/:'
-			).slice( 'literal/'.length );
+		if ( !isReused && attributes.mainListIndex === undefined ) {
+			return;
 		}
-	},
 
-	/**
-	 * Generate an identifier to match content from the references list with
-	 * reference nodes when converting back to Wikitext.
-	 *
-	 * @param {number} listIndex
-	 * @return {string}
-	 */
-	makeRefListItemId: function ( listIndex ) {
-		return 'mw-reflist-item-' + listIndex;
+		const namePrefix = betterAutonames && (
+			this.getStoredAutonamePrefix( internalList.getDocument(), listIndex ) ||
+				this.getAutonamePrefixFromInternalItem( internalList.getItemNode( listIndex ) )
+		) ||
+			':';
+
+		return internalList.getNodeGroup( attributes.listGroup ).getUniqueListKey(
+			listKey,
+			'literal/' + namePrefix
+		).slice( 'literal/'.length );
 	}
-
 };
 
 module.exports = ve.dm.MWReferenceKeyGenerator;

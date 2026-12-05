@@ -535,6 +535,20 @@ class FileModuleTest extends ResourceLoaderTestCase {
 			] ]
 		];
 		yield 'packageFiles with different file name and a versionCallback' => [ $a, $b, false ];
+
+		$a = [
+			'packageFiles' => [
+				[ 'name' => 'init.js', 'content' => '// init' ],
+				[ 'name' => 'other.js', 'content' => '// other' ],
+			]
+		];
+		$b = [
+			'packageFiles' => [
+				[ 'name' => 'init.js', 'content' => '// init' ],
+				[ 'name' => 'other.js', 'main' => true, 'content' => '// other' ],
+			]
+		];
+		yield 'packageFiles with different main file' => [ $a, $b, false ];
 	}
 
 	/**
@@ -961,7 +975,7 @@ class FileModuleTest extends ResourceLoaderTestCase {
 		// Request C: Discover new dependencies and save them
 		$module = $this->newModuleRequest( $moduleInfo, $context );
 		$module->getStyles( $context );
-		// Request D: Retreive new dependencies,
+		// Request D: Retrieve new dependencies,
 		// which should have replaced (not adding to) the previous ones.
 		$module = $this->newModuleRequest( $moduleInfo, $context );
 		$this->assertEquals(

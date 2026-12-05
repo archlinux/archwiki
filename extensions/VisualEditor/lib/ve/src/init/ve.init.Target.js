@@ -15,7 +15,7 @@
  * @constructor
  * @param {Object} [config] Configuration options
  * @param {Object} [config.toolbarConfig={}] Configuration options for the toolbar
- * @param {Object} [config.toolbarGroups] Toolbar groups, defaults to this.constructor.static.toolbarGroups
+ * @param {Object[]} [config.toolbarGroups] Toolbar groups, defaults to this.constructor.static.toolbarGroups
  * @param {string[]} [config.modes] Available editing modes. Defaults to static.modes
  * @param {string} [config.defaultMode] Default mode for new surfaces. Must be in this.modes and defaults to first item.
  * @param {boolean} [config.register=true] Register the target at ve.init.target
@@ -33,27 +33,72 @@ ve.init.Target = function VeInitTarget( config = {} ) {
 	}
 
 	// Properties
+	/**
+	 * @property {ve.ui.Surface[]} surfaces
+	 */
 	this.surfaces = [];
+
+	/**
+	 * @property {ve.ui.Surface|null} surface
+	 */
 	this.surface = null;
+
+	/**
+	 * @property {ve.ui.TargetToolbar|null} toolbar
+	 */
 	this.toolbar = null;
+
+	/**
+	 * @property {Object} toolbarConfig
+	 */
 	this.toolbarConfig = config.toolbarConfig || {};
+
+	/**
+	 * @property {Object[]} toolbarGroups
+	 */
 	this.toolbarGroups = config.toolbarGroups || this.constructor.static.toolbarGroups;
+
+	/**
+	 * @property {jQuery} $scrollContainer
+	 */
 	this.$scrollContainer = this.getScrollContainer();
+
+	/**
+	 * @property {jQuery} $scrollListener
+	 */
 	this.$scrollListener = this.$scrollContainer.is( 'html, body' ) ?
 		$( OO.ui.Element.static.getWindow( this.$scrollContainer[ 0 ] ) ) :
 		this.$scrollContainer;
 
+	/**
+	 * @property {number} toolbarScrollOffset
+	 */
 	this.toolbarScrollOffset = 0;
+
+	/**
+	 * @property {number} activeToolbars
+	 */
 	this.activeToolbars = 0;
+
+	/**
+	 * @property {boolean|null} wasSurfaceActive
+	 */
 	this.wasSurfaceActive = null;
+
+	/**
+	 * @property {jQuery.Promise|null} teardownPromise
+	 */
 	this.teardownPromise = null;
 
+	/**
+	 * @property {string[]} modes
+	 */
 	this.modes = config.modes || this.constructor.static.modes;
-	this.setDefaultMode( config.defaultMode );
-
-	this.setupTriggerListeners();
 
 	// Initialization
+	this.setDefaultMode( config.defaultMode );
+	this.setupTriggerListeners();
+
 	this.$element.addClass( 've-init-target' );
 
 	if ( ve.init.platform.constructor.static.isIos() ) {
@@ -225,7 +270,7 @@ ve.init.Target.static.enforceResizesContent = false;
  * One set for external (non-VE) paste sources and one for all paste sources.
  *
  * Most rules are handled in ve.dm.LinearData#sanitize, but htmlBlacklist
- * is handled in ve.ce.Surface#afterPaste.
+ * and htmlMappings are handled in ve.ce.Surface#afterPaste.
  *
  * @type {Object}
  */
@@ -255,10 +300,24 @@ ve.init.Target.static.importRules = {
 				nav: true,
 				aside: true,
 				// HTML headings are already bold by default. Some skins may use non-bold
-				// heaidngs, but more likely we will end up with useless bold annotations.
+				// headings, but more likely we will end up with useless bold annotations.
 				'h1 b, h2 b, h3 b, h4 b, h5 b, h6 b': true,
 				'h1 strong, h2 strong, h3 strong, h4 strong, h5 strong, h6 strong': true
 			}
+		},
+		// Replace elements matching a selector with a different tag, preserving
+		// attributes and contents. Runs after htmlBlacklist. Keyed by selector;
+		// the value is either a replacement tag name, or an array of
+		// { tagName, source } objects to map the same selector differently
+		// depending on the paste source. The first entry with no source or a
+		// matching source is used.
+		htmlMappings: {
+			'p[aria-level="1"]': [ { tagName: 'h1', source: 'microsoftOffice' } ],
+			'p[aria-level="2"]': [ { tagName: 'h2', source: 'microsoftOffice' } ],
+			'p[aria-level="3"]': [ { tagName: 'h3', source: 'microsoftOffice' } ],
+			'p[aria-level="4"]': [ { tagName: 'h4', source: 'microsoftOffice' } ],
+			'p[aria-level="5"]': [ { tagName: 'h5', source: 'microsoftOffice' } ],
+			'p[aria-level="6"]': [ { tagName: 'h6', source: 'microsoftOffice' } ]
 		},
 		nodeSanitization: true
 	},
@@ -380,11 +439,9 @@ ve.init.Target.prototype.bindHandlers = function () {
 		visibilitychange: this.onDocumentVisibilityChangeHandler
 	} );
 	this.$element.on( 'keydown', this.onTargetKeyDownHandler );
-	this.$scrollListener[ 0 ].addEventListener( 'scroll', this.onContainerScrollHandler, { passive: true } );
+	this.$scrollListener.on( 'scroll', this.onContainerScrollHandler );
 
-	if ( 'virtualKeyboard' in navigator ) {
-		$( navigator.virtualKeyboard ).on( 'geometrychange', this.onVirtualKeyboardChangeThrottled );
-	} else if ( 'visualViewport' in window ) {
+	if ( 'visualViewport' in window ) {
 		this.viewportScrollContainer = OO.ui.Element.static.getClosestScrollableContainer( document.body );
 		this.initialClientHeight = this.viewportScrollContainer.clientHeight;
 		$( visualViewport ).on( 'resize', this.onVirtualKeyboardChangeThrottled );
@@ -401,10 +458,8 @@ ve.init.Target.prototype.unbindHandlers = function () {
 		visibilitychange: this.onDocumentVisibilityChangeHandler
 	} );
 	this.$element.off( 'keydown', this.onTargetKeyDownHandler );
-	this.$scrollListener[ 0 ].removeEventListener( 'scroll', this.onContainerScrollHandler );
-	if ( 'virtualKeyboard' in navigator ) {
-		$( navigator.virtualKeyboard ).off( 'geometrychange', this.onVirtualKeyboardChangeThrottled );
-	} else if ( 'visualViewport' in window ) {
+	this.$scrollListener.off( 'scroll', this.onContainerScrollHandler );
+	if ( 'visualViewport' in window ) {
 		$( visualViewport ).off( 'resize', this.onVirtualKeyboardChangeThrottled );
 	}
 };
@@ -628,14 +683,18 @@ ve.init.Target.prototype.addSurface = function ( dmDocOrSurface, config = {} ) {
 
 /**
  * Destroy and remove all surfaces from the target
+ *
+ * @return {jQuery.Promise} Promise which resolves when all surfaces have been destroyed
  */
 ve.init.Target.prototype.clearSurfaces = function () {
 	// We're about to destroy this.surface, so unset it for sanity
 	// Otherwise, getSurface() could return a destroyed surface
 	this.surface = null;
+	const promises = [];
 	while ( this.surfaces.length ) {
-		this.surfaces.pop().destroy();
+		promises.push( this.surfaces.pop().destroy() );
 	}
+	return ve.promiseAll( promises );
 };
 
 /**
@@ -832,7 +891,7 @@ ve.init.Target.prototype.attachToolbar = function () {
  *
  * See #static-enforceResizesContent
  *
- * @param {boolean} set Set (true) or restore initial value (false)
+ * @param {boolean} [set=false] Set (true) or restore initial value (false)
  */
 ve.init.Target.prototype.toggleResizesContent = function ( set ) {
 	// eslint-disable-next-line no-jquery/no-global-selector
@@ -863,7 +922,7 @@ ve.init.Target.prototype.toggleResizesContent = function ( set ) {
 };
 
 /**
- * Handle virtual keyboard geometry change events.
+ * Handle events which may have changed the visibility of the virtual keyboard
  *
  * @fires ve.init.Target#virtualKeyboardChange
  */
@@ -881,22 +940,11 @@ ve.init.Target.prototype.onVirtualKeyboardChange = function () {
  * @return {boolean} Whether a keyboard is open
  */
 ve.init.Target.prototype.isVirtualKeyboardOpen = function () {
-	if ( 'virtualKeyboard' in navigator ) {
-		// The VirtualKeyboard API is available. It has limited browser
-		// support and is only available on HTTPS, but has exactly the
-		// information we need.
-		return navigator.virtualKeyboard.boundingRect && navigator.virtualKeyboard.boundingRect.height > 0;
-	}
 	if ( !OO.ui.isMobile() ) {
-		// We let VirtualKeyboard go first before abandoning for non-mobile,
-		// because it should hopefully cover desktop cases as well when they
-		// crop up. After this point we have to make mobile-device specific
-		// assumptions.
 		return false;
 	}
+	// The VisualViewport API is available.
 	if ( 'visualViewport' in window ) {
-		// The VisualViewport API is available. This is much more widely
-		// supported, but requires us to start guessing.
 		if ( ve.init.platform.constructor.static.isIos() ) {
 			return visualViewport.height < this.viewportScrollContainer.clientHeight;
 		}

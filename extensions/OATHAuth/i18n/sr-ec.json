@@ -86,7 +86,6 @@
 	"oathmanage": "Управљање двофакторском аутентификацијом",
 	"accountsecurity": "Безбедност налога",
 	"oathauth-enable-generic": "Укључи",
-	"oathauth-disable-generic": "Онемогући",
 	"oathauth-disable-page-title": "Онемогућавање $1",
 	"oathauth-enable-page-title": "Укључивање $1",
 	"oathauth-action-exclusive-to-2fa": "Ову радњу могу да изврше само корисници који имају укључену двофакторску потврду идентитета.",
@@ -104,10 +103,9 @@
 	"oathauth-notifications-recoverycodesleft-help": "Помоћ",
 	"oathauth-notifications-recoverycodesleft-primary": "Проверите своја подешавања двофакторске аутентификације",
 	"oathauth-notifications-recoverycodes-generated-for-user-help": "Помоћ",
+	"oathauth-notifications-twofactor-required-help": "Помоћ",
 	"oathauth-verify-enabled": "$1 је {{GENDER:$1|омогућио|омогућила}} двофакторску аутентификацију.",
 	"oathauth-verify-disabled": "$1 није {{GENDER:$1|омогућио|омогућила}} двофакторску аутентификацију.",
-	"oathauth-prefs-disabledgroups": "Онемогући {{PLURAL:$1|групу|групе}}:",
-	"oathauth-prefs-disabledgroups-help": "{{GENDER:$2|Ваше чланство}} у {{PLURAL:$1|следећој групи|следећим групама}} је онемогућено док не омогућите [[Special:Manage Two-factor authentication|двофакторску аутентификацију]].",
 	"oathauth-remove-nosuchkey": "Кључ није пронађен.",
 	"oathauth-password-header": "Лозинка",
 	"oathauth-password-label": "Поставите јаку лозинку да заштитите свој налог.",
@@ -124,5 +122,6 @@
 	"oathauth-2fa-required-groups-on-project": "$2 на $3",
 	"oathauth-2fa-groups-notice-multiple-links-entry": "За $2 на $3: $4",
 	"oathauth-2fa-groups-notice-unknown-page": "Непозната страница",
-	"listgrouprights-restrictedgroups-cond-oath.has_2fa": "Корисник има укључену двофакторску аутентификацију"
+	"listgrouprights-restrictedgroups-cond-oath.has_2fa": "Корисник има укључену двофакторску аутентификацију",
+	"userlogin-reauth-banner-oathmanage": "<strong>Приступате или уређујете Ваша двофакторска подешавања</strong> <br>Да наставите потврдите свој идентитет."
 }

@@ -48,6 +48,7 @@
 			"Redredsonia",
 			"Rivka Silinsky",
 			"Sealle",
+			"Shabe",
 			"Smigles",
 			"Stjn",
 			"Striking Blue",
@@ -61,8 +62,7 @@
 			"Синкретик",
 			"Туллук",
 			"Умар",
-			"Ядерный Трамвай",
-			"Shabe"
+			"Ядерный Трамвай"
 		]
 	},
 	"collabpad-doctitle": "CollabPad: $1",
@@ -306,6 +306,7 @@
 	"visualeditor-includes-includeonly-description": "Когда содержание этой страницы используется на другой странице, то следующее дополнительное содержание будет внесено сюда:",
 	"visualeditor-includes-documentation": "[//www.mediawiki.org/wiki/Special:MyLanguage/Transclusion#Partial_transclusion Узнать больше о частичном включении]",
 	"visualeditor-languages-tool": "Языки",
+	"visualeditor-linkcompletion-header": "Вставить ссылку:",
 	"visualeditor-linkcontext-uneditable": "К сожалению, в настоящее время эта ссылка может быть изменена только в режиме правки кода.",
 	"visualeditor-linkinspector-button-link-external": "Внешний веб-сайт",
 	"visualeditor-linkinspector-button-link-internal": "Поиск внутренних страниц",
@@ -409,6 +410,7 @@
 	"visualeditor-loaderror-wrongmode": "Пытался загрузить редактор в неправильном режиме (тип данных: «$1», режим редактора: «$2»).",
 	"visualeditor-settings-tool": "Параметры страницы",
 	"visualeditor-special-characters-group-other": "Часто используемые",
+	"visualeditor-templatecompletion-header": "Вставить шаблон:",
 	"visualeditor-templatesused-tool": "Использованные шаблоны",
 	"visualeditor-title-error": "Ошибочное название.",
 	"visualeditor-toload": "Редактор сейчас загрузится. Если через несколько секунд вы будете по-прежнему видеть это сообщение, [$1 обновите страницу].",

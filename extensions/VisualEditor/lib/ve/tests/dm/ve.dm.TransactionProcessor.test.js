@@ -668,3 +668,182 @@ QUnit.test( 'undo clear annotation', ( assert ) => {
 	doc.commit( tx.reversed() );
 	assert.deepEqual( doc.data.data, origData, 'Roundtrip difference undoing unbold under italic' );
 } );
+
+/* Large replace fast path (T189557) */
+
+QUnit.module( 've.dm.TransactionProcessor (large replace fast path)' );
+
+// Build a multi-line source-mode document. getModelFromSourceText sets sourceMode = true;
+// building the tree up front lets getLargeReplaceOp read the attached-root range.
+// 400 lines give more than twice largeReplaceMinimum. A replace of half the document must
+// still reach the minimum.
+const makeSourceDoc = ( lines = 400 ) => {
+	const text = [];
+	for ( let i = 0; i < lines; i++ ) {
+		text.push( 'Line ' + i );
+	}
+	const doc = ve.dm.sourceConverter.getModelFromSourceText( text.join( '\n' ) );
+	doc.getDocumentNode();
+	return doc;
+};
+
+// Transaction replacing the whole document content, like Ctrl+A then type/delete.
+const fullReplaceTx = ( doc, insert ) => ve.dm.TransactionBuilder.static.newFromReplacement(
+	doc, doc.getDocumentRange(), insert
+);
+
+const qualifiesForFastPath = ( doc, tx ) => new ve.dm.TransactionProcessor( doc, tx ).getLargeReplaceOp() !== null;
+
+QUnit.test( 'fast path result matches the incremental path', ( assert ) => {
+	const insert = [
+		{ type: 'paragraph' }, ...'aaa', { type: '/paragraph' },
+		{ type: 'paragraph' }, ...'bbb', { type: '/paragraph' }
+	];
+
+	// Fast path (default configuration)
+	const fastDoc = makeSourceDoc();
+	const fastTx = fullReplaceTx( fastDoc, ve.copy( insert ) );
+	assert.strictEqual( qualifiesForFastPath( fastDoc, fastTx ), true, 'large source-mode replace takes the fast path' );
+	fastDoc.commit( fastTx );
+
+	// Reference: an identical document + transaction forced through the incremental path
+	const slowDoc = makeSourceDoc();
+	const slowTx = fullReplaceTx( slowDoc, ve.copy( insert ) );
+	const originalFraction = ve.dm.TransactionProcessor.largeReplaceFraction;
+	ve.dm.TransactionProcessor.largeReplaceFraction = Infinity;
+	try {
+		assert.strictEqual( qualifiesForFastPath( slowDoc, slowTx ), false, 'fast path disabled for the reference document' );
+		slowDoc.commit( slowTx );
+	} finally {
+		ve.dm.TransactionProcessor.largeReplaceFraction = originalFraction;
+	}
+
+	assert.equalLinearData(
+		fastDoc.getFullData(), slowDoc.getFullData(),
+		'linear data is identical to the incremental path'
+	);
+	assert.equalNodeTree(
+		fastDoc.getDocumentNode(), slowDoc.getDocumentNode(),
+		'node tree is identical to the incremental path'
+	);
+} );
+
+QUnit.test( 'undo of a large replace restores the document exactly', ( assert ) => {
+	const doc = makeSourceDoc();
+	const originalData = ve.copy( doc.data.data );
+	// Delete the whole document (replace with a single empty paragraph)
+	const tx = fullReplaceTx( doc, [ { type: 'paragraph' }, { type: '/paragraph' } ] );
+	doc.commit( tx );
+	assert.notDeepEqual( doc.data.data, originalData, 'the replace changed the document' );
+
+	// The reversed transaction is a large insert, which must also take the fast path
+	const reversed = tx.reversed();
+	assert.strictEqual( qualifiesForFastPath( doc, reversed ), true, 'reversed (large insert) transaction also takes the fast path' );
+	doc.commit( reversed );
+	assert.deepEqual( doc.data.data, originalData, 'undo restores the original linear data' );
+} );
+
+QUnit.test( 'small edits stay on the incremental path', ( assert ) => {
+	const doc = makeSourceDoc();
+	const tx = ve.dm.TransactionBuilder.static.newFromInsertion( doc, 2, [ 'y' ] );
+	assert.strictEqual( qualifiesForFastPath( doc, tx ), false, 'a one-character insertion does not take the fast path' );
+} );
+
+QUnit.test( 'visual-mode documents stay on the incremental path', ( assert ) => {
+	const doc = ve.dm.example.createExampleDocumentFromData( [
+		{ type: 'paragraph' }, ...'Foo', { type: '/paragraph' },
+		{ type: 'internalList' }, { type: '/internalList' }
+	] );
+	assert.strictEqual( doc.sourceMode, false, 'document is not in source mode' );
+	const tx = ve.dm.TransactionBuilder.static.newFromReplacement(
+		doc, doc.getDocumentRange(), [ { type: 'paragraph' }, ...'Bar', { type: '/paragraph' } ]
+	);
+	assert.strictEqual( qualifiesForFastPath( doc, tx ), false, 'source-mode gate keeps visual-mode documents incremental' );
+} );
+
+QUnit.test( 'compound transactions (more than one replace) stay on the incremental path', ( assert ) => {
+	const doc = makeSourceDoc();
+	const half = Math.ceil( doc.getDocumentRange().getLength() / 2 );
+	const bigRemove = () => doc.getData( new ve.Range( 0, half ) );
+	const bigInsert = () => [ { type: 'paragraph' }, ...'x', { type: '/paragraph' } ];
+
+	// The large replace on its own qualifies for the fast path...
+	const singleTx = new ve.dm.Transaction( [
+		{ type: 'replace', remove: bigRemove(), insert: bigInsert() },
+		{ type: 'retain', length: doc.data.getLength() - half }
+	] );
+	assert.strictEqual( qualifiesForFastPath( doc, singleTx ), true, 'a lone large replace qualifies' );
+
+	// ...but adding a second, small replace later makes getLargeReplaceOp bail, so the whole
+	// transaction uses the incremental path (only qualification is checked here, not commit).
+	const compoundTx = new ve.dm.Transaction( [
+		{ type: 'replace', remove: bigRemove(), insert: bigInsert() },
+		{ type: 'retain', length: 3 },
+		{ type: 'replace', remove: [ 'e' ], insert: [ 'E' ] },
+		{ type: 'retain', length: 3 }
+	] );
+	assert.strictEqual( qualifiesForFastPath( doc, compoundTx ), false, 'a second replace disables the fast path' );
+} );
+
+QUnit.test( 'a nearly empty document stays on the incremental path', ( assert ) => {
+	// An empty source document is two offsets long, so the fraction threshold is one character.
+	// The minimum and the paragraph test both keep this off the fast path (T435688).
+	const doc = ve.dm.sourceConverter.getModelFromSourceText( '' );
+	doc.getDocumentNode();
+	assert.strictEqual( doc.getAttachedRootRange().getLength(), 2, 'an empty source document is two offsets long' );
+
+	const tx = ve.dm.TransactionBuilder.static.newFromInsertion( doc, 1, [ 'x' ] );
+	assert.strictEqual( qualifiesForFastPath( doc, tx ), false, 'typing one character does not take the fast path' );
+
+	// The paragraph test rejects it on its own, so the minimum is not the only guard.
+	const originalMinimum = ve.dm.TransactionProcessor.largeReplaceMinimum;
+	ve.dm.TransactionProcessor.largeReplaceMinimum = 1;
+	try {
+		assert.strictEqual(
+			qualifiesForFastPath( doc, tx ), false,
+			'a lowered minimum does not admit it, because it touches one paragraph'
+		);
+	} finally {
+		ve.dm.TransactionProcessor.largeReplaceMinimum = originalMinimum;
+	}
+} );
+
+QUnit.test( 'a whole-document replace below the minimum stays on the incremental path', ( assert ) => {
+	// A full replace of a short document reaches the fraction, but not the minimum.
+	const doc = makeSourceDoc( 6 );
+	const size = doc.getAttachedRootRange().getLength();
+	assert.true( size < ve.dm.TransactionProcessor.largeReplaceMinimum, 'the document is below the minimum' );
+
+	const tx = fullReplaceTx( doc, [ { type: 'paragraph' }, ...'x', { type: '/paragraph' } ] );
+	assert.strictEqual( qualifiesForFastPath( doc, tx ), false, 'replacing a short document does not take the fast path' );
+} );
+
+QUnit.test( 'a large text-only replace inside one paragraph stays on the incremental path', ( assert ) => {
+	// A single long line. A replace of its text passes both size tests, but spans one paragraph.
+	// The text observer builds this transaction for each IME composition event (T435688).
+	const doc = ve.dm.sourceConverter.getModelFromSourceText( 'x'.repeat( 2000 ) );
+	doc.getDocumentNode();
+	const tx = ve.dm.TransactionBuilder.static.newFromReplacement( doc, new ve.Range( 1, 2001 ), [ 'y' ] );
+	const op = tx.operations.find( ( operation ) => operation.type === 'replace' );
+
+	assert.strictEqual( op.remove.length, 2000, 'the replace is large enough for both size tests' );
+	assert.strictEqual(
+		op.remove.some( ( item ) => ve.dm.LinearData.static.isElementData( item ) ), false,
+		'the replace holds text only, with no elements'
+	);
+	assert.strictEqual( qualifiesForFastPath( doc, tx ), false, 'a one-paragraph replace does not take the fast path' );
+} );
+
+QUnit.test( 'spansMultipleParagraphs counts a partial first paragraph', ( assert ) => {
+	const spans = ve.dm.TransactionProcessor.spansMultipleParagraphs;
+	const p = { type: 'paragraph' };
+	const close = { type: '/paragraph' };
+
+	assert.strictEqual( spans( [] ), false, 'empty data' );
+	assert.strictEqual( spans( [ ...'abc' ] ), false, 'text only' );
+	assert.strictEqual( spans( [ p, ...'abc', close ] ), false, 'one whole paragraph' );
+	assert.strictEqual( spans( [ ...'ab', close, p, ...'cd' ] ), true, 'two partial paragraphs' );
+	assert.strictEqual( spans( [ p, ...'ab', close, p, ...'cd', close ] ), true, 'two whole paragraphs' );
+	assert.strictEqual( spans( [ ...'ab', close ] ), false, 'the end of one paragraph' );
+	assert.strictEqual( spans( [ p, ...'ab' ] ), false, 'the start of one paragraph' );
+} );

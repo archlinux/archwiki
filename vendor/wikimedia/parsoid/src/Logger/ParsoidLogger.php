@@ -5,9 +5,11 @@ namespace Wikimedia\Parsoid\Logger;
 
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
+use Throwable;
 use Wikimedia\JsonCodec\JsonCodec;
 use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\DOM\Node;
+use Wikimedia\Parsoid\Mocks\MockSiteConfig;
 use Wikimedia\Parsoid\Utils\DOMDataCodec;
 use Wikimedia\Parsoid\Utils\PHPUtils;
 use Wikimedia\Parsoid\Wt2Html\XHtmlSerializer;
@@ -69,6 +71,7 @@ class ParsoidLogger {
 		$this->backendLogger = $backendLogger;
 		$this->codec = new DOMDataCodec(
 			$options['ownerDoc'] ?? DOMCompat::newDocument( true ),
+			$options['siteConfig'] ?? new MockSiteConfig( [] ),
 			[ 'noSideEffects' => true, ]
 		);
 
@@ -169,6 +172,9 @@ class ParsoidLogger {
 			} elseif ( $arg instanceof Node ) {
 				$output .= ' ' .
 					XHtmlSerializer::serialize( $arg, [ 'noSideEffects' => true ] )['html'];
+			} elseif ( $arg instanceof Throwable ) {
+				// Exceptions aren't JsonCodecable; log the class and message instead.
+				$output .= ' ' . get_class( $arg ) . ': ' . $arg->getMessage();
 			} else {
 				$encode = fn ( $x ) => $this->codec->toJsonArray(
 					$x,

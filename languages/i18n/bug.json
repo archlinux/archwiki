@@ -5,11 +5,11 @@
 			"DannyS712",
 			"Ezagren",
 			"Han4299",
+			"Iripseudocorus",
 			"Kurniasan",
 			"Notanotheramy",
 			"Rdwnnr",
-			"Zaidpjd (on bug.wikipedia.org)",
-			"Iripseudocorus"
+			"Zaidpjd (on bug.wikipedia.org)"
 		]
 	},
 	"pagecategories": "{{PLURAL:$1|katagori}}",
@@ -137,7 +137,6 @@
 	"createaccount": "Ébbu akung",
 	"userlogin-resetpassword-link": "Takkalupai liwengngadataq?",
 	"createacct-emailrequired": "Alamaq suréléq",
-	"createacct-benefit-text3": "$2 kaddimonrina {{PLURAL:$1|pakkonribusi}}",
 	"loginerror": "Loqtamaq éroroq",
 	"mailmypassword": "Parasi liwengngada",
 	"pt-login": "Loq tamaq",

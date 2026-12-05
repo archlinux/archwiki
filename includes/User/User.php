@@ -12,6 +12,7 @@ use BadMethodCallException;
 use InvalidArgumentException;
 use MediaWiki\Auth\AuthenticationRequest;
 use MediaWiki\Auth\AuthManager;
+use MediaWiki\Auth\TemporaryPasswordAuthenticationRequest;
 use MediaWiki\Block\AbstractBlock;
 use MediaWiki\Block\Block;
 use MediaWiki\Block\DatabaseBlock;
@@ -42,7 +43,6 @@ use MediaWiki\Session\Token;
 use MediaWiki\Status\Status;
 use MediaWiki\Title\Title;
 use MediaWiki\Utils\MWCryptRand;
-use MWCryptHash;
 use RuntimeException;
 use stdClass;
 use Stringable;
@@ -51,8 +51,8 @@ use Wikimedia\Assert\Assert;
 use Wikimedia\Assert\PreconditionException;
 use Wikimedia\DebugInfo\DebugInfoTrait;
 use Wikimedia\IPUtils;
+use Wikimedia\MWCryptHash;
 use Wikimedia\ObjectCache\WANObjectCache;
-use Wikimedia\Rdbms\Database;
 use Wikimedia\Rdbms\DBAccessObjectUtils;
 use Wikimedia\Rdbms\DBExpectedError;
 use Wikimedia\Rdbms\IDatabase;
@@ -192,7 +192,7 @@ class User implements Stringable, Authority, UserIdentity, UserEmailContact {
 	// @{
 	/** @var int */
 	public $mId;
-	/** @var string */
+	/** @var string|false */
 	public $mName;
 	/**
 	 * Switched from protected to public for use in UserFactory
@@ -540,10 +540,7 @@ class User implements Stringable, Authority, UserIdentity, UserEmailContact {
 		$data = $cache->getWithSetCallback(
 			$this->getCacheKey( $cache ),
 			$cache::TTL_HOUR,
-			function ( $oldValue, &$ttl, array &$setOpts ) use ( $cache, $wgFullyInitialised ) {
-				$setOpts += Database::getCacheSetOptions(
-					MediaWikiServices::getInstance()->getConnectionProvider()->getReplicaDatabase()
-				);
+			function ( $oldValue, &$ttl ) use ( $wgFullyInitialised ) {
 				wfDebug( "User: cache miss for user {$this->mId}" );
 
 				$this->loadFromDatabase( IDBAccessObject::READ_NORMAL );
@@ -552,12 +549,6 @@ class User implements Stringable, Authority, UserIdentity, UserEmailContact {
 				foreach ( self::$mCacheVars as $name ) {
 					$data[$name] = $this->$name;
 				}
-
-				$ttl = $cache->adaptiveTTL(
-					(int)wfTimestamp( TS::UNIX, $this->mTouched ),
-					$ttl
-				);
-
 				if ( $wgFullyInitialised ) {
 					$groupMemberships = MediaWikiServices::getInstance()
 						->getUserGroupManager()
@@ -717,10 +708,12 @@ class User implements Stringable, Authority, UserIdentity, UserEmailContact {
 
 	/**
 	 * Factory method to fetch whichever user has a given email confirmation code.
+	 *
 	 * This code is generated when an account is created or its e-mail address
 	 * has changed.
 	 *
-	 * If the code is invalid or has expired, returns NULL.
+	 * Returns the user if the code is still valid (not expired)
+	 * or if it has already been used to confirm the email.
 	 *
 	 * @see UserFactory::newFromConfirmationCode
 	 *
@@ -1476,7 +1469,7 @@ class User implements Stringable, Authority, UserIdentity, UserEmailContact {
 	 * @return bool True if hidden, false otherwise
 	 */
 	public function isHidden() {
-		$block = $this->getBlock();
+		$block = $this->getBlock( disableIpBlockExemptChecking: true );
 		return $block ? $block->getHideName() : false;
 	}
 
@@ -1787,6 +1780,28 @@ class User implements Stringable, Authority, UserIdentity, UserEmailContact {
 			}
 		}
 		return $status;
+	}
+
+	/**
+	 * Invalidate temporary passwords sent by e-mail for this user.
+	 * This should be called after an e-mail address change (T192727).
+	 *
+	 * @since 1.48
+	 */
+	public function invalidateTemporaryPassword(): void {
+		if ( !$this->isRegistered() ) {
+			// Accounts not yet created (e.g. during account creation) have no temporary password
+			return;
+		}
+		$manager = MediaWikiServices::getInstance()->getAuthManager();
+		$reqs = $manager->getAuthenticationRequests( AuthManager::ACTION_REMOVE, $this );
+		$req = AuthenticationRequest::getRequestByClass( $reqs, TemporaryPasswordAuthenticationRequest::class );
+		if ( $req ) {
+			$status = $manager->allowsAuthenticationDataChange( $req );
+			if ( $status->isOK() ) {
+				$manager->changeAuthenticationData( $req );
+			}
+		}
 	}
 
 	/**
@@ -3006,6 +3021,8 @@ class User implements Stringable, Authority, UserIdentity, UserEmailContact {
 		$this->mEmailTokenExpires = null;
 		$this->setEmailAuthenticationTimestamp( null );
 		$this->mEmail = '';
+		// Changing the e-mail address invalidates temporary password sent to the previous address (T192727)
+		$this->invalidateTemporaryPassword();
 		$this->getHookRunner()->onInvalidateEmailComplete( $this );
 		return true;
 	}

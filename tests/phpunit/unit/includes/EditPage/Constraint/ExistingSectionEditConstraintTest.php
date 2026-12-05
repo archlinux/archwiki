@@ -4,10 +4,13 @@
  * @file
  */
 
+namespace MediaWiki\Tests\Unit\EditPage\Constraint;
+
 use MediaWiki\Content\Content;
 use MediaWiki\EditPage\Constraint\EditConstraint;
 use MediaWiki\EditPage\Constraint\ExistingSectionEditConstraint;
-use MediaWiki\Title\Title;
+use MediaWiki\Language\RawMessage;
+use MediaWikiUnitTestCase;
 
 /**
  * Tests the ExistingSectionEditConstraint
@@ -36,8 +39,7 @@ class ExistingSectionEditConstraintTest extends MediaWikiUnitTestCase {
 			false,
 			$newContent,
 			$originalContent,
-			$this->createMock( Title::class ),
-			''
+			new RawMessage( '' ),
 		);
 		$this->assertConstraintPassed( $constraint );
 	}
@@ -50,8 +52,7 @@ class ExistingSectionEditConstraintTest extends MediaWikiUnitTestCase {
 			false,
 			$this->createNoOpMock( Content::class ),
 			null,
-			$this->createMock( Title::class ),
-			''
+			new RawMessage( '' ),
 		);
 		$this->assertConstraintPassed( $constraint );
 	}
@@ -73,8 +74,7 @@ class ExistingSectionEditConstraintTest extends MediaWikiUnitTestCase {
 			false,
 			$newContent,
 			$originalContent,
-			$this->createMock( Title::class ),
-			''
+			new RawMessage( '' ),
 		);
 		$this->assertConstraintFailed( $constraint, EditConstraint::AS_SUMMARY_NEEDED );
 	}

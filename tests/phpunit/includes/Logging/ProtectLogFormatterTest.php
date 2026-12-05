@@ -1,6 +1,7 @@
 <?php
 namespace MediaWiki\Tests\Logging;
 
+use MediaWiki\Config\ServiceOptions;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Linker\LinkRendererFactory;
 use MediaWiki\Page\LinkCache;
@@ -501,13 +502,18 @@ class ProtectLogFormatterTest extends LogFormatterTestCase {
 			$this->getServiceContainer()->getTempUserDetailsLookup(),
 			$this->getServiceContainer()->getUserIdentityLookup(),
 			$this->getServiceContainer()->getUserNameUtils(),
+			$this->getServiceContainer()->getUrlUtils(),
+			new ServiceOptions(
+				LinkRendererFactory::CONSTRUCTOR_OPTIONS,
+				$this->getServiceContainer()->getMainConfig()
+			)
 		) )->create() );
 		if ( $shouldMatch ) {
-			$this->assertStringMatchesFormat(
-				'%Aaction=protect%A', $formatter->getActionLinks() );
+			$this->assertMatchesRegularExpression(
+				'/\baction=protect\b/', $formatter->getActionLinks() );
 		} else {
-			$this->assertStringNotMatchesFormat(
-				'%Aaction=protect%A', $formatter->getActionLinks() );
+			$this->assertDoesNotMatchRegularExpression(
+				'/\baction=protect\b/', $formatter->getActionLinks() );
 		}
 	}
 }

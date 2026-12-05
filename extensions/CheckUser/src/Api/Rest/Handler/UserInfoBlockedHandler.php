@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Api\Rest\Handler;
 
 use MediaWiki\Extension\CheckUser\Services\UserInfoCardBlockStatusCache;
@@ -41,12 +43,32 @@ class UserInfoBlockedHandler extends SimpleHandler {
 	}
 
 	/** @inheritDoc */
+	protected function getResponseBodySchema( string $method ): ?array {
+		return [
+			'type' => 'object',
+			'x-i18n-description' => 'checkuser-rest-response-desc-userinfo-blocked',
+			'properties' => [
+				'shouldShowBlockedIcon' => [
+					'type' => 'boolean',
+					'x-i18n-description' => 'checkuser-rest-property-desc-should-show-blocked-icon',
+				],
+			],
+			'required' => [ 'shouldShowBlockedIcon' ],
+			'example' => [
+				'shouldShowBlockedIcon' => false,
+			],
+		];
+	}
+
+	/** @inheritDoc */
 	public function getParamSettings(): array {
 		return [
 			'name' => [
 				self::PARAM_SOURCE => 'path',
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => true,
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-name' ),
+				self::PARAM_EXAMPLE => 'ExampleUser',
 			],
 		];
 	}

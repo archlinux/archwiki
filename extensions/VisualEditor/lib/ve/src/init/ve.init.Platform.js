@@ -247,6 +247,15 @@ ve.init.Platform.prototype.parseNumber = null;
 ve.init.Platform.prototype.formatNumber = null;
 
 /**
+ * For a number as a string, omitting grouping separators eg. "5000"
+ *
+ * @abstract
+ * @param {number} number Number to be formatted
+ * @return {string} Formatted number
+ */
+ve.init.Platform.prototype.formatNumberWithoutSeparators = null;
+
+/**
  * Get an HTML message from the localization system, with HTML or DOM arguments
  *
  * @abstract
@@ -375,7 +384,7 @@ ve.init.Platform.prototype.getInitializedPromise = function () {
 /**
  * Post-process the symbol list.
  *
- * If a keyed object format is used, it is coverted to an array,
+ * If a keyed object format is used, it is converted to an array,
  * and the label property is set from the key when required.
  *
  * For individual symbols, turns the `source` property into a CSS class.

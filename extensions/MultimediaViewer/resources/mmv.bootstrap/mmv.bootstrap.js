@@ -43,13 +43,36 @@ class MultimediaViewerBootstrap {
 
 		this.viewerPromise = null;
 
-		this.thumbsReadyDeferred = $.Deferred();
 		/**
 		 * @type {LightboxImage[]}
 		 */
 		this.thumbs = [];
+
+		/**
+		 * Per-file thumb count (by prefixed title), for duplicate positions
+		 *
+		 * NOTE: Must be kept in sync with LightboxImage#position in this.thumbs.
+		 *
+		 * @type {Map<string, number>}
+		 */
+		this.thumbCounts = new Map();
+		this.$legacyThumbs = null; // will be set by processThumbs
 		this.$thumbs = null; // will be set by processThumbs
-		this.$parsoidThumbs = null; // will be set in processThumbs
+
+		/**
+		 * Canonical names of the special file-list pages whose auto-generated
+		 * gallery captions are unhelpful.
+		 *
+		 * @type {string[]}
+		 * @private
+		 */
+		this.specialFileRelatedPages = [
+			'Newimages', // Special:NewFiles
+			'Mostimages', // Special:MostLinkedFiles
+			'MostGloballyLinkedFiles', // Special:MostGloballyLinkedFiles
+			'Uncategorizedimages', // Special:UncategorizedFiles
+			'Unusedimages' // Special:UnusedFiles
+		];
 
 		// find and setup all thumbs on this page
 		// this will run initially and then every time the content changes,
@@ -61,15 +84,16 @@ class MultimediaViewerBootstrap {
 	}
 
 	/**
-	 * Whether the beta UI should be used instead of the legacy viewer.
-	 * Activated by the ?mmvBeta=1 URL parameter on mobile (Minerva) only.
-	 * On desktop, the legacy viewer is always used.
+	 * Whether the Vue MMV UI should be used instead of the legacy viewer.
+	 * Enabled by the server for mobile views when $wgMediaViewerMobileBeta
+	 * is set (T428774).
 	 *
 	 * @return {boolean}
 	 */
-	isBetaMode() {
-		return new URLSearchParams( location.search ).get( 'mmvBeta' ) === '1' &&
-			mw.config.get( 'skin' ) === 'minerva';
+	useVueMultimediaViewer() {
+		// FIXME: Drop wgMediaViewerMobileBeta check 2 weeks after this change has been merged.
+		return mw.config.get( 'wgMediaViewerMobileBeta' ) === true ||
+			mw.config.get( 'wgMediaViewerDesktopVue' ) === true;
 	}
 
 	/**
@@ -153,14 +177,14 @@ class MultimediaViewerBootstrap {
 		// not be here.
 		this.setupOverlay();
 
-		const moduleName = this.isBetaMode() ? 'mmv.ui.beta' : 'mmv';
+		const moduleName = this.useVueMultimediaViewer() ? 'mmv.ui.vue' : 'mmv';
 
 		return mw.loader.using( moduleName )
 			.then( ( require ) => {
 				if ( !this.viewer ) {
-					if ( this.isBetaMode() ) {
-						const { BetaViewer } = require( 'mmv.ui.beta' );
-						this.viewer = new BetaViewer();
+					if ( this.useVueMultimediaViewer() ) {
+						const { VueMultimediaViewer } = require( 'mmv.ui.vue' );
+						this.viewer = new VueMultimediaViewer();
 					} else {
 						const { MultimediaViewer } = require( 'mmv' );
 						this.viewer = new MultimediaViewer();
@@ -215,28 +239,38 @@ class MultimediaViewerBootstrap {
 		if ( $content && $content.attr( 'id' ) === 'mw-content-text' ) {
 			// clear to avoid duplicates when wikipage.content is run multiple times (T382520)
 			this.thumbs = [];
+			this.thumbCounts.clear();
 		}
 
-		this.$parsoidThumbs = $content.find(
+		this.$thumbs = $content.find(
 			'[typeof*="mw:File"] > a > img'
 		);
 
-		this.$thumbs = $content
+		this.$legacyThumbs = $content
 			.find(
+				// T427542: MobileFrontend legacy parser thumbs
+				'.lazy-image-placeholder, ' +
+				// T318433: Legacy styles
 				'.gallery .image img, ' +
 				'a.image img, ' +
+				// T348275: For Special:ListFiles
 				'a.mw-file-description img, ' +
+				// File page main thumb
 				'#file a img'
 			)
-			// Skip duplicates that are actually Parsoid thumbs
-			.not( this.$parsoidThumbs );
+			// Skip duplicates that are actually thumbs
+			// since mw-file-description will match both
+			.not( this.$thumbs );
 
-		try {
-			this.$thumbs.each( ( i, thumb ) => this.processThumb( thumb ) );
-			this.$parsoidThumbs.each( ( i, thumb ) => this.processParsoidThumb( thumb ) );
-		} finally {
-			this.thumbsReadyDeferred.resolve();
-		}
+		// Ensure that thumbs remain in document order
+		// regardless of which type we are dealing with
+		this.$thumbs.add( this.$legacyThumbs ).each( ( i, thumb ) => {
+			if ( this.$legacyThumbs.is( thumb ) ) {
+				this.processLegacyThumb( thumb );
+			} else {
+				this.processThumb( thumb );
+			}
+		} );
 	}
 
 	/**
@@ -266,6 +300,25 @@ class MultimediaViewerBootstrap {
 	}
 
 	/**
+	 * Checks whether a thumbnail depicts an old (archived) version of a file rather
+	 * than its current version, e.g. the entries on Special:ListFiles?ilshowall=1.
+	 *
+	 * Old versions live in the "/archive/" upload zone and encode the upload
+	 * timestamp in the path as "<timestamp>!<name>". Media Viewer can only display
+	 * the current version of a file (that is all the imageinfo API returns), and
+	 * mw.Title.newFromImg() cannot even parse these URLs correctly, so we leave such
+	 * thumbnails alone: the click is not hijacked and the link keeps its normal
+	 * behaviour (navigating to the old version) instead of showing the wrong image
+	 * or a misleading error.
+	 *
+	 * @param {string} src Thumbnail URL
+	 * @return {boolean}
+	 */
+	isOldFileVersionThumb( src ) {
+		return src.includes( '/archive/' );
+	}
+
+	/**
 	 * Preload JS/CSS when the mouse cursor hovers the thumb container
 	 * (thumb image + caption + border)
 	 *
@@ -279,7 +332,7 @@ class MultimediaViewerBootstrap {
 					return;
 				}
 				this.preloadOnHoverTimer = setTimeout( () => {
-					mw.loader.load( this.isBetaMode() ? 'mmv.ui.beta' : 'mmv' );
+					mw.loader.load( this.useVueMultimediaViewer() ? 'mmv.ui.vue' : 'mmv' );
 				}, this.hoverWaitDuration );
 			},
 			mouseleave: () => {
@@ -291,17 +344,27 @@ class MultimediaViewerBootstrap {
 	}
 
 	/**
-	 * Processes a thumb
+	 * Processes a legacy thumb
 	 *
 	 * @param {Object} thumb
 	 */
-	processThumb( thumb ) {
+	processLegacyThumb( thumb ) {
 		let title;
-		const $thumb = $( thumb );
+		let $thumb = $( thumb );
 		const $link = $thumb.closest( 'a.image, a.mw-file-description' );
 		const $thumbContainer = $link.closest( '.thumb' );
 		const $enlarge = $thumbContainer.find( '.magnify a' );
 		const isFilePageMainThumb = $thumb.closest( '#file' ).length > 0;
+
+		// If we encounter MobileFrontend's legacy parser map it to an img.
+		if ( $thumb.hasClass( 'lazy-image-placeholder' ) ) {
+			// Check if allowed first since this new element is detached from DOM.
+			if ( this.isAllowedThumb( $thumb ) ) {
+				$thumb = $( '<img>' ).attr( 'src', $thumb.data( 'mw-src' ) );
+			} else {
+				return;
+			}
+		}
 
 		if ( isFilePageMainThumb ) {
 			// main thumbnail (file preview area) of a file page
@@ -323,23 +386,29 @@ class MultimediaViewerBootstrap {
 			return;
 		}
 
+		if ( !isFilePageMainThumb && this.isOldFileVersionThumb( $thumb.prop( 'currentSrc' ) || $thumb.prop( 'src' ) ) ) {
+			return;
+		}
+
 		if ( $thumbContainer.length ) {
 			this.preloadAssets( $thumbContainer );
 		}
 
 		if ( isFilePageMainThumb ) {
-			this.processFilePageThumb( $thumb, title );
+			mw.loader.using( 'mmv.codex' ).then( () => {
+				this.processFilePageThumb( $thumb, title );
+			} );
 			return;
 		}
 
 		const image = new LightboxImage(
-			// T422586: If 2x srcset is used, pass that to to GuessedThumbnailInfo instead
+			// T422586: If 2x srcset is used, pass that as the sample thumbnail URL
 			$thumb.prop( 'currentSrc' ) || $thumb.prop( 'src' ),
 			title,
 			this.thumbs.length,
-			this.thumbs.filter( ( t ) => t.filePageTitle.getPrefixedText() === title.getPrefixedText() ).length + 1,
+			this.nextDuplicatePosition( title ),
 			$thumb[ 0 ],
-			this.findCaption( $thumbContainer, $link )
+			this.findLegacyCaption( $thumbContainer, $link )
 		);
 		this.thumbs.push( image );
 
@@ -347,17 +416,16 @@ class MultimediaViewerBootstrap {
 	}
 
 	/**
-	 * Processes a Parsoid thumb, making use of the specified structure,
+	 * Processes a thumb, making use of the specified structure,
 	 *   https://www.mediawiki.org/wiki/Specs/HTML#Media
 	 *
 	 * @param {Object} thumb
 	 */
-	processParsoidThumb( thumb ) {
+	processThumb( thumb ) {
 		const $thumb = $( thumb );
 		let $link = $thumb.parent();
 		const $thumbContainer = $link.parent();
 		const title = mw.Title.newFromImg( $thumb );
-		let caption;
 
 		if ( !$link.hasClass( 'mw-file-description' ) ) {
 			if ( $link.next().hasClass( 'mw-file-magnify' ) ) {
@@ -377,24 +445,22 @@ class MultimediaViewerBootstrap {
 			return;
 		}
 
+		if ( this.isOldFileVersionThumb( $thumb.prop( 'currentSrc' ) || $thumb.prop( 'src' ) ) ) {
+			return;
+		}
+
 		if ( $thumbContainer.length ) {
 			this.preloadAssets( $thumbContainer );
 		}
 
-		if ( ( $thumbContainer.prop( 'tagName' ) || '' ).toLowerCase() === 'figure' ) {
-			caption = $thumbContainer.find( 'figcaption' ).html() || '';
-		} else {
-			caption = $link.prop( 'title' ) || undefined;
-		}
-
 		const image = new LightboxImage(
-			// T422586: If 2x srcset is used, pass that to to GuessedThumbnailInfo instead
+			// T422586: If 2x srcset is used, pass that as the sample thumbnail URL
 			$thumb.prop( 'currentSrc' ) || $thumb.prop( 'src' ),
 			title,
 			this.thumbs.length,
-			this.thumbs.filter( ( t ) => t.filePageTitle.getPrefixedText() === title.getPrefixedText() ).length + 1,
+			this.nextDuplicatePosition( title ),
 			$thumb[ 0 ],
-			caption
+			this.findCaption( $thumbContainer, $link )
 		);
 		this.thumbs.push( image );
 
@@ -427,45 +493,27 @@ class MultimediaViewerBootstrap {
 			$thumb.prop( 'src' ),
 			title,
 			this.thumbs.length,
-			1,
+			this.nextDuplicatePosition( title ),
 			$thumb[ 0 ],
 			''
 		);
 		this.thumbs.push( image );
 
 		$mmvButton.on( 'click', () => this.openImage( image ) );
-
-		if ( Config.shouldShowStatusInfo() ) {
-			Config.disableStatusInfo();
-			this.showStatusInfo();
-		}
 	}
 
 	/**
-	 * Shows a popup notifying the user
+	 * 1-based position of a thumb among duplicates of the same file, incrementing the running count.
+	 *
+	 * @param {mw.Title} title
+	 * @return {number}
+	 * @private
 	 */
-	showStatusInfo() {
-		mw.loader.using( 'oojs-ui-core' ).then( () => {
-			const content = document.createElement( 'div' );
-			content.textContent = mw.msg( 'multimediaviewer-disable-info' );
-
-			const popupWidget = new OO.ui.PopupWidget( {
-				label: mw.msg( 'multimediaviewer-disable-info-title' ),
-				$content: $( content ),
-				padded: true,
-				head: true,
-				anchor: true,
-				align: 'center',
-				position: 'above',
-				autoFlip: false,
-				horizontalPosition: 'start',
-				// eslint-disable-next-line no-jquery/no-global-selector
-				$floatableContainer: $( '.mw-mmv-view-expanded' )
-			} );
-			popupWidget.$element.appendTo( document.body );
-			popupWidget.toggleClipping( true );
-			popupWidget.toggle( true );
-		} );
+	nextDuplicatePosition( title ) {
+		const key = title.getPrefixedText();
+		const position = ( this.thumbCounts.get( key ) || 0 ) + 1;
+		this.thumbCounts.set( key, position );
+		return position;
 	}
 
 	/**
@@ -476,7 +524,60 @@ class MultimediaViewerBootstrap {
 	 * @return {string|undefined} Unsafe HTML may be present - caution
 	 */
 	findCaption( $thumbContainer, $link ) {
+		if ( ( $thumbContainer.prop( 'tagName' ) || '' ).toLowerCase() === 'figure' ) {
+			const figCaption = $thumbContainer.find( 'figcaption' ).html() || '';
+			if ( figCaption ) {
+				return figCaption;
+			}
+		}
+
+		// Span might be nested in gallery
+		const $galleryCaption = this.findGalleryCaption( $thumbContainer );
+		if ( $galleryCaption.length ) {
+			const galleryCaption = $galleryCaption.html() || '';
+			if ( galleryCaption ) {
+				return galleryCaption;
+			}
+		}
+
+		const infoboxCaption = this.findInfoboxCaption( $link );
+		if ( infoboxCaption ) {
+			return infoboxCaption;
+		}
+
+		const templateCaption = this.findTemplateCaption( $link );
+		if ( templateCaption !== undefined ) {
+			return templateCaption;
+		}
+
+		return $link.prop( 'title' ) || undefined;
+	}
+
+	/**
+	 * Finds the caption for an image.
+	 *
+	 * @param {jQuery} $thumbContainer The container for the thumbnail.
+	 * @param {jQuery} $link The link that encompasses the thumbnail.
+	 * @return {string|undefined} Unsafe HTML may be present - caution
+	 */
+	findLegacyCaption( $thumbContainer, $link ) {
 		if ( !$thumbContainer.length ) {
+			// T428648: MobileFrontend's legacy-parser lazy-load placeholders
+			// sit inside figure/figcaption markup, which has no .thumb
+			// container.
+			const $figcaption = $link.closest( 'figure' ).find( 'figcaption' );
+			if ( $figcaption.length ) {
+				const figCaption = $figcaption.html() || '';
+				if ( figCaption ) {
+					return figCaption;
+				}
+			}
+			// Infobox images are not wrapped in a .thumb container, so there is no
+			// thumbcaption to find; look for an infobox caption before giving up.
+			const infoboxCaption = this.findInfoboxCaption( $link );
+			if ( infoboxCaption ) {
+				return infoboxCaption;
+			}
 			return $link.prop( 'title' ) || undefined;
 		}
 
@@ -489,24 +590,7 @@ class MultimediaViewerBootstrap {
 		}
 
 		if ( !$thumbCaption.length ) { // gallery, maybe
-			$thumbCaption = $thumbContainer
-				.closest( '.gallerybox' )
-				.not(
-					// do not treat categories as galleries - the autogenerated caption they have is not helpful
-					() => $thumbContainer.closest( '#mw-category-media' ).length
-				)
-				.not( () => {
-					// do not treat special file related pages as galleries
-					const $specialFileRelatedPages = $(
-						'.page-Special_NewFiles, ' +
-						'.page-Special_MostLinkedFiles,' +
-						'.page-Special_MostGloballyLinkedFiles, ' +
-						'.page-Special_UncategorizedFiles, ' +
-						'.page-Special_UnusedFiles'
-					);
-					return $thumbContainer.closest( $specialFileRelatedPages ).length;
-				} )
-				.find( '.gallerytext' );
+			$thumbCaption = this.findGalleryCaption( $thumbContainer );
 		}
 
 		if ( $thumbCaption.find( '.magnify' ).length ) {
@@ -515,6 +599,94 @@ class MultimediaViewerBootstrap {
 		}
 
 		return $thumbCaption.html() || '';
+	}
+
+	/**
+	 * Finds the caption for an image that lives in an infobox (T429839).
+	 *
+	 * The lookup is deliberately scoped to the image's own cell and never to the
+	 * whole infobox: a caption belonging to a *different* image (a signature, a
+	 * secondary photo) must never be shown. For the same reason we only return a
+	 * caption when the cell holds exactly one image and one caption, so a shared
+	 * cell (e.g. light/dark logo variants) can't attach one caption to several
+	 * images. When in doubt, return nothing.
+	 *
+	 * @param {jQuery} $link The link (a.mw-file-description / a.image) around the image
+	 * @return {string|undefined} Unsafe HTML may be present - caution
+	 */
+	findInfoboxCaption( $link ) {
+		const $cell = $link.closest( '.infobox-image' );
+
+		// Bail unless the image sits in exactly one .infobox-image cell holding a
+		// single Media Viewer-eligible image; a cell with several images is
+		// ambiguous and we prefer no caption to a possibly-wrong one.
+		if ( $cell.length !== 1 ||
+			$cell.find( 'a.mw-file-description, a.image' ).length !== 1
+		) {
+			return undefined;
+		}
+
+		const $caption = $cell.find( '.infobox-caption' );
+		if ( $caption.length !== 1 ) {
+			return undefined;
+		}
+
+		return $caption.html() || undefined;
+	}
+
+	/**
+	 * Finds the caption for an image wrapped in legacy template markup:
+	 * .thumb/.tsingle/.thumbcaption divs around modern media DOM, as
+	 * emitted by e.g. {{Multiple image}} (T428648).
+	 *
+	 * As with findInfoboxCaption(), only return a caption when the nearest
+	 * caption-bearing scope (e.g. the image's own .tsingle block) holds
+	 * exactly one image and one caption; a shared scope is ambiguous and
+	 * we prefer no caption to a possibly-wrong one.
+	 *
+	 * @param {jQuery} $link The link (a.mw-file-description / a.image) around the image
+	 * @return {string|undefined} Unsafe HTML may be present - caution
+	 */
+	findTemplateCaption( $link ) {
+		const $thumb = $link.closest( '.thumb' );
+		if ( !$thumb.length ) {
+			return undefined;
+		}
+
+		let $scope = $link.parent();
+		while ( !$scope.children( '.thumbcaption' ).length && !$scope.is( $thumb ) ) {
+			$scope = $scope.parent();
+		}
+
+		const $caption = $scope.children( '.thumbcaption' );
+		if ( $caption.length !== 1 ||
+			$scope.find( 'a.mw-file-description, a.image' ).length !== 1
+		) {
+			return undefined;
+		}
+
+		return $caption.html() || undefined;
+	}
+
+	/**
+	 * Finds the caption of a gallery image
+	 *
+	 * @param {jQuery} $thumbContainer The container for the thumbnail.
+	 * @return {jQuery}
+	 */
+	findGalleryCaption( $thumbContainer ) {
+		// do not treat special file related pages as galleries
+		if ( this.specialFileRelatedPages.includes( mw.config.get( 'wgCanonicalSpecialPageName' ) ) ) {
+			return $();
+		}
+
+		return $thumbContainer
+			.closest( '.gallerybox' )
+			.not(
+				// do not treat categories as galleries - the autogenerated caption they have is not helpful
+				() => $thumbContainer.closest( '#mw-category-media' ).length
+			)
+			.find( '.gallerytext' );
 	}
 
 	/**
@@ -651,8 +823,8 @@ class MultimediaViewerBootstrap {
 				// Dark overlay should stay dark in dark mode
 				.addClass( 'mw-mmv-overlay mw-no-invert' );
 
-			if ( this.isBetaMode() ) {
-				this.$overlay.addClass( 'mw-mmv-overlay--beta' );
+			if ( this.useVueMultimediaViewer() ) {
+				this.$overlay.addClass( 'mw-mmv-overlay--vue' );
 			}
 
 			this.$loadBar = $( '<div>' )
@@ -690,10 +862,6 @@ class MultimediaViewerBootstrap {
 				this.savedScrollTop = undefined;
 			} );
 		}
-	}
-
-	whenThumbsReady() {
-		return this.thumbsReadyDeferred.promise();
 	}
 }
 

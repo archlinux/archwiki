@@ -5,6 +5,7 @@ namespace Wikimedia\Parsoid\ParserTests;
 
 use stdClass;
 use Wikimedia\Parsoid\Core\DOMCompat;
+use Wikimedia\Parsoid\DOM\DocumentFragment;
 use Wikimedia\Parsoid\DOM\Element;
 use Wikimedia\Parsoid\DOM\Node;
 use Wikimedia\Parsoid\Ext\DOMDataUtils;
@@ -31,8 +32,7 @@ class ParserHookProcessor extends ExtDOMProcessor {
 					$obj->buf .= $dataMw->body->extsrc;
 				}
 			} elseif ( WTUtils::isSealedFragmentOfType( $node, 'sealtag' ) ) {
-				$dp = DOMDataUtils::getDataParsoid( $node );
-				$content = $dp->html;
+				$content = WTUtils::getDOMFragmentContents( $node, clearAfter: true );
 				$span = $content->firstChild;
 
 				// In case it's templated
@@ -47,7 +47,6 @@ class ParserHookProcessor extends ExtDOMProcessor {
 				DOMUtils::addTypeOf( $span, 'mw:Extension/sealtag' );
 
 				$node->parentNode->replaceChild( $span, $node );
-				unset( $dp->html );
 			}
 			$extApi->processAttributeEmbeddedDom(
 				$node, function ( $domFragment ) use ( $extApi ) {
@@ -62,7 +61,7 @@ class ParserHookProcessor extends ExtDOMProcessor {
 	 * @inheritDoc
 	 */
 	public function wtPostprocess(
-		ParsoidExtensionAPI $extApi, Node $root, array $options
+		ParsoidExtensionAPI $extApi, DocumentFragment|Element $root, array $options
 	): void {
 		// Pass an object since we want the data to be carried around across
 		// nodes in the DOM. Passing an array won't work since visitDOM doesn't

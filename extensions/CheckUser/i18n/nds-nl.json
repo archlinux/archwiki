@@ -35,6 +35,7 @@
 	"checkuser-all": "alles",
 	"checkuser-filter-title": "Filters",
 	"checkuser-filter-hide-temporary-accounts": "Tydelike kontos verbargen",
+	"checkuser-cidr-res": "Gemeynskappelik bereik",
 	"checkuser-cidr-affected-ips": "Etröffen IP-adressen:",
 	"checkuser-cidr-too-small": "Bereik is te grout",
 	"checkuser-cidr-tool-links-checkuser": "Dit bereik kontroleren",

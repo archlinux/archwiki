@@ -5,7 +5,15 @@
 		]
 	},
 	"multimediaviewer-desc": "Kordhi thumbnails si ay u noqdaan kuwo waaweyn gudaha is-dhexgal shaashad-buuxda ah",
-	"multimediaviewer-optin-pref": "Daar <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
+	"multimediaviewer-carousel-label": "Sawirrada ku jira $1, $2 {{PLURAL:$2|shay|shayo}}",
+	"multimediaviewer-carousel-label-article": "maqaal",
+	"multimediaviewer-carousel-dialog-close-button-label": "Xir",
+	"multimediaviewer-carousel-dialog-scroll-button-label": "U rog sawirka",
+	"multimediaviewer-carousel-dialog-view-button-label": "Eeg faahfaahinta",
+	"multimediaviewer-carousel-dialog-scroll-error": "Lama helin sawirkaas maqaalka dhexdiisa.",
+	"multimediaviewer-carousel-hide": "Qari",
+	"multimediaviewer-carousel-image-count": "$1 {{PLURAL:$1|sawir|sawirro}}",
+	"multimediaviewer-carousel-show": "Muuji",
 	"multimediaviewer-file-page": "U gudub bogga faylka u dhigma",
 	"multimediaviewer-repository-local": "Faahfaahin dheeraad ah",
 	"multimediaviewer-datetime-created": "La abuuray: $1",
@@ -16,8 +24,7 @@
 	"multimediaviewer-metadata-error": "Kuma suurtagelin in la soo geliyo faahfaahinta sawirka (khalad: $1)",
 	"multimediaviewer-file-not-found-error": "Waan ka xunnahay, faylka $1 lama soo bandhigi karo maadaama uusan ku jirin bogga hadda jira.",
 	"multimediaviewer-thumbnail-error": "Waan ka xunnahay, faylka lama soo bandhigi karo",
-	"multimediaviewer-thumbnail-error-description": "Waxay u muuqataa in ay jirto dhibaato farsamo. Waxaad $1 haddii ay sii socoto. Khalad: $2",
-	"multimediaviewer-thumbnail-error-retry": "isku day mar kale",
+	"multimediaviewer-thumbnail-error-refresh-button": "Cusboonaysii",
 	"multimediaviewer-license-cc-pd": "Domain-ka dadweynaha",
 	"multimediaviewer-license-pd": "Domain-ka dadweynaha",
 	"multimediaviewer-license-default": "Eeg shatiga",
@@ -100,5 +107,10 @@
 	"multimediaviewer-reuse-warning-noattribution": "Faylkan ma laha macluumaad xusitaan.",
 	"multimediaviewer-reuse-warning-generic": "Hubi [$1 faahfaahiintiisa] ka hor intaadan isticmaalin.",
 	"multimediaviewer-attr-plain": "Caadi ah",
-	"multimediaviewer-loading": "Soo raraya Daawashada Warbaahinta."
+	"multimediaviewer-optin-pref": "Daar <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
+	"multimediaviewer-enable-image-carousel-pref": "Dhaqaaji sawirrada isku xigxiga ee bogga moobaylka",
+	"multimediaviewer-loading": "Soo raraya Daawashada Warbaahinta.",
+	"multimediaviewer-beta-feature-name": "Sawirro isdaba joog ah",
+	"multimediaviewer-beta-feature-description": "Ku muuji sawirrada maqaalka qaybta sare ee bogga aaladaha moobilka.",
+	"multimediaviewer-dialog-label": "Daawadeyaasha Warbaahinta"
 }

@@ -49,6 +49,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "Bu səhifələrdə çoxlu bağlanmamış formatlama teqləri var",
 	"linter-category-obsolete-tag": "Köhnəlmiş HTML teqləri",
 	"linter-category-obsolete-tag-desc": "Bu səhifələr köhnəlmiş HTML teqlərindən istifadə edir.",
+	"linter-category-pre-expansion": "Şablon, vikitext formatlı pre-extension teqinin içərisində istifadə olunur",
+	"linter-category-pre-expansion-desc": "Bu səhifələrdə vikitekst formatlı pre-extension teq genişləndirmə şablonları var.",
 	"linter-category-pwrap-bug-workaround": "Paraqraf sürüşdürmə xətası müvəqqəti həlli",
 	"linter-category-pwrap-bug-workaround-desc": "Bu səhifələrdə həll edilə bilən abzas bağlama xətası var.",
 	"linter-category-self-closed-tag": "Self-qapalı tags",
@@ -127,5 +129,6 @@
 	"category-by-template": "Sintaksis xətaları olan transkripsiyalar: $1",
 	"category-by-template-view": "Bu xətaları yaradan şablonlara baxın.",
 	"category-by-template-desc": "Bu səhifələrin transkripsiyalarında '''[[Special:LintErrors/$1|$1]]''' xətaları var. ''Qeyd edək ki, bəzi transkripsiyalar bu siyahıda transkripsiya mənbəyinə deyil, transkripsiyaya ötürülən arqumentlərə görə görünə bilər.''",
-	"linter-template-errors-index-desc": "Bunlar xətaları olan səhifələrin transkripsiyalarıdır. ''Qeyd edək ki, bəzi transkripsiyalar mənbəyinə deyil, transkripsiyaya ötürülən arqumentlərə görə bu siyahılarda görünə bilər.''"
+	"linter-template-errors-index-desc": "Bunlar xətaları olan səhifələrin transkripsiyalarıdır. ''Qeyd edək ki, bəzi transkripsiyalar mənbəyinə deyil, transkripsiyaya ötürülən arqumentlərə görə bu siyahılarda görünə bilər.''",
+	"linter-template-errors-pages-link": "səhifələr"
 }

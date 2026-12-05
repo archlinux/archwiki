@@ -94,7 +94,7 @@ class ParserOptionsTest extends MediaWikiLangTestCase {
 		// Passing something else raises an exception
 		try {
 			$popt = ParserOptions::newCanonical( 'bogus' );
-			$this->fail( 'Excpected exception not thrown' );
+			$this->fail( 'Expected exception not thrown' );
 		} catch ( InvalidArgumentException ) {
 		}
 	}
@@ -196,15 +196,13 @@ class ParserOptionsTest extends MediaWikiLangTestCase {
 
 		return [
 			'No overrides' => [ true, [] ],
-			'No overrides, some used' => [ true, [], [ 'thumbsize', 'removeComments' ] ],
+			'No overrides, some used' => [ true, [], [ 'dateformat', 'removeComments' ] ],
 			'In-key options are ok' => [ true, [
-				'thumbsize' => 1e100,
-				'printable' => false,
+				'dateformat' => 'YYYYMMDD',
 			] ],
 			'In-key options are ok, some used' => [ true, [
-				'thumbsize' => 1e100,
-				'printable' => false,
-			], [ 'thumbsize', 'removeComments' ] ],
+				'dateformat' => 'YYYYMMDD',
+			], [ 'dateformat', 'removeComments' ] ],
 			'Non-in-key options are not ok' => [ false, [
 				'removeComments' => false,
 			] ],
@@ -213,7 +211,7 @@ class ParserOptionsTest extends MediaWikiLangTestCase {
 			], [ 'removeComments' ] ],
 			'Non-in-key options are ok if other used' => [ true, [
 				'removeComments' => false,
-			], [ 'thumbsize' ] ],
+			], [ 'dateformat' ] ],
 			'Non-in-key options are ok if nothing used' => [ true, [
 				'removeComments' => false,
 			], [] ],
@@ -278,7 +276,7 @@ class ParserOptionsTest extends MediaWikiLangTestCase {
 	}
 
 	public static function provideOptionsHash() {
-		$used = [ 'thumbsize', 'printable', 'skin' ];
+		$used = [ 'skin' ];
 
 		$allUsableOptions = array_diff(
 			ParserOptions::allCacheVaryingOptions(),
@@ -289,16 +287,23 @@ class ParserOptionsTest extends MediaWikiLangTestCase {
 			'Canonical options, nothing used' => [ [], 'canonical', [] ],
 			'Canonical options, used some options' => [ $used, 'canonical', [] ],
 			'Canonical options, used some more options' => [ array_merge( $used, [ 'wrapclass' ] ), 'canonical', [] ],
-			'Used some options, non-default values' => [
-				$used,
-				'printable=1!thumbsize=200',
-				[
-					'thumbsize' => 200,
-					'printable' => true,
-				]
-			],
 
-			'Canonical options, used all non-lazy options' => [ $allUsableOptions, 'canonical', [] ],
+			'Canonical options, used all non-lazy options' => [
+				$allUsableOptions,
+				'canonical',
+				[],
+				false,
+				[ MainConfigNames::UseParsoidParser => false ],
+			],
+			'Used all non-lazy options, Parsoid is the default parser' => [
+				$allUsableOptions,
+				// The canonical value of useParsoid is false.
+				// The hash keeps the output of the two parsers apart.
+				'useParsoid=1',
+				[],
+				false,
+				[ MainConfigNames::UseParsoidParser => true ],
+			],
 			'Canonical options, nothing used, but with hooks and $wgRenderHashAppend' => [
 				[],
 				'canonical!wgRenderHashAppend!onPageRenderingHash',
@@ -311,10 +316,9 @@ class ParserOptionsTest extends MediaWikiLangTestCase {
 			'Canonical options, postproc, used some options' => [ $used, 'postproc=1!skin=testskin', [], true ],
 			'Used some options, postproc, non-default values' => [
 				$used,
-				'postproc=1!printable=1!skin=testskin!thumbsize=200',
+				'postproc=1!skin=testskin',
 				[
-					'thumbsize' => 200,
-					'printable' => true,
+					'dateformat' => '@YYYYMMDD@',
 				],
 				true
 			],
@@ -459,15 +463,9 @@ class ParserOptionsTest extends MediaWikiLangTestCase {
 
 		$this->getServiceContainer()
 			->getUserOptionsManager()
-			->setOption( $user, 'thumbsize', 251 );
-		$uOpts = ParserOptions::newFromUser( $user );
-		$this->assertFalse( $cOpts->matchesForCacheKey( $uOpts ) );
-
-		$this->getServiceContainer()
-			->getUserOptionsManager()
 			->setOption( $user, 'stubthreshold', 800 );
 		$uOpts = ParserOptions::newFromUser( $user );
-		$this->assertFalse( $cOpts->matchesForCacheKey( $uOpts ) );
+		$this->assertTrue( $cOpts->matchesForCacheKey( $uOpts ) );
 
 		$uOpts = ParserOptions::newFromUserAndLang(
 			$user,
@@ -490,14 +488,13 @@ class ParserOptionsTest extends MediaWikiLangTestCase {
 	public function testAllCacheVaryingOptions() {
 		$this->setTemporaryHook( 'ParserOptionsRegister', HookContainer::NOOP );
 		$this->assertSame( [
-			'collapsibleSections',
-			'dateformat', 'postproc', 'printable',
-			'thumbsize', 'useParsoid', 'userlang',
+			'dateformat', 'postproc',
+			'useParsoid', 'userlang',
 		], array_values( ParserOptions::allCacheVaryingOptions() ) );
 		$this->assertSame( [
 			'collapsibleSections', 'dateformat', 'enableSectionEditLinks',
-			'injectTOC', 'postproc', 'printable', 'skin',
-			'thumbsize', 'useParsoid', 'userlang', 'variant',
+			'injectTOC', 'postproc', 'skin',
+			'useParsoid', 'userlang', 'variant',
 		], array_values( ParserOptions::allCacheVaryingOptions( true ) ) );
 
 		ParserOptions::clearStaticCache();
@@ -514,9 +511,8 @@ class ParserOptionsTest extends MediaWikiLangTestCase {
 			];
 		} );
 		$this->assertSame( [
-			'collapsibleSections',
-			'dateformat', 'foo', 'postproc', 'printable',
-			'thumbsize', 'useParsoid', 'userlang',
+			'dateformat', 'foo', 'postproc',
+			'useParsoid', 'userlang',
 		], array_values( ParserOptions::allCacheVaryingOptions() ) );
 	}
 

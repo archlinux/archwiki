@@ -54,9 +54,9 @@
 	"oathmanage": "Управление на двуфакторното удостоверяване",
 	"accountsecurity": "Сигурност на сметката",
 	"oathauth-enable-generic": "Включване",
-	"oathauth-disable-generic": "Изключване",
 	"oathauth-disable-page-title": "Изключване на $1",
 	"oathauth-enable-page-title": "Включване на $1",
 	"oathauth-notifications-disable-help": "Помощ",
-	"oathauth-notifications-enable-help": "Помощ"
+	"oathauth-notifications-enable-help": "Помощ",
+	"userlogin-reauth-banner-oathmanage": "<strong>Преглеждате или управлявате вашите настройки за 2FA</strong> <br>Потвърдете самоличността си, за да продължите."
 }

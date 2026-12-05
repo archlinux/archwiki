@@ -160,7 +160,7 @@ ve.ce.ClipboardHandler.prototype.onCopy = function ( e, selection ) {
 	// Clone the elements in the slice
 	slice.data.cloneElements( true );
 
-	ve.dm.converter.getDomSubtreeFromModel( slice, this.$element[ 0 ], ve.dm.Converter.static.CLIPBOARD_MODE );
+	ve.dm.converter.getDomSubtreeFromModel( slice, this.$element[ 0 ], ve.dm.DomFromModelConverter.static.CLIPBOARD_MODE );
 
 	// Some browsers strip out spans when they match the styling of the
 	// clipboard handler element (e.g. plain spans) so we must protect against this
@@ -178,7 +178,7 @@ ve.ce.ClipboardHandler.prototype.onCopy = function ( e, selection ) {
 	ve.resolveAttributes(
 		this.$element[ 0 ],
 		htmlDoc,
-		ve.dm.Converter.static.computedAttributes
+		ve.dm.DomFromModelConverter.static.computedAttributes
 	);
 
 	// Support: Firefox
@@ -278,11 +278,11 @@ ve.ce.ClipboardHandler.prototype.onPaste = function ( e ) {
 				this.pasteSpecial = false;
 				this.beforePasteData = null;
 
-				// Restore original clipboard metadata if requred (was overridden by middle-click
+				// Restore original clipboard metadata if required (was overridden by middle-click
 				// paste logic in beforePaste)
-				if ( this.originalClipboardMetdata ) {
-					this.clipboardIndex = this.originalClipboardMetdata.clipboardIndex;
-					this.clipboard = this.originalClipboardMetdata.clipboard;
+				if ( this.originalClipboardMetadata ) {
+					this.clipboardIndex = this.originalClipboardMetadata.clipboardIndex;
+					this.clipboard = this.originalClipboardMetadata.clipboard;
 				}
 
 				ve.track( 'activity.clipboard', { action: 'paste' } );
@@ -318,14 +318,14 @@ ve.ce.ClipboardHandler.prototype.beforePaste = function ( e ) {
 	this.beforePasteData = {
 		isPaste: e.type === 'paste'
 	};
-	this.originalClipboardMetdata = null;
+	this.originalClipboardMetadata = null;
 	if ( this.middleClickPasting && !surface.lastNonCollapsedDocumentSelection.isNull() ) {
 		// Paste was triggered by middle click, and the last non-collapsed document selection was in
 		// this VE surface. Simulate a fake copy to load DM data into the clipboard. If we let the
 		// native middle-click paste happen, it would load CE data into the clipboard.
 		// Store original clipboard metadata so it can be restored after paste,
 		// and we can continue to use internal paste.
-		this.originalClipboardMetdata = {
+		this.originalClipboardMetadata = {
 			clipboardIndex: this.clipboardIndex,
 			clipboard: this.clipboard
 		};
@@ -342,8 +342,9 @@ ve.ce.ClipboardHandler.prototype.beforePaste = function ( e ) {
 			return;
 		}
 		this.beforePasteData.clipboardKey = clipboardData.getData( this.constructor.static.clipboardKeyMimeType ) ||
-			// Backwards compatability with older versions of VE which used text/xcustom
+			// Backwards compatibility with older versions of VE which used text/xcustom
 			clipboardData.getData( 'text/xcustom' );
+		this.beforePasteData.plainText = clipboardData.getData( 'text/plain' );
 		this.beforePasteData.html = clipboardData.getData( 'text/html' );
 		if ( this.beforePasteData.html ) {
 			// http://msdn.microsoft.com/en-US/en-%20us/library/ms649015(VS.85).aspx
@@ -480,7 +481,7 @@ ve.ce.ClipboardHandler.prototype.afterPaste = function () {
 		targetFragment = targetFragment.collapseToEnd();
 	}
 
-	// Immedately remove any <style> tags from the clipboard handler element that might
+	// Immediately remove any <style> tags from the clipboard handler element that might
 	// be changing the rendering of the whole page (T235068)
 	this.$element.find( 'style' ).remove();
 
@@ -508,7 +509,9 @@ ve.ce.ClipboardHandler.prototype.afterPaste = function () {
 	if ( pasteData.slice ) {
 		pending = this.afterPasteAddToFragmentFromInternal( pasteData.slice, fragment, targetFragment, isMultiline );
 	} else {
-		pending = this.afterPasteAddToFragmentFromExternal( pasteData.clipboardKey, pasteData.$clipboardHtml, fragment, targetFragment, isMultiline );
+		pending = this.afterPasteAddToFragmentFromExternal(
+			pasteData.clipboardKey, pasteData.$clipboardHtml, beforePasteData.plainText, fragment, targetFragment, isMultiline
+		);
 	}
 	return pending.then( () => {
 		if ( surface.getSelection().isNativeCursor() ) {
@@ -607,8 +610,8 @@ ve.ce.ClipboardHandler.prototype.afterPasteExtractClipboardData = function () {
  * LinearData sanitize helper, for pasted data
  *
  * @param {ve.dm.LinearData} linearData Data to sanitize
- * @param {boolean} isMultiline Sanitize for a multiline context
- * @param {boolean} isExternal Treat as external content
+ * @param {boolean} [isMultiline=false] Sanitize for a multiline context
+ * @param {boolean} [isExternal=false] Treat as external content
  */
 ve.ce.ClipboardHandler.prototype.afterPasteSanitize = function ( linearData, isMultiline, isExternal ) {
 	const importRules = this.afterPasteImportRules( isMultiline );
@@ -621,7 +624,7 @@ ve.ce.ClipboardHandler.prototype.afterPasteSanitize = function ( linearData, isM
 /**
  * Helper to build import rules for pasted data
  *
- * @param {boolean} isMultiline Get rules for a multiline context
+ * @param {boolean} [isMultiline=false] Get rules for a multiline context
  * @return {Object.<string,Object>} Import rules
  */
 ve.ce.ClipboardHandler.prototype.afterPasteImportRules = function ( isMultiline ) {
@@ -641,7 +644,7 @@ ve.ce.ClipboardHandler.prototype.afterPasteImportRules = function ( isMultiline 
  * @param {ve.dm.DocumentSlice} slice Slice of document to paste
  * @param {ve.dm.SurfaceFragment} fragment Current fragment
  * @param {ve.dm.SurfaceFragment} targetFragment Fragment to insert into
- * @param {boolean} isMultiline Pasting to a multiline context
+ * @param {boolean} [isMultiline=false] Pasting to a multiline context
  * @return {jQuery.Promise} Promise which resolves when the content has been inserted
  */
 ve.ce.ClipboardHandler.prototype.afterPasteAddToFragmentFromInternal = function ( slice, fragment, targetFragment, isMultiline ) {
@@ -733,13 +736,14 @@ ve.ce.ClipboardHandler.prototype.afterPasteInsertInternalData = function ( targe
  *
  * @param {string|undefined} clipboardKey Clipboard key for pasted data
  * @param {jQuery|undefined} $clipboardHtml Clipboard HTML, if used to find the key
+ * @param {string|undefined} clipboardPlaintext Clipboard plaintext, if available
  * @param {ve.dm.SurfaceFragment} fragment Current fragment
  * @param {ve.dm.SurfaceFragment} targetFragment Fragment to insert into
- * @param {boolean} [isMultiline] Pasting to a multiline context
- * @param {boolean} [forceClipboardData] Ignore the clipboard handler element, and use only clipboard html
+ * @param {boolean} [isMultiline=false] Pasting to a multiline context
+ * @param {boolean} [forceClipboardData=false] Ignore the clipboard handler element, and use only clipboard html
  * @return {jQuery.Promise} Promise which resolves when the content has been inserted
  */
-ve.ce.ClipboardHandler.prototype.afterPasteAddToFragmentFromExternal = function ( clipboardKey, $clipboardHtml, fragment, targetFragment, isMultiline, forceClipboardData ) {
+ve.ce.ClipboardHandler.prototype.afterPasteAddToFragmentFromExternal = function ( clipboardKey, $clipboardHtml, clipboardPlaintext, fragment, targetFragment, isMultiline, forceClipboardData ) {
 	const importantElement = '[id],[typeof],[rel],figure',
 		items = [],
 		surfaceModel = this.getSurface().getModel(),
@@ -748,13 +752,13 @@ ve.ce.ClipboardHandler.prototype.afterPasteAddToFragmentFromExternal = function 
 
 	let htmlDoc;
 	// There are two potential sources of HTML to choose from:
-	// * this.$element where we we let the past happen in a context similar to the surface
+	// * this.$element where we we let the paste happen in a context similar to the surface
 	// * beforePasteData.html which is read from the clipboard API
 	//
 	// If clipboard API data is available, then make sure important elements haven't been dropped.
 	//
 	// The only reason we don't use clipboard API data unconditionally is that for simpler pastes,
-	// the $element method does a good job of merging content, e.g. paragraps into paragraphs.
+	// the $element method does a good job of merging content, e.g. paragraphs into paragraphs.
 	//
 	// If we could do a better job of mimicking how browsers merge content, the clipboard API data
 	// would produce much more consistent results, as the clipboard handler element approach can also re-order
@@ -847,7 +851,8 @@ ve.ce.ClipboardHandler.prototype.afterPasteAddToFragmentFromExternal = function 
 	} );
 
 	// HTML sanitization
-	const htmlBlacklist = ve.getProp( this.afterPasteImportRules( isMultiline ), 'external', 'htmlBlacklist' );
+	const importRules = this.afterPasteImportRules( isMultiline );
+	const htmlBlacklist = ve.getProp( importRules, 'external', 'htmlBlacklist' );
 	if ( htmlBlacklist && !clipboardKey ) {
 		if ( htmlBlacklist.remove ) {
 			Object.keys( htmlBlacklist.remove ).forEach( ( selector ) => {
@@ -863,6 +868,53 @@ ve.ce.ClipboardHandler.prototype.afterPasteAddToFragmentFromExternal = function 
 				}
 			} );
 		}
+	}
+
+	// Replace elements matching a selector with a different tag, preserving
+	// attributes and contents. Keyed by selector; the value is either a
+	// replacement tag name, or an array of { tagName, source } objects to map
+	// the same selector differently depending on the paste source, e.g.
+	// { 'h1': [ { tagName: 'h2', source: 'googleDocs' } ] }. The first entry
+	// with no source or a matching source is used.
+	const htmlMappings = ve.getProp( importRules, 'external', 'htmlMappings' );
+	if ( htmlMappings && !clipboardKey ) {
+		const sourceName = beforePasteData.source && beforePasteData.source.name;
+		// Collect all matching elements up front, against the unmodified DOM,
+		// so that elements created by one mapping are not re-matched by a
+		// later one (e.g. h1→h2 then h2→h3 must not turn an h1 into an h3).
+		const mappings = [];
+		const seen = new Set();
+		Object.keys( htmlMappings ).forEach( ( selector ) => {
+			let rules = htmlMappings[ selector ];
+			if ( typeof rules === 'string' ) {
+				rules = [ { tagName: rules } ];
+			}
+			// Use the first rule with no source or a matching source
+			const rule = rules.find( ( r ) => !r.source || r.source === sourceName );
+			if ( !rule ) {
+				return;
+			}
+			$( htmlDoc.body ).find( selector ).each( ( n, element ) => {
+				// Guard against overlapping selectors mapping the same element twice
+				if ( seen.has( element ) ) {
+					return;
+				}
+				seen.add( element );
+				mappings.push( { element, tagName: rule.tagName } );
+			} );
+		} );
+		// Apply mappings
+		mappings.forEach( ( mapping ) => {
+			const newElement = htmlDoc.createElement( mapping.tagName );
+			for ( let i = 0; i < mapping.element.attributes.length; i++ ) {
+				const attr = mapping.element.attributes[ i ];
+				newElement.setAttribute( attr.name, attr.value );
+			}
+			while ( mapping.element.firstChild ) {
+				newElement.appendChild( mapping.element.firstChild );
+			}
+			mapping.element.parentNode.replaceChild( newElement, mapping.element );
+		} );
 	}
 
 	// External paste
@@ -903,7 +955,9 @@ ve.ce.ClipboardHandler.prototype.afterPasteAddToFragmentFromExternal = function 
 		// If the paste was given context, calculate the range of the inserted data
 		contextRange = this.afterPasteFromExternalContextRange( pastedDocumentModel, isMultiline, forceClipboardData );
 		if ( !contextRange ) {
-			return this.afterPasteAddToFragmentFromExternal( clipboardKey, $clipboardHtml, fragment, targetFragment, isMultiline, true );
+			return this.afterPasteAddToFragmentFromExternal(
+				clipboardKey, $clipboardHtml, clipboardPlaintext, fragment, targetFragment, isMultiline, true
+			);
 		}
 	} else {
 		contextRange = pastedDocumentModel.getDocumentRange();
@@ -923,7 +977,7 @@ ve.ce.ClipboardHandler.prototype.afterPasteAddToFragmentFromExternal = function 
 		}
 	}
 
-	return this.afterPasteInsertExternalData( targetFragment, pastedDocumentModel, contextRange );
+	return this.afterPasteInsertExternalData( targetFragment, pastedDocumentModel, contextRange, clipboardPlaintext );
 };
 
 /**
@@ -932,9 +986,10 @@ ve.ce.ClipboardHandler.prototype.afterPasteAddToFragmentFromExternal = function 
  * @param {ve.dm.SurfaceFragment} targetFragment Fragment to insert into
  * @param {ve.dm.Document} pastedDocumentModel Model generated from pasted data
  * @param {ve.Range} contextRange Range of data in generated model to consider
+ * @param {string|undefined} clipboardPlaintext Clipboard plaintext, if available
  * @return {jQuery.Promise} Promise which resolves when the content has been inserted
  */
-ve.ce.ClipboardHandler.prototype.afterPasteInsertExternalData = function ( targetFragment, pastedDocumentModel, contextRange ) {
+ve.ce.ClipboardHandler.prototype.afterPasteInsertExternalData = function ( targetFragment, pastedDocumentModel, contextRange, clipboardPlaintext ) {
 	// Temporary tracking for T362358
 	if ( pastedDocumentModel.getInternalList().getItemNodeCount() > 0 ) {
 		ve.track( 'activity.clipboard', { action: 'paste-ref-external' } );
@@ -945,8 +1000,8 @@ ve.ce.ClipboardHandler.prototype.afterPasteInsertExternalData = function ( targe
 	// then run it as a plain text transfer item. In core this will never
 	// do anything, but implementations can provide their own handler for
 	// conversion actions here.
-	if ( pastedDocumentModel.data.isPlainText( contextRange, true, undefined, true ) ) {
-		const pastedText = pastedDocumentModel.data.getText( true, contextRange );
+	if ( pastedDocumentModel.data.isPlainText( contextRange, true, [], true ) ) {
+		const pastedText = clipboardPlaintext || pastedDocumentModel.data.getText( true, contextRange );
 		if ( pastedText ) {
 			handled = this.getSurface().handleDataTransferItems(
 				[ ve.ui.DataTransferItem.static.newFromString( pastedText ) ],
@@ -973,7 +1028,14 @@ ve.ce.ClipboardHandler.prototype.afterPasteInsertExternalData = function ( targe
 			);
 		}
 
-		targetFragment.insertDocument( pastedDocumentModel, contextRange, annotations );
+		if ( this.getSurface().getModel().sourceMode && clipboardPlaintext ) {
+			// The model path replaces pasted non-breaking spaces, in #sanitize (T183647)
+			// and again in ve.dm.SourceSurfaceFragment#insertDocument (T154382), as they
+			// usually come from the copied HTML and are invisible in source.
+			targetFragment.insertContent( clipboardPlaintext.replace( /\u00a0/g, ' ' ) );
+		} else {
+			targetFragment.insertDocument( pastedDocumentModel, contextRange, annotations );
+		}
 	}
 	return targetFragment.getPending();
 };
@@ -982,8 +1044,8 @@ ve.ce.ClipboardHandler.prototype.afterPasteInsertExternalData = function ( targe
  * Helper to work out the context range for an external paste
  *
  * @param {ve.dm.Document} pastedDocumentModel Model for pasted data
- * @param {boolean} isMultiline Whether pasting to a multiline context
- * @param {boolean} forceClipboardData Whether the current attempted paste is the result of forcing use of clipboard data
+ * @param {boolean} [isMultiline=false] Whether pasting to a multiline context
+ * @param {boolean} [forceClipboardData=false] Whether the current attempted paste is the result of forcing use of clipboard data
  * @return {ve.Range|boolean} Context range, or false if data appeared corrupted
  */
 ve.ce.ClipboardHandler.prototype.afterPasteFromExternalContextRange = function ( pastedDocumentModel, isMultiline, forceClipboardData ) {
@@ -997,8 +1059,7 @@ ve.ce.ClipboardHandler.prototype.afterPasteFromExternalContextRange = function (
 	// Sanitize context to match data
 	this.afterPasteSanitize( context, isMultiline );
 
-	let leftText = beforePasteData.leftText;
-	let rightText = beforePasteData.rightText;
+	let { leftText, rightText } = beforePasteData;
 
 	// Remove matching context from the left
 	let left = 0;
@@ -1167,7 +1228,7 @@ ve.ce.ClipboardHandler.prototype.prepareForCopy = function () {
 };
 
 /**
- * Prepare the clipboard handler to treat the next paste as "speical" (i.e. plain text)
+ * Prepare the clipboard handler to treat the next paste as "special" (i.e. plain text)
  */
 ve.ce.ClipboardHandler.prototype.prepareForPasteSpecial = function () {
 	this.pasteSpecial = true;

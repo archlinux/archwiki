@@ -58,6 +58,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "Deze pagina's hebben meerdere niet-afgesloten opmaakelementen",
 	"linter-category-obsolete-tag": "Verouderde HTML elementen",
 	"linter-category-obsolete-tag-desc": "Deze pagina's maken gebruik van verouderde HTML elementen.",
+	"linter-category-pre-expansion": "Er wordt een sjabloon gebruikt binnenin een uitbreidingstag ‘pre’ in wikitekstopmaak",
+	"linter-category-pre-expansion-desc": "Op deze pagina’s staat een uitbreidingstag ‘pre’ in wikitekstopmaak die sjablonen uitbreidt.",
 	"linter-category-pwrap-bug-workaround": "Tijdelijke oplossing voor de alinea-omwikkelingsbug",
 	"linter-category-pwrap-bug-workaround-desc": "Deze pagina hebben een alinea-omwikkelingsbug waarvoor een tijdelijke oplossing beschikbaar is.",
 	"linter-category-self-closed-tag": "Zelfsluitend element",
@@ -136,5 +138,6 @@
 	"category-by-template": "Transclusies die lintfouten bevatten: $1",
 	"category-by-template-view": "Transclusies bekijken die deze lintfouten bevatten.",
 	"category-by-template-desc": "Transclusies van deze pagina's bevatten '''[[Special:LintErrors/$1|$1]]''' lintfouten. ''Merk op dat sommige transclusies in deze lijst kunnen verschijnen vanwege de argumenten die aan de transclusie worden doorgegeven en niet vanwege de broncode van de transclusie.''",
-	"linter-template-errors-index-desc": "Dit zijn lijsten met transclusies van pagina's die lintfouten bevatten. ''Merk op dat sommige transclusies in deze lijsten kunnen voorkomen vanwege de argumenten die aan de transclusie zijn doorgegeven en niet vanwege de bron van de transclusie.''"
+	"linter-template-errors-index-desc": "Dit zijn lijsten met transclusies van pagina's die lintfouten bevatten. ''Merk op dat sommige transclusies in deze lijsten kunnen voorkomen vanwege de argumenten die aan de transclusie zijn doorgegeven en niet vanwege de bron van de transclusie.''",
+	"linter-template-errors-pages-link": "pagina's"
 }

@@ -7,6 +7,10 @@
 	position: relative;
 }
 
+.ext-checkuser-userinfocard-button-wrapper {
+	white-space: nowrap;
+}
+
 .ext-checkuser-userinfocard-button {
 	// Eslint exception here as this is an overwrite of a style
 	/* stylelint-disable-next-line selector-class-pattern */
@@ -20,6 +24,9 @@
 		margin-top: -8px;
 		margin-bottom: -6px;
 		margin-right: @spacing-12;
+		// Repeating the .cdx-button rule, to ensure we don't shift elements on content pages in skins
+		// that don't load Codex Button styles by default.
+		display: inline-flex;
 	}
 
 	&__icon {
@@ -42,6 +49,12 @@
 			// This is important for the arrow popover because we're customizing the icon size
 			min-width: @size-125;
 		}
+
+		&--suggestedInvestigations {
+			.cdx-mixin-css-icon( @cdx-icon-suggested-investigations, @param-is-button-icon: true, @param-size-icon: @size-icon-small );
+			// This is important for the arrow popover because we're customizing the icon size
+			min-width: @size-125;
+		}
 	}
 }
 
@@ -54,4 +67,18 @@
 // T398350
 .mw-changeslist-user-in-group:last-of-type {
 	margin-right: @spacing-25;
+}
+
+// Styles for UserInfoCard trigger buttons emitted by the {{#uic:}} parser function.
+//
+// The button markup is the same for every viewer, so that the parser cache is not split on
+// whether the viewer has the UserInfoCard preference enabled. Emitting the full button rather
+// than an empty placeholder avoids a flash of unstyled content, so the parser function marks
+// the button with the 'hidden' attribute, and PageDisplay reveals it with a body class for
+// viewers who have the preference on.
+//
+// The rule below is necessary because '.cdx-button { display: inline-flex }' takes precedence
+// over the 'hidden' attribute rule of the browser.
+body:not( .ext-checkuser-userinfocard-enabled ) .ext-checkuser-userinfocard-button[ hidden ] {
+	display: none;
 }

@@ -28,57 +28,17 @@ use Wikimedia\Rdbms\IConnectionProvider;
  */
 class LinkBatchFactory {
 
-	/**
-	 * @var LinkCache
-	 */
-	private $linkCache;
-
-	/**
-	 * @var TitleFormatter
-	 */
-	private $titleFormatter;
-
-	/**
-	 * @var Language
-	 */
-	private $contentLanguage;
-
-	/**
-	 * @var GenderCache
-	 */
-	private $genderCache;
-
-	/**
-	 * @var IConnectionProvider
-	 */
-	private $dbProvider;
-
-	/** @var LinksMigration */
-	private $linksMigration;
-
-	private TempUserDetailsLookup $tempUserDetailsLookup;
-
-	/** @var LoggerInterface */
-	private $logger;
-
 	public function __construct(
-		LinkCache $linkCache,
-		TitleFormatter $titleFormatter,
-		Language $contentLanguage,
-		GenderCache $genderCache,
-		IConnectionProvider $dbProvider,
-		LinksMigration $linksMigration,
-		TempUserDetailsLookup $tempUserDetailsLookup,
-		LoggerInterface $logger
+		private LinkCache $linkCache,
+		private TitleFormatter $titleFormatter,
+		private Language $contentLanguage,
+		private GenderCache $genderCache,
+		private IConnectionProvider $dbProvider,
+		private LinksMigration $linksMigration,
+		private TempUserDetailsLookup $tempUserDetailsLookup,
+		private LinkAlwaysKnownLookup $linkAlwaysKnownLookup,
+		private LoggerInterface $logger
 	) {
-		$this->linkCache = $linkCache;
-		$this->titleFormatter = $titleFormatter;
-		$this->contentLanguage = $contentLanguage;
-		$this->genderCache = $genderCache;
-		$this->dbProvider = $dbProvider;
-		$this->linksMigration = $linksMigration;
-		$this->tempUserDetailsLookup = $tempUserDetailsLookup;
-		$this->logger = $logger;
 	}
 
 	/**
@@ -95,8 +55,34 @@ class LinkBatchFactory {
 			$this->dbProvider,
 			$this->linksMigration,
 			$this->tempUserDetailsLookup,
+			$this->linkAlwaysKnownLookup,
 			$this->logger
 		);
+	}
+
+	/**
+	 * Warm-up titles that qualify for the persistent version of LinkCache
+	 *
+	 * If your use case involves a set of titles that:
+	 * - qualify for the persistent cache (see LinkCache::usePersistentCache
+	 *   and [the architecture doc](@ref linkcache) at docs/LinkCache.md),
+	 * - and are constant between requests (likely all together a cache-hit),
+	 * - and that you know upfront (i.e. can batch)
+	 * - and that eliminate the need for a database query if they are all a hit
+	 *
+	 * Then consider using this method instead of ::newLinkBatch.
+	 *
+	 * This method tries WANObjectCache first and falls back to backfilling
+	 * from a database query using ::newLinkBatch. It then warms up the
+	 * in-process LinkCache with the results.
+	 *
+	 * Designed for use by ResourceLoader\WikiModule::preloadTitleInfo (T393835).
+	 *
+	 * @since 1.47
+	 * @param string[] $pages
+	 */
+	public function preloadPersistentCache( array $pages, string $fname ): void {
+		$this->linkCache->preloadPersistentCache( $pages, $fname, $this );
 	}
 }
 

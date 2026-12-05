@@ -6,13 +6,16 @@ use LogicException;
 use MediaWiki\Content\WikitextContent;
 use MediaWiki\Language\RawMessage;
 use MediaWiki\MainConfigNames;
+use MediaWiki\Page\PageIdentityValue;
 use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Revision\MutableRevisionRecord;
 use MediaWiki\Revision\RevisionStore;
-use MediaWiki\Revision\SlotRecord;
+use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\Title\Title;
+use MediaWiki\User\Options\StaticUserOptionsLookup;
 use MediaWiki\User\User;
+use MediaWiki\User\UserIdentity;
 use MediaWiki\User\UserIdentityValue;
 use MediaWikiLangTestCase;
 use MockTitleTrait;
@@ -25,6 +28,7 @@ use Wikimedia\HtmlArmor\HtmlArmor;
  */
 class ParserMethodsTest extends MediaWikiLangTestCase {
 	use MockTitleTrait;
+	use TempUserTestTrait;
 
 	public static function providePreSaveTransform() {
 		return [
@@ -116,6 +120,58 @@ class ParserMethodsTest extends MediaWikiLangTestCase {
 	 */
 	public function testFormatPageTitle( $args, $expected ) {
 		$this->assertEquals( $expected, Parser::formatPageTitle( ...$args ) );
+	}
+
+	public static function provideSplitDisplayTitle() {
+		$formatted = Parser::formatPageTitle( 'Talk', ':', 'Foo' );
+		return [
+			'Main namespace' => [
+				NS_MAIN, 'Foo', [ '', ':', 'Foo' ],
+			],
+			'The page\'s own localized namespace is split off' => [
+				NS_TALK, 'Talk:Foo', [ 'Talk', ':', 'Foo' ],
+			],
+			'The prefix matches case-insensitively, but the user\'s casing is kept' => [
+				NS_TALK, 'talk:Foo', [ 'talk', ':', 'Foo' ],
+			],
+			// T314399: rather than wrap the wrong text in a
+			// `mw-page-title-namespace` span, fall back to no namespace.
+			'A colon which is not the page\'s namespace is not a namespace' => [
+				NS_MAIN, 'Foo: The Bar', [ '', ':', 'Foo: The Bar' ],
+			],
+			'Some other namespace prefix is not split off either' => [
+				NS_TALK, 'User:Foo', [ '', ':', 'User:Foo' ],
+			],
+			'A title which is already formatted is split back apart' => [
+				NS_TALK, $formatted, [ 'Talk', ':', 'Foo' ],
+			],
+		];
+	}
+
+	/**
+	 * @dataProvider provideSplitDisplayTitle
+	 * @covers \MediaWiki\Parser\Parser::splitDisplayTitle
+	 */
+	public function testSplitDisplayTitle( int $ns, string $displayTitle, array $expectedParts ) {
+		$this->overrideConfigValues( [
+			MainConfigNames::AllowDisplayTitle => true,
+			MainConfigNames::RestrictDisplayTitle => false,
+		] );
+		$title = Title::makeTitle( $ns, 'SplitDisplayTitle' );
+		$parser = $this->getServiceContainer()->getParser();
+		$out = $parser->parse(
+			"{{DISPLAYTITLE:$displayTitle}}", $title, ParserOptions::newFromAnon()
+		);
+
+		$parts = $out->getDisplayTitleParts();
+		$this->assertNotNull( $parts );
+		$this->assertSame(
+			$expectedParts, array_map( [ HtmlArmor::class, 'getHtml' ], $parts )
+		);
+		// However the split came out, the display title seen by legacy
+		// consumers is still exactly what the user asked for.
+		$this->assertSame( $displayTitle, $out->getTitleText() );
+		$this->assertSame( $displayTitle, $out->getPageProperty( 'displaytitle' ) );
 	}
 
 	public function testRecursiveParse() {
@@ -267,22 +323,17 @@ class ParserMethodsTest extends MediaWikiLangTestCase {
 	public static function provideRevisionAccess() {
 		$text = '* user:{{REVISIONUSER}};id:{{REVISIONID}};time:{{REVISIONTIMESTAMP}};';
 
-		yield 'current' => [ $text, [], 0, 'user:CurrentAuthor;id:200;time:20160606000000;' ];
-		yield 'anonymous' => [ $text, [], null, 'user:;id:;time:' ];
-		yield 'current with ID' => [ $text, [], 200, 'user:CurrentAuthor;id:200;time:20160606000000;' ];
-
-		$text = '* user:{{REVISIONUSER}};id:{{REVISIONID}};time:{{REVISIONTIMESTAMP}};';
-
-		yield 'old' => [ $text, [], 100, 'user:OldAuthor;id:100;time:20140404000000;' ];
-
 		$oldRevisionSpec = [
 			'id' => 100,
-			'user' => [ 7, 'FauxAuthor' ],
+			'user' => [ 7, 'Author' ],
 			'timestamp' => '20141111111111',
-			'content' => 'FAUX',
+			'content' => 'OLD',
 		];
+		$oldOpts = [ 'revisionCallback' => $oldRevisionSpec ];
 
-		yield 'old with override' => [ $text, [ 'revisionCallback' => $oldRevisionSpec ], 100, 'user:FauxAuthor;id:100;time:20141111111111;' ];
+		yield 'old' => [ $text, $oldOpts, 0, 'user:Author;id:100;time:20141111111111;' ];
+		yield 'anonymous' => [ $text, [], null, 'user:;id:;time:' ];
+		yield 'old with ID' => [ $text, $oldOpts, 100, 'user:Author;id:100;time:20141111111111;' ];
 
 		$text = '* user:{{REVISIONUSER}};user-subst:{{subst:REVISIONUSER}};';
 
@@ -347,13 +398,12 @@ class ParserMethodsTest extends MediaWikiLangTestCase {
 		$po = new ParserOptions( $frank );
 		if ( isset( $poSpec['revisionCallback'] ) ) {
 			$revisionSpec = $poSpec['revisionCallback'];
-			$revision = new MutableRevisionRecord( $title );
+			$revision = MutableRevisionRecord::newFromContent( $title, new WikitextContent( $revisionSpec['content'] ) )
+				->setUser( new UserIdentityValue( ...$revisionSpec['user'] ) )
+				->setTimestamp( $revisionSpec['timestamp'] );
 			if ( isset( $revisionSpec['id'] ) ) {
 				$revision->setId( $revisionSpec['id'] );
 			}
-			$revision->setUser( new UserIdentityValue( ...$revisionSpec['user'] ) );
-			$revision->setTimestamp( $revisionSpec['timestamp'] );
-			$revision->setContent( SlotRecord::MAIN, new WikitextContent( $revisionSpec['content'] ) );
 			$po->setCurrentRevisionRecordCallback( static function () use ( $revision ) {
 				return $revision;
 			} );
@@ -362,17 +412,15 @@ class ParserMethodsTest extends MediaWikiLangTestCase {
 			$po->setIsPreview( $poSpec['preview'] );
 		}
 
-		$oldRevision = new MutableRevisionRecord( $title );
-		$oldRevision->setId( 100 );
-		$oldRevision->setUser( new UserIdentityValue( 7, 'OldAuthor' ) );
-		$oldRevision->setTimestamp( '20140404000000' );
-		$oldRevision->setContent( SlotRecord::MAIN, new WikitextContent( 'OLD' ) );
+		$oldRevision = MutableRevisionRecord::newFromContent( $title, new WikitextContent( 'OLD' ) )
+			->setId( 100 )
+			->setUser( new UserIdentityValue( 7, 'OldAuthor' ) )
+			->setTimestamp( '20140404000000' );
 
-		$currentRevision = new MutableRevisionRecord( $title );
-		$currentRevision->setId( 200 );
-		$currentRevision->setUser( new UserIdentityValue( 9, 'CurrentAuthor' ) );
-		$currentRevision->setTimestamp( '20160606000000' );
-		$currentRevision->setContent( SlotRecord::MAIN, new WikitextContent( 'CURRENT' ) );
+		$currentRevision = MutableRevisionRecord::newFromContent( $title, new WikitextContent( 'CURRENT' ) )
+			->setId( 200 )
+			->setUser( new UserIdentityValue( 9, 'CurrentAuthor' ) )
+			->setTimestamp( '20160606000000' );
 
 		$revisionStore = $this->createMock( RevisionStore::class );
 
@@ -395,7 +443,7 @@ class ParserMethodsTest extends MediaWikiLangTestCase {
 
 		$parser = $this->getServiceContainer()->getParser();
 		$parser->parse( $text, $title, $po, true, true, $revId );
-		$html = $parser->getOutput()->getRawText();
+		$html = $parser->getOutput()->getContentHolderText();
 
 		$this->assertStringContainsString( $expectedInHtml, $html, 'In HTML' );
 
@@ -420,6 +468,128 @@ class ParserMethodsTest extends MediaWikiLangTestCase {
 		$this->assertEquals( $expected, $result );
 	}
 
-	// @todo Add tests for cleanSig() / cleanSigInSig(), getSection(),
-	// replaceSection(), getPreloadText()
+	/** @dataProvider provideGetUserSig */
+	public function testGetUserSig(
+		UserIdentity $userIdentity,
+		string $expectedSignature
+	): void {
+		$this->enableAutoCreateTempUser( [ 'matchPattern' => '~2$1' ] );
+		$this->overrideConfigValue( MainConfigNames::LanguageCode, 'qqx' );
+
+		$parser = $this->getServiceContainer()->getParser();
+		$parser->setPage( new PageIdentityValue( 12, NS_USER, 'Test', PageIdentityValue::LOCAL ) );
+		$parser->setUser( $userIdentity );
+		$parser->setOptions( new ParserOptions(
+			$userIdentity,
+			$this->getServiceContainer()->getLanguageFactory()->getLanguage( 'qqx' )
+		) );
+		$this->assertSame(
+			$expectedSignature,
+			$parser->getUserSig( $userIdentity )
+		);
+	}
+
+	public static function provideGetUserSig(): array {
+		return [
+			'IP address user' => [
+				'userIdentity' => new UserIdentityValue( 0, '1.2.3.4' ),
+				'expectedSignature' => '(signature-anon: 1.2.3.4, 1.2.3.4)',
+			],
+			'Temporary account' => [
+				'userIdentity' => new UserIdentityValue( 2, '~2026-1' ),
+				'expectedSignature' => '(signature-temp: ~2026-1, ~2026-1)',
+			],
+			'Named account with no nickname' => [
+				'userIdentity' => new UserIdentityValue( 3, 'TestAccount' ),
+				'expectedSignature' => '(signature: TestAccount, TestAccount)',
+			],
+			'Named account with username of a tilde' => [
+				'userIdentity' => new UserIdentityValue( 5, '~' ),
+				'expectedSignature' => '(signature: &#126;, &#126;)',
+			],
+		];
+	}
+
+	/** @dataProvider provideGetUserSigWhenUserHasNickname */
+	public function testGetUserSigWhenUserHasNickname(
+		string $nickname,
+		bool $isFancySignature,
+		string $expectedSignature
+	): void {
+		$testUser = new UserIdentityValue( 4, 'TestAccount' );
+		$this->setService(
+			'UserOptionsLookup',
+			new StaticUserOptionsLookup( [ 'TestAccount' => [
+				'nickname' => $nickname,
+				'fancysig' => $isFancySignature,
+			] ] )
+		);
+
+		$this->testGetUserSig(
+			$testUser,
+			$expectedSignature
+		);
+	}
+
+	public static function provideGetUserSigWhenUserHasNickname(): array {
+		return [
+			'User has nickname' => [
+				'nickname' => 'TestNickname',
+				'isFancySignature' => false,
+				'expectedSignature' => '(signature: TestAccount, TestNickname)',
+			],
+			'Nickname contains three tildes' => [
+				'nickname' => '~~~TestNicknameAbc',
+				'isFancySignature' => false,
+				'expectedSignature' => '(signature: TestAccount, TestNicknameAbc)',
+			],
+			'Nickname contains four tildes' => [
+				'nickname' => '~~~~TestNicknameAbc',
+				'isFancySignature' => false,
+				'expectedSignature' => '(signature: TestAccount, TestNicknameAbc)',
+			],
+			'Nickname contains five tildes' => [
+				'nickname' => '~~~~~TestNicknameAbc',
+				'isFancySignature' => false,
+				'expectedSignature' => '(signature: TestAccount, TestNicknameAbc)',
+			],
+			'Nickname contains six tildes' => [
+				'nickname' => '~~~~~~TestNicknameAbc',
+				'isFancySignature' => false,
+				'expectedSignature' => '(signature: TestAccount, ~TestNicknameAbc)',
+			],
+			'Nickname contains tildes in several parts of the nickname' => [
+				'nickname' => '~TestNickname~Abc~',
+				'isFancySignature' => false,
+				'expectedSignature' => '(signature: TestAccount, ~TestNickname~Abc&#126;)',
+			],
+			'Nickname is a single tilde' => [
+				'nickname' => '~',
+				'isFancySignature' => false,
+				'expectedSignature' => '(signature: TestAccount, &#126;)',
+			],
+			'Nickname is two tildes' => [
+				'nickname' => '~~',
+				'isFancySignature' => false,
+				'expectedSignature' => '(signature: TestAccount, ~&#126;)',
+			],
+			'Standard nickname has HTML escaped' => [
+				'nickname' => '<a>',
+				'isFancySignature' => false,
+				'expectedSignature' => '(signature: TestAccount, &#60;a&#62;)',
+			],
+			'Fancy signature contains invalid HTML' => [
+				'nickname' => '<a>',
+				'isFancySignature' => true,
+				'expectedSignature' => '(signature: TestAccount, TestAccount)',
+			],
+			'Fancy signature is valid' => [
+				'nickname' => '<strong>Test</strong>',
+				'isFancySignature' => true,
+				'expectedSignature' => '<strong>Test</strong>',
+			],
+		];
+	}
+
+	// @todo Add tests for getSection(), replaceSection(), getPreloadText()
 }

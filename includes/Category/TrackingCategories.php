@@ -61,6 +61,8 @@ class TrackingCategories {
 		'bad-language-code-category',
 		'bad-double-underscore-category',
 		'double-px-category',
+		# Emitted in Parsoid
+		'media-limit-reached',
 	];
 
 	public function __construct(
@@ -80,8 +82,7 @@ class TrackingCategories {
 	 * MediaWikiServices, resulting in calls like:
 	 * MediaWikiServices::getInstance()->getTrackingCategories()->getTrackingCategories()
 	 *
-	 * @return array[] [ 'msg' => LinkTarget, 'cats' => LinkTarget[] ]
-	 * @phan-return array<string,array{msg:LinkTarget,cats:LinkTarget[]}>
+	 * @return array<string,array{cats: LinkTarget[], msg: LinkTarget}>
 	 */
 	public function getTrackingCategories() {
 		$categories = array_merge(

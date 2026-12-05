@@ -143,11 +143,13 @@ class SpecialLog extends SpecialPage {
 				if (
 					(
 						!$formWasSubmitted &&
+						!$this->getRequest()->getVal( 'logid' ) &&
 						!$this->getRequest()->getVal( 'excludetempacct' ) &&
 						!$this->tempUserConfig->isTempName( $opts->getValue( 'user' ) )
 					) ||
 					(
 						$formWasSubmitted &&
+						!$this->getRequest()->getVal( 'logid' ) &&
 						$this->getRequest()->getVal( 'excludetempacct' )
 					)
 				) {
@@ -458,5 +460,7 @@ class SpecialLog extends SpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( SpecialLog::class, 'SpecialLog' );
+// @codeCoverageIgnoreEnd

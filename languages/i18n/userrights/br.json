@@ -1,14 +1,14 @@
 {
 	"@metadata": {
 		"authors": [
+			"Ar choler",
 			"Dishual",
 			"Fohanno",
 			"Fulup",
 			"Gwendal",
 			"Gwenn-Ael",
 			"Huñvreüs",
-			"Y-M D",
-			"Ar choler"
+			"Y-M D"
 		]
 	},
 	"userrights": "Gwirioù an implijer",
@@ -106,6 +106,7 @@
 	"right-ipblock-exempt": "Tremen dreist an IPoù stanket, ar stankadennoù emgefre hag ar bloc'hadennoù IP stanket",
 	"right-unblockself": "En em zistankañ",
 	"right-protect": "Kemmañ arventennoù gwareziñ ar pajennoù ha kemmañ ar pajennoù gwarezet dre skalierad",
+	"right-editalluserpages": "Kemmañ holl bajennoù implijer",
 	"right-editprotected": "Aozañ pajennoù gwarezet ({{int:restriction-level-sysop}})",
 	"right-editsemiprotected": "Kemmañ pajennoù gwarezet ({{int:restriction-level-autoconfirmed}})",
 	"right-editcontentmodel": "Kemmañ patrom danvez ur bajenn bennak",
@@ -182,6 +183,7 @@
 	"grant-viewdeleted": "Gwelet ar restroù ha pajennoù diverket",
 	"grant-viewmywatchlist": "Gwelet ho roll evezhiañ",
 	"grant-viewrestrictedlogs": "Diskouez an enmontoù marilh kuzh",
+	"grant-managesessions": "Merañ ho talc’hoù kevreañ",
 	"action-read": "lenn ar bajenn-mañ",
 	"action-edit": "gemmañ ar bajenn-mañ",
 	"action-createpage": "krouiñ ar bajenn-mañ",

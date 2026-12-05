@@ -172,8 +172,10 @@ class UnregisteredLocalFile extends File {
 
 	/**
 	 * @return string|false
+	 * @deprecated since 1.47 use getMetadataArray()
 	 */
 	public function getMetadata() {
+		wfDeprecated( __METHOD__, '1.47' );
 		$info = $this->getSizeAndMetadata();
 		return $info['metadata'] ? serialize( $info['metadata'] ) : false;
 	}
@@ -185,8 +187,11 @@ class UnregisteredLocalFile extends File {
 
 	private function getSizeAndMetadata(): array {
 		if ( $this->sizeAndMetadata === null ) {
-			$handler = $this->getHandler() ?: null;
-			$result = $handler?->getSizeAndMetadataWithFallback( $this, $this->getLocalRefPath() );
+			$handler = $this->getHandler();
+			$refPath = $this->getLocalRefPath();
+			$result = $handler && $refPath !== false
+				? $handler->getSizeAndMetadataWithFallback( $this, $refPath )
+				: false;
 			$this->sizeAndMetadata = $result ?: [ 'width' => 0, 'height' => 0, 'metadata' => [] ];
 		}
 

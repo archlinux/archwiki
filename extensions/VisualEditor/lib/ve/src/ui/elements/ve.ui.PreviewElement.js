@@ -87,7 +87,7 @@ ve.ui.PreviewElement.prototype.beforeAppend = function ( element ) {
  * Doesn't use jQuery to avoid document switching performance bug
  */
 ve.ui.PreviewElement.prototype.replaceWithModelDom = function () {
-	const htmlDocument = ve.dm.converter.getDomFromNode( this.model, ve.dm.Converter.static.PREVIEW_MODE ),
+	const htmlDocument = ve.dm.converter.getDomFromNode( this.model, ve.dm.DomFromModelConverter.static.PREVIEW_MODE ),
 		body = htmlDocument.body,
 		element = this.$element[ 0 ];
 
@@ -95,7 +95,7 @@ ve.ui.PreviewElement.prototype.replaceWithModelDom = function () {
 	ve.resolveAttributes(
 		body,
 		this.model.getDocument().getHtmlDocument(),
-		ve.dm.Converter.static.computedAttributes
+		ve.dm.DomFromModelConverter.static.computedAttributes
 	);
 
 	this.beforeAppend( body );
@@ -148,6 +148,9 @@ ve.ui.PreviewElement.prototype.afterRender = function () {
 		this.view.destroy();
 		this.view = null;
 	}
+
+	// Make sure any asynchronously generated links open in a new window
+	ve.targetLinksToNewWindow( this.$element[ 0 ] );
 
 	// Event
 	this.emit( 'render' );

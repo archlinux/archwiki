@@ -8,19 +8,21 @@ use MediaWiki\OutputTransform\OutputTransformStage;
 use MediaWiki\OutputTransform\Stages\DeduplicateStylesDOM;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
-use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
 use MediaWiki\Tests\OutputTransform\OutputTransformStageTestBase;
 use MediaWiki\Tests\OutputTransform\TestUtils;
 use Psr\Log\NullLogger;
 use Wikimedia\Parsoid\Core\HtmlPageBundle;
 
 /**
- * @covers \MediaWiki\OutputTransform\Stages\DeduplicateStyles
+ * @covers \MediaWiki\OutputTransform\Stages\DeduplicateStylesDOM
  */
 class DeduplicateStylesDOMTest extends OutputTransformStageTestBase {
 
 	public function createStage(): OutputTransformStage {
-		return new DeduplicateStylesDOM( new ServiceOptions( [] ), new NullLogger() );
+		return new DeduplicateStylesDOM(
+		new ServiceOptions( [] ),
+		new NullLogger(),
+		);
 	}
 
 	public static function provideShouldRun(): array {
@@ -73,16 +75,20 @@ EOF
 
 		foreach ( $testCases as $name => [ $input, $isParsoid, $expected ] ) {
 			if ( $isParsoid ) {
-				$in = PageBundleParserOutputConverter::parserOutputFromPageBundle(
-					new HtmlPageBundle( $input )
+				$in = self::getStubPageBundleParserOutputConverter()->parserOutputFromPageBundle(
+					new HtmlPageBundle( $input ), isParsoidContent: true
 				);
-				$out = PageBundleParserOutputConverter::parserOutputFromPageBundle(
-					new HtmlPageBundle( $expected )
+				$out = self::getStubPageBundleParserOutputConverter()->parserOutputFromPageBundle(
+					new HtmlPageBundle( $expected ), isParsoidContent: true
 				);
 			} else {
 				$in = new ParserOutput( $input );
 				$out = new ParserOutput( $expected );
 			}
+			$in->getContentHolder()->addFragment( 'My Fragment',
+				'<style data-mw-deduplicate="duplicate1">.Duplicate1 {}</style>' );
+			$out->getContentHolder()->addFragment( 'My Fragment',
+				'<link rel="mw-deduplicated-inline-style" href="mw-data:duplicate1"/>' );
 			yield $name => [ $in, ParserOptions::newFromAnon(), [], $out ];
 		}
 	}

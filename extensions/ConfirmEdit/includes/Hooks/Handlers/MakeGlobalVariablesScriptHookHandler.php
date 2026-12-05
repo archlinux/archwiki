@@ -1,14 +1,15 @@
 <?php
 
-declare( strict_types = 1 );
+declare( strict_types=1 );
 
 namespace MediaWiki\Extension\ConfirmEdit\Hooks\Handlers;
 
 use MediaWiki\Config\Config;
-use MediaWiki\Extension\ConfirmEdit\Hooks;
-use MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha;
+use MediaWiki\Extension\ConfirmEdit\hCaptcha\HCaptcha;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Extension\VisualEditor\Services\VisualEditorAvailabilityLookup;
 use MediaWiki\Output\Hook\MakeGlobalVariablesScriptHook;
+use MediaWiki\Output\OutputPage;
 use MediaWiki\Registration\ExtensionRegistry;
 use MobileContext;
 
@@ -22,22 +23,22 @@ use MobileContext;
  */
 class MakeGlobalVariablesScriptHookHandler implements MakeGlobalVariablesScriptHook {
 
-	/**
-	 * @param ExtensionRegistry $extensionRegistry
-	 * @param Config $config
-	 * @param VisualEditorAvailabilityLookup|null $visualEditorAvailabilityLookup
-	 * @param MobileContext|null $mobileContext
-	 */
 	public function __construct(
 		private readonly ExtensionRegistry $extensionRegistry,
 		private readonly Config $config,
-		private $visualEditorAvailabilityLookup = null,
-		private $mobileContext = null
+		private readonly CaptchaFactory $captchaFactory,
+		private readonly ?VisualEditorAvailabilityLookup $visualEditorAvailabilityLookup = null,
+		private readonly ?MobileContext $mobileContext = null
 	) {
 	}
 
 	/** @inheritDoc */
 	public function onMakeGlobalVariablesScript( &$vars, $out ): void {
+		if ( !$out->canUseWikiPage() ) {
+			$vars['wgConfirmEditCaptchaNeededForGenericEdit'] = false;
+			return;
+		}
+
 		$mobileFrontendAvailable = $this->extensionRegistry->isLoaded( 'MobileFrontend' );
 		$visualEditorAvailable = $this->extensionRegistry->isLoaded( 'VisualEditor' );
 
@@ -51,22 +52,9 @@ class MakeGlobalVariablesScriptHookHandler implements MakeGlobalVariablesScriptH
 			$mobileFrontendAvailable = $this->mobileContext->shouldDisplayMobileView();
 		}
 
-		// No code uses the config variables defined here if VisualEditor and
-		// MobileFrontend are not loaded or their editors cannot be used for the
-		// current request
-		if ( !$visualEditorAvailable && !$mobileFrontendAvailable ) {
-			return;
-		}
-
-		if ( !$out->canUseWikiPage() ) {
-			$vars['wgConfirmEditCaptchaNeededForGenericEdit'] = false;
-			return;
-		}
-
 		$captchaNeededForEdit = false;
 
-		$action = Hooks::getCaptchaTriggerActionFromTitle( $out->getTitle() );
-		$captchaInstance = Hooks::getInstance( $action );
+		$captchaInstance = $this->captchaFactory->getGlobalInstanceFromContext( $out );
 		if (
 			$captchaInstance->shouldCheck( $out->getWikiPage(), '', '', $out->getContext() )
 		) {
@@ -75,25 +63,52 @@ class MakeGlobalVariablesScriptHookHandler implements MakeGlobalVariablesScriptH
 
 		$vars['wgConfirmEditCaptchaNeededForGenericEdit'] = $captchaNeededForEdit;
 		$vars['wgConfirmEditForceShowCaptcha'] = $captchaInstance->shouldForceShowCaptcha();
-		if ( $captchaNeededForEdit === 'hcaptcha' ) {
-			$vars['wgConfirmEditHCaptchaVisualEditorOnLoadIntegrationEnabled'] = $visualEditorAvailable &&
-				$this->config->get( 'HCaptchaVisualEditorOnLoadIntegrationEnabled' );
 
-			$vars['wgConfirmEditHCaptchaSiteKey'] = $this->resolveHCaptchaSiteKey( $captchaInstance );
+		// instanceof check necessary for Phan to be happy
+		if ( $captchaNeededForEdit === 'hcaptcha' && $captchaInstance instanceof HCaptcha ) {
+			$vars['wgConfirmEditHCaptchaSiteKey'] = $captchaInstance->getSiteKeyForAction();
 		}
 
-		// We want to load the MobileFrontend hCaptcha module if the user may need
-		// to complete hCaptcha for their edit. This is intentionally not based on
-		// SimpleCaptcha::shouldCheck because if AbuseFilter is installed then
-		// a CAPTCHA may be required based on the content of the edit. Users who
-		// can skip captchas are excluded, since they will never be shown one.
+		// Load hCaptcha unconditionally if in use as MobileFrontend doesn't reload
+		// and it's unknown on page load if something like AbuseFilter will require
+		// the module on server response.
+		$usingHCaptcha = strtolower( $captchaInstance->getName() ) === 'hcaptcha';
+
 		if (
 			$mobileFrontendAvailable &&
 			$this->config->get( 'HCaptchaEnabledInMobileFrontend' ) &&
-			strtolower( $captchaInstance->getName() ) === 'hcaptcha' &&
-			!$captchaInstance->canSkipCaptcha( $out->getUser() )
+			$usingHCaptcha
 		) {
-			$requiredModule = 'ext.confirmEdit.hCaptcha';
+			if ( $this->extensionRegistry->isLoaded( 'Abuse Filter' ) ) {
+				$vars['wgConfirmEditMobileHCaptchaAbuseFilterEnabled'] = true;
+			}
+
+			$this->addHCaptchaModules( $out, $vars, true );
+		} elseif ( $visualEditorAvailable && $usingHCaptcha ) {
+			$this->addHCaptchaModules( $out, $vars, $mobileFrontendAvailable );
+		}
+	}
+
+	/**
+	 * Adds the HCaptcha modules to the current page.
+	 *
+	 * If the $initMobileFrontendModules flag is set, this additionally adds a
+	 * variable to the page that makes the MobileFrontend call additional
+	 * initialization code.
+	 *
+	 * @param OutputPage $out Current page
+	 * @param array &$vars Page variables
+	 * @param bool $initMobileFrontendModules Whether to call MF-specific init code
+	 * @return void
+	 */
+	private function addHCaptchaModules(
+		OutputPage $out,
+		array &$vars,
+		bool $initMobileFrontendModules
+	): void {
+		$requiredModule = 'ext.confirmEdit.hCaptcha';
+
+		if ( $initMobileFrontendModules ) {
 			$mfInitModulesKey = 'wgMobileFrontendSourceEditorInitializeModules';
 			$modulesToInit = $vars[$mfInitModulesKey] ?? [];
 
@@ -102,21 +117,8 @@ class MakeGlobalVariablesScriptHookHandler implements MakeGlobalVariablesScriptH
 			}
 
 			$vars[$mfInitModulesKey] = $modulesToInit;
-			$out->addModules( $requiredModule );
-
-			if ( $this->extensionRegistry->isLoaded( 'Abuse Filter' ) ) {
-				$vars['wgConfirmEditMobileHCaptchaAbuseFilterEnabled'] = true;
-			}
 		}
-	}
 
-	private function resolveHCaptchaSiteKey( SimpleCaptcha $captchaInstance ): string {
-		$config = $captchaInstance->getConfig();
-		$defaultSiteKey = (string)( $config['HCaptchaSiteKey'] ?? $this->config->get( 'HCaptchaSiteKey' ) );
-		if ( $captchaInstance->shouldForceShowCaptcha() ) {
-			return (string)( $config['HCaptchaAlwaysChallengeSiteKey'] ?? $defaultSiteKey );
-		}
-		return $defaultSiteKey;
+		$out->addModules( $requiredModule );
 	}
-
 }

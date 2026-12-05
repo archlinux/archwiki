@@ -15,8 +15,8 @@
 			"Samoasambia",
 			"Silvonen",
 			"Stryn",
-			"Yupik",
-			"Wikipeedikko"
+			"Wikipeedikko",
+			"Yupik"
 		]
 	},
 	"apihelp-main-param-action": "Mikä toiminto suoritetaan.",
@@ -287,5 +287,7 @@
 	"apierror-unrecognizedvalue": "Tunnistamaton arvo parametrille <var>$1</var>: $2.",
 	"apierror-unsupportedrepo": "Paikallinen tiedostovarasto ei tue kaikkien kuvien hakua.",
 	"apierror-writeapidenied": "Sinulla ei ole oikeutta muokata tätä wikiä API:n kautta.",
+	"apiwarn-upload-autotextwithstash": "<var>autotext</var>-parametri ohitetaan, kun <var>stash</var> on asetettu.",
+	"apiwarn-upload-textwithstash": "<var>text</var>-parametri ohitetaan, kun <var>stash</var> on asetettu.",
 	"api-feed-error-title": "Virhe ($1)"
 }

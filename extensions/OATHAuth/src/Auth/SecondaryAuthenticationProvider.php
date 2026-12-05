@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 namespace MediaWiki\Extension\OATHAuth\Auth;
 
@@ -6,13 +7,29 @@ use LogicException;
 use MediaWiki\Auth\AbstractSecondaryAuthenticationProvider;
 use MediaWiki\Auth\AuthenticationRequest;
 use MediaWiki\Auth\AuthenticationResponse;
-use MediaWiki\Extension\OATHAuth\OATHAuthServices;
+use MediaWiki\Context\RequestContext;
+use MediaWiki\Extension\OATHAuth\ExpiringRecoveryCodeGenerator;
+use MediaWiki\Extension\OATHAuth\Module\RecoveryCodes;
+use MediaWiki\Extension\OATHAuth\OATHAuthLogger;
+use MediaWiki\Extension\OATHAuth\OATHAuthModuleRegistry;
 use MediaWiki\Extension\OATHAuth\OATHUser;
-use MediaWiki\MediaWikiServices;
+use MediaWiki\Extension\OATHAuth\OATHUserRepository;
+use MediaWiki\HookContainer\HookContainer;
+use MediaWiki\User\UserNameUtils;
 
 class SecondaryAuthenticationProvider extends AbstractSecondaryAuthenticationProvider {
 
-	public const MODULE_PRIORITY = [ 'webauthn', 'totp', 'recoverycodes' ];
+	public const array MODULE_PRIORITY = [ 'webauthn', 'totp', 'recoverycodes' ];
+	public const string SUCCESS_KEY = 'oathauth-skip-2fa';
+
+	public function __construct(
+		private readonly OATHAuthLogger $oathLogger,
+		private readonly OATHAuthModuleRegistry $moduleRegistry,
+		private readonly OATHUserRepository $userRepository,
+		private readonly HookContainer $hookContainer,
+		private readonly UserNameUtils $usernameUtils,
+	) {
+	}
 
 	/** @inheritDoc */
 	public function getAuthenticationRequests( $action, array $options ) {
@@ -30,14 +47,32 @@ class SecondaryAuthenticationProvider extends AbstractSecondaryAuthenticationPro
 	 * @inheritDoc
 	 */
 	public function beginSecondaryAuthentication( $user, array $reqs ) {
-		if ( $this->manager->getAuthenticationSessionData( PasskeyPrimaryAuthenticationProvider::SUCCESS_KEY ) ) {
-			// The user logged in with a passwordless passkey; skip 2FA
+		if ( $this->manager->getAuthenticationSessionData( self::SUCCESS_KEY ) ) {
+			// The user logged in with 2FA through a primary auth provider, like
+			// PasskeyPrimaryAuthenticationProvider or ReauthPrimaryAuthenticationProvider
 			return AuthenticationResponse::newAbstain();
 		}
 
-		$authUser = OATHAuthServices::getInstance()->getUserRepository()->findByUser( $user );
+		$authUser = $this->userRepository->findByUser( $user );
 
 		if ( !$authUser->isTwoFactorAuthEnabled() ) {
+			// If we're enforcing 2FA for all users... give them an appropriate error message
+			if (
+				$this->config->get( 'OATHAuthEnforce2FAForAll' ) &&
+				$this->userRepository->userIsRequiredToHave2FAEnabled( $user )
+			) {
+				return AuthenticationResponse::newFail(
+					wfMessage( 'oathauth-2fa-required-nologin' )
+						->params(
+							ExpiringRecoveryCodeGenerator::getSiteAdminContact(
+								$user,
+								// Use site language; prevents leaking of user language
+								RequestContext::getMain()->getLanguage()->getCode()
+							)
+						)
+				);
+			}
+
 			return AuthenticationResponse::newAbstain();
 		}
 
@@ -45,7 +80,9 @@ class SecondaryAuthenticationProvider extends AbstractSecondaryAuthenticationPro
 		if ( !$module ) {
 			throw new LogicException( 'Not possible' );
 		}
-		$response = $this->getProviderForModule( $module )->beginSecondaryAuthentication( $user, [] );
+		$provider = $this->getProviderForModule( $module );
+		$this->oathLogger->logTwoFactorChallengePresented( $user, $provider->getUniqueId() );
+		$response = $provider->beginSecondaryAuthentication( $user, [] );
 
 		// Include information about used module in request so that the correct
 		// provider can be used when continuing
@@ -56,7 +93,7 @@ class SecondaryAuthenticationProvider extends AbstractSecondaryAuthenticationPro
 
 	/** @inheritDoc */
 	public function continueSecondaryAuthentication( $user, array $reqs ) {
-		$authUser = OATHAuthServices::getInstance()->getUserRepository()->findByUser( $user );
+		$authUser = $this->userRepository->findByUser( $user );
 
 		$module = $this->getModule( $authUser, $reqs );
 		if ( !$module ) {
@@ -69,12 +106,16 @@ class SecondaryAuthenticationProvider extends AbstractSecondaryAuthenticationPro
 		if ( $request && $request->newModule ) {
 			// The user is switching modules, restart
 			$response = $provider->beginSecondaryAuthentication( $user, [] );
+			if ( $response->status === AuthenticationResponse::ABSTAIN ) {
+				// The user has 2FA. A module that does not ask for a factor must not complete it.
+				return AuthenticationResponse::newFail( wfMessage( 'oathauth-invalidrequest' ) );
+			}
 		} else {
 			$response = $provider->continueSecondaryAuthentication( $user, $reqs );
 		}
 
 		if ( $response->status === AuthenticationResponse::PASS ) {
-			OATHAuthServices::getInstance()->getLogger()->logSuccessfulVerification( $user );
+			$this->oathLogger->logSuccessfulVerification( $user );
 		}
 
 		$this->maybeAddSelectAuthenticationRequest( $authUser, $response, $module );
@@ -134,18 +175,15 @@ class SecondaryAuthenticationProvider extends AbstractSecondaryAuthenticationPro
 	}
 
 	private function getProviderForModule( string $moduleId ): AbstractSecondaryAuthenticationProvider {
-		$module = OATHAuthServices::getInstance()
-			->getModuleRegistry()
-			->getModuleByKey( $moduleId );
+		$module = $this->moduleRegistry->getModuleByKey( $moduleId );
 
 		$provider = $module->getSecondaryAuthProvider();
-		$services = MediaWikiServices::getInstance();
 		$provider->init(
 			$this->logger,
 			$this->manager,
-			$services->getHookContainer(),
+			$this->hookContainer,
 			$this->config,
-			$services->getUserNameUtils()
+			$this->usernameUtils,
 		);
 		return $provider;
 	}
@@ -160,11 +198,12 @@ class SecondaryAuthenticationProvider extends AbstractSecondaryAuthenticationPro
 		}
 
 		$allowedModules = [];
-		$moduleRegistry = OATHAuthServices::getInstance( MediaWikiServices::getInstance() )
-			->getModuleRegistry();
 		foreach ( $authUser->getKeys() as $key ) {
-			$module = $moduleRegistry->getModuleByKey( $key->getModule() );
+			$module = $this->moduleRegistry->getModuleByKey( $key->getModule() );
 			$allowedModules[$module->getName()] = $module->getDisplayName();
+		}
+		if ( ReauthPrimaryAuthenticationProvider::isRestrictedReauth( $this->manager ) ) {
+			unset( $allowedModules[RecoveryCodes::MODULE_NAME] );
 		}
 		// Do not add the select request if there's nothing else to select.
 		if ( count( $allowedModules ) > 1 ) {

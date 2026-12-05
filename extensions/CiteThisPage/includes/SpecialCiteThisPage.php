@@ -52,6 +52,7 @@ class SpecialCiteThisPage extends FormSpecialPage {
 				'name' => 'page',
 				'type' => 'title',
 				'exists' => true,
+				'creatable' => true,
 				'default' => $this->par ?? '',
 				'label-message' => 'citethispage-change-target'
 			]
@@ -202,7 +203,7 @@ class SpecialCiteThisPage extends FormSpecialPage {
 			/* $linestart = */ false
 		);
 
-		return Parser::stripOuterParagraph( $ret->getRawText() );
+		return Parser::stripOuterParagraph( $ret->getContentHolderText() );
 	}
 
 	/** @inheritDoc */

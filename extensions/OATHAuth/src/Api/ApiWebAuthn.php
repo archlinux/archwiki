@@ -1,10 +1,12 @@
 <?php
+declare( strict_types=1 );
 /**
  * @license GPL-2.0-or-later
  */
 
 namespace MediaWiki\Extension\OATHAuth\Api;
 
+use MediaWiki\Api\ApiAuthManagerHelper;
 use MediaWiki\Api\ApiBase;
 use MediaWiki\Api\ApiMain;
 use MediaWiki\Auth\AuthManager;
@@ -37,10 +39,13 @@ class ApiWebAuthn extends ApiBase {
 		self::ACTION_GET_REGISTER_INFO => [
 			'permissions' => [ 'oathauth-enable' ],
 			'mustBeLoggedIn' => true,
+			'requiresNewCreds' => true,
+			'loginSecurityLevel' => 'OATHManage'
 		],
 		self::ACTION_REGISTER => [
 			'permissions' => [ 'oathauth-enable' ],
 			'mustBeLoggedIn' => true,
+			'requiresNewCreds' => true,
 			'loginSecurityLevel' => 'OATHManage'
 		],
 	];
@@ -93,9 +98,18 @@ class ApiWebAuthn extends ApiBase {
 
 	/** @inheritDoc */
 	public function getAllowedParams() {
+		// Don't allow the register and getRegisterInfo endpoints to be used if new keys
+		// cannot be created
+		$functions = self::REGISTERED_FUNCTIONS;
+		if ( $this->getConfig()->get( 'WebAuthnNewCredsDisabled' ) ) {
+			$functions = array_filter( $functions, static function ( $config ) {
+				return !( $config['requiresNewCreds'] ?? false );
+			} );
+		}
+
 		return [
 			'func' => [
-				ParamValidator::PARAM_TYPE => array_keys( self::REGISTERED_FUNCTIONS ),
+				ParamValidator::PARAM_TYPE => array_keys( $functions ),
 				ParamValidator::PARAM_REQUIRED => true,
 				ApiBase::PARAM_HELP_MSG => 'apihelp-oathauth-webauthn-param-func',
 				ApiBase::PARAM_HELP_MSG_PER_VALUE => [
@@ -133,21 +147,28 @@ class ApiWebAuthn extends ApiBase {
 			}
 		}
 
+		// This should not be reachable because getAllowedParams() should already filter out functions
+		// with requiresNewCreds, but double-checking here for paranoia
+		if (
+			( $functionConfig['requiresNewCreds'] ?? false ) &&
+			$this->getConfig()->get( 'WebAuthnNewCredsDisabled' )
+		) {
+				$this->dieWithError( [ 'apierror-oathauth-webauthn-new-creds-disabled' ] );
+		}
+
 		$funcPermissions = $functionConfig['permissions'];
 		if ( $funcPermissions ) {
 			$this->checkUserRightsAny( $funcPermissions );
 		}
 
 		if ( isset( $functionConfig[ 'loginSecurityLevel' ] ) ) {
-			$status = $this->authManager->securitySensitiveOperationStatus( $functionConfig[ 'loginSecurityLevel' ] );
-			if ( $status !== AuthManager::SEC_OK ) {
-				$this->dieWithError( 'apierror-oathauth-webauthn-reauthenticate' );
-			}
+			$helper = new ApiAuthManagerHelper( $this, $this->authManager );
+			$helper->securitySensitiveOperation( $functionConfig[ 'loginSecurityLevel' ] );
 		}
 	}
 
 	private function checkModule() {
-		$module = $this->moduleRegistry->getModuleByKey( WebAuthnModule::MODULE_ID );
+		$module = $this->moduleRegistry->getModuleByKey( WebAuthnModule::MODULE_NAME );
 		if ( !( $module instanceof WebAuthnModule ) ) {
 			$this->dieWithError( 'apierror-oathauth-webauthn-module-missing' );
 		}

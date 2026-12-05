@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\GlobalContributions;
 
 use InvalidArgumentException;
@@ -220,6 +222,14 @@ class CheckUserGlobalContributionsLookup implements CheckUserQueryInterface {
 				->fetchResultSet();
 			$activeWikis = array_map( static fn ( $row ) => $row->ciwm_wiki, iterator_to_array( $activeWikisResult ) );
 		}
+
+		// Guard against wikis that may no longer exist but are still historically logged
+		$activeWikis = array_filter(
+			$activeWikis,
+			static function ( $wiki ) {
+				return (bool)WikiMap::getWiki( $wiki ) || WikiMap::isCurrentWikiDbDomain( $wiki );
+			}
+		);
 
 		return $activeWikis;
 	}

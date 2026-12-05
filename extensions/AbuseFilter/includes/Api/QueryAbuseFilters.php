@@ -25,8 +25,10 @@ use MediaWiki\Extension\AbuseFilter\AbuseFilterPermissionManager;
 use MediaWiki\Extension\AbuseFilter\Filter\Flags;
 use MediaWiki\Extension\AbuseFilter\FilterLookup;
 use Wikimedia\ParamValidator\ParamValidator;
+use Wikimedia\ParamValidator\TypeDef\EnumDef;
 use Wikimedia\ParamValidator\TypeDef\IntegerDef;
 use Wikimedia\Timestamp\ConvertibleTimestamp;
+use Wikimedia\Timestamp\TimestampFormat as TS;
 
 /**
  * Query module to list abuse filter details.
@@ -65,10 +67,9 @@ class QueryAbuseFilters extends ApiQueryBase {
 		$fld_comments = isset( $prop['comments'] );
 		$fld_user = isset( $prop['lasteditor'] );
 		$fld_time = isset( $prop['lastedittime'] );
-		$fld_status = isset( $prop['status'] );
-		$fld_suppressed = isset( $prop['suppressed'] );
-		$fld_private = isset( $prop['private'] );
-		$fld_protected = isset( $prop['protected'] );
+		$fld_flags = (bool)array_intersect_key( $prop, array_flip( [
+			'flags', 'status', 'suppressed', 'private', 'protected'
+		] ) );
 
 		$result = $this->getResult();
 
@@ -80,7 +81,12 @@ class QueryAbuseFilters extends ApiQueryBase {
 
 		$this->addOption( 'LIMIT', $params['limit'] + 1 );
 
-		$this->addWhereRange( 'af_id', $params['dir'], $params['startid'], $params['endid'] );
+		$dir = match ( $params['dir'] ) {
+			'ascending' => 'newer',
+			'descending' => 'older',
+			default => $params['dir'],
+		};
+		$this->addWhereRange( 'af_id', $dir, $params['startid'], $params['endid'] );
 
 		if ( $params['show'] !== null ) {
 			$show = array_fill_keys( $params['show'], true );
@@ -89,6 +95,8 @@ class QueryAbuseFilters extends ApiQueryBase {
 			if ( ( isset( $show['enabled'] ) && isset( $show['!enabled'] ) )
 				|| ( isset( $show['deleted'] ) && isset( $show['!deleted'] ) )
 				|| ( isset( $show['private'] ) && isset( $show['!private'] ) )
+				|| ( isset( $show['protected'] ) && isset( $show['!protected'] ) )
+				|| ( isset( $show['suppressed'] ) && isset( $show['!suppressed'] ) )
 			) {
 				$this->dieWithError( 'apierror-show' );
 			}
@@ -107,12 +115,20 @@ class QueryAbuseFilters extends ApiQueryBase {
 				isset( $show['private'] )
 			);
 			$this->addWhereIf(
-				$dbr->bitAnd( 'af_hidden', Flags::FILTER_USES_PROTECTED_VARS ) . ' != 0',
+				$dbr->bitAnd( 'af_hidden', Flags::FILTER_USES_PROTECTED_VARS ) . ' = 0',
 				isset( $show['!protected'] )
 			);
 			$this->addWhereIf(
-				$dbr->bitAnd( 'af_hidden', Flags::FILTER_USES_PROTECTED_VARS ) . ' = 0',
-				isset( $show['!protected'] )
+				$dbr->bitAnd( 'af_hidden', Flags::FILTER_USES_PROTECTED_VARS ) . ' != 0',
+				isset( $show['protected'] )
+			);
+			$this->addWhereIf(
+				$dbr->bitAnd( 'af_hidden', Flags::FILTER_SUPPRESSED ) . ' = 0',
+				isset( $show['!suppressed'] )
+			);
+			$this->addWhereIf(
+				$dbr->bitAnd( 'af_hidden', Flags::FILTER_SUPPRESSED ) . ' != 0',
+				isset( $show['suppressed'] )
 			);
 		}
 
@@ -126,7 +142,7 @@ class QueryAbuseFilters extends ApiQueryBase {
 			// FilterLookup::filterFromRow will override af_actions, so we need to define the callback to generate
 			// the data. We do not need to define anything other than the names because we only call
 			// AbstractFilter::getActionNames.
-			$actions = array_flip( explode( ',', $row->af_actions ) );
+			$actions = $row->af_actions ? array_flip( explode( ',', $row->af_actions ) ) : [];
 			$filter = $this->filterLookup->filterFromRow( $row, $actions );
 			if ( ++$count > $params['limit'] ) {
 				// We've had enough
@@ -153,45 +169,44 @@ class QueryAbuseFilters extends ApiQueryBase {
 			if ( $fld_desc ) {
 				$entry['description'] = $filter->getName();
 			}
-			if ( $fld_pattern && $canViewExtendedDetailsAboutFilter ) {
-				$entry['pattern'] = $filter->getRules();
+			if ( $fld_pattern ) {
+				if ( $canViewExtendedDetailsAboutFilter ) {
+					$entry['pattern'] = $filter->getRules();
+				} else {
+					$entry['patternredacted'] = true;
+				}
 			}
 			if ( $fld_actions ) {
-				$entry['actions'] = implode( ',', $filter->getActionsNames() );
+				$entry['actions'] = $filter->getActionsNames();
 			}
 			if ( $fld_hits ) {
 				if ( $this->afPermManager->canSeeLogDetailsForFilter( $this->getAuthority(), $filter ) ) {
 					$entry['hits'] = $filter->getHitCount();
+				} else {
+					$entry['hitsredacted'] = true;
 				}
 			}
-			if ( $fld_comments && $canViewExtendedDetailsAboutFilter ) {
-				$entry['comments'] = $filter->getComments();
+			if ( $fld_comments ) {
+				if ( $canViewExtendedDetailsAboutFilter ) {
+					$entry['comments'] = $filter->getComments();
+				} else {
+					$entry['commentsredacted'] = true;
+				}
 			}
 			if ( $fld_user ) {
 				$entry['lasteditor'] = $filter->getLastEditInfo()->getUserName();
 			}
 			if ( $fld_time ) {
 				$entry['lastedittime'] = ConvertibleTimestamp::convert(
-					TS_ISO_8601, $filter->getLastEditInfo()->getTimestamp()
+					TS::ISO_8601, $filter->getLastEditInfo()->getTimestamp()
 				);
 			}
-			if ( $fld_suppressed && $filter->isSuppressed() ) {
-				$entry['suppressed'] = '';
-			}
-
-			if ( $fld_private && $filter->isHidden() ) {
-				$entry['private'] = '';
-			}
-			if ( $fld_protected && $filter->isProtected() ) {
-				$entry['protected'] = '';
-			}
-			if ( $fld_status ) {
-				if ( $filter->isEnabled() ) {
-					$entry['enabled'] = '';
-				}
-				if ( $filter->isDeleted() ) {
-					$entry['deleted'] = '';
-				}
+			if ( $fld_flags ) {
+				$entry['suppressed'] = $filter->isSuppressed();
+				$entry['private'] = $filter->isHidden();
+				$entry['protected'] = $filter->isProtected();
+				$entry['enabled'] = $filter->isEnabled();
+				$entry['deleted'] = $filter->isDeleted();
 			}
 			if ( $entry ) {
 				$fit = $result->addValue( [ 'query', $this->getModuleName() ], null, $entry );
@@ -217,12 +232,18 @@ class QueryAbuseFilters extends ApiQueryBase {
 				ParamValidator::PARAM_TYPE => 'integer',
 			],
 			'dir' => [
-				ParamValidator::PARAM_TYPE => [
-					'older',
-					'newer'
-				],
-				ParamValidator::PARAM_DEFAULT => 'newer',
 				ApiBase::PARAM_HELP_MSG => 'api-help-param-direction',
+				ParamValidator::PARAM_TYPE => [
+					'ascending',
+					'descending',
+					'newer',
+					'older',
+				],
+				ParamValidator::PARAM_DEFAULT => 'ascending',
+				ApiBase::PARAM_HELP_MSG_PER_VALUE => [
+					'newer' => 'apihelp-query+abusefilters-paramvalue-dir-ascending',
+					'older' => 'apihelp-query+abusefilters-paramvalue-dir-descending',
+				],
 			],
 			'show' => [
 				ParamValidator::PARAM_ISMULTI => true,
@@ -235,6 +256,8 @@ class QueryAbuseFilters extends ApiQueryBase {
 					'!private',
 					'protected',
 					'!protected',
+					'suppressed',
+					'!suppressed',
 				],
 			],
 			'limit' => [
@@ -245,7 +268,7 @@ class QueryAbuseFilters extends ApiQueryBase {
 				IntegerDef::PARAM_MAX2 => ApiBase::LIMIT_BIG2
 			],
 			'prop' => [
-				ParamValidator::PARAM_DEFAULT => 'id|description|actions|status',
+				ParamValidator::PARAM_DEFAULT => 'id|description|actions|flags',
 				ParamValidator::PARAM_TYPE => [
 					'id',
 					'description',
@@ -255,11 +278,20 @@ class QueryAbuseFilters extends ApiQueryBase {
 					'comments',
 					'lasteditor',
 					'lastedittime',
+					'flags',
+					// Deprecated
 					'status',
+					'suppressed',
 					'private',
 					'protected',
 				],
-				ParamValidator::PARAM_ISMULTI => true
+				ParamValidator::PARAM_ISMULTI => true,
+				EnumDef::PARAM_DEPRECATED_VALUES => array_fill_keys(
+					// Deprecated since 1.47
+					[ 'status', 'suppressed', 'private', 'protected' ],
+					'apiwarn-deprecation-query+abusefilters-paramvalue-prop-flags'
+				),
+				ApiBase::PARAM_HELP_MSG_PER_VALUE => [],
 			]
 		];
 	}

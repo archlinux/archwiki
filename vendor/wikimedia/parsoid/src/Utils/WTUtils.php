@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Wikimedia\Parsoid\Utils;
 
+use Wikimedia\Assert\Assert;
 use Wikimedia\Assert\UnreachableException;
 use Wikimedia\Bcp47Code\Bcp47Code;
 use Wikimedia\Parsoid\Config\Env;
@@ -421,6 +422,21 @@ class WTUtils {
 	}
 
 	/**
+	 * Return the contents of a DOMFragment wrapper.
+	 */
+	public static function getDOMFragmentContents( Node $node, bool $clearAfter = false ): DocumentFragment {
+		Assert::invariant( self::isDOMFragmentWrapper( $node ), "not a mw:DOMFragment" );
+		'@phan-var Element $node'; // if it is a wrapper
+		$dp = DOMDataUtils::getDataParsoid( $node );
+		$df = $dp->html;
+		'@phan-var DocumentFragment $df'; // non-null
+		if ( $clearAfter ) {
+			unset( $dp->html );
+		}
+		return $df;
+	}
+
+	/**
 	 * Is $node a Parsoid-generated <section> tag?
 	 */
 	public static function isParsoidSectionTag( Node $node ): bool {
@@ -637,10 +653,12 @@ class WTUtils {
 				return Utils::decodeWtEntities( $m[0] );
 		}, $comment );
 
-		// Now encode '-', '>' and '&' in the "true value" as HTML entities,
-		// so that they can be safely embedded in an HTML comment.
+		// Now encode '-', '>', '&', and some 'e's in the "true value" as
+		// HTML entities, so that they can be safely embedded in an HTML
+		// comment.  We make sure that the comment doesn't start with "esi"
+		// (T436137) and doesn't contain "-->".
 		// This part doesn't have to map strings 1-to-1.
-		return preg_replace_callback( '/[->&]/', static function ( $m ) {
+		return preg_replace_callback( '/[->&]|^e(?=si)/', static function ( $m ) {
 			return Utils::entityEncodeAll( $m[0] );
 		}, $trueValue );
 	}

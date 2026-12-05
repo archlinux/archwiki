@@ -6,8 +6,8 @@
 			"DonCamillo",
 			"Em-em",
 			"Gwanki",
-			"Oby Ezeilo",
-			"M Bash Ne"
+			"M Bash Ne",
+			"Oby Ezeilo"
 		]
 	},
 	"collabpad-doctitle": "Kollab Padi",
@@ -46,5 +46,6 @@
 	"visualeditor-dialog-transclusion-action-save": "Ajiye",
 	"visualeditor-dialog-transclusion-template-title-nonexistent": "Babu wannan samfurin.",
 	"visualeditor-dialog-transclusion-template-title-modifier": "Bayanan samfuri da [//www.mediawiki.org/wiki/Manual:Glossary#Parameter parameter] sunaye (idan akwai su) ba su samuwa lokacin gyara samfura ta amfani da masu gyara, kamar [//www.mediawiki.org/wiki/Help:Substitution subst].",
-	"visualeditor-dialog-transclusion-required-parameter-dialog-cancel": "Koma baya"
+	"visualeditor-dialog-transclusion-required-parameter-dialog-cancel": "Koma baya",
+	"visualeditor-templatecompletion-header": "Saka samfuri"
 }

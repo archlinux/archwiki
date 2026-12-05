@@ -1,7 +1,7 @@
 {
 	"name": "CodeEditor",
 	"author": [
-		"Brion Vibber",
+		"Brooke Vibber",
 		"Derk-Jan Hartman"
 	],
 	"url": "https://www.mediawiki.org/wiki/Extension:CodeEditor",
@@ -9,7 +9,7 @@
 	"license-name": "GPL-2.0-or-later AND BSD-3-Clause",
 	"type": "editor",
 	"requires": {
-		"MediaWiki": ">= 1.46",
+		"MediaWiki": ">= 1.47.0",
 		"extensions": {
 			"WikiEditor": ">= 0.5.2"
 		}
@@ -17,11 +17,11 @@
 	"config": {
 		"CodeEditorEnabledModes": {
 			"value": {
-				"javascript": true,
-				"json": true,
-				"css": true,
-				"lua": true,
-				"vue": true
+				"javascript": false,
+				"json": false,
+				"css": false,
+				"lua": false,
+				"vue": false
 			},
 			"description": "Temporary configuration flag to control conflicts with Extension:CodeMirror. Only modes that exist in CodeMirror need to be specified."
 		}

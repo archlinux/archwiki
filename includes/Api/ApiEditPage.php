@@ -9,7 +9,6 @@
 namespace MediaWiki\Api;
 
 use MediaWiki\ChangeTags\ChangeTags;
-use MediaWiki\Content\ContentHandler;
 use MediaWiki\Content\ContentSerializationException;
 use MediaWiki\Content\IContentHandlerFactory;
 use MediaWiki\Content\TextContent;
@@ -25,6 +24,7 @@ use MediaWiki\Request\DerivativeRequest;
 use MediaWiki\Revision\RevisionLookup;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
+use MediaWiki\ShadowPage\ShadowPageLoader;
 use MediaWiki\Title\Title;
 use MediaWiki\User\Options\UserOptionsLookup;
 use MediaWiki\User\TempUser\TempUserCreator;
@@ -62,6 +62,7 @@ class ApiEditPage extends ApiBase {
 	private RedirectLookup $redirectLookup;
 	private TempUserCreator $tempUserCreator;
 	private UserFactory $userFactory;
+	private ShadowPageLoader $shadowPageLoader;
 
 	/**
 	 * Sends a cookie so anons get talk message notifications, mirroring SubmitAction (T295910)
@@ -81,7 +82,8 @@ class ApiEditPage extends ApiBase {
 		?UserOptionsLookup $userOptionsLookup = null,
 		?RedirectLookup $redirectLookup = null,
 		?TempUserCreator $tempUserCreator = null,
-		?UserFactory $userFactory = null
+		?UserFactory $userFactory = null,
+		?ShadowPageLoader $shadowPageLoader = null,
 	) {
 		parent::__construct( $mainModule, $moduleName );
 
@@ -101,6 +103,7 @@ class ApiEditPage extends ApiBase {
 		$this->redirectLookup = $redirectLookup ?? $services->getRedirectLookup();
 		$this->tempUserCreator = $tempUserCreator ?? $services->getTempUserCreator();
 		$this->userFactory = $userFactory ?? $services->getUserFactory();
+		$this->shadowPageLoader = $shadowPageLoader ?? $services->getShadowPageLoader();
 	}
 
 	/**
@@ -209,28 +212,14 @@ class ApiEditPage extends ApiBase {
 
 		$toMD5 = $params['text'];
 		if ( $params['appendtext'] !== null || $params['prependtext'] !== null ) {
-			$content = $pageObj->getContent();
-
-			if ( !$content ) {
-				if ( $titleObj->getNamespace() === NS_MEDIAWIKI ) {
-					# If this is a MediaWiki:x message, then load the messages
-					# and return the message value for x.
-					$text = $titleObj->getDefaultMessageText();
-					if ( $text === false ) {
-						$text = '';
-					}
-
-					try {
-						$content = ContentHandler::makeContent( $text, $titleObj );
-					} catch ( ContentSerializationException $ex ) {
-						$this->dieWithException( $ex, [
-							'wrap' => ApiMessage::create( 'apierror-contentserializationexception', 'parseerror' )
-						] );
-					}
-				} else {
-					# Otherwise, make a new empty content.
-					$content = $contentHandler->makeEmptyContent();
-				}
+			try {
+				$content = $pageObj->getContent()
+					?? $this->shadowPageLoader->get( $titleObj )?->getPreloadContent()
+					?? $contentHandler->makeEmptyContent();
+			} catch ( ContentSerializationException $ex ) {
+				$this->dieWithException( $ex, [
+					'wrap' => ApiMessage::create( 'apierror-contentserializationexception', 'parseerror' )
+				] );
 			}
 
 			// @todo Add support for appending/prepending to the Content interface
@@ -484,7 +473,7 @@ class ApiEditPage extends ApiBase {
 
 		$ep->setApiEditOverride( true );
 		$ep->setContextTitle( $titleObj );
-		$ep->importFormData( $req );
+		$ep->importFormData();
 		$tempUserCreateStatus = $ep->maybeActivateTempUserCreate( true );
 		if ( !$tempUserCreateStatus->isOK() ) {
 			$this->dieWithError( 'apierror-tempuseracquirefailed', 'tempuseracquirefailed' );
@@ -633,34 +622,41 @@ class ApiEditPage extends ApiBase {
 						case EditPage::AS_NO_CHANGE_CONTENT_MODEL:
 							$status->fatal( 'apierror-cantchangecontentmodel' );
 							break;
-						case EditPage::AS_CONFLICT_DETECTED:
-							$status->fatal( 'edit-conflict' );
-							break;
 
 						// Currently shouldn't be needed, but here in case
 						// hooks use them without setting appropriate
 						// errors on the status.
 						// @codeCoverageIgnoreStart
+						case EditPage::AS_CONFLICT_DETECTED:
+							wfDeprecatedMsg( 'Status code AS_CONFLICT_DETECTED without a message', '1.47' );
+							$status->fatal( 'edit-conflict' );
+							break;
 						case EditPage::AS_SPAM_ERROR:
-							$status->fatal( 'apierror-spamdetected', $result['spam'] );
+							wfDeprecatedMsg( 'Status code AS_SPAM_ERROR without a message', '1.47' );
+							$status->fatal( 'apierror-spamdetected', $result['spam'] ?? '' );
 							break;
 						case EditPage::AS_READ_ONLY_PAGE_LOGGED:
+							wfDeprecatedMsg( 'Status code AS_READ_ONLY_PAGE_LOGGED without a message', '1.47' );
 							$status->fatal( 'apierror-noedit' );
 							break;
 						case EditPage::AS_NO_CREATE_PERMISSION:
+							wfDeprecatedMsg( 'Status code AS_NO_CREATE_PERMISSION without a message', '1.47' );
 							$status->fatal( 'nocreate-loggedin' );
 							break;
 						case EditPage::AS_BLANK_ARTICLE:
+							wfDeprecatedMsg( 'Status code AS_BLANK_ARTICLE without a message', '1.47' );
 							$status->fatal( 'apierror-emptypage' );
 							break;
 						case EditPage::AS_TEXTBOX_EMPTY:
+							wfDeprecatedMsg( 'Status code AS_TEXTBOX_EMPTY without a message', '1.47' );
 							$status->fatal( 'apierror-emptynewsection' );
 							break;
 						case EditPage::AS_SUMMARY_NEEDED:
+							wfDeprecatedMsg( 'Status code AS_SUMMARY_NEEDED without a message', '1.47' );
 							$status->fatal( 'apierror-summaryrequired' );
 							break;
 						default:
-							wfWarn( __METHOD__ . ": Unknown EditPage code $statusValue with no message" );
+							wfDeprecatedMsg( "Status code $statusValue without a message", '1.47' );
 							$status->fatal( 'apierror-unknownerror-editpage', $statusValue );
 							break;
 						// @codeCoverageIgnoreEnd

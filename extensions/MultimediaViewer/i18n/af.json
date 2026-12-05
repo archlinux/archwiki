@@ -4,7 +4,6 @@
 			"Fwolff"
 		]
 	},
-	"multimediaviewer-optin-pref": "Aktiveer <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Mediakyker]</span>",
 	"multimediaviewer-file-page": "Besoek die ooreenstemmende lêerbladsy",
 	"multimediaviewer-repository-local": "Meer besonderhede",
 	"multimediaviewer-datetime-created": "Geskep: $1",
@@ -14,7 +13,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 en $2",
 	"multimediaviewer-metadata-error": "Kon nie die beeld se besonderhede laai nie (fout: $1)",
 	"multimediaviewer-thumbnail-error": "Jammer! Die lêer kan nie vertoon word nie",
-	"multimediaviewer-thumbnail-error-retry": "probeer weer",
 	"multimediaviewer-license-cc-pd": "Publieke domein",
 	"multimediaviewer-license-pd": "Publieke domein",
 	"multimediaviewer-license-default": "Sien lisensie",
@@ -73,14 +71,5 @@
 	"multimediaviewer-download-attribution-cta": "Wys my hoe",
 	"multimediaviewer-download-attribution-copy": "Merk en kopieer (indien ondersteun) die die outeursvermelding vir dié lêer",
 	"multimediaviewer-attr-plain": "Eenvoudig",
-	"multimediaviewer-disable-confirmation-header": "Mediakyker is gedeaktiveer",
-	"multimediaviewer-disable-confirmation-text": "Met die volgende klik op 'n duimnael op $1, sal u direk die lêerbesonderhede sien.",
-	"multimediaviewer-enable-dialog-header": "Aktiveer Mediakyker?",
-	"multimediaviewer-enable-text-header": "Aktiveer dié manier om media te kyk by verstek vir alle lêers.",
-	"multimediaviewer-enable-submit-button": "Aktiveer Mediakyker",
-	"multimediaviewer-enable-confirmation-header": "Mediakyker is geaktiveer vir alle lêers",
-	"multimediaviewer-enable-confirmation-text": "Met die volgende klik op 'n duimnael op $1 sal Mediakyker gebruik word.",
-	"multimediaviewer-enable-alert": "Mediakyker is nou gedaktiveerd",
-	"multimediaviewer-disable-info-title": "Mediakyker is gedeaktiveer",
-	"multimediaviewer-disable-info": "Dit is steeds moontlik om individuele lêers met Mediakyker te bekyk."
+	"multimediaviewer-optin-pref": "Aktiveer <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Mediakyker]</span>"
 }

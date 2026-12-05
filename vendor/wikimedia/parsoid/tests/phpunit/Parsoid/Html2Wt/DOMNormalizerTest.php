@@ -35,11 +35,13 @@ class DOMNormalizerTest extends TestCase {
 		string $html, string $expected, ?string $message = null, array $opts = [], bool $stripDiffMarkers = true
 	) {
 		$mockEnv = new MockEnv( $opts );
-		$mockSerializer = new WikitextSerializer( $mockEnv, [] );
+		$mockSerializer = new WikitextSerializer( $mockEnv );
 		$mockState = new SerializerState( $mockSerializer, [ 'selserMode' => false ] );
 		/** @var DOMNormalizer $DOMNormalizer */
 		$DOMNormalizer = TestingAccessWrapper::newFromObject( new DOMNormalizer( $mockState ) );
-		$doc = ContentUtils::createAndLoadDocument( $html );
+		$doc = ContentUtils::createAndLoadDocument(
+			$html, siteConfig: $mockEnv->getSiteConfig()
+		);
 		$body = DOMCompat::getBody( $doc );
 		$DOMNormalizer->normalize( $body );
 

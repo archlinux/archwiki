@@ -1,10 +1,8 @@
 {
 	"@metadata": {
 		"authors": [
-			"Anarhistička Maca",
 			"Dgstranz",
-			"Jelou",
-			"La Mantis"
+			"Jelou"
 		]
 	},
 	"apihelp-query+oath-summary": "Verificar si un usuario tiene activada la autenticación en dos pasos (OATH).",

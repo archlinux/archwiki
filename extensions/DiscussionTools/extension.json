@@ -1,7 +1,5 @@
 {
 	"name": "DiscussionTools",
-	"license-name": "MIT",
-	"version": "0.0.0",
 	"author": [
 		"Bartosz Dziewoński",
 		"Ed Sanders",
@@ -10,9 +8,10 @@
 	"url": "https://www.mediawiki.org/wiki/Extension:DiscussionTools",
 	"namemsg": "discussiontools",
 	"descriptionmsg": "discussiontools-desc",
-	"manifest_version": 2,
+	"license-name": "MIT",
+	"type": "other",
 	"requires": {
-		"MediaWiki": ">= 1.46",
+		"MediaWiki": ">= 1.47.0",
 		"extensions": {
 			"VisualEditor": "*",
 			"Linter": "*"
@@ -28,7 +27,6 @@
 		"DiscussionToolsAlias": "DiscussionTools.alias.php",
 		"DiscussionToolsMagic": "DiscussionTools.magic.php"
 	},
-	"callback": "\\MediaWiki\\Extension\\DiscussionTools\\Hooks\\RegistrationHooks::onRegistration",
 	"ResourceFileModulePaths": {
 		"localBasePath": "modules",
 		"remoteExtPath": "DiscussionTools/modules"
@@ -72,6 +70,7 @@
 					}
 				},
 				"ReplyLinksController.js",
+				"Poller.js",
 				"CommentController.js",
 				"NewTopicController.js",
 				"CommentDetails.js",
@@ -97,7 +96,6 @@
 			"dependencies": [
 				"ext.discussionTools.init.styles",
 				"ext.discussionTools.minervaicons",
-				"web2017-polyfills",
 				"moment",
 				"rangefix",
 				"oojs-ui-windows",
@@ -129,6 +127,7 @@
 				"discussiontools-newtopic-missing-title-prompt",
 				"discussiontools-pagetitle-newtopic",
 				"discussiontools-pagetitle-reply",
+				"discussiontools-permalink-button",
 				"discussiontools-permalink-comment-copied",
 				"discussiontools-replylink",
 				"discussiontools-replywidget-loading",
@@ -196,8 +195,7 @@
 			"defaultColor": "#54595d",
 			"class": "MediaWiki\\ResourceLoader\\OOUIIconPackModule",
 			"icons": [
-				"bell",
-				"bellOutline"
+				"bell"
 			]
 		},
 		"ext.discussionTools.debug": {
@@ -294,6 +292,7 @@
 				"ext.visualEditor.mwsignature",
 				"ext.visualEditor.mwwikitext",
 				"ext.visualEditor.switching",
+				"mediawiki.base",
 				"mediawiki.editfont.styles",
 				"mediawiki.jqueryMsg",
 				"mediawiki.user",
@@ -304,7 +303,7 @@
 			],
 			"optional": {
 				"ConfirmEdit": {
-					"dependencies": "ext.confirmEdit.CaptchaInputWidget"
+					"dependencies": "ext.confirmEdit.CaptchaWidget"
 				}
 			},
 			"factory": "\\MediaWiki\\Extension\\DiscussionTools\\ResourceLoaderData::addOptional"
@@ -325,7 +324,9 @@
 			"qunit/utils.test.js",
 			"qunit/modifier.test.js",
 			"qunit/parser.test.js",
-			"qunit/ThreadItem.test.js"
+			"qunit/ThreadItem.test.js",
+			"qunit/dt.ui.ReplyWidget.test.js",
+			"qunit/Poller.test.js"
 		],
 		"testData": [
 			"cases/authors.json",
@@ -341,7 +342,8 @@
 		],
 		"factory": "\\MediaWiki\\Extension\\DiscussionTools\\ResourceLoaderData::makeTestModule",
 		"dependencies": [
-			"ext.discussionTools.init"
+			"ext.discussionTools.init",
+			"ext.discussionTools.ReplyWidget"
 		]
 	},
 	"AutoloadNamespaces": {
@@ -371,7 +373,11 @@
 				"UserFactory",
 				"SkinFactory",
 				"ConfigFactory",
-				"RevisionLookup"
+				"RevisionLookup",
+				"ExtensionRegistry"
+			],
+			"optional_services": [
+				"ConfirmEditCaptchaFactory"
 			]
 		},
 		"discussiontoolsfindcomment": {
@@ -447,6 +453,7 @@
 	"TrackingCategories": [
 		"discussiontools-comments-before-first-heading-category"
 	],
+	"callback": "\\MediaWiki\\Extension\\DiscussionTools\\Hooks\\RegistrationHooks::onRegistration",
 	"Hooks": {
 		"ArticleParserOptions": "page",
 		"BeforeCreateEchoEvent": "echo",
@@ -465,7 +472,6 @@
 		"GetActionName": "page",
 		"OutputPageBeforeHTML": "page",
 		"OutputPageParserOutput": "page",
-		"SidebarBeforeOutput": "page",
 		"SkinTemplateNavigation::Universal": "page",
 		"ResourceLoaderGetConfigVars": "resourceloader",
 		"GetBetaFeaturePreferences": "betapreferences",
@@ -522,9 +528,7 @@
 		"discussiontools": {
 			"class": "MediaWiki\\Extension\\DiscussionTools\\Hooks\\DiscussionToolsHooks",
 			"services": [
-				"ConfigFactory",
-				"UserNameUtils",
-				"UserOptionsLookup"
+				"UserNameUtils"
 			]
 		},
 		"tags": {
@@ -579,11 +583,7 @@
 	"config": {
 		"DiscussionToolsBeta": {
 			"value": false,
-			"description": "Make DiscussionTools a BetaFeature."
-		},
-		"DiscussionTools_visualenhancements": {
-			"value": "default",
-			"description": "Override availability of DiscussionTools visual enhancements. 'default', 'available', or 'unavailable'."
+			"description": "Make any configurable sub-features marked as 'default' part of a beta feature. See HookUtils::CONFIGS."
 		},
 		"DiscussionTools_visualenhancements_reply_icon_languages": {
 			"value": {
@@ -595,10 +595,6 @@
 			},
 			"description": "A dictionary of language codes which will receive an icon in their enhanced reply-button treatment, due to translation being very short (T323537). Language fallbacks will be checked unless a language is explicitly set to `false` (T352289). Normalized language codes are lower case.",
 			"merge_strategy": "provide_default"
-		},
-		"DiscussionToolsAutoTopicSubEditor": {
-			"value": "any",
-			"description": "Editor which triggers automatic topic subscriptions. Either 'discussiontoolsapi' for edits made using DiscussionTools' API (e.g. reply and new topic tools), or 'any' for any editor."
 		},
 		"DiscussionToolsTalkPageParserCacheExpiry": {
 			"value": 0,
@@ -624,5 +620,5 @@
 	"ConfigRegistry": {
 		"discussiontools": "MediaWiki\\Config\\GlobalVarConfig::newInstance"
 	},
-	"type": "other"
+	"manifest_version": 2
 }

@@ -1,12 +1,12 @@
 /*!
- * OOUI v0.53.2
+ * OOUI v0.54.2
  * https://www.mediawiki.org/wiki/OOUI
  *
  * Copyright 2011–2026 OOUI Team and other contributors.
  * Released under the MIT license
  * http://oojs.mit-license.org
  *
- * Date: 2026-04-21T12:46:11Z
+ * Date: 2026-09-14T17:40:36Z
  */
 .oo-ui-icon-arrowDown {
   background-image: /* @embed */ url(themes/wikimediaui/images/icons/arrowDown.svg);
@@ -27,7 +27,16 @@
   background-image: /* @embed */ url(themes/wikimediaui/images/icons/downTriangle.svg);
 }
 .oo-ui-icon-draggable {
-  background-image: /* @embed */ url(themes/wikimediaui/images/icons/draggable.svg);
+  background-image: /* @embed */ url(themes/wikimediaui/images/icons/draggableVertical.svg);
+}
+.oo-ui-icon-draggableHorizontal {
+  background-image: /* @embed */ url(themes/wikimediaui/images/icons/draggableHorizontal.svg);
+}
+.oo-ui-icon-draggableVertical {
+  background-image: /* @embed */ url(themes/wikimediaui/images/icons/draggableVertical.svg);
+}
+.oo-ui-icon-draggableXY {
+  background-image: /* @embed */ url(themes/wikimediaui/images/icons/draggableXY.svg);
 }
 .oo-ui-icon-doubleChevronEnd {
   background-image: /* @embed */ url(themes/wikimediaui/images/icons/doubleChevronEnd-ltr.svg);

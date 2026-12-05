@@ -57,7 +57,6 @@ use Wikimedia\Assert\PreconditionException;
 use Wikimedia\IPUtils;
 use Wikimedia\ObjectCache\BagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
-use Wikimedia\Rdbms\Database;
 use Wikimedia\Rdbms\DBAccessObjectUtils;
 use Wikimedia\Rdbms\IDatabase;
 use Wikimedia\Rdbms\IDBAccessObject;
@@ -767,7 +766,9 @@ class RevisionStore implements RevisionFactory, RevisionLookup, LoggerAwareInter
 					}
 					$fname = __METHOD__;
 					$dbw->onTransactionResolution(
-						static fn () => $dbw->unlock( 'fix-for-T202032', $fname ),
+						static function () use ( $dbw, $fname ): void {
+							$dbw->unlock( 'fix-for-T202032', $fname );
+						},
 						__METHOD__
 					);
 
@@ -2922,10 +2923,7 @@ class RevisionStore implements RevisionFactory, RevisionLookup, LoggerAwareInter
 			// Page/rev IDs passed in from DB to reflect history merges
 			$this->getRevisionRowCacheKey( $db, $pageId, $revId ),
 			WANObjectCache::TTL_WEEK,
-			function ( $curValue, &$ttl, array &$setOpts ) use (
-				$db, $revId, &$fromCache
-			) {
-				$setOpts += Database::getCacheSetOptions( $db );
+			function () use ( $db, $revId, &$fromCache ) {
 				$row = $this->fetchRevisionRowFromConds( $db, [ 'rev_id' => intval( $revId ) ] );
 				if ( $row ) {
 					$fromCache = false;

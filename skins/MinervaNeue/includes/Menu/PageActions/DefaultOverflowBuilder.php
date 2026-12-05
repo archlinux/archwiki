@@ -17,7 +17,6 @@
  *
  * @file
  */
-
 namespace MediaWiki\Minerva\Menu\PageActions;
 
 use MediaWiki\Language\MessageLocalizer;
@@ -51,7 +50,7 @@ class DefaultOverflowBuilder implements IOverflowBuilder {
 	/**
 	 * @inheritDoc
 	 */
-	public function getGroup( array $toolbox, array $actions, bool $isBookmarkEnabled = false ): Group {
+	public function getGroup( array $toolbox, array $actions ): Group {
 		$group = new Group( 'p-tb' );
 
 		$override = $this->isAllowed( IMinervaPagePermissions::EDIT_OR_CREATE ) ? [
@@ -63,12 +62,8 @@ class DefaultOverflowBuilder implements IOverflowBuilder {
 			],
 		] : [];
 		// watch icon appears in page actions rather than here.
-		$combinedMenu = array_merge( $toolbox, $override, $actions );
-		// when the bookmark is not enabled the watchstar is promoted to the overflow menu.
-		if ( !$isBookmarkEnabled ) {
-			unset( $combinedMenu[ 'watch' ] );
-			unset( $combinedMenu[ 'unwatch' ] );
-		}
+		$combinedMenu = array_merge( $actions, $override, $toolbox );
+
 		foreach ( $combinedMenu as $key => $definition ) {
 			$icon = $definition['icon'] ?? null;
 			// Only menu items with icons can be displayed here.

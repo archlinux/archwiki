@@ -8,14 +8,13 @@
 /**
  * See https://www.mediawiki.org/wiki/Extension:TemplateData#Set_object
  *
- * @typedef {Object} Set
- * @memberof ve.dm.MWTemplateSpecModel
+ * @typedef {Object} ve.dm.MWTemplateSpecModel.Set
  * @property {string|Object.<string, string>} label A brief name for the parameter set.
  * @property {string[]} params One or more names of parameters to include in the set.
  */
 
 /**
- * Object literal returned by the TemplataData API. Expected to be in formatversion=2,
+ * Object literal returned by the TemplateData API. Expected to be in formatversion=2,
  * guaranteed via ve.init.mw.Target#getContentApi.
  *
  * @typedef ve.dm.MWTemplatePageMetadata

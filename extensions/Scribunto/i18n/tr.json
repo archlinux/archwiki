@@ -1,6 +1,7 @@
 {
 	"@metadata": {
 		"authors": [
+			"Anthelior",
 			"BaRaN6161 TURK",
 			"Incelemeelemani",
 			"McDutchie",
@@ -9,8 +10,7 @@
 			"SaldırganSincap",
 			"Sezgin İbiş",
 			"Violetanka",
-			"Vito Genovese",
-			"Anthelior"
+			"Vito Genovese"
 		]
 	},
 	"content-model-scribunto": "Scribunto modülü",

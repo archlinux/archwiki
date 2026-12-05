@@ -107,7 +107,13 @@ mw.editcheck.EditCheckFactory.prototype.createAllActionsByListener = function ( 
 	const run = {};
 	const actionOrPromiseList = [];
 	this.getNamesByListener( listenerName ).forEach( ( checkName ) => {
-		const check = this.create( checkName, controller, {}, includeSuggestions );
+		let check;
+		try {
+			check = this.create( checkName, controller, {}, includeSuggestions );
+		} catch ( e ) {
+			mw.log.error( `Error constructing ${ checkName }`, e );
+			return;
+		}
 		let canBeShown;
 		try {
 			canBeShown = check.canBeShown( surfaceModel.getDocument(), includeSuggestions );
@@ -157,10 +163,13 @@ mw.editcheck.EditCheckFactory.prototype.createAllActionsByListener = function ( 
 					return actions;
 				}, ( reason ) => {
 					mw.log.warn( `Failed to check ${ checkName }`, reason );
-					if ( !mw.editcheck.erroredChecks[ checkName ] ) {
+					if ( !mw.editcheck.state.errored[ checkName ] ) {
 						// Log this once per-session
-						ve.track( 'stats.mediawiki_editcheck_errors_total', 1, { kind: checkName } );
-						mw.editcheck.erroredChecks[ checkName ] = true;
+						ve.track( 'stats.mediawiki_editcheck_errors_total', 1, {
+							wiki: mw.config.get( 'wgDBname' ),
+							kind: checkName
+						} );
+						mw.editcheck.state.errored[ checkName ] = true;
 					}
 					throw reason;
 				} )
@@ -197,14 +206,39 @@ mw.editcheck.EditCheckFactory.prototype.create = function ( checkName, controlle
 };
 
 /**
+ * Find a check class by name, even if it is not registered
+ *
+ * init.js can unregister a check (e.g. for an A/B test), but Special:EditChecks must show it.
+ *
+ * @param {string} checkName
+ * @return {Function|undefined}
+ */
+mw.editcheck.EditCheckFactory.prototype.getCheckClass = function ( checkName ) {
+	return this.lookup( checkName ) || Object.values( mw.editcheck ).find(
+		( value ) => typeof value === 'function' &&
+			value.prototype instanceof mw.editcheck.BaseEditCheck &&
+			value.static.name === checkName
+	);
+};
+
+/**
  * Build the config for a check
+ *
+ * See mw.editcheck.mergeConfigs for how the configs are merged.
  *
  * @param {string} checkName
  * @param {Object} [extraConfig={}] extra configuration to apply
  * @return {Object}
  */
 mw.editcheck.EditCheckFactory.prototype.buildConfig = function ( checkName, extraConfig ) {
-	return ve.extendObject( {}, mw.editcheck.config[ '*' ], mw.editcheck.config[ checkName ], extraConfig );
+	const CheckClass = this.getCheckClass( checkName );
+	return mw.editcheck.mergeConfigs(
+		// Include the defaults here, so that '+' and '-' keys apply to them
+		CheckClass ? CheckClass.static.defaultConfig : {},
+		mw.editcheck.config[ '*' ],
+		mw.editcheck.config[ checkName ],
+		extraConfig
+	);
 };
 
 mw.editcheck.editCheckFactory = new mw.editcheck.EditCheckFactory();

@@ -101,15 +101,6 @@ abstract class Profiler {
 	}
 
 	/**
-	 * @deprecated since 1.41, unused. Can override this base class.
-	 * @param string $id
-	 */
-	public function setProfileID( $id ) {
-		wfDeprecated( __METHOD__, '1.41' );
-		$this->profileID = $id;
-	}
-
-	/**
 	 * @return string
 	 */
 	public function getProfileID() {
@@ -260,19 +251,6 @@ abstract class Profiler {
 	 */
 	public function setAllowOutput() {
 		$this->allowOutput = true;
-	}
-
-	/**
-	 * Whether appending profiles is allowed.
-	 *
-	 * @deprecated since 1.41. Unused.
-	 *
-	 * @since 1.34
-	 * @return bool
-	 */
-	public function getAllowOutput() {
-		wfDeprecated( __METHOD__, '1.41' );
-		return $this->allowOutput;
 	}
 
 	/**

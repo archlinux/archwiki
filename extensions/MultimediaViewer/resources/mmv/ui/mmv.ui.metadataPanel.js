@@ -19,7 +19,6 @@ const Description = require( './mmv.ui.description.js' );
 const UiElement = require( './mmv.ui.js' );
 const MetadataPanelScroller = require( './mmv.ui.metadataPanelScroller.js' );
 const Permission = require( './mmv.ui.permission.js' );
-const ProgressBar = require( './mmv.ui.progressBar.js' );
 const StripeButtons = require( './mmv.ui.stripeButtons.js' );
 const TruncatableTextField = require( './mmv.ui.truncatableTextField.js' );
 
@@ -148,7 +147,7 @@ class MetadataPanel extends UiElement {
 		this.$license.empty().prop( 'href', '#' );
 		this.$licenseLi.addClass( 'empty' );
 		this.$permissionLink.hide();
-		this.$restrictions.children().hide();
+		this.$restrictions.empty();
 
 		this.$filename.empty();
 		this.$filenamePrefix.empty();
@@ -162,8 +161,6 @@ class MetadataPanel extends UiElement {
 		this.$location.empty();
 		this.$locationLi.addClass( 'empty' );
 
-		this.progressBar.empty();
-
 		this.$container.removeClass( 'mw-mmv-untruncated' );
 	}
 
@@ -172,8 +169,6 @@ class MetadataPanel extends UiElement {
 	 * Initializes the header, which contains the title, credit, and license elements.
 	 */
 	initializeHeader() {
-		this.progressBar = new ProgressBar( this.$aboveFold );
-
 		this.scroller = new MetadataPanelScroller( this.$container, this.$aboveFold );
 
 		this.$titleDiv = $( '<div>' )
@@ -555,6 +550,10 @@ class MetadataPanel extends UiElement {
 		let showDefault = false;
 		let validRestrictions = 0;
 
+		// Replace the labels of an earlier call. The image info can arrive more than
+		// once when the user switches between images quickly.
+		this.$restrictions.empty();
+
 		restrictions.forEach( ( value, index ) => {
 			// The following messages are used here:
 			// * multimediaviewer-restriction-2257
@@ -756,10 +755,10 @@ class MetadataPanel extends UiElement {
 	 * Show an error message, in case the data could not be loaded
 	 *
 	 * @param {string} title image title
-	 * @param {string} error error message
+	 * @param {Error|string} error error message
 	 */
 	showError( title, error ) {
-		this.creditField.set( mw.msg( 'multimediaviewer-metadata-error', error ) );
+		this.creditField.set( mw.msg( 'multimediaviewer-metadata-error', ( error && error.message ) || error ) );
 		this.$title.html( title );
 	}
 
@@ -780,14 +779,15 @@ class MetadataPanel extends UiElement {
 			lang = 'en-GB';
 		}
 		if ( dateString.length === 4 ) {
-			// assume yyyy
+			// assume yyyy (T58794)
 			return dateString;
 		}
 		const date = new Date( dateString );
 		try {
 			if ( date instanceof Date && !isNaN( date ) ) {
 				return date.toLocaleString( lang, {
-					day: 'numeric',
+					// when length is 7, assume yyyy-mm (T409629)
+					day: dateString.length === 7 ? undefined : 'numeric',
 					month: 'long',
 					year: 'numeric',
 					timeZone: 'UTC'

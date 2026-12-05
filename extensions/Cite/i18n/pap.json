@@ -1,16 +1,18 @@
 {
 	"@metadata": {
 		"authors": [
-			"ObaTango",
-			"Kallmemel"
+			"Kallmemel",
+			"ObaTango"
 		]
 	},
-	"cite-desc": "Ta agregá <code>&lt;ref&gt;</code> i <code>&lt;references&gt;</code> lebel pa sitashon.",
+	"cite-desc": "Ta agregá <code>&lt;ref></code> i <code>&lt;references></code> lebel pa sitashon.",
 	"cite_error": "Eror di sitashon: $1",
 	"cite_error_details_missing_parent": "Un <code>&lt;ref></code> lebel ku detaye mester kontené kontenido òf punta na un referensia pariente pa nòmber.",
-	"cite_error_details_unsupported_context": "<code>&lt;ref&gt;</code> lebel ku nòmber \"$1\" no por usa detaye ora esaki aperesé den <code>&lt;references&gt;</code>.",
-	"cite_error_ref_invalid_dir": "Inbálido <code>dir=\"$1\"</code>, mester ta <code>ltr</code> òf <code>rtl</code>",
+	"cite_error_details_unsupported_context": "<code>&lt;ref></code> lebel ku nòmber \"$1\" no por usa detaye ora esaki aperesé den <code>&lt;references></code>.",
+	"cite_error_ref_invalid_dir": "Inbálido <code>dir=\"$1\"</code>, mester ta \"ltr\" òf \"rtl\"",
 	"cite_error_ref_parameter_suggestion": "Parameter inbálido \"$1\" den <code>&lt;ref></code> lebel. Bo ke men \"$2\"?",
+	"cite_error_included_ref": "Falta etikèt di <code>&lt;/ref></code> pa etikèt di <code>&lt;ref></code>",
+	"cite_error_included_references": "Falta etikèt di klousura pa <code>&lt;references></code>",
 	"cite-tracking-category-cite-error": "Páginanan ku referensia defekto",
 	"cite-tracking-category-cite-error-desc": "Páginanan den e kategoria aki tin eror den e uso di tagnan di referensia.",
 	"cite-tracking-category-ref-details": "Páginanan ku ta usa supreferensia",
@@ -27,7 +29,7 @@
 	"cite_references_link_many_accessibility_label": "Bai laira na:",
 	"cite_references_link_accessibility_back_label": "Bai bèk laira",
 	"cite_section_preview_references": "Avanse di referensia",
-	"cite_warning_sectionpreview_no_text": "No ta posibel pa duna un avanse di <code>&lt;ref&gt;</code> ku e nòmber <code>$1</code>, ya ku e no ta definí den e sekshon aktual òf mes.",
+	"cite_warning_sectionpreview_no_text": "No ta posibel pa duna un avanse di <code>&lt;ref></code> ku e nòmber \"$1\", ya ku e no ta definí den e sekshon aktual òf mes.",
 	"cite-wikieditor-tool-reference": "Referensia",
 	"cite-wikieditor-help-page-references": "Referensia",
 	"cite-wikieditor-help-content-reference-description": "Referensia",

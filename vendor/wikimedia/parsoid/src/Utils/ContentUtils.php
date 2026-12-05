@@ -14,6 +14,7 @@ use Wikimedia\Parsoid\DOM\Element;
 use Wikimedia\Parsoid\DOM\Node;
 use Wikimedia\Parsoid\Ext\ParsoidExtensionAPI;
 use Wikimedia\Parsoid\Mocks\MockEnv;
+use Wikimedia\Parsoid\Mocks\MockSiteConfig;
 use Wikimedia\Parsoid\Wt2Html\XHtmlSerializer;
 
 /**
@@ -72,13 +73,19 @@ class ContentUtils {
 	 *
 	 * @param string $html
 	 * @param array $options
+	 * @param ?SiteConfig $siteConfig
 	 * @return Document
 	 */
 	public static function createAndLoadDocument(
-		string $html, array $options = []
+		string $html, array $options = [], ?SiteConfig $siteConfig = null
 	): Document {
 		$doc = DOMUtils::parseHTML( $html, validateXMLNames: true );
-		DOMDataUtils::prepareAndLoadDoc( $doc, $options );
+		$siteConfig ??= $options['siteConfig'] ?? null;
+		if ( $siteConfig === null ) {
+			PHPUtils::deprecated( __METHOD__ . ' without SiteConfig', '0.24' );
+			$siteConfig = new MockSiteConfig( [] );
+		}
+		DOMDataUtils::prepareAndLoadDoc( $doc, $siteConfig, $options );
 		return $doc;
 	}
 
@@ -97,8 +104,35 @@ class ContentUtils {
 		}
 		$domFragment = $doc->createDocumentFragment();
 		DOMUtils::setFragmentInnerHTML( $domFragment, $html );
+		// This non-lazy loading is primarily to ensure that $doc's counters
+		// are updated based on $domFragment. This is needed since $domFragment
+		// could be a newly-constructed fragment that didn't originally exist
+		// in $doc, the parent DOM, and we want global unique ids within it.
 		DOMDataUtils::visitAndLoadDataAttribs( $domFragment );
 		return $domFragment;
+	}
+
+	/**
+	 * Strip Parsoid-inserted section wrappers from the DOM.
+	 *
+	 * @param Element $node
+	 */
+	public static function stripSectionWrappers( Element $node ): void {
+		$n = $node->firstChild;
+		while ( $n ) {
+			$next = $n->nextSibling;
+			if ( $n instanceof Element ) {
+				// Recurse into subtree first
+				self::stripSectionWrappers( $n );
+
+				// Strip <section> tags
+				if ( WTUtils::isParsoidSectionTag( $n ) ) {
+					DOMUtils::migrateChildren( $n, $n->parentNode, $n );
+					$n->parentNode->removeChild( $n );
+				}
+			}
+			$n = $next;
+		}
 	}
 
 	/**
@@ -154,20 +188,18 @@ class ContentUtils {
 	public static function processAttributeEmbeddedDom(
 		SiteConfig $siteConfig, Element $elt, callable $proc
 	): void {
-		// Expanded attributes and media captions
-		if ( DOMUtils::matchTypeOf( $elt, '/^mw:ExpandedAttrs$/' ) ||
-			 WTUtils::isInlineMedia( $elt ) ) {
-			$dmw = DOMDataUtils::getDataMwIfExists( $elt );
-			foreach ( $dmw?->embeddedDocumentFragments() ?? [] as $df ) {
-				$proc( $df );
-			}
-		}
-
-		// Language variant markup
-		if ( DOMUtils::matchTypeOf( $elt, '/^mw:LanguageVariant$/' ) ) {
-			$dmwv = DOMDataUtils::getDataMwVariant( $elt );
-			foreach ( $dmwv?->embeddedDocumentFragments() ?? [] as $df ) {
-				$proc( $df );
+		// Generic case, which handles:
+		// * expanded attributes and media captions
+		// * language variant markup
+		// * custom rich attributes added by extensions
+		foreach ( $siteConfig->getRichAttributes( onlyEmbeddedHtml:true ) as $name => $hint ) {
+			$val = DOMDataUtils::getAttributeObject( $elt, $name, $hint );
+			if ( $val instanceof DocumentFragment ) {
+				$proc( $val );
+			} elseif ( $val instanceof RichCodecable ) {
+				foreach ( $val->embeddedDocumentFragments() as $df ) {
+					$proc( $df );
+				}
 			}
 		}
 
@@ -178,6 +210,7 @@ class ContentUtils {
 			if ( $extConfig['options']['wt2html']['embedsDomInAttributes'] ?? false ) {
 				$tagHandler = $siteConfig->getExtTagImpl( $extTagName );
 				$extAPI = self::extApiWrapper( $siteConfig, $elt->ownerDocument );
+				// @phan-suppress-next-line PhanDeprecatedFunction
 				$tagHandler->processAttributeEmbeddedDom( $extAPI, $elt, $proc );
 			}
 		}

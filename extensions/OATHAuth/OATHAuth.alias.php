@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * Aliases for OATHAuth's special pages
  *
@@ -114,9 +115,22 @@ $specialPageAliases['sr-el'] = [
 	'OATHManage' => [ 'Dvofaktorska_potvrda_identiteta' ],
 ];
 
+/** Ukrainian (Українська) */
+$specialPageAliases['uk'] = [
+	'OATHManage' => [ 'Безпека_облікового_запису' ],
+];
+
 /** Urdu (اردو) */
 $specialPageAliases['ur'] = [
 	'OATHManage' => [ 'حلف_نامہ' ],
+];
+
+/** Vietnamese (Tiếng Việt) */
+$specialPageAliases['vi'] = [
+	'DisableOATHForUser' => [ 'Tắt_OATH_cho_thành_viên' ],
+	'OATHManage' => [ 'Bảo_mật_tài_khoản' ],
+	'Recover2FAForUser' => [ 'Khôi_phục_xác_thực_hai_yếu_tố_cho_thành_viên' ],
+	'VerifyOATHForUser' => [ 'Xác_minh_OATH_của_thành_viên' ],
 ];
 
 /** Chinese (中文) */

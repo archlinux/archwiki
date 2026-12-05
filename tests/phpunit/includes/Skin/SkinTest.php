@@ -252,6 +252,67 @@ class SkinTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( $expected, $skin->isResponsive() );
 	}
 
+	/**
+	 * @dataProvider provideInitPageResponsiveOptions
+	 */
+	public function testInitPage( bool $userPrefersResponsive, bool $isResponsive, string $expectedViewportContent ) {
+		$this->overrideConfigValue( MainConfigNames::SkinMetaTags, [] );
+
+		$user = $this->getMutableTestUser()->getUser();
+		$this->getServiceContainer()->getUserOptionsManager()->setOption(
+			$user,
+			'skin-responsive',
+			$userPrefersResponsive
+		);
+
+		$skin = new class( [
+			'name' => 'testskin',
+			'responsive' => $isResponsive
+		] ) extends Skin {
+			public function outputPage() {
+			}
+		};
+		$context = new RequestContext();
+		$context->setUser( $user );
+		$context->setTitle( Title::makeTitle( NS_MAIN, 'Test' ) );
+		$skin->setContext( $context );
+
+		$out = new OutputPage( $context );
+		$skin->initPage( $out );
+
+		$viewportTags = array_values( array_filter(
+			$out->getMetaTags(),
+			static function ( $tag ) {
+				return $tag[0] === 'viewport';
+			}
+		) );
+		$this->assertCount( 1, $viewportTags, 'Exactly one viewport meta tag should be added' );
+		$this->assertSame( $expectedViewportContent, $viewportTags[0][1] );
+	}
+
+	public static function provideInitPageResponsiveOptions() {
+		yield 'skin-responsive preference is true' => [
+			true,
+			true,
+			'width=device-width, initial-scale=1.0, user-scalable=yes, minimum-scale=0.25, maximum-scale=5.0',
+		];
+		yield 'if skin-responsive preference is false, overrides skin meta tag' => [
+			false,
+			true,
+			'width=1120',
+		];
+		yield 'skin-responsive preference has no impact on non-responsive skin' => [
+			true,
+			false,
+			'width=1120',
+		];
+		yield 'non-responsive skin default to desktop viewport' => [
+			false,
+			false,
+			'width=1120',
+		];
+	}
+
 	public static function provideSkinResponsiveOptions() {
 		yield 'responsive not set' => [
 			[ 'name' => 'test', 'userPreference' => true ],
@@ -267,7 +328,7 @@ class SkinTest extends MediaWikiIntegrationTestCase {
 		];
 		yield 'responsive true, user preference false' => [
 			[ 'name' => 'test', 'responsive' => true, 'userPreference' => false ],
-			false
+			true
 		];
 		yield 'responsive false, user preference false' => [
 			[ 'name' => 'test', 'responsive' => false, 'userPreference' => false ],
@@ -943,5 +1004,51 @@ class SkinTest extends MediaWikiIntegrationTestCase {
 				'data-language-local-name' => 'français',
 			],
 		], $skin->getLanguages() );
+	}
+
+	/**
+	 * @see https://phabricator.wikimedia.org/T294695
+	 */
+	public function testGetLanguagesTurkishCapitalization() {
+		$this->overrideConfigValues( [
+			MainConfigNames::HideInterlanguageLinks => false,
+			MainConfigNames::InterlanguageLinkCodeMap => [],
+			MainConfigNames::LanguageCode => 'tr',
+		] );
+
+		$mockOutputPage = $this->createMock( OutputPage::class );
+		$mockOutputPage->method( 'getLanguageLinks' )
+			->willReturn( [ 'it:Roma' ] );
+
+		$fakeContext = new RequestContext();
+		$fakeContext->setTitle( Title::makeTitle( NS_MAIN, 'Test' ) );
+		$fakeContext->setOutput( $mockOutputPage );
+		// Set user interface language to Turkish
+		$fakeContext->setLanguage( 'tr' );
+
+		$hookContainer = $this->createMock( HookContainer::class );
+		$this->setService( 'HookContainer', $hookContainer );
+
+		$mockIwLookup = $this->createMock( InterwikiLookup::class );
+		$mockIwLookup->method( 'isValidInterwiki' )->willReturn( true );
+		$mockIwLookup->method( 'fetch' )->willReturnCallback( static function ( string $prefix ) {
+			return new Interwiki(
+				$prefix,
+				"https://$prefix.example.com/$1"
+			);
+		} );
+		$this->setService( 'InterwikiLookup', $mockIwLookup );
+
+		$skin = new class extends Skin {
+			public function outputPage() {
+			}
+		};
+		$skin->setContext( $fakeContext );
+
+		$languages = $skin->getLanguages();
+		$this->assertCount( 1, $languages );
+		// T294695: Must be 'Italiano' (standard I), not 'İtaliano' (Turkish İ)
+		$this->assertSame( 'Italiano', $languages[0]['text'] );
+		$this->assertSame( 'Italiano', $languages[0]['data-language-autonym'] );
 	}
 }

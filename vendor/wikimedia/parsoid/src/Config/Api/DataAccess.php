@@ -12,6 +12,7 @@ use Wikimedia\Parsoid\Config\SiteConfig as ISiteConfig;
 use Wikimedia\Parsoid\Core\ContentMetadataCollector;
 use Wikimedia\Parsoid\Core\ContentMetadataCollectorStringSets as CMCSS;
 use Wikimedia\Parsoid\Core\LinkTarget;
+use Wikimedia\Parsoid\Ext\ParsoidExtensionAPI;
 use Wikimedia\Parsoid\Fragments\PFragment;
 use Wikimedia\Parsoid\Fragments\StripState;
 use Wikimedia\Parsoid\Mocks\MockPageContent;
@@ -181,7 +182,8 @@ class DataAccess extends IDataAccess {
 			'prop' => $propName,
 			"{$prefix}badfilecontexttitle" => $pageConfigTitle,
 			"{$prefix}prop" => implode( '|', [
-				'mediatype', 'mime', 'size', 'url', 'badfile', 'sha1', 'timestamp'
+				'mediatype', 'mime', 'size', 'url', 'badfile', 'sha1', 'timestamp',
+				'canonicaltitle'
 			] )
 		];
 		if ( $prefix === 'vi' ) {
@@ -258,6 +260,11 @@ class DataAccess extends IDataAccess {
 						$this->stripProto( $fileinfo['thumbdata']['timedtext'][$j], 'src' );
 					}
 				}
+				if ( isset( $fileinfo['canonicaltitle'] ) ) {
+					$fileinfo['canonicaltitle'] = Title::newFromText(
+						$fileinfo['canonicaltitle'], $sc
+					);
+				}
 			}
 			$ret[] = $fileinfo;
 		}
@@ -328,13 +335,20 @@ class DataAccess extends IDataAccess {
 	}
 
 	/** @inheritDoc */
-	public function parseWikitext(
+	public function parseWikitextWithTitle(
 		PageConfig $pageConfig,
 		ContentMetadataCollector $metadata,
-		string $wikitext
+		string|PFragment $wikitext,
+		?LinkTarget $titleOverride = null,
+		?ParsoidExtensionAPI $extApi = null,
 	): string {
-		$revid = $pageConfig->getRevisionId();
-		$pageConfigTitle = $this->toPrefixedText( $pageConfig->getLinkTarget() );
+		$ss = null;
+		if ( $wikitext instanceof PFragment ) {
+			$ss = StripState::new();
+			$wikitext = $wikitext->asMarkedWikitext( $ss );
+		}
+		$pageConfigTitle = $this->toPrefixedText( $titleOverride ?? $pageConfig->getLinkTarget() );
+		$revid = $titleOverride ? null : $pageConfig->getRevisionId();
 		$key = implode( ':', [ 'parse', md5( $pageConfigTitle ), md5( $wikitext ), $revid ] );
 		$data = $this->getCache( $key );
 		if ( $data === null ) {
@@ -355,7 +369,17 @@ class DataAccess extends IDataAccess {
 			$this->setCache( $key, $data );
 		}
 		$this->mergeMetadata( $data, $metadata );
-		return $data['text']; # HTML
+		$html = $data['text'];
+		if ( $ss !== null && $extApi !== null ) {
+			// Replace our strip markers with their HTML rendering
+			$arr = $ss->splitWt( $html ); // html not wikitext
+			for ( $i = 1; $i < count( $arr ); $i += 2 ) {
+				// odd entries are PFragments
+				$arr[$i] = $arr[$i]->asHtmlString( $extApi );
+			}
+			$html = implode( '', $arr );
+		}
+		return $html;
 	}
 
 	/** @inheritDoc */

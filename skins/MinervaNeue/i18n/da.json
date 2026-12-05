@@ -8,9 +8,9 @@
 			"Jorn Ari",
 			"Mads Haupt",
 			"Saederup92",
+			"Steenth",
 			"Tjernobyl",
-			"Weblars",
-			"Steenth"
+			"Weblars"
 		]
 	},
 	"minerva-last-modified-date": "Sidst redigeret den $1, klokken $2",
@@ -54,10 +54,14 @@
 	"minerva-page-actions-overflow": "Mere",
 	"minerva-page-actions-language-switcher": "Sprog",
 	"minerva-page-actions-history": "Historik",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|Ét|$1}} sprog",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 diskussion|$1 diskussioner}}",
+	"minerva-page-tags-talkpage-generic": "diskussioner",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue Diskussion]",
 	"minerva-skin-desc": "En responsiv mobil-først skin",
 	"skin-minerva-issue-learn-more": "Lær mere",
 	"skin-minerva-mobile-option-MinervaShowCategories": "Kategorier",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Vis sidens kategorier",
-	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Desværre er gruppering af resultater ikke tilgængelig i mobilvisning. Denne funktion findes kun i den normale udgave af hjemmesiden."
+	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Desværre er gruppering af resultater ikke tilgængelig i mobilvisning. Denne funktion findes kun i den normale udgave af hjemmesiden.",
+	"minimal-minerva-lead-section-read-more": "Læs mere"
 }

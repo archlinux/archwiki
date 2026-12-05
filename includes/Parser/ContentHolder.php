@@ -10,18 +10,20 @@ namespace MediaWiki\Parser;
 
 use MediaWiki\MediaWikiServices;
 use Wikimedia\Assert\Assert;
+use Wikimedia\JsonCodec\CodecService;
 use Wikimedia\JsonCodec\Hint;
 use Wikimedia\JsonCodec\JsonCodecable;
-use Wikimedia\JsonCodec\JsonCodecableTrait;
+use Wikimedia\JsonCodec\JsonCodecableWithServicesTrait;
+use Wikimedia\Parsoid\Config\SiteConfig;
 use Wikimedia\Parsoid\Core\BasePageBundle;
+use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Core\DomPageBundle;
 use Wikimedia\Parsoid\Core\HtmlPageBundle;
 use Wikimedia\Parsoid\DOM\Document;
 use Wikimedia\Parsoid\DOM\DocumentFragment;
+use Wikimedia\Parsoid\Ext\DOMUtils;
 use Wikimedia\Parsoid\Utils\ContentUtils;
-use Wikimedia\Parsoid\Utils\DOMCompat;
 use Wikimedia\Parsoid\Utils\DOMDataUtils;
-use Wikimedia\Parsoid\Utils\DOMUtils;
 
 /**
  * @internal
@@ -32,14 +34,15 @@ use Wikimedia\Parsoid\Utils\DOMUtils;
  * It should, as much as possible, be used in a consistent format and/or limit format switches, as conversions of
  * all the fragments happen on all accessors, which has a performance impact.
  *
- * ContentHolder currently makes no guarantee on the preservation of the document outside of the <body> tag. In
- * particular, if a full Parsoid document with a <head> tag is passed as a string, and converted to DOM, the
- * <head> content is lost. This must be taken into account in particular if we create an ExtractBody DOM pass, in
- * which case the <base> tag contained in the <head> must be handled before conversion. OutputTransform steps
- * after ExtractBody should however be unaffected.
+ * The canonical body fragment is body-only: getAsHtmlString( BODY_FRAGMENT )
+ * returns just the <body> contents, and the full document (with <head>) is
+ * generated when needed with
+ * PageBundleParserOutputConverter::htmlPageBundleFromParserOutput().
+ * Pre-MW-1.47 ParserCache entries may still contain a full HTML document
+ * in the BODY_FRAGMENT, and that wrapper is stripped in ::getAsHtmlString().
  */
 class ContentHolder implements JsonCodecable {
-	use JsonCodecableTrait;
+	use JsonCodecableWithServicesTrait;
 
 	public const BODY_FRAGMENT = "body";
 
@@ -48,7 +51,9 @@ class ContentHolder implements JsonCodecable {
 		private ?BasePageBundle $pageBundle = null,
 		/**
 		 * Contains the string representation of the fragments.
-		 * $htmlMap[BODY_FRAGMENT] might contain the full document
+		 * $htmlMap[BODY_FRAGMENT] is body-only for new content, but may still be
+		 * a full document for legacy ParserCache entries (tracked by
+		 * $fullDocument and stripped lazily by getAsHtmlString()).
 		 * @var array<string,string>
 		 */
 		private array $htmlMap = [],
@@ -58,8 +63,24 @@ class ContentHolder implements JsonCodecable {
 		 */
 		private array $domMap = [],
 		private bool $isParsoidContent = false,
-		private bool $domFormat = false
+		private bool $domFormat = false,
+		private ?SiteConfig $siteConfig = null,
+		/**
+		 * False if $htmlMap[BODY_FRAGMENT] currently holds a *full document*
+		 * (with a <body> tag and possibly a <head>) rather than a body
+		 * fragment.
+		 * @see ::getAsHtmlString() (T393925)
+		 */
+		private bool $bodyOnly = true,
 	) {
+	}
+
+	/**
+	 * Helper: does this HTML string carry a full document or a bare
+	 * body fragment? Checks '<body', matching Parser::extractBody().
+	 */
+	private static function detectBodyOnly( string $html ): bool {
+		return !str_contains( $html, '<body' );
 	}
 
 	/**
@@ -78,16 +99,48 @@ class ContentHolder implements JsonCodecable {
 	/**
 	 * Create a ContentHolder from a Parsoid HtmlPageBundle.
 	 */
-	public static function createFromParsoidPageBundle( HtmlPageBundle $pb ): ContentHolder {
+	public static function createFromParsoidPageBundle(
+		HtmlPageBundle $pb,
+		?SiteConfig $siteConfig = null
+	): ContentHolder {
+		return static::createFromPageBundle(
+			$pb, isParsoidContent: true, siteConfig: $siteConfig,
+		);
+	}
+
+	/**
+	 * Create a ContentHolder from an HtmlPageBundle; this doesn't have
+	 * to be Parsoid content.
+	 */
+	public static function createFromPageBundle(
+		HtmlPageBundle $pb,
+		bool $isParsoidContent,
+		?SiteConfig $siteConfig = null
+	): ContentHolder {
 		$htmlMap = [
 			self::BODY_FRAGMENT => $pb->html,
 		] + $pb->fragments;
-		$ch = new ContentHolder(
-			ownerDocument: ContentUtils::createAndLoadDocument( '' ),
-			pageBundle: $pb->toBasePageBundle(),
-			htmlMap: $htmlMap,
-			isParsoidContent: true,
-		);
+		if ( !$isParsoidContent ) {
+			$ch = new ContentHolder(
+				ownerDocument: DOMCompat::newDocument(),
+				pageBundle: $pb->toBasePageBundle(),
+				htmlMap: $htmlMap,
+				isParsoidContent: false,
+				bodyOnly: self::detectBodyOnly( $pb->html ),
+			);
+		} else {
+			$siteConfig ??= MediaWikiServices::getInstance()->getParsoidSiteConfig();
+			$ch = new ContentHolder(
+				ownerDocument: ContentUtils::createAndLoadDocument(
+					'', siteConfig: $siteConfig,
+				),
+				pageBundle: $pb->toBasePageBundle(),
+				htmlMap: $htmlMap,
+				isParsoidContent: true,
+				siteConfig: $siteConfig,
+				bodyOnly: self::detectBodyOnly( $pb->html ),
+			);
+		}
 		return $ch;
 	}
 
@@ -108,11 +161,6 @@ class ContentHolder implements JsonCodecable {
 	 * content.
 	 */
 	public function isParsoidContent(): bool {
-		// Right now, this invariant feels worth keeping because it helps to make sure that we're doing what we
-		// think we're doing; this can however be revisited if we decide to use parts of the pageBundle for legacy
-		// content as well.
-		Assert::invariant( $this->isParsoidContent === ( $this->pageBundle !== null ),
-			'Inconsistency between parsoid status and bundle existence' );
 		return $this->isParsoidContent;
 	}
 
@@ -130,12 +178,22 @@ class ContentHolder implements JsonCodecable {
 	 *
 	 * @note If a conversion is needed, at present all fragments of the
 	 * document are converted to HTML strings.
+	 * @note The BODY_FRAGMENT will always return body-only content
+	 * (T393925); use
+	 * PageBundleParserOutputConverter::htmlPageBundleFromParserOutput()
+	 * with `bodyOnly: false` to obtain a full document.
 	 */
 	public function getAsHtmlString( string $fragmentName = self::BODY_FRAGMENT ): ?string {
 		if ( $this->domFormat ) {
 			$this->convertDomToHtml();
 		}
-		return $this->htmlMap[$fragmentName] ?? null;
+		$html = $this->htmlMap[$fragmentName] ?? null;
+		if ( $fragmentName === self::BODY_FRAGMENT && $html !== null && !$this->bodyOnly ) {
+			// The body fragment currently holds a full document; strip the
+			// wrapper so callers see body-only content.
+			$html = Parser::extractBody( $html );
+		}
+		return $html;
 	}
 
 	/**
@@ -157,6 +215,7 @@ class ContentHolder implements JsonCodecable {
 	 * @param string $fragmentName name of the fragment to set
 	 * @param string|null $html string of the fragment to set, or null to
 	 *  remove a fragment.
+	 * @param-taint $html exec_html
 	 * @return void
 	 *
 	 * @note The self::BODY_FRAGMENT should not contain the top-level <body>
@@ -164,6 +223,12 @@ class ContentHolder implements JsonCodecable {
 	 * @note All fragments may be converted to HTML strings as a side-effect.
 	 */
 	public function setAsHtmlString( string $fragmentName = self::BODY_FRAGMENT, ?string $html = null ): void {
+		if ( $this->domFormat && $html !== null ) {
+			// Convert just this fragment if we can.
+			$this->setAsDom( $fragmentName, $this->createFragment( $html ) );
+			return;
+		}
+
 		// no need to convert the fragment that we're going to replace
 		unset( $this->domMap[ $fragmentName ] );
 
@@ -172,15 +237,84 @@ class ContentHolder implements JsonCodecable {
 			return;
 		}
 
-		if ( $this->domFormat ) {
-			$this->convertDomToHtml();
-		}
+		Assert::invariant( !$this->domFormat, "should be in HTML format" );
 
 		if ( $fragmentName === self::BODY_FRAGMENT ) {
-			Assert::invariant( !str_starts_with( $html, '<body' ),
-							   "Body fragment should not contain a body tag" );
+			$this->bodyOnly = self::detectBodyOnly( $html );
+			// T393925: Eventually we'll deprecate calling this method
+			// with a full document.
 		}
 		$this->htmlMap[ $fragmentName ] = $html;
+	}
+
+	/**
+	 * Helper method to prepend the given HTML string to the
+	 * named content fragment.
+	 */
+	public function prependHtmlString( string $html, string $fragmentName = self::BODY_FRAGMENT ): void {
+		if ( $this->domFormat ) {
+			$df = $this->createFragment( $html );
+			$this->prependDom( $df, $fragmentName );
+		} else {
+			$prev = $this->getAsHtmlString( $fragmentName ) ?? '';
+			$this->htmlMap[ $fragmentName ] = $html . $prev;
+		}
+	}
+
+	/**
+	 * Helper method to prepend the given DocumentFragment to the
+	 * named content fragment.
+	 */
+	public function prependDom( DocumentFragment $df, string $fragmentName = self::BODY_FRAGMENT ) {
+		if ( !$this->domFormat ) {
+			// Not worth optimizing, because you almost certainly were in
+			// DOM format already in order to generate $df with the right
+			// owner. We'll still convert here for correctness in corner cases.
+			$this->convertHtmlToDom();
+		}
+		Assert::invariant( $df->ownerDocument === $this->ownerDocument,
+			"Fragment not owned by the ContentHolder document." );
+
+		$prev = $this->domMap[ $fragmentName ] ??
+			  $this->ownerDocument->createDocumentFragment();
+		// @phan-suppress-next-line PhanParamTooManyInternal phan bug
+		$prev->prepend( $df );
+		$this->domMap[ $fragmentName ] = $prev;
+	}
+
+	/**
+	 * Helper method to append the given HTML string to the
+	 * named content fragment.
+	 */
+	public function appendHtmlString( string $html, string $fragmentName = self::BODY_FRAGMENT ): void {
+		if ( $this->domFormat ) {
+			$df = $this->createFragment( $html );
+			$this->appendDom( $df, $fragmentName );
+		} else {
+			$prev = $this->getAsHtmlString( $fragmentName ) ?? '';
+			$this->htmlMap[ $fragmentName ] = $prev . $html;
+		}
+	}
+
+	/**
+	 * Helper method to append the given DocumentFragment to the
+	 * named content fragment.
+	 */
+	public function appendDom( DocumentFragment $df, string $fragmentName = self::BODY_FRAGMENT ) {
+		if ( !$this->domFormat ) {
+			// Not worth optimizing, because you almost certainly were in
+			// DOM format already in order to generate $df with the right
+			// owner. We'll still convert here for correctness in corner cases.
+			$this->convertHtmlToDom();
+		}
+		Assert::invariant( $df->ownerDocument === $this->ownerDocument,
+			"Fragment not owned by the ContentHolder document." );
+
+		$prev = $this->domMap[ $fragmentName ] ??
+			  $this->ownerDocument->createDocumentFragment();
+		// @phan-suppress-next-line PhanParamTooManyInternal phan bug
+		$prev->append( $df );
+		$this->domMap[ $fragmentName ] = $prev;
 	}
 
 	/**
@@ -196,6 +330,11 @@ class ContentHolder implements JsonCodecable {
 	 * side-effect.
 	 */
 	public function setAsDom( string $fragmentName = self::BODY_FRAGMENT, ?DocumentFragment $fragment = null ) {
+		// Note that it doesn't really make sense to special case setting
+		// a DocumentFragment when !$this->domFormat, because in order to
+		// create a DocumentFragment owned by the ContentHolder document
+		// we must have already done convertHtmlToDom().
+
 		// no need to convert the fragment that we're going to replace
 		unset( $this->htmlMap[ $fragmentName ] );
 
@@ -212,9 +351,13 @@ class ContentHolder implements JsonCodecable {
 			"Fragment not owned by the ContentHolder document." );
 
 		$firstChild = $fragment->firstElementChild;
-		if ( $fragmentName === self::BODY_FRAGMENT && $firstChild ) {
-			Assert::invariant( DOMUtils::nodeName( $firstChild ) !== "body",
-				"Body fragment should not contain a body tag" );
+		if ( $fragmentName === self::BODY_FRAGMENT ) {
+			if ( $firstChild ) {
+				Assert::invariant( DOMUtils::nodeName( $firstChild ) !== "body",
+					"Body fragment should not contain a body tag" );
+			}
+			// A DOM body fragment never carries the <body> wrapper.
+			$this->bodyOnly = true;
 		}
 
 		$this->domMap[$fragmentName] = $fragment;
@@ -240,20 +383,45 @@ class ContentHolder implements JsonCodecable {
 	}
 
 	/**
+	 * Return all the fragment names.  You can pass `bodyFirst: true` in
+	 * cases where the order of fragments matters, which will ensure that
+	 * the first element is self::BODY_FRAGMENT (if it exists in this
+	 * ContentHolder).
+	 * @param bool $bodyFirst Pass true to get a repeatable sorted list
+	 *  of fragments with the body fragment first.
+	 * @return list<string>
+	 */
+	public function getFragmentNames( bool $bodyFirst = false ): array {
+		$names = array_keys( $this->domFormat ? $this->domMap : $this->htmlMap );
+		// Just in case someone uses a numeric fragment name, make sure the
+		// result is a string.
+		$names = array_map( strval( ... ), $names );
+		if ( $bodyFirst ) {
+			// Sort names so that the fragment name order is reproducible
+			sort( $names );
+			// Now put BODY_FRAGMENT first, if it was present.
+			$idx = array_search( self::BODY_FRAGMENT, $names );
+			if ( $idx !== false ) {
+				array_splice( $names, 0, 0, array_splice( $names, $idx, 1 ) );
+			}
+		}
+		return $names;
+	}
+
+	/**
 	 * Return the BasePageBundle of the ContentHolder.
 	 * @internal
 	 */
 	public function getBasePageBundle(): BasePageBundle {
-		Assert::invariant( $this->isParsoidContent(), 'getBasePageBundle called on non-Parsoid ContentHolder' );
-		if ( $this->domFormat ) {
+		if ( $this->isParsoidContent() && $this->domFormat ) {
 			// Ensure that data-parsoid and data-mw are serialized into
 			// the page bundle.
 			$this->convertDomToHtml();
 		}
-		$pb = $this->pageBundle;
-		// Parsoid content implies page bundle is non-null
-		'@phan-var BasePageBundle $pb';
-		return $pb;
+		if ( $this->pageBundle === null ) {
+			$this->pageBundle = new BasePageBundle();
+		}
+		return $this->pageBundle;
 	}
 
 	private function convertHtmlToDom() {
@@ -268,7 +436,9 @@ class ContentHolder implements JsonCodecable {
 			$dpb = DomPageBundle::fromHtmlPageBundle(
 				$this->pageBundle->withHtml( $html, $fragments )
 			);
-			$this->ownerDocument = $dpb->toDom();
+			$this->ownerDocument = $dpb->toDom(
+				siteConfig: $this->siteConfig,
+			);
 			$this->domMap = $dpb->fragments;
 			if ( $hasBody ) {
 				$frag = $this->ownerDocument->createDocumentFragment();
@@ -291,7 +461,6 @@ class ContentHolder implements JsonCodecable {
 			return;
 		}
 		if ( $this->isParsoidContent() ) {
-			$siteConfig = MediaWikiServices::getInstance()->getParsoidSiteConfig();
 			$body = $this->domMap[ self::BODY_FRAGMENT ] ?? null;
 			unset( $this->domMap[ self::BODY_FRAGMENT ] );
 			if ( $body !== null ) {
@@ -302,7 +471,10 @@ class ContentHolder implements JsonCodecable {
 			}
 			$pb = HtmlPageBundle::fromDomPageBundle(
 				DomPageBundle::fromLoadedDocument(
-					$this->ownerDocument, siteConfig: $siteConfig,
+					$this->ownerDocument,
+					// If isParsoidContent then siteConfig will be non-null.
+					// @phan-suppress-next-line PhanTypeMismatchArgumentNullable
+					siteConfig: $this->siteConfig,
 					options: [ 'pageBundle' => $this->pageBundle, ],
 					fragments: $this->domMap,
 				), [
@@ -312,6 +484,9 @@ class ContentHolder implements JsonCodecable {
 			$this->pageBundle = $pb->toBasePageBundle();
 			$this->htmlMap = $pb->fragments;
 			$this->htmlMap[self::BODY_FRAGMENT] = $pb->html;
+			// A DOM round-trip serializes with body_only=true (and drops the
+			// <head>), so the body fragment is now body-only.
+			$this->bodyOnly = true;
 		} else {
 			foreach ( $this->domMap as $name => $df ) {
 				$this->htmlMap[ $name ] = ContentUtils::toXML( $df, [ 'innerXML' => true ] );
@@ -342,11 +517,11 @@ class ContentHolder implements JsonCodecable {
 	}
 
 	public function hasContent(): bool {
-		return $this->isParsoidContent ||
-			$this->domMap ||
-			$this->htmlMap ||
+		return $this->domMap || $this->htmlMap ||
 			( $this->pageBundle?->hasContent() );
 	}
+
+	// Implement JsonCodecable; make the ParsoidSiteConfig service available.
 
 	public function toJsonArray(): array {
 		$this->convertDomToHtml();
@@ -363,13 +538,23 @@ class ContentHolder implements JsonCodecable {
 		return $data;
 	}
 
-	public static function newFromJsonArray( array $json ): ContentHolder {
+	public static function newFromJsonArray(
+		array $json,
+		#[CodecService( 'ParsoidSiteConfig' )] SiteConfig $siteConfig,
+	): ContentHolder {
 		$holder = self::createEmpty();
-		$holder->convertDomToHtml(); // ensure in html form
 		$holder->isParsoidContent = $json['parsoid'] ?? false;
+		if ( $holder->isParsoidContent ) {
+			$holder->siteConfig = $siteConfig;
+		}
+		$holder->convertDomToHtml(); // ensure in html form
 		$holder->pageBundle = $json['pageBundle'] ?? ( $holder->isParsoidContent ? new BasePageBundle() : null );
 		if ( isset( $json['htmlMap'] ) ) {
 			$holder->htmlMap = $json['htmlMap'];
+			// Recognize legacy cache entries whose stored body fragment is
+			// actually a full document (aka where bodyOnly=false)
+			$body = $json['htmlMap'][self::BODY_FRAGMENT] ?? '';
+			$holder->bodyOnly = self::detectBodyOnly( $body );
 		}
 		return $holder;
 	}
@@ -384,6 +569,6 @@ class ContentHolder implements JsonCodecable {
 
 	/** Helper for serialization compatibility testing. */
 	private static function normalizeForObjectEquality(): array {
-		return [ 'ownerDocument' => false, 'siteConfig' => false ];
+		return [ 'ownerDocument' => false, 'siteConfig' => false, 'bodyOnly' => false ];
 	}
 }

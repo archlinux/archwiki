@@ -48,7 +48,6 @@ class SpecialPreferences extends SpecialPage {
 	/** @inheritDoc */
 	public function execute( $par ) {
 		$this->setHeaders();
-		$this->outputHeader();
 		$out = $this->getOutput();
 		$out->disallowUserJs(); # Prevent hijacked user scripts from sniffing passwords etc.
 
@@ -88,6 +87,7 @@ class SpecialPreferences extends SpecialPage {
 			);
 		}
 
+		$this->outputHeader();
 		$this->addHelpLink( 'Help:Preferences' );
 
 		// Load the user from the primary DB to reduce CAS errors on double post (T95839)
@@ -187,8 +187,10 @@ class SpecialPreferences extends SpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialPreferences::class, 'SpecialPreferences' );
+// @codeCoverageIgnoreEnd

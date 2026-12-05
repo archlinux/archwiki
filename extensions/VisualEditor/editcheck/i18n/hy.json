@@ -13,9 +13,10 @@
 	"editcheck-dialog-action-back": "Հետ",
 	"editcheck-dialog-action-submit": "Ուղարկել",
 	"editcheck-dialog-addref-reject-other": "Այլ",
-	"editcheck-dialog-addref-success-notify": "Շնորհակալություն մեջբերում ավելացնելու համար",
 	"editcheck-dialog-addref-title": "Ավելացնել մեջբերում",
 	"editcheck-dialog-title": "Հրապարակումից առաջ",
 	"editcheck-copyvio-keep-other": "Վերը նշվածներից ոչ մեկը չի վերաբերում",
-	"editcheck-tone-reject-other": "Այլ"
+	"editcheck-tone-reject-other": "Այլ",
+	"editcheck-leadlength-reject-other": "Այլ",
+	"editcheck-suggestionfeedback-label-experimental": "Այլ փորձնական առաջարկներ"
 }

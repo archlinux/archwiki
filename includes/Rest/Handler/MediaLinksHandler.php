@@ -24,23 +24,16 @@ class MediaLinksHandler extends SimpleHandler {
 	/** int The maximum number of media links to return */
 	private const MAX_NUM_LINKS = 100;
 
-	private IConnectionProvider $dbProvider;
-	private RepoGroup $repoGroup;
-	private PageLookup $pageLookup;
-
 	/**
 	 * @var ExistingPageRecord|false|null
 	 */
 	private $page = false;
 
 	public function __construct(
-		IConnectionProvider $dbProvider,
-		RepoGroup $repoGroup,
-		PageLookup $pageLookup
+		private readonly IConnectionProvider $dbProvider,
+		private readonly RepoGroup $repoGroup,
+		private readonly PageLookup $pageLookup,
 	) {
-		$this->dbProvider = $dbProvider;
-		$this->repoGroup = $repoGroup;
-		$this->pageLookup = $pageLookup;
 	}
 
 	private function getPage(): ?ExistingPageRecord {
@@ -125,10 +118,14 @@ class MediaLinksHandler extends SimpleHandler {
 			$this->getAuthority()->getUser(),
 			'imagesize'
 		);
+
+		// Normalize thumbnail sizes
+		[ $maxNormalizedWidth, $maxNormalizedHeight ] = self::getNormalizedThumbLimits( $maxWidth );
+
 		$transforms = [
 			'preferred' => [
-				'maxWidth' => $maxWidth,
-				'maxHeight' => $maxHeight,
+				'maxWidth' => $maxNormalizedWidth,
+				'maxHeight' => $maxNormalizedHeight
 			]
 		];
 		$response = [];
@@ -156,6 +153,7 @@ class MediaLinksHandler extends SimpleHandler {
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => true,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-media-links-title' ),
+				Handler::PARAM_EXAMPLE => 'Jupiter',
 			],
 		];
 	}

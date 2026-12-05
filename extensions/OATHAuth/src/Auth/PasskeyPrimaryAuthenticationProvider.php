@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 namespace MediaWiki\Extension\OATHAuth\Auth;
 
@@ -8,6 +9,7 @@ use MediaWiki\Auth\AuthenticationRequest;
 use MediaWiki\Auth\AuthenticationResponse;
 use MediaWiki\Auth\AuthManager;
 use MediaWiki\Extension\OATHAuth\OATHAuthLogger;
+use MediaWiki\Extension\OATHAuth\OATHUserRepository;
 use MediaWiki\Extension\OATHAuth\WebAuthnAuthenticator;
 use MediaWiki\Status\Status;
 use MediaWiki\User\UserFactory;
@@ -16,12 +18,11 @@ class PasskeyPrimaryAuthenticationProvider extends AbstractPrimaryAuthentication
 
 	public function __construct(
 		private readonly WebAuthnAuthenticator $webAuthnAuthenticator,
+		private readonly OATHUserRepository $userRepo,
 		private readonly OATHAuthLogger $oathLogger,
 		private readonly UserFactory $userFactory
 	) {
 	}
-
-	public const SUCCESS_KEY = 'webauthn-passkey-successful';
 
 	/** @inheritDoc */
 	public function getAuthenticationRequests( $action, array $options ) {
@@ -32,14 +33,28 @@ class PasskeyPrimaryAuthenticationProvider extends AbstractPrimaryAuthentication
 			return [];
 		}
 
-		$authStatus = $this->webAuthnAuthenticator->startPasswordlessAuthentication();
+		$user = null;
+		if ( isset( $options['securityLevel'] ) ) {
+			// Reauthentication. Generate authInfo specific to this user's keys
+			$user = $this->userRepo->findByUser( $this->manager->getRequest()->getSession()->getUser() );
+			if ( !$user->hasPasswordlessKeys() ) {
+				// This user doesn't have any keys that support passwordless login, so don't offer it
+				return [];
+			}
+		}
+
+		$authStatus = $this->webAuthnAuthenticator->startPasswordlessAuthentication( $user );
 		if ( !$authStatus->isGood() ) {
 			return [];
 		}
 
 		// TODO make AuthenticationRequest::getUsernameFromRequests() recognize the username
 		// from this, so that ThrottlePreAuthenticationProvider will apply the password throttle
-		return [ new WebAuthnAuthenticationRequest( $authStatus->getValue()['json'], false ) ];
+		return [ new WebAuthnAuthenticationRequest( $authStatus->getValue()['json'], [
+			'isReauth' => isset( $options['securityLevel'] ),
+			'showPrompt' => false,
+			'showButton' => $user === null ? false : 'passwordless'
+		] ) ];
 	}
 
 	/** @inheritDoc */
@@ -58,7 +73,7 @@ class PasskeyPrimaryAuthenticationProvider extends AbstractPrimaryAuthentication
 		$user = $this->userFactory->newFromUserIdentity( $oathUser->getUser() );
 
 		// Check for (and increment) rate limiter before doing the auth
-		if ( $user->pingLimiter( 'badoath' ) ) {
+		if ( $user->pingLimiter( 'badoath' ) || $user->pingLimiter( 'badoath-long' ) ) {
 			return AuthenticationResponse::newFail(
 				wfMessage( 'oathauth-throttled' )
 			);
@@ -73,7 +88,7 @@ class PasskeyPrimaryAuthenticationProvider extends AbstractPrimaryAuthentication
 			$this->oathLogger->logSuccessfulVerification( $user );
 			// Record the fact that the user logged in with a passkey, so that
 			// our SecondaryAuthenticationProvider will skip the 2FA step
-			$this->manager->setAuthenticationSessionData( self::SUCCESS_KEY, true );
+			$this->manager->setAuthenticationSessionData( SecondaryAuthenticationProvider::SUCCESS_KEY, true );
 			return AuthenticationResponse::newPass( $user->getName() );
 		}
 
@@ -115,6 +130,7 @@ class PasskeyPrimaryAuthenticationProvider extends AbstractPrimaryAuthentication
 		return Status::newGood( 'ignored' );
 	}
 
+	/** @inheritDoc */
 	public function providerChangeAuthenticationData( AuthenticationRequest $req ) {
 		// Do nothing; passkeys can't be managed this way
 	}

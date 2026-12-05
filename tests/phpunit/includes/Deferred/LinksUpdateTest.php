@@ -117,7 +117,7 @@ class LinksUpdateTest extends MediaWikiLangTestCase {
 			[ NS_MAIN, 'Bar' ],
 		], array_map(
 			static function ( PageReference $pageReference ) {
-				return [ $pageReference->getNamespace(), $pageReference->getDbKey() ];
+				return [ $pageReference->getNamespace(), $pageReference->getDBkey() ];
 			},
 			$update->getPageReferenceArray( 'pagelinks', LinksTable::INSERTED )
 		) );
@@ -146,7 +146,7 @@ class LinksUpdateTest extends MediaWikiLangTestCase {
 			[ NS_TALK, 'Baz' ],
 		], array_map(
 			static function ( PageReference $pageReference ) {
-				return [ $pageReference->getNamespace(), $pageReference->getDbKey() ];
+				return [ $pageReference->getNamespace(), $pageReference->getDBkey() ];
 			},
 			$update->getPageReferenceArray( 'pagelinks', LinksTable::INSERTED )
 		) );
@@ -154,7 +154,7 @@ class LinksUpdateTest extends MediaWikiLangTestCase {
 			[ NS_MAIN, 'Foo' ],
 		], array_map(
 			static function ( PageReference $pageReference ) {
-				return [ $pageReference->getNamespace(), $pageReference->getDbKey() ];
+				return [ $pageReference->getNamespace(), $pageReference->getDBkey() ];
 			},
 			$update->getPageReferenceArray( 'pagelinks', LinksTable::DELETED )
 		) );
@@ -810,7 +810,7 @@ class LinksUpdateTest extends MediaWikiLangTestCase {
 		$po->setUnsortedPageProperty( "unsorted", 33 );
 		$expected[] = [ "unsorted", "33", null ];
 
-		// Note that the ::assertSelect machinery will sort by the columns
+		// Note that the ::assertResultSet machinery will sort by the columns
 		// provided in $fields; in our case we should sort by property name
 		usort( $expected, static fn ( $a, $b ): int => $a[0] <=> $b[0] );
 
@@ -857,7 +857,7 @@ class LinksUpdateTest extends MediaWikiLangTestCase {
 			[ NS_MAIN, 'Bar' ],
 		], array_map(
 			static function ( PageReference $pageReference ) {
-				return [ $pageReference->getNamespace(), $pageReference->getDbKey() ];
+				return [ $pageReference->getNamespace(), $pageReference->getDBkey() ];
 			},
 			$update->getPageReferenceArray( 'existencelinks', LinksTable::INSERTED )
 		) );

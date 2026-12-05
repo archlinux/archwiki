@@ -21,6 +21,9 @@ QUnit.module( 've.ce.ClipboardHandler', {
 } );
 
 ve.test.utils.runSurfacePasteTest = function ( assert, item ) {
+	// Deprecated: Use native QUnit.test.each() instead of loop with manual msg prefix inside QUnit.test
+	const msgPrefix = item.msg ? item.msg + ': ' : '';
+
 	const htmlOrView = item.documentHtml || '<p id="foo"></p><p>Foo</p><h2> Baz </h2><table><tbody><tr><td></td></tr></tbody></table><p><b>Quux</b></p>',
 		view = typeof htmlOrView === 'string' ?
 			ve.test.utils.createSurfaceViewFromHtml( htmlOrView, item.config ) :
@@ -124,14 +127,14 @@ ve.test.utils.runSurfacePasteTest = function ( assert, item ) {
 				} );
 			}
 			if ( item.testOriginalDomElements ) {
-				assert.equalLinearDataWithDom( doc.getStore(), ops, item.expectedOps, item.msg + ': data' );
+				assert.equalLinearDataWithDom( doc.getStore(), ops, item.expectedOps, msgPrefix + 'data' );
 			} else {
-				assert.equalLinearData( ops, item.expectedOps, item.msg + ': data' );
+				assert.equalLinearData( ops, item.expectedOps, msgPrefix + 'data' );
 			}
 		}
 		if ( item.expectedRangeOrSelection ) {
 			const expectedSelection = ve.test.utils.selectionFromRangeOrSelection( doc, item.expectedRangeOrSelection );
-			assert.equalHash( model.getSelection(), expectedSelection, item.msg + ': selection' );
+			assert.equalHash( model.getSelection(), expectedSelection, msgPrefix + 'selection' );
 		}
 		if ( item.expectedHtml ) {
 			assert.equalDomElement(
@@ -140,7 +143,7 @@ ve.test.utils.runSurfacePasteTest = function ( assert, item ) {
 				item.msg + ': HTML'
 			);
 		}
-		assert.strictEqual( testEvent.isDefaultPrevented(), !!item.expectedDefaultPrevented, item.msg + ': default action ' + ( item.expectedDefaultPrevented ? '' : 'not ' ) + 'prevented' );
+		assert.strictEqual( testEvent.isDefaultPrevented(), !!item.expectedDefaultPrevented, msgPrefix + 'default action ' + ( item.expectedDefaultPrevented ? '' : 'not ' ) + 'prevented' );
 		view.destroy();
 
 		if ( item.annotateImportedData ) {
@@ -288,8 +291,11 @@ QUnit.test( 'onCopy', ( assert ) => {
 			);
 		}
 		if ( caseItem.expectedText ) {
-			// Different browsers and browser versions will produce different trailing whitespace, so just trim.
-			assert.strictEqual( clipboardData.getData( 'text/plain' ).trim(), caseItem.expectedText, caseItem.msg + ': text' );
+			// The plain text comes from innerText, which depends on the layout, so
+			// browsers give different whitespace. Safari adds a blank line after a
+			// table, and drops one after a <pre>.
+			const text = clipboardData.getData( 'text/plain' ).trim().replace( /\n+/g, '\n\n' );
+			assert.strictEqual( text, caseItem.expectedText, caseItem.msg + ': text' );
 		}
 		if ( !caseItem.noClipboardData ) {
 			assert.strictEqual(
@@ -308,6 +314,12 @@ QUnit.test( 'beforePaste/afterPaste', ( assert ) => {
 		bold = ve.dm.example.bold,
 		italic = ve.dm.example.italic,
 		link = ve.dm.example.link( 'Foo' ),
+		rdfaFigureHtml = ve.dm.example.singleLine`
+			<figure class="notIgnored" rev="ignored"
+			 data-ve-attributes='{"rev":"g","resource":"f","datatype":"c","content":"b","about":"a"}'>
+				<img>
+			</figure>
+		`,
 		cases = [
 			{
 				rangeOrSelection: new ve.Range( 1 ),
@@ -346,6 +358,9 @@ QUnit.test( 'beforePaste/afterPaste', ( assert ) => {
 			{
 				rangeOrSelection: new ve.Range( 4, 5 ),
 				pasteHtml: 'Bar',
+				// Firefox does not put the pasted HTML in the paste target. Set the
+				// target directly, as other cases in this file do.
+				clipboardHandlerHtml: '☀Bar☂',
 				expectedRangeOrSelection: new ve.Range( 7 ),
 				expectedOps: [
 					[
@@ -935,12 +950,11 @@ QUnit.test( 'beforePaste/afterPaste', ( assert ) => {
 			},
 			{
 				rangeOrSelection: new ve.Range( 0 ),
-				pasteHtml: ve.dm.example.singleLine`
-					<figure class="notIgnored" rev="ignored"
-					 data-ve-attributes='{"rev":"g","resource":"f","datatype":"c","content":"b","about":"a"}'>
-						<img>
-					</figure>
-				`,
+				pasteHtml: rdfaFigureHtml,
+				// The paste target does not get data-ve-attributes in Firefox. The
+				// code then uses the clipboard data, which drops the attribute
+				// instead of applying it.
+				clipboardHandlerHtml: rdfaFigureHtml,
 				fromVe: true,
 				expectedRangeOrSelection: new ve.Range( 4 ),
 				expectedOps: [
@@ -1079,7 +1093,9 @@ QUnit.test( 'beforePaste/afterPaste', ( assert ) => {
 					<span style="font-weight:700; font-style:italic;">G</span>
 					<span style="color:red;">H</span>
 				`,
-				fromVe: true,
+				// Safari resolves relative styles, such as font-weight:bolder, when it
+				// puts the HTML into the paste target.
+				useClipboardData: true,
 				expectedOps: [
 					[
 						{ type: 'retain', length: 1 },
@@ -2124,6 +2140,102 @@ QUnit.test( 'beforePaste/afterPaste', ( assert ) => {
 			},
 			{
 				rangeOrSelection: new ve.Range( 1 ),
+				documentHtml: '<p></p>',
+				pasteHtml: '<h1>A</h1><h3>B</h3><h6>C</h6>',
+				config: {
+					importRules: {
+						external: {
+							htmlMappings: {
+								h1: 'h2',
+								h3: 'h4'
+							}
+						}
+					}
+				},
+				expectedHtml: '<h2>A</h2><h4>B</h4><h6>C</h6>',
+				msg: 'htmlMappings remaps matched tags (unmapped h6 unchanged)'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
+				documentHtml: '<p></p>',
+				pasteHtml: '<h1>A</h1><h2>B</h2>',
+				config: {
+					importRules: {
+						external: {
+							htmlMappings: {
+								h1: 'h2',
+								h2: 'h3'
+							}
+						}
+					}
+				},
+				expectedHtml: '<h2>A</h2><h3>B</h3>',
+				msg: 'htmlMappings does not re-map newly created elements (h1 becomes h2, not h3)'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
+				documentHtml: '<p></p>',
+				pasteHtml: '<span id="docs-internal-guid-111-111-111"></span><h1>A</h1><h3>B</h3>',
+				config: {
+					importRules: {
+						external: {
+							htmlMappings: {
+								h1: [ { tagName: 'h2', source: 'googleDocs' } ],
+								h3: [ { tagName: 'h4', source: 'googleDocs' } ]
+							}
+						}
+					}
+				},
+				expectedHtml: '<h2>A</h2><h4>B</h4>',
+				msg: 'htmlMappings with matching source is applied'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
+				documentHtml: '<p></p>',
+				pasteHtml: '<h1>A</h1><h3>B</h3>',
+				config: {
+					importRules: {
+						external: {
+							htmlMappings: {
+								h1: [ { tagName: 'h2', source: 'googleDocs' } ],
+								h3: [ { tagName: 'h4', source: 'googleDocs' } ]
+							}
+						}
+					}
+				},
+				expectedHtml: '<h1>A</h1><h3>B</h3>',
+				msg: 'htmlMappings with non-matching source is skipped'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
+				documentHtml: '<p></p>',
+				pasteHtml: '<span id="docs-internal-guid-111-111-111"></span><h1>A</h1><h1>B</h1>',
+				config: {
+					importRules: {
+						external: {
+							htmlMappings: {
+								// Same selector, different source: only the rule
+								// for the matching source (googleDocs) is applied.
+								h1: [
+									{ tagName: 'h2', source: 'googleDocs' },
+									{ tagName: 'h5', source: 'microsoftOffice' }
+								]
+							}
+						}
+					}
+				},
+				expectedHtml: '<h2>A</h2><h2>B</h2>',
+				msg: 'htmlMappings supports the same selector for different sources'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
+				documentHtml: '<p></p>',
+				pasteHtml: '<h1>A</h1><h3>B</h3><h6>C</h6>',
+				expectedHtml: '<h1>A</h1><h3>B</h3><h6>C</h6>',
+				msg: 'Headings unchanged when no htmlMappings configured'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
 				pasteHtml: 'Foo',
 				expectedRangeOrSelection: new ve.Range( 4 ),
 				annotateImportedData: true,
@@ -2228,6 +2340,37 @@ QUnit.test( 'beforePaste/afterPaste', ( assert ) => {
 			},
 			{
 				rangeOrSelection: new ve.Range( 1 ),
+				pasteHtml: '<p>Foo<img src="https://images.openai.com/static-rsc-4/abc?purpose=fullsize" alt="Image"></p>',
+				expectedRangeOrSelection: new ve.Range( 6 ),
+				annotateImportedData: true,
+				expectedOps: [
+					[
+						{ type: 'retain', length: 1 },
+						{
+							type: 'replace',
+							insert: [
+								...ve.dm.example.annotateText( 'Foo', ve.dm.example.getImportedAnnotation( { name: 'chatGPT', categories: [ 'ai' ] } ) ),
+								{
+									type: 'inlineImage',
+									attributes: {
+										src: 'https://images.openai.com/static-rsc-4/abc?purpose=fullsize',
+										alt: 'Image',
+										width: null,
+										height: null
+									},
+									annotations: [ ve.dm.example.getImportedAnnotation( { name: 'chatGPT', categories: [ 'ai' ] } ) ]
+								},
+								{ type: '/inlineImage' }
+							],
+							remove: []
+						},
+						{ type: 'retain', length: docLen - 1 }
+					]
+				],
+				msg: 'HTML from ChatGPT (image hosted by OpenAI)'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
 				pasteHtml: '<p data-path-to-node="0">Foo</p>',
 				expectedRangeOrSelection: new ve.Range( 4 ),
 				annotateImportedData: true,
@@ -2291,6 +2434,46 @@ QUnit.test( 'beforePaste/afterPaste', ( assert ) => {
 			},
 			{
 				rangeOrSelection: new ve.Range( 1 ),
+				pasteHtml: '<div _ngcontent-ng-c1339387189="" inline-copy-host="" class="markdown markdown-main-panel" id="model-response-message-contentr_6697ebefb8f62d5c" dir="ltr">Foo</div>',
+				expectedRangeOrSelection: new ve.Range( 4 ),
+				annotateImportedData: true,
+				expectedOps: [
+					[
+						{ type: 'retain', length: 1 },
+						{
+							type: 'replace',
+							insert: [
+								...ve.dm.example.annotateText( 'Foo', ve.dm.example.getImportedAnnotation( { name: 'gemini', categories: [ 'ai' ] } ) )
+							],
+							remove: []
+						},
+						{ type: 'retain', length: docLen - 1 }
+					]
+				],
+				msg: 'HTML from Gemini (model-response-message-content)'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
+				pasteHtml: '<div data-sfc-cp="" jsaction="" jscontroller="xUgpab#A1M9vc" data-sfc-root="ep" jsuid="AWr2Pc_0">Foo<!--TgQPHd|||[]--></div>',
+				expectedRangeOrSelection: new ve.Range( 4 ),
+				annotateImportedData: true,
+				expectedOps: [
+					[
+						{ type: 'retain', length: 1 },
+						{
+							type: 'replace',
+							insert: [
+								...ve.dm.example.annotateText( 'Foo', ve.dm.example.getImportedAnnotation( { name: 'googleOverview', categories: [ 'ai' ] } ) )
+							],
+							remove: []
+						},
+						{ type: 'retain', length: docLen - 1 }
+					]
+				],
+				msg: 'HTML from Google Search AI Mode (data-sfc-root)'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
 				pasteHtml: '<p class="font-claude-response-body break-words whitespace-normal leading-[1.7]">Foo</span></span>',
 				expectedRangeOrSelection: new ve.Range( 4 ),
 				annotateImportedData: true,
@@ -2311,6 +2494,106 @@ QUnit.test( 'beforePaste/afterPaste', ( assert ) => {
 			},
 			{
 				rangeOrSelection: new ve.Range( 1 ),
+				pasteHtml: '<div style="--_prose-font-body: var(--font-claude-response, var(--cds-font-voice));"><div><p dir="ltr">Foo</p></div></div>',
+				expectedRangeOrSelection: new ve.Range( 4 ),
+				annotateImportedData: true,
+				expectedOps: [
+					[
+						{ type: 'retain', length: 1 },
+						{
+							type: 'replace',
+							insert: [
+								...ve.dm.example.annotateText( 'Foo', ve.dm.example.getImportedAnnotation( { name: 'claude', categories: [ 'ai' ] } ) )
+							],
+							remove: []
+						},
+						{ type: 'retain', length: docLen - 1 }
+					]
+				],
+				msg: 'HTML from Claude (CSS variable)'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
+				pasteHtml: '<p class="ds-markdown-paragraph" style=""><span class="">Foo</span></p>',
+				expectedRangeOrSelection: new ve.Range( 4 ),
+				annotateImportedData: true,
+				expectedOps: [
+					[
+						{ type: 'retain', length: 1 },
+						{
+							type: 'replace',
+							insert: [
+								...ve.dm.example.annotateText( 'Foo', ve.dm.example.getImportedAnnotation( { name: 'deepSeek', categories: [ 'ai' ] } ) )
+							],
+							remove: []
+						},
+						{ type: 'retain', length: docLen - 1 }
+					]
+				],
+				msg: 'HTML from DeepSeek'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
+				pasteHtml: '<span style="color: rgb(15, 17, 21); font-family: quote-cjk-patch, Inter, system-ui, -apple-system, &quot;Segoe UI&quot;, sans-serif; font-size: 16px;">Foo</span>',
+				expectedRangeOrSelection: new ve.Range( 4 ),
+				annotateImportedData: true,
+				expectedOps: [
+					[
+						{ type: 'retain', length: 1 },
+						{
+							type: 'replace',
+							insert: [
+								...ve.dm.example.annotateText( 'Foo', ve.dm.example.getImportedAnnotation( { name: 'deepSeek', categories: [ 'ai' ] } ) )
+							],
+							remove: []
+						},
+						{ type: 'retain', length: docLen - 1 }
+					]
+				],
+				msg: 'HTML from DeepSeek (font-family)'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
+				pasteHtml: '<div id="Q3DpZeHLT4Yr9nf4FTr7E-content-0"><p><span style="white-space: pre-wrap;">Foo</span></p></div>',
+				expectedRangeOrSelection: new ve.Range( 4 ),
+				annotateImportedData: true,
+				expectedOps: [
+					[
+						{ type: 'retain', length: 1 },
+						{
+							type: 'replace',
+							insert: [
+								...ve.dm.example.annotateText( 'Foo', ve.dm.example.getImportedAnnotation( { name: 'copilot', categories: [ 'ai' ] } ) )
+							],
+							remove: []
+						},
+						{ type: 'retain', length: docLen - 1 }
+					]
+				],
+				msg: 'HTML from Copilot'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
+				pasteHtml: '<html contenteditable="false"><head><meta content="text/html; charset=us-ascii" http-equiv="Content-Type"><style>\na {\n    text-decoration: none;\n    color: #464feb;\n}\n</style></head><body><div style="font-family:\'Segoe UI\';font-size:14px"><p>Foo</p></div></body></html>',
+				expectedRangeOrSelection: new ve.Range( 4 ),
+				annotateImportedData: true,
+				expectedOps: [
+					[
+						{ type: 'retain', length: 1 },
+						{
+							type: 'replace',
+							insert: [
+								...ve.dm.example.annotateText( 'Foo', ve.dm.example.getImportedAnnotation( { name: 'copilot', categories: [ 'ai' ] } ) )
+							],
+							remove: []
+						},
+						{ type: 'retain', length: docLen - 1 }
+					]
+				],
+				msg: 'HTML from Copilot (stylesheet)'
+			},
+			{
+				rangeOrSelection: new ve.Range( 1 ),
 				pasteText: 'Foo',
 				expectedRangeOrSelection: new ve.Range( 4 ),
 				annotateImportedData: true,
@@ -2328,6 +2611,25 @@ QUnit.test( 'beforePaste/afterPaste', ( assert ) => {
 					]
 				],
 				msg: 'Plain text paste annotated as plain'
+			},
+			{
+				documentHtml: '<p>Foo</p>',
+				config: { mode: 'source' },
+				rangeOrSelection: new ve.Range( 4 ),
+				// The bold is not covering, so the model range is not plain text and
+				// this takes the source mode clipboard plain text path
+				pasteHtml: '<b>bar</b>&nbsp;baz',
+				pasteText: 'bar\u00a0baz',
+				expectedHtml: '<p>Foobar baz</p>',
+				msg: 'Source mode paste uses clipboard plain text, without non-breaking spaces'
+			},
+			{
+				documentHtml: '<p>Foo</p>',
+				rangeOrSelection: new ve.Range( 4 ),
+				pasteHtml: 'bar&nbsp;baz',
+				pasteText: 'bar\u00a0baz',
+				expectedHtml: '<p>Foobar baz</p>',
+				msg: 'Non-breaking spaces are also removed when pasting into visual mode (T183647)'
 			}
 		];
 

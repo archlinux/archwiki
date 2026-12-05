@@ -13,7 +13,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "editor",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"MessagesDirs": {
 		"WikiEditor": [
@@ -39,10 +39,12 @@
 				"FormatterFactory",
 				"MainConfig",
 				"UserEditTracker",
+				"UserGroupManager",
 				"UserOptionsLookup"
 			],
 			"optional_services": [
-				"MobileFrontend.Context"
+				"MobileFrontend.Context",
+				"ConfirmEditCaptchaFactory"
 			]
 		}
 	},
@@ -310,7 +312,11 @@
 				"realtimepreview/RealtimePreview.js",
 				"realtimepreview/TwoPaneLayout.js",
 				"realtimepreview/ErrorLayout.js",
-				"realtimepreview/ManualWidget.js"
+				"realtimepreview/ManualWidget.js",
+				{
+					"name": "realtimepreview/config.json",
+					"callback": "MediaWiki\\Extension\\WikiEditor\\Hooks::getRealtimePreviewConfig"
+				}
 			],
 			"styles": [
 				"realtimepreview/RealtimePreview.less",
@@ -332,7 +338,13 @@
 	"QUnitTestModule": {
 		"localBasePath": "",
 		"remoteExtPath": "WikiEditor",
-		"scripts": "tests/qunit/ext.wikiEditor.toolbar.test.js",
+		"packageFiles": [
+			"tests/qunit/index.js",
+			"tests/qunit/ext.wikiEditor.toolbar.test.js",
+			"tests/qunit/insertlink/TitleInputWidget.test.js",
+			"modules/insertlink/TitleInputWidget.js",
+			"modules/insertlink/TitleOptionWidget.js"
+		],
 		"dependencies": [
 			"ext.wikiEditor"
 		]

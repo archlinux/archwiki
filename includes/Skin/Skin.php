@@ -11,10 +11,10 @@ use MediaWiki\Context\ContextSource;
 use MediaWiki\HookContainer\ProtectedHookAccessorTrait;
 use MediaWiki\Html\Html;
 use MediaWiki\Language\Language;
-use MediaWiki\Language\LanguageCode;
 use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Output\OutputPage;
+use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\Sanitizer;
 use MediaWiki\ResourceLoader as RL;
 use MediaWiki\Revision\RevisionStore;
@@ -27,9 +27,9 @@ use MediaWiki\Skin\Components\SkinComponentMenu;
 use MediaWiki\Skin\Components\SkinComponentRegistry;
 use MediaWiki\Skin\Components\SkinComponentRegistryContext;
 use MediaWiki\Skin\Components\SkinComponentUtils;
+use MediaWiki\Skin\Helpers\SkinLanguageHelper;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\Title;
-use MediaWiki\Title\TitleValue;
 use MediaWiki\Upload\UploadBase;
 use MediaWiki\User\User;
 use MediaWiki\User\UserIdentity;
@@ -90,6 +90,8 @@ abstract class Skin extends ContextSource {
 	 */
 	private $componentRegistry = null;
 
+	private ?ParserOptions $parserOptions = null;
+
 	/**
 	 * Get the current major version of Skin. This is used to manage changes
 	 * to underlying data and for providing support for older and new versions of code.
@@ -147,7 +149,7 @@ abstract class Skin extends ContextSource {
 			// design their home page differently. This came up in T290480.
 			// The parameter for logged in users is optional and may
 			// or may not be used.
-			$titleMsg = $user->isAnon() ?
+			$titleMsg = !$user->isNamed() ?
 				$this->msg( 'mainpage-title' ) :
 				$this->msg( 'mainpage-title-loggedin', $user->getName() );
 
@@ -200,6 +202,12 @@ abstract class Skin extends ContextSource {
 		];
 
 		$components = $this->componentRegistry->getComponents();
+		$usesFooterMenu = $this->supportsMenu( 'footer-places' ) || $this->supportsMenu( 'footer-info' ) ||
+			$this->supportsMenu( 'footer-icons' );
+		// Don't generate footer data if it is provided in the menu definition.
+		if ( $usesFooterMenu ) {
+			unset( $components['footer'] );
+		}
 		foreach ( $components as $componentName => $component ) {
 			$data['data-' . $componentName] = $component->getTemplateData();
 		}
@@ -307,7 +315,7 @@ abstract class Skin extends ContextSource {
 	 *
 	 *     Default: `false`
 	 *
-	 *  - `link`: An array of link option overriddes. See Skin::makeLink for the available options.
+	 *  - `link`: An array of link option overrides. See Skin::makeLink for the available options.
 	 *
 	 *     Default: `[]`
 	 *
@@ -317,7 +325,7 @@ abstract class Skin extends ContextSource {
 	 *     presence of `associated-pages` means the skin will render a menu
 	 *     compatible with mw.util.addPortletLink which has the ID p-associated-pages.
 	 *
-	 *     Default: `['namespaces', 'views', 'actions', 'variants']`
+	 *     Default: `['views', 'actions', 'variants']`
 	 *
 	 *     Opt-in menus:
 	 *     - `associated-pages`
@@ -356,18 +364,13 @@ abstract class Skin extends ContextSource {
 	/**
 	 * Indicates if this skin is responsive.
 	 * Responsive skins have skin--responsive added to <body> by OutputPage,
-	 * and a viewport <meta> tag set by Skin::initPage.
 	 *
 	 * @since 1.36
 	 * @stable to override
 	 * @return bool
 	 */
 	public function isResponsive() {
-		$isSkinResponsiveCapable = $this->getOptions()['responsive'];
-		$userOptionsLookup = MediaWikiServices::getInstance()->getUserOptionsLookup();
-
-		return $isSkinResponsiveCapable &&
-			$userOptionsLookup->getBoolOption( $this->getUser(), 'skin-responsive' );
+		return $this->getOptions()['responsive'];
 	}
 
 	/**
@@ -379,7 +382,18 @@ abstract class Skin extends ContextSource {
 		$siteName = $this->getConfig()->get( MainConfigNames::Sitename );
 		$this->preloadExistence();
 
-		if ( $this->isResponsive() ) {
+		$userOptionsLookup = MediaWikiServices::getInstance()->getUserOptionsLookup();
+		$userPrefersDesktop = !(
+			$userOptionsLookup->getBoolOption(
+				$this->getUser(),
+				'skin-responsive'
+			)
+		);
+		if ( $userPrefersDesktop ) {
+			$out->addHtmlClasses( 'skin-user-prefers-desktop-view' );
+		}
+
+		if ( $this->isResponsive() && !$userPrefersDesktop ) {
 			$out->addMeta(
 				'viewport',
 				'width=device-width, initial-scale=1.0, ' .
@@ -486,6 +500,15 @@ abstract class Skin extends ContextSource {
 		if ( str_contains( $bodyHtml, 'mw-message-box' ) ) {
 			$modules['styles']['content'][] = 'mediawiki.legacy.messageBox';
 		}
+
+		// Many templates mirror the old HTML syntax of thumbnails and expect similar
+		// styling. Once those templates have a migration path we can deprecate this
+		// module and remove it from the page similar to the above.
+		// More information at https://phabricator.wikimedia.org/T318433',
+		if ( str_contains( $bodyHtml, 'floatright' ) ||
+			str_contains( $bodyHtml, 'floatleft' ) || str_contains( $bodyHtml, 'thumbinner' ) ) {
+			$modules['styles']['content'][] = 'mediawiki.skins.legacy';
+		}
 		// Since 1.46, links to temporary accounts in page content are expected to be styled.
 		if ( str_contains( $bodyHtml, 'mw-tempuserlink' ) ) {
 			$modules['styles']['content'][] = 'mediawiki.interface.helpers.styles';
@@ -563,16 +586,6 @@ abstract class Skin extends ContextSource {
 				$titles[] = $namespaceInfo->getSubjectPage( $title );
 			} else {
 				$titles[] = $namespaceInfo->getTalkPage( $title );
-			}
-		}
-
-		// Preload for self::getCategoryLinks
-		$allCats = $this->getOutput()->getCategoryLinks();
-		if ( isset( $allCats['normal'] ) && $allCats['normal'] !== [] ) {
-			$catLink = Title::newFromText( $this->msg( 'pagecategorieslink' )->inContentLanguage()->text() );
-			if ( $catLink ) {
-				// If this is a special page, the LinkBatch would skip it
-				$titles[] = $catLink;
 			}
 		}
 
@@ -768,10 +781,11 @@ abstract class Skin extends ContextSource {
 			$t = $embed . implode( $pop . $embed, $allCats['normal'] ) . $pop;
 
 			$msg = $this->msg( 'pagecategories' )->numParams( count( $allCats['normal'] ) );
-			$linkPage = $this->msg( 'pagecategorieslink' )->inContentLanguage()->text();
+			$linkPage = $this->msg( 'pagecategorieslink' )->inContentLanguage()->plain();
 			$pageCategoriesLinkTitle = Title::newFromText( $linkPage );
 			if ( $pageCategoriesLinkTitle ) {
-				$link = $linkRenderer->makeLink( $pageCategoriesLinkTitle, $msg->text() );
+				// Optimization: No DB lookup for pagecategorieslink (T347123)
+				$link = $linkRenderer->makePreloadedLink( $pageCategoriesLinkTitle, $msg->text() );
 			} else {
 				$link = $msg->escaped();
 			}
@@ -1203,8 +1217,11 @@ abstract class Skin extends ContextSource {
 	 * @param string $code
 	 * @return string
 	 * @since 1.35
+	 * @deprecated since 1.47 No longer used by core. Use the
+	 *   InterlanguageLinkCodeMap config setting directly.
 	 */
 	public function mapInterwikiToLanguage( $code ) {
+		wfDeprecated( __METHOD__, '1.47' );
 		$map = $this->getConfig()->get( MainConfigNames::InterlanguageLinkCodeMap );
 		return $map[ $code ] ?? $code;
 	}
@@ -1222,95 +1239,15 @@ abstract class Skin extends ContextSource {
 			return [];
 		}
 		if ( $this->languageLinks === null ) {
-			$hookRunner = $this->getHookRunner();
-
-			$userLang = $this->getLanguage();
-			$languageLinks = [];
-			$langNameUtils = MediaWikiServices::getInstance()->getLanguageNameUtils();
-
-			foreach ( $this->getOutput()->getLanguageLinks() as $languageLinkText ) {
-				[ $prefix, $title ] = explode( ':', $languageLinkText, 2 );
-				$class = 'interlanguage-link interwiki-' . $prefix;
-
-				[ $title, $frag ] = array_pad( explode( '#', $title, 2 ), 2, '' );
-				$languageLinkTitle = TitleValue::tryNew( NS_MAIN, $title, $frag, $prefix );
-				if ( $languageLinkTitle === null ) {
-					continue;
-				}
-				$ilInterwikiCode = $this->mapInterwikiToLanguage( $prefix );
-
-				$ilLangName = $langNameUtils->getLanguageName( $ilInterwikiCode );
-
-				if ( strval( $ilLangName ) === '' ) {
-					$ilDisplayTextMsg = $this->msg( "interlanguage-link-$ilInterwikiCode" );
-					if ( !$ilDisplayTextMsg->isDisabled() ) {
-						// Use custom MW message for the display text
-						$ilLangName = $ilDisplayTextMsg->text();
-					} else {
-						// Last resort: fallback to the language link target
-						$ilLangName = $languageLinkText;
-					}
-				} else {
-					// Use the language autonym as display text
-					$ilLangName = $this->getLanguage()->ucfirst( $ilLangName );
-				}
-
-				// CLDR extension or similar is required to localize the language name;
-				// otherwise we'll end up with the autonym again.
-				$ilLangLocalName =
-					$langNameUtils->getLanguageName( $ilInterwikiCode, $userLang->getCode() );
-
-				$languageLinkTitleText = $languageLinkTitle->getText();
-				if ( $ilLangLocalName === '' ) {
-					$ilFriendlySiteName =
-						$this->msg( "interlanguage-link-sitename-$ilInterwikiCode" );
-					if ( !$ilFriendlySiteName->isDisabled() ) {
-						if ( $languageLinkTitleText === '' ) {
-							$ilTitle =
-								$this->msg( 'interlanguage-link-title-nonlangonly',
-									$ilFriendlySiteName->text() )->text();
-						} else {
-							$ilTitle =
-								$this->msg( 'interlanguage-link-title-nonlang',
-									$languageLinkTitleText, $ilFriendlySiteName->text() )->text();
-						}
-					} else {
-						// we have nothing friendly to put in the title, so fall back to
-						// displaying the interlanguage link itself in the title text
-						// (similar to what is done in page content)
-						$ilTitle = $languageLinkTitle->getInterwiki() . ":$languageLinkTitleText";
-					}
-				} elseif ( $languageLinkTitleText === '' ) {
-					$ilTitle =
-						$this->msg( 'interlanguage-link-title-langonly', $ilLangLocalName )->text();
-				} else {
-					$ilTitle =
-						$this->msg( 'interlanguage-link-title', $languageLinkTitleText,
-							$ilLangLocalName )->text();
-				}
-
-				$ilInterwikiCodeBCP47 = LanguageCode::bcp47( $ilInterwikiCode );
-				// A TitleValue is sufficient above this point, but we need
-				// a full Title for ::getFullURL() and the hook invocation
-				$languageLinkFullTitle = Title::newFromLinkTarget( $languageLinkTitle );
-				$languageLink = [
-					'href' => $languageLinkFullTitle->getFullURL(),
-					'text' => $ilLangName,
-					'title' => $ilTitle,
-					'class' => $class,
-					'link-class' => 'interlanguage-link-target',
-					'lang' => $ilInterwikiCodeBCP47,
-					'hreflang' => $ilInterwikiCodeBCP47,
-					'data-title' => $languageLinkTitleText,
-					'data-language-autonym' => $ilLangName,
-					'data-language-local-name' => $ilLangLocalName,
-				];
-				$hookRunner->onSkinTemplateGetLanguageLink(
-					$languageLink, $languageLinkFullTitle, $this->getTitle(), $this->getOutput()
-				);
-				$languageLinks[] = $languageLink;
-			}
-			$this->languageLinks = $languageLinks;
+			$helper = new SkinLanguageHelper(
+				$this->getTitle(),
+				$this->getLanguage(),
+				$this->getContext(),
+				$this->getOutput(),
+				$this->getOutput()->getLanguageLinks(),
+				$this->getConfig()
+			);
+			$this->languageLinks = $helper->getData();
 		}
 
 		return $this->languageLinks;
@@ -1355,7 +1292,7 @@ abstract class Skin extends ContextSource {
 
 		// A print stylesheet is attached to all pages, but nobody ever
 		// figures that out. :)  Add a link...
-		if ( !$out->isPrintable() && ( $out->isArticle() || $title->isSpecialPage() ) ) {
+		if ( $out->isArticle() || $title->isSpecialPage() ) {
 			$nav_urls['print'] = [
 				'text' => $this->msg( 'printableversion' )->text(),
 				'href' => 'javascript:print();'
@@ -1983,8 +1920,10 @@ abstract class Skin extends ContextSource {
 	public function getSiteNotice() {
 		$siteNotice = '';
 
-		if ( $this->getHookRunner()->onSiteNoticeBefore( $siteNotice, $this ) ) {
-			if ( $this->getUser()->isRegistered() ) {
+		// Extensions may disable or replace the built-in sitenotice
+		$applyDefault = $this->getHookRunner()->onSiteNoticeBefore( $siteNotice, $this );
+		if ( $applyDefault ) {
+			if ( $this->getUser()->isNamed() ) {
 				$siteNotice = $this->getCachedNotice( 'sitenotice' );
 			} else {
 				$anonNotice = $this->getCachedNotice( 'anonnotice' );
@@ -2008,9 +1947,18 @@ abstract class Skin extends ContextSource {
 				$siteNotice = Html::rawElement( 'div', [ 'id' => 'localNotice', 'data-nosnippet' => '' ], $siteNotice );
 			}
 		}
+		$isDisabled = ( !$applyDefault && $siteNotice === '' );
+		if ( $isDisabled ) {
+			return '';
+		}
 
 		$this->getHookRunner()->onSiteNoticeAfter( $siteNotice, $this );
+
+		// T418336: Inject here instead of under $applyDefault, because the DismissableSiteNotice extension
+		// wraps the sitenotice. The email confirmation notice should render in the same area as sitenotice,
+		// but not be dismissable or visually appear as part of it.
 		$siteNotice = $this->getEmailConfirmationNotice() . $siteNotice;
+
 		if ( $this->getOptions()[ 'wrapSiteNotice' ] ) {
 			$siteNotice = Html::rawElement( 'div', [ 'id' => 'siteNotice' ], $siteNotice );
 		}
@@ -2070,6 +2018,26 @@ abstract class Skin extends ContextSource {
 			);
 			$newLinks[] = $component->getTemplateData();
 		}
+		$sectionShare = $this->getConfig()
+			->get( MainConfigNames::EnableSectionShare );
+		if ( $sectionShare ) {
+			$nt->setFragment( $sectionTitle );
+			$component = new SkinComponentLink(
+				'sectionshare', [
+				'icon' => 'share',
+				'class' => 'mw-section-share mw-selflink-fragment',
+				'text' => $this->msg( 'sharesection' )->inLanguage( $lang )->text(),
+				'targetTitle' => $nt,
+				'title' => $this->msg( 'sharesectionhint' )->plaintextParams( $sectionTitle )
+					->inLanguage( $lang )->text(),
+				'href' => Title::newFromLinkTarget( $nt )->getLinkURL( [
+					'wprov' => 'shaw1'
+				] ),
+				], $ctx, $options
+			);
+			$newLinks[] = $component->getTemplateData();
+		}
+
 		return $this->doEditSectionLinksHTML( $newLinks, $lang );
 	}
 
@@ -2082,6 +2050,7 @@ abstract class Skin extends ContextSource {
 	 */
 	protected function doEditSectionLinksHTML( array $links, Language $lang ) {
 		$result = Html::openElement( 'span', [ 'class' => 'mw-editsection' ] );
+		// TODO: Remove these elements from the HTML. (T268900)
 		$result .= Html::rawElement( 'span', [ 'class' => 'mw-editsection-bracket' ], '[' );
 
 		$linksHtml = array_column( $links, 'html' );
@@ -2090,6 +2059,7 @@ abstract class Skin extends ContextSource {
 			$result .= $linksHtml[0];
 		} else {
 			$result .= implode(
+				// TODO: Remove these elements from the HTML. (T268900)
 				Html::element( 'span',
 					[ 'class' => 'mw-editsection-divider' ],
 					$this->msg( 'pipe-separator' )->inLanguage( $lang )->text()
@@ -2098,6 +2068,7 @@ abstract class Skin extends ContextSource {
 			);
 		}
 
+		// TODO: Remove these elements from the HTML. (T268900)
 		$result .= Html::rawElement( 'span', [ 'class' => 'mw-editsection-bracket' ], ']' );
 		$result .= Html::closeElement( 'span' );
 		return $result;
@@ -2501,12 +2472,15 @@ abstract class Skin extends ContextSource {
 			'wrapSiteNotice' => false,
 			'menus' => [
 				// Legacy keys that are enabled by default for backwards compatibility
-				'namespaces',
+				'associated-pages',
 				'views',
 				'actions',
 				'variants',
 				'personal',
 				// Opt-in menus
+				// * 'footer-info'
+				// * 'footer-places'
+				// * 'footer-icons'
 				// * 'associated-pages'
 				// * 'notifications'
 				// * 'user-interface-preferences',
@@ -2616,6 +2590,14 @@ abstract class Skin extends ContextSource {
 		}
 
 		return $target;
+	}
+
+	public function setParserOptions( ParserOptions $parserOptions ): void {
+		$this->parserOptions = $parserOptions;
+	}
+
+	public function getParserOptions(): ?ParserOptions {
+		return $this->parserOptions;
 	}
 }
 

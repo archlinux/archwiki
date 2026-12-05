@@ -1,11 +1,14 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\Tests\Integration\hCaptcha;
 
 use LogicException;
 use MediaWiki\Api\ApiBase;
 use MediaWiki\Api\ApiEditPage;
 use MediaWiki\Api\ApiRawMessage;
+use MediaWiki\Auth\AuthManager;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\EditPage\EditPage;
 use MediaWiki\Extension\ConfirmEdit\hCaptcha\HCaptcha;
@@ -17,12 +20,10 @@ use MediaWiki\Http\MWHttpRequest;
 use MediaWiki\Json\FormatJson;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Output\OutputPage;
-use MediaWiki\Page\WikiPage;
 use MediaWiki\Request\ContentSecurityPolicy;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\Session\SessionManager;
 use MediaWiki\Status\Status;
-use MediaWiki\User\User;
 use MediaWikiIntegrationTestCase;
 use MockHttpTrait;
 use Psr\Log\LoggerInterface;
@@ -793,6 +794,18 @@ class HCaptchaTest extends MediaWikiIntegrationTestCase {
 		);
 	}
 
+	public function testGetCaptchaApiData(): void {
+		$this->overrideConfigValue( 'HCaptchaSiteKey', 'abcdef' );
+
+		$hCaptcha = new HCaptcha();
+
+		$this->assertArrayEquals(
+			[ 'type' => 'hcaptcha', 'mime' => 'application/javascript', 'key' => 'abcdef', 'error' => null ],
+			$hCaptcha->getCaptchaApiData(),
+			false, true
+		);
+	}
+
 	public function testOnAuthChangeFormFieldsWhenCaptchaNotRequested() {
 		$hCaptcha = new HCaptcha();
 
@@ -810,10 +823,79 @@ class HCaptchaTest extends MediaWikiIntegrationTestCase {
 			[ $hCaptcha->createAuthenticationRequest() ], [], $formDescriptor, ''
 		);
 		$this->assertArrayEquals(
-			[ 'captchaWord' => [ 'id' => 'test', 'class' => HTMLHCaptchaField::class, 'error' => null ] ],
+			[ 'captchaWord' => [
+				'id' => 'test',
+				'class' => HTMLHCaptchaField::class,
+				'error' => null,
+				'deferMissingTokenToAuth' => false,
+			] ],
 			$formDescriptor,
 			false, true
 		);
+	}
+
+	public function testOnAuthChangeFormFieldsDefersMissingTokenOnLogin() {
+		$hCaptcha = new HCaptcha();
+
+		// On login a missing token defers to AuthManager (T428892); elsewhere it stays a field error.
+		$formDescriptor = [ 'captchaWord' => [ 'id' => 'test' ] ];
+		$hCaptcha->onAuthChangeFormFields(
+			[ $hCaptcha->createAuthenticationRequest() ], [], $formDescriptor, AuthManager::ACTION_LOGIN
+		);
+		$this->assertTrue( $formDescriptor['captchaWord']['deferMissingTokenToAuth'] );
+	}
+
+	/**
+	 * @dataProvider provideAccountCreationActions
+	 */
+	public function testDisclaimerMovedOnAccountCreation(
+		string $action
+	) {
+		$this->overrideConfigValue( 'HCaptchaInvisibleMode', true );
+		$hCaptcha = new HCaptcha();
+
+		$formDescriptor = [ 'captchaWord' => [ 'id' => 'test' ] ];
+		$hCaptcha->onAuthChangeFormFields(
+			[ $hCaptcha->createAuthenticationRequest() ], [], $formDescriptor, $action
+		);
+
+		// In invisible mode the disclaimer is rendered inside the captcha field, so the field
+		// is weighted below the "Create your account" submit button (which has a weight of 100).
+		$this->assertSame( 200, $formDescriptor['captchaWord']['weight'] );
+	}
+
+	public static function provideAccountCreationActions() {
+		return [
+			'create' => [ AuthManager::ACTION_CREATE ],
+			'create-continue' => [ AuthManager::ACTION_CREATE_CONTINUE ],
+		];
+	}
+
+	public function testCaptchaFieldNotMovedInVisibleMode() {
+		$this->overrideConfigValue( 'HCaptchaInvisibleMode', false );
+		$hCaptcha = new HCaptcha();
+
+		// In visible mode the captcha field holds a user-facing widget (and the disclaimer
+		// comes from showHelp()), so the field must not be reordered below the submit button.
+		$formDescriptor = [ 'captchaWord' => [ 'id' => 'test' ] ];
+		$hCaptcha->onAuthChangeFormFields(
+			[ $hCaptcha->createAuthenticationRequest() ], [], $formDescriptor, AuthManager::ACTION_CREATE
+		);
+
+		$this->assertArrayNotHasKey( 'weight', $formDescriptor['captchaWord'] );
+	}
+
+	public function testDisclaimerNotMovedForNonCreateAction() {
+		$this->overrideConfigValue( 'HCaptchaInvisibleMode', true );
+		$hCaptcha = new HCaptcha();
+
+		// Outside account creation (e.g. login) the disclaimer is not relocated.
+		$formDescriptor = [ 'captchaWord' => [ 'id' => 'test' ] ];
+		$hCaptcha->onAuthChangeFormFields(
+			[ $hCaptcha->createAuthenticationRequest() ], [], $formDescriptor, AuthManager::ACTION_LOGIN
+		);
+
+		$this->assertArrayNotHasKey( 'weight', $formDescriptor['captchaWord'] );
 	}
 
 	public function testScoreIsCached() {
@@ -831,88 +913,400 @@ class HCaptchaTest extends MediaWikiIntegrationTestCase {
 		);
 	}
 
-	/** @dataProvider provideShouldCheck */
-	public function testShouldCheck(
-		?bool $captchaResult,
-		bool $forceShowCaptchaFlagInRequest,
-		bool $resultUsedForceCaptchaSiteKey,
-		bool $expectedReturnValue
-	): void {
-		// Mock that all users should see a CAPTCHA, so that when the custom ::shouldCheck code returns
-		// early with `false` we can test for that
-		$this->clearHook( 'ConfirmEditCanUserSkipCaptcha' );
-		$this->setTemporaryHook( 'ConfirmEditTriggersCaptcha', static function ( $action, $title, &$result ) {
-			$result = true;
-		} );
+	public function testPassCaptchaFailureIsNotCachedAndErrorIsReset(): void {
+		$this->overrideConfigValues( [
+			'HCaptchaSecretKey' => 'secretkey',
+			'HCaptchaSiteKey' => 'test-sitekey',
+		] );
 
-		$hCaptcha = TestingAccessWrapper::newFromObject( new HCaptcha() );
-		$hCaptcha->result = $captchaResult;
-		$hCaptcha->resultUsesForceShowCaptchaSiteKey = $resultUsedForceCaptchaSiteKey;
+		// First call returns unparseable JSON (simulates a transient parse failure).
+		$failingRequest = $this->createMock( MWHttpRequest::class );
+		$failingRequest->method( 'execute' )->willReturn( Status::newGood() );
+		$failingRequest->method( 'getContent' )->willReturn( 'invalid json:{' );
 
-		$context = $this->createMock( RequestContext::class );
-		if ( $forceShowCaptchaFlagInRequest ) {
-			$request = new FauxRequest( [ 'wgConfirmEditForceShowCaptcha' => true ] );
-		} else {
-			$request = new FauxRequest( [] );
-		}
-		$context->method( 'getRequest' )->willReturn( $request );
-		$context->method( 'getUser' )->willReturn( $this->createMock( User::class ) );
+		// Second call with the same token returns a valid success response.
+		$successfulRequest = $this->createMock( MWHttpRequest::class );
+		$successfulRequest->method( 'execute' )->willReturn( Status::newGood() );
+		$successfulRequest->method( 'getContent' )
+			->willReturn( FormatJson::encode( [ 'success' => true, 'sitekey' => 'test-sitekey' ] ) );
 
-		$this->assertSame(
-			$expectedReturnValue,
-			$hCaptcha->shouldCheck( $this->createMock( WikiPage::class ), '', '', $context )
-		);
+		// Both calls must reach siteverify: failures are not cached.
+		$mockHttpRequestFactory = $this->createMock( HttpRequestFactory::class );
+		$mockHttpRequestFactory->expects( $this->exactly( 2 ) )
+			->method( 'create' )
+			->willReturnOnConsecutiveCalls( $failingRequest, $successfulRequest );
+		$this->setService( 'HttpRequestFactory', $mockHttpRequestFactory );
+
+		$hCaptcha = new HCaptcha();
+		$hCaptcha->setAction( 'edit' );
+		$hCaptcha->setTrigger( 'test' );
+		$user = $this->getServiceContainer()->getUserFactory()->newAnonymous( '1.2.3.4' );
+
+		// First call: parse failure sets error.
+		$this->assertFalse( $hCaptcha->passCaptchaFromRequest(
+			new FauxRequest( [ 'h-captcha-response' => 'same-token' ] ),
+			$user
+		) );
+		$this->assertSame( 'json', $hCaptcha->getError() );
+
+		// Second call: same token, error from first call is cleared, siteverify succeeds.
+		$this->assertTrue( $hCaptcha->passCaptchaFromRequest(
+			new FauxRequest( [ 'h-captcha-response' => 'same-token' ] ),
+			$user
+		) );
+		$this->assertNull( $hCaptcha->getError() );
 	}
 
-	public static function provideShouldCheck(): array {
+	/** @dataProvider provideSolvedCaptchaSiteKeyAfterSiteVerify */
+	public function testSolvedCaptchaSiteKeyAfterSiteVerify(
+		array $apiResponse,
+		bool $expectedResult,
+		?string $expectedSolvedSiteKey,
+		bool $enterprise = true,
+		array $actionConfig = [],
+		bool $forceShowParam = false
+	): void {
+		$this->overrideConfigValue( 'HCaptchaSiteKey', 'test-sitekey' );
+		$this->overrideConfigValue( 'HCaptchaSecretKey', 'secretkey' );
+		$this->overrideConfigValue( 'HCaptchaEnterprise', $enterprise );
+
+		$params = [ 'h-captcha-response' => 'test-token' ];
+		if ( $forceShowParam ) {
+			$params['wgConfirmEditForceShowCaptcha'] = '1';
+		}
+		$request = new FauxRequest( $params );
+		RequestContext::getMain()->setRequest( $request );
+
+		$mwHttpRequest = $this->createMock( MWHttpRequest::class );
+		$mwHttpRequest->method( 'execute' )
+			->willReturn( Status::newGood() );
+		$mwHttpRequest->method( 'getStatus' )
+			->willReturn( 200 );
+		$mwHttpRequest->method( 'getContent' )
+			->willReturn( FormatJson::encode( $apiResponse ) );
+		$this->installMockHttp( $mwHttpRequest );
+
+		$hCaptcha = new HCaptcha();
+		if ( $actionConfig ) {
+			$hCaptcha->setConfig( $actionConfig );
+		}
+		$wrapper = TestingAccessWrapper::newFromObject( $hCaptcha );
+		$user = $this->getServiceContainer()->getUserFactory()->newAnonymous( '1.2.3.4' );
+		$result = $hCaptcha->passCaptchaFromRequest( $request, $user );
+
+		$this->assertSame( $expectedResult, $result );
+		$this->assertSame( $expectedSolvedSiteKey, $wrapper->solvedCaptchaSiteKey );
+	}
+
+	public static function provideSolvedCaptchaSiteKeyAfterSiteVerify(): array {
 		return [
-			'Result is null' => [
-				'captchaResult' => null,
-				'forceShowCaptchaFlagInRequest' => false,
-				'resultUsedForceCaptchaSiteKey' => false,
-				'expectedReturnValue' => true,
+			'success=true stores sitekey from response' => [
+				'apiResponse' => [ 'success' => true, 'sitekey' => 'test-sitekey' ],
+				'expectedResult' => true,
+				'expectedSolvedSiteKey' => 'test-sitekey',
 			],
-			'Result is false' => [
-				'captchaResult' => false,
-				'forceShowCaptchaFlagInRequest' => false,
-				'resultUsedForceCaptchaSiteKey' => false,
-				'expectedReturnValue' => true,
+			'success=false leaves sitekey null' => [
+				'apiResponse' => [ 'success' => false, 'sitekey' => 'test-sitekey' ],
+				'expectedResult' => false,
+				'expectedSolvedSiteKey' => null,
 			],
-			'Result is false and forceShowCaptcha flag set in request' => [
-				'captchaResult' => false,
-				'forceShowCaptchaFlagInRequest' => true,
-				'resultUsedForceCaptchaSiteKey' => false,
-				'expectedReturnValue' => false,
-			],
-			'Result is true' => [
-				'captchaResult' => true,
-				'forceShowCaptchaFlagInRequest' => false,
-				'resultUsedForceCaptchaSiteKey' => false,
-				'expectedReturnValue' => true,
-			],
-			'Result is true and forceShowCaptcha flag set in request' => [
-				'captchaResult' => true,
-				'forceShowCaptchaFlagInRequest' => true,
-				'resultUsedForceCaptchaSiteKey' => true,
-				'expectedReturnValue' => false,
-			],
-			'Result is true and forceShowCaptcha flag set in request, but result did not use force show sitekey' => [
-				'captchaResult' => true,
-				'forceShowCaptchaFlagInRequest' => true,
-				'resultUsedForceCaptchaSiteKey' => false,
-				'expectedReturnValue' => true,
+			'non-enterprise always-challenge resubmission stores the challenge sitekey' => [
+				'apiResponse' => [ 'success' => true ],
+				'expectedResult' => true,
+				'expectedSolvedSiteKey' => 'challenge-key',
+				'enterprise' => false,
+				'actionConfig' => [
+					'HCaptchaSiteKey' => 'normal-key',
+					'HCaptchaAlwaysChallengeSiteKey' => 'challenge-key',
+				],
+				'forceShowParam' => true,
 			],
 		];
 	}
 
-	public function testPassCaptchaInForceShowCaptchaMode(): void {
-		$hCaptcha = TestingAccessWrapper::newFromObject( new HCaptcha() );
-		$hCaptcha->result = true;
+	/** @dataProvider providePassCaptchaForceShowChallengeGate */
+	public function testPassCaptchaForceShowChallengeGate(
+		?string $solvedCaptchaSiteKey,
+		bool $alwaysChallengeSiteKeySet,
+		bool $forceShow,
+		bool $tokenPresent,
+		bool $forceShowParamPresent,
+		bool $expectedResult,
+		?string $expectedError,
+		array $configOverrides = []
+	): void {
+		$this->overrideConfigValues( $configOverrides );
+
+		$request = $forceShowParamPresent
+			? new FauxRequest( [ 'wgConfirmEditForceShowCaptcha' => '1' ] )
+			: new FauxRequest( [] );
+		RequestContext::getMain()->setRequest( $request );
+
+		if ( $solvedCaptchaSiteKey === null ) {
+			$mwHttpRequest = $this->createMock( MWHttpRequest::class );
+			$mwHttpRequest->method( 'execute' )
+				->willReturn( Status::newGood() );
+			$mwHttpRequest->method( 'getStatus' )
+				->willReturn( 200 );
+			$mwHttpRequest->method( 'getContent' )
+				->willReturn( FormatJson::encode( [
+					'success' => true,
+					'sitekey' => 'some-sitekey'
+				] ) );
+			$this->installMockHttp( $mwHttpRequest );
+		}
+
+		$hCaptcha = new HCaptcha();
+		$config = [ 'HCaptchaSiteKey' => 'some-sitekey' ];
+		if ( $alwaysChallengeSiteKeySet ) {
+			$config['HCaptchaAlwaysChallengeSiteKey'] = 'always-challenge-sitekey';
+		}
+		$hCaptcha->setConfig( $config );
+		$wrapper = TestingAccessWrapper::newFromObject( $hCaptcha );
+		if ( $solvedCaptchaSiteKey ) {
+			$wrapper->setCaptchaSolved( true );
+			$wrapper->solvedCaptchaSiteKey = $solvedCaptchaSiteKey;
+		}
+		if ( $forceShow ) {
+			$hCaptcha->setForceShowCaptcha( true );
+		}
+
+		$user = $this->getServiceContainer()->getUserFactory()->newAnonymous( '1.2.3.4' );
+		$result = $wrapper->passCaptcha( '', $tokenPresent ? 'token' : '', $user );
+
+		$this->assertSame( $expectedResult, $result );
+		$this->assertSame( $expectedError, $hCaptcha->getError() );
+
+		if ( $expectedError === 'forceshowcaptcha' ) {
+			$key = 'wgHCaptchaTriggerFormSubmission';
+			$output = RequestContext::getMain()->getOutput();
+			$vars = $output->getJsConfigVars();
+			$this->assertArrayHasKey( $key, $vars );
+			$this->assertTrue( $vars[$key] );
+		}
+	}
+
+	public static function providePassCaptchaForceShowChallengeGate(): array {
+		return [
+			'siteKey=set, alwaysChallengeSiteKey=set, forceShow=true, param=absent' => [
+				'solvedCaptchaSiteKey' => 'some-sitekey',
+				'alwaysChallengeSiteKeySet' => true,
+				'forceShow' => true,
+				'tokenPresent' => true,
+				'forceShowParamPresent' => false,
+				'expectedResult' => false,
+				'expectedError' => 'forceshowcaptcha',
+			],
+			'siteKey=set, alwaysChallengeSiteKey=not set, forceShow=true, param=absent' => [
+				'solvedCaptchaSiteKey' => 'some-sitekey',
+				'alwaysChallengeSiteKeySet' => false,
+				'forceShow' => true,
+				'tokenPresent' => true,
+				'forceShowParamPresent' => false,
+				'expectedResult' => true,
+				'expectedError' => null,
+			],
+			'siteKey=normal sitekey, forceShow=true, param=present' => [
+				'solvedCaptchaSiteKey' => 'some-sitekey',
+				'alwaysChallengeSiteKeySet' => true,
+				'forceShow' => true,
+				'tokenPresent' => true,
+				'forceShowParamPresent' => true,
+				'expectedResult' => false,
+				'expectedError' => 'forceshowcaptcha',
+			],
+			'siteKey=force captcha sitekey, forceShow=true, param=present' => [
+				'solvedCaptchaSiteKey' => 'always-challenge-sitekey',
+				'alwaysChallengeSiteKeySet' => true,
+				'forceShow' => true,
+				'tokenPresent' => true,
+				'forceShowParamPresent' => true,
+				'expectedResult' => true,
+				'expectedError' => null,
+			],
+			'siteKey=set, forceShow=false, param=absent' => [
+				'solvedCaptchaSiteKey' => 'some-sitekey',
+				'alwaysChallengeSiteKeySet' => true,
+				'forceShow' => false,
+				'tokenPresent' => true,
+				'forceShowParamPresent' => false,
+				'expectedResult' => true,
+				'expectedError' => null,
+			],
+			'siteKey=set, forceShow=false, param=present' => [
+				'solvedCaptchaSiteKey' => 'some-sitekey',
+				'alwaysChallengeSiteKeySet' => true,
+				'forceShow' => false,
+				'tokenPresent' => true,
+				'forceShowParamPresent' => true,
+				'expectedResult' => true,
+				'expectedError' => null,
+			],
+			'siteKey=null, forceShow=true, param=absent' => [
+				'solvedCaptchaSiteKey' => null,
+				'alwaysChallengeSiteKeySet' => true,
+				'forceShow' => true,
+				'tokenPresent' => false,
+				'forceShowParamPresent' => false,
+				'expectedResult' => false,
+				'expectedError' => 'forceshowcaptcha',
+			],
+			'siteKey=null, forceShow=true, param=present' => [
+				'solvedCaptchaSiteKey' => null,
+				'alwaysChallengeSiteKeySet' => true,
+				'forceShow' => true,
+				'tokenPresent' => false,
+				'forceShowParamPresent' => true,
+				'expectedResult' => false,
+				'expectedError' => 'forceshowcaptcha',
+			],
+			'siteKey=null, alwaysChallengeSiteKey=not set, forceShow=true, param=absent' => [
+				'solvedCaptchaSiteKey' => null,
+				'alwaysChallengeSiteKeySet' => false,
+				'forceShow' => true,
+				'tokenPresent' => false,
+				'forceShowParamPresent' => false,
+				'expectedResult' => false,
+				'expectedError' => 'missing-token',
+			],
+			'siteKey=null, forceShow=false, param=absent' => [
+				'solvedCaptchaSiteKey' => null,
+				'alwaysChallengeSiteKeySet' => true,
+				'forceShow' => false,
+				'tokenPresent' => false,
+				'forceShowParamPresent' => false,
+				'expectedResult' => false,
+				'expectedError' => 'missing-token',
+			],
+			'siteKey=null, forceShow=false, param=present' => [
+				'solvedCaptchaSiteKey' => null,
+				'alwaysChallengeSiteKeySet' => true,
+				'forceShow' => false,
+				'tokenPresent' => false,
+				'forceShowParamPresent' => true,
+				'expectedResult' => false,
+				'expectedError' => 'missing-token',
+			],
+			'siteKey=null, forceShow=true, param=missing, token=set, enterprise=yes' => [
+				'solvedCaptchaSiteKey' => null,
+				'alwaysChallengeSiteKeySet' => true,
+				'forceShow' => true,
+				'tokenPresent' => true,
+				'forceShowParamPresent' => false,
+				'expectedResult' => false,
+				'expectedError' => 'forceshowcaptcha',
+				'configOverrides' => [ 'HCaptchaEnterprise' => true ],
+			],
+			'siteKey=null, forceShow=true, param=missing, token=set, enterprise=no' => [
+				'solvedCaptchaSiteKey' => null,
+				'alwaysChallengeSiteKeySet' => true,
+				'forceShow' => true,
+				'tokenPresent' => true,
+				'forceShowParamPresent' => false,
+				'expectedResult' => true,
+				'expectedError' => null,
+				'configOverrides' => [ 'HCaptchaEnterprise' => false ],
+			],
+		];
+	}
+
+	public function testPassCaptchaSecondCallBlocksWhenSitekeyMismatch(): void {
+		$this->overrideConfigValue( 'HCaptchaSecretKey', 'secretkey' );
+		$this->overrideConfigValue( 'HCaptchaSiteKey', 'normal-key' );
+		$this->overrideConfigValue( 'HCaptchaEnterprise', true );
+
+		$mwHttpRequest = $this->createMock( MWHttpRequest::class );
+		$mwHttpRequest->expects( $this->once() )
+			->method( 'execute' )
+			->willReturn( Status::newGood() );
+		$mwHttpRequest->method( 'getStatus' )
+			->willReturn( 200 );
+		$mwHttpRequest->method( 'getContent' )
+			->willReturn( FormatJson::encode( [ 'success' => true, 'sitekey' => 'normal-key' ] ) );
+		$this->installMockHttp( $mwHttpRequest );
+
+		$request = new FauxRequest( [
+			'h-captcha-response' => 'token123',
+			'wgConfirmEditForceShowCaptcha' => '1',
+		] );
+		RequestContext::getMain()->setRequest( $request );
+
+		$hCaptcha = new HCaptcha();
+		$hCaptcha->setConfig( [
+			'HCaptchaSiteKey' => 'normal-key',
+			'HCaptchaAlwaysChallengeSiteKey' => 'challenge-key',
+		] );
+		$user = $this->getServiceContainer()->getUserFactory()->newAnonymous( '1.2.3.4' );
+
+		$this->assertTrue( $hCaptcha->passCaptchaFromRequest( $request, $user ) );
+
 		$hCaptcha->setForceShowCaptcha( true );
-		RequestContext::getMain()->getRequest()->unsetVal( 'wgConfirmEditForceShowCaptcha' );
-		$this->assertFalse(
-			$hCaptcha->passCaptcha( '', '', '' )
-		);
+
+		$this->assertFalse( $hCaptcha->isCaptchaSolved() );
+		$this->assertFalse( $hCaptcha->passCaptchaFromRequest( $request, $user ) );
+	}
+
+	/** @dataProvider provideIsCaptchaSolvedWithForceShow */
+	public function testIsCaptchaSolvedWithForceShow(
+		?string $solvedSiteKey,
+		array $config,
+		bool $forceShow,
+		?bool $expected
+	): void {
+		$hCaptcha = TestingAccessWrapper::newFromObject( new HCaptcha() );
+		/* @var HCaptcha $hCaptcha */
+		$hCaptcha->setCaptchaSolved( true );
+		$hCaptcha->solvedCaptchaSiteKey = $solvedSiteKey;
+		$hCaptcha->setConfig( $config );
+		if ( $forceShow ) {
+			$hCaptcha->setForceShowCaptcha( true );
+		}
+
+		$this->assertSame( $expected, $hCaptcha->isCaptchaSolved() );
+	}
+
+	public static function provideIsCaptchaSolvedWithForceShow(): array {
+		return [
+			'Normal mode - solved with any key returns true' => [
+				'solvedSiteKey' => 'normal-key',
+				'config' => [ 'HCaptchaSiteKey' => 'normal-key' ],
+				'forceShow' => false,
+				'expected' => true
+			],
+			'Force show - solved with always-challenge key returns true' => [
+				'solvedSiteKey' => 'challenge-key',
+				'config' => [
+					'HCaptchaSiteKey' => 'normal-key',
+					'HCaptchaAlwaysChallengeSiteKey' => 'challenge-key'
+				],
+				'forceShow' => true,
+				'expected' => true
+			],
+			'Force show - solved with normal key returns false' => [
+				'solvedSiteKey' => 'normal-key',
+				'config' => [
+					'HCaptchaSiteKey' => 'normal-key',
+					'HCaptchaAlwaysChallengeSiteKey' => 'challenge-key'
+				],
+				'forceShow' => true,
+				'expected' => false
+			],
+			'Force show - solved with null sitekey returns false' => [
+				'solvedSiteKey' => null,
+				'config' => [
+					'HCaptchaSiteKey' => 'normal-key',
+					'HCaptchaAlwaysChallengeSiteKey' => 'challenge-key'
+				],
+				'forceShow' => true,
+				'expected' => false
+			],
+			'Force show - no always-challenge key configured returns true' => [
+				'solvedSiteKey' => 'normal-key',
+				'config' => [ 'HCaptchaSiteKey' => 'normal-key' ],
+				'forceShow' => true,
+				'expected' => true
+			],
+		];
 	}
 
 	/** @dataProvider provideGetSiteKeyForAction */
@@ -995,7 +1389,8 @@ class HCaptchaTest extends MediaWikiIntegrationTestCase {
 		bool $forceShow,
 		string $responseSiteKey,
 		bool $shouldPass,
-		?string $expectedError
+		?string $expectedError,
+		?string $expectedLoggedValidSiteKeys = null
 	): void {
 		$this->overrideConfigValue( 'HCaptchaSecretKey', 'secretkey' );
 		$this->overrideConfigValues( $globalConfig );
@@ -1005,7 +1400,17 @@ class HCaptchaTest extends MediaWikiIntegrationTestCase {
 		if ( !$shouldPass && $expectedError === 'sitekey-mismatch' ) {
 			$mockLogger->expects( $this->once() )
 				->method( 'error' )
-				->with( 'Unable to validate response. Error: {error}', $this->anything() );
+				->with(
+					'Unable to validate response. Error: {error}',
+					$this->callback( function ( $actualData ) use ( $responseSiteKey, $expectedLoggedValidSiteKeys ) {
+						// The response sitekey and the accepted sitekeys must be logged (T429891).
+						$this->assertArrayContains( [
+							'hcaptcha_response_sitekey' => $responseSiteKey,
+							'hcaptcha_valid_sitekeys' => $expectedLoggedValidSiteKeys,
+						], $actualData );
+						return true;
+					} )
+				);
 		}
 		$this->setLogger( 'captcha', $mockLogger );
 
@@ -1082,6 +1487,7 @@ class HCaptchaTest extends MediaWikiIntegrationTestCase {
 				'responseSiteKey' => 'wrong-key',
 				'shouldPass' => false,
 				'expectedError' => 'sitekey-mismatch',
+				'expectedLoggedValidSiteKeys' => 'correct-key',
 			],
 			'Site key mismatch for non-enterprise mode - check skipped' => [
 				'action' => 'edit',
@@ -1091,6 +1497,7 @@ class HCaptchaTest extends MediaWikiIntegrationTestCase {
 				'responseSiteKey' => 'wrong-key',
 				'shouldPass' => true,
 				'expectedError' => null,
+				'expectedLoggedValidSiteKeys' => null,
 			],
 			'Force show - validates against challenge key in enterprise mode' => [
 				'action' => 'edit',
@@ -1126,7 +1533,7 @@ class HCaptchaTest extends MediaWikiIntegrationTestCase {
 				'forceShow' => true,
 				'responseSiteKey' => 'normal-key',
 				'shouldPass' => false,
-				'expectedError' => 'sitekey-mismatch'
+				'expectedError' => 'forceshowcaptcha'
 			],
 			'Force show - validates against global when challenge key not set' => [
 				'action' => 'edit',
@@ -1148,6 +1555,31 @@ class HCaptchaTest extends MediaWikiIntegrationTestCase {
 				'responseSiteKey' => 'additional-key',
 				'shouldPass' => true,
 				'expectedError' => null
+			],
+			'Force show on account creation - challenge key is rejected' => [
+				'action' => 'createaccount',
+				'actionConfig' => [
+					'HCaptchaSiteKey' => 'normal-key',
+					'HCaptchaAlwaysChallengeSiteKey' => 'challenge-key'
+				],
+				'globalConfig' => [ 'HCaptchaEnterprise' => true ],
+				'forceShow' => true,
+				'responseSiteKey' => 'challenge-key',
+				'shouldPass' => false,
+				'expectedError' => 'sitekey-mismatch',
+				'expectedLoggedValidSiteKeys' => 'normal-key'
+			],
+			'Force show on account creation - normal key is accepted' => [
+				'action' => 'createaccount',
+				'actionConfig' => [
+					'HCaptchaSiteKey' => 'normal-key',
+					'HCaptchaAlwaysChallengeSiteKey' => 'challenge-key'
+				],
+				'globalConfig' => [],
+				'forceShow' => true,
+				'responseSiteKey' => 'normal-key',
+				'shouldPass' => true,
+				'expectedError' => null,
 			],
 		];
 	}
@@ -1317,46 +1749,6 @@ class HCaptchaTest extends MediaWikiIntegrationTestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider forceShowCaptchaAddsJsVarsDataProvider
-	 */
-	public function testForceShowCaptchaAddsJsVars(
-		bool $expected,
-		string $action
-	): void {
-		$hCaptcha = new HCaptcha();
-		$hCaptcha->setAction( $action );
-		$hCaptcha->setForceShowCaptcha( true );
-
-		$key = 'wgHCaptchaTriggerFormSubmission';
-		$output = RequestContext::getMain()->getOutput();
-		$vars = $output->getJsConfigVars();
-
-		if ( $expected ) {
-			$this->assertArrayHasKey( $key, $vars );
-			$this->assertTrue( $vars[$key] );
-		} else {
-			$this->assertArrayNotHasKey( $key, $vars );
-		}
-	}
-
-	public static function forceShowCaptchaAddsJsVarsDataProvider(): array {
-		return [
-			'create action' => [
-				'expected' => true,
-				'action' => 'create',
-			],
-			'edit action' => [
-				'expected' => true,
-				'action' => 'edit',
-			],
-			'sendemail action' => [
-				'expected' => false,
-				'action' => 'sendemail',
-			],
-		];
-	}
-
 	public function testApiGetAllowedParamsDeclaresForceShowCaptcha(): void {
 		$module = $this->createMock( ApiEditPage::class );
 		$params = [];
@@ -1398,5 +1790,225 @@ class HCaptchaTest extends MediaWikiIntegrationTestCase {
 		$hCaptcha->apiGetAllowedParams( $module, $params, 0 );
 
 		$this->assertSame( [], $params );
+	}
+
+	public function testGetApiParams(): void {
+		$this->assertArrayEquals(
+			[ 'captchaid', 'captchaword', 'wgConfirmEditForceShowCaptcha' ],
+			( new HCaptcha() )->getApiParams()
+		);
+	}
+
+	/** @dataProvider provideRetrieveRiskScore */
+	public function testRetrieveRiskScore(
+		float|false $expected,
+		array $apiResponse,
+		?array $validKeys
+	): void {
+		$this->overrideConfigValues( [
+			'HCaptchaSecretKey' => 'secretkey',
+			'HCaptchaSiteKey' => 'test-sitekey',
+			'HCaptchaEnterprise' => true,
+		] );
+
+		$mwHttpRequest = $this->createMock( MWHttpRequest::class );
+		$mwHttpRequest
+			->method( 'execute' )
+			->willReturn( Status::newGood() );
+		$mwHttpRequest
+			->method( 'getContent' )
+			->willReturn( FormatJson::encode( $apiResponse ) );
+		$this->installMockHttp( $mwHttpRequest );
+
+		$hCaptcha = new HCaptcha();
+		$result = $hCaptcha->retrieveRiskScore(
+			new FauxRequest(),
+			'test-token',
+			$this->getServiceContainer()->getUserFactory()->newAnonymous( '1.2.3.4' ),
+			$validKeys
+		);
+
+		$this->assertSame( $expected, $result );
+	}
+
+	public static function provideRetrieveRiskScore(): array {
+		return [
+			'Returns float score from valid response' => [
+				'expected' => 0.8,
+				'apiResponse' => [
+					'success' => true,
+					'sitekey' => 'test-sitekey',
+					'score' => 0.8,
+				],
+				'validKeys' => [
+					'test-sitekey',
+				],
+			],
+			'Returns false when score absent from response' => [
+				'expected' => false,
+				'apiResponse' => [
+					'success' => true,
+					'sitekey' => 'test-sitekey',
+				],
+				'validKeys' => [
+					'test-sitekey',
+				]
+			],
+			'Returns false when sitekey not in explicit validKeys' => [
+				'expected' => false,
+				'apiResponse' => [
+					'success' => true,
+					'sitekey' => 'wrong-key',
+					'score' => 0.8,
+				],
+				'validKeys' => [
+					'test-sitekey',
+				],
+			],
+			'Accepts sitekey from explicit validKeys regardless of action config' => [
+				'expected' => 0.5,
+				'apiResponse' => [
+					'success' => true,
+					'sitekey' => 'block-specific-key',
+					'score' => 0.5,
+				],
+				'validKeys' => [
+					'block-specific-key',
+				],
+			],
+			'Accepts sitekey when more than a single key is valid' => [
+				'expected' => 0.5,
+				'apiResponse' => [
+					'success' => true,
+					'sitekey' => 'block-specific-key-2',
+					'score' => 0.5,
+				],
+				'validKeys' => [
+					'block-specific-key-1',
+					'block-specific-key-2',
+				],
+			],
+		];
+	}
+
+	public function testRetrieveRiskScoreReturnsFalseOnHttpFailure(): void {
+		$this->overrideConfigValues( [
+			'HCaptchaSecretKey' => 'secretkey',
+			'HCaptchaSiteKey' => 'test-sitekey',
+		] );
+
+		$mwHttpRequest = $this->createMock( MWHttpRequest::class );
+		$mwHttpRequest
+			->method( 'execute' )
+			->willReturn(
+				Status::wrap( StatusValue::newFatal( 'http-error-500' ) )
+			);
+		$this->installMockHttp( $mwHttpRequest );
+
+		$hCaptcha = new HCaptcha();
+		$result = $hCaptcha->retrieveRiskScore(
+			new FauxRequest(),
+			'test-token',
+			$this->getServiceContainer()->getUserFactory()->newAnonymous( '1.2.3.4' ),
+			[ 'test-sitekey' ]
+		);
+
+		$this->assertFalse( $result );
+	}
+
+	public function testRetrieveRiskScoreReturnsFalseWhenTokenMissing(): void {
+		$mockHttpRequestFactory = $this->createMock( HttpRequestFactory::class );
+		$mockHttpRequestFactory
+			->expects( $this->never() )
+			->method( 'create' );
+
+		$this->setService( 'HttpRequestFactory', $mockHttpRequestFactory );
+
+		$hCaptcha = new HCaptcha();
+		$result = $hCaptcha->retrieveRiskScore(
+			new FauxRequest(),
+			'',
+			$this->getServiceContainer()->getUserFactory()->newAnonymous( '1.2.3.4' ),
+			[ 'test-sitekey' ]
+		);
+
+		$this->assertFalse( $result );
+	}
+
+	public function testRetrieveRiskScoreStoresScoreInSession(): void {
+		$this->overrideConfigValues( [
+			'HCaptchaSecretKey' => 'secretkey',
+			'HCaptchaSiteKey' => 'test-sitekey',
+			'HCaptchaUseRiskScore' => true,
+		] );
+
+		$mwHttpRequest = $this->createMock( MWHttpRequest::class );
+		$mwHttpRequest
+			->method( 'execute' )
+			->willReturn( Status::newGood() );
+		$mwHttpRequest
+			->method( 'getContent' )
+			->willReturn( FormatJson::encode( [
+				'success' => true,
+				'sitekey' => 'test-sitekey',
+				'score' => 0.7,
+			] ) );
+		$this->installMockHttp( $mwHttpRequest );
+
+		$hCaptcha = new HCaptcha();
+		$userName = '1.2.3.4';
+		$user = $this->getServiceContainer()->getUserFactory()->newAnonymous( $userName );
+
+		$hCaptcha->retrieveRiskScore(
+			new FauxRequest(),
+			'test-token',
+			$user,
+			[ 'test-sitekey' ]
+		);
+
+		$this->assertSame(
+			0.7,
+			$hCaptcha->retrieveSessionScore( 'hCaptcha-score' )
+		);
+
+		// Score is also persisted to the cache; clear the session to verify
+		SessionManager::getGlobalSession()->set( 'hCaptcha-score', null );
+		$this->assertSame(
+			0.7,
+			$hCaptcha->retrieveSessionScore( 'hCaptcha-score', $userName )
+		);
+	}
+
+	public function testRetrieveRiskScoreUsesActionConfigKeysWhenValidKeysIsNull(): void {
+		$this->overrideConfigValues( [
+			'HCaptchaSecretKey' => 'secretkey',
+			'HCaptchaSiteKey' => 'global-key',
+		] );
+
+		$mwHttpRequest = $this->createMock( MWHttpRequest::class );
+		$mwHttpRequest
+			->method( 'execute' )
+			->willReturn( Status::newGood() );
+		$mwHttpRequest
+			->method( 'getContent' )
+			->willReturn( FormatJson::encode( [
+				'success' => true,
+				'sitekey' => 'global-key',
+				'score' => 0.3,
+			] ) );
+		$this->installMockHttp( $mwHttpRequest );
+
+		$hCaptcha = new HCaptcha();
+		$user = $this->getServiceContainer()->getUserFactory()->newAnonymous( '1.2.3.4' );
+
+		// validKeys is not provided (is null): falls back to keys for the
+		// current action, which uses the global key
+		$result = $hCaptcha->retrieveRiskScore(
+			new FauxRequest(),
+			'test-token',
+			$user
+		);
+
+		$this->assertSame( 0.3, $result );
 	}
 }

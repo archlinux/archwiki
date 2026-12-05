@@ -11,6 +11,7 @@ use MediaWiki\Language\Language;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Title\Title;
 use MediaWiki\User\UserIdentity;
+use MediaWiki\WikiMap\WikiMap;
 use Wikimedia\ObjectCache\WANObjectCache;
 use Wikimedia\Rdbms\DBUnexpectedError;
 
@@ -70,20 +71,47 @@ class ForeignDBFile extends LocalFile {
 	}
 
 	/**
-	 * @param Language|null $lang Language to fetch description in. Passing null
-	 *   for the language is deprecated since 1.46.
-	 * @return string|false
+	 * Get short description URL for a file based on the page ID.
+	 *
+	 * @return string|null
+	 * @throws DBUnexpectedError
+	 * @since 1.27
 	 */
-	public function getDescriptionText( ?Language $lang = null ) {
-		if ( !$this->repo->fetchDescription ) {
-			return false;
+	public function getDescriptionShortUrl() {
+		$dbr = $this->repo->getReplicaDB();
+		$pageId = $dbr->newSelectQueryBuilder()
+			->select( 'page_id' )
+			->from( 'page' )
+			->where( [ 'page_namespace' => NS_FILE, 'page_title' => $this->title->getDBkey() ] )
+			->caller( __METHOD__ )->fetchField();
+
+		if ( $pageId === false ) {
+			return null;
 		}
 
-		if ( $lang === null ) {
-			wfDeprecatedMsg( 'Calling File::getDescriptionText without a lang parameter ' .
-				'was deprecated in MediaWiki 1.46', '1.46' );
-			global $wgLang;
-			$lang = $wgLang;
+		// NOTE: FileRepo supports a "articleUrl" field that would let
+		// us form pretty URLs in theory. But, consumers like Wikimedia
+		// Commons don't set this field today, and we have no method
+		// to make these URLs. The closest we have is FileRepo::getDescriptionUrl
+		// but that hardcodes the Image-namespace.
+		//
+		// T428296: This is intentionally unlocalised to produce a consistent and short URL
+		$wikiId = WikiMap::getWikiIdFromDbDomain( $this->repo->getDbDomain() );
+		$url = WikiMap::getForeignURL( $wikiId, "Special:Redirect/page/$pageId" );
+		if ( $url === false ) {
+			return null;
+		}
+
+		return $url;
+	}
+
+	/**
+	 * @param Language $lang Language to fetch description in.
+	 * @return string|false
+	 */
+	public function getDescriptionText( Language $lang ) {
+		if ( !$this->repo->fetchDescription ) {
+			return false;
 		}
 
 		$renderUrl = $this->repo->getDescriptionRenderUrl( $this->getName(), $lang->getCode() );
@@ -119,33 +147,9 @@ class ForeignDBFile extends LocalFile {
 					$ttl = WANObjectCache::TTL_UNCACHEABLE;
 				}
 
-				return $res;
+				return $res ?? false;
 			}
 		);
-	}
-
-	/**
-	 * Get short description URL for a file based on the page ID.
-	 *
-	 * @return string|null
-	 * @throws DBUnexpectedError
-	 * @since 1.27
-	 */
-	public function getDescriptionShortUrl() {
-		$dbr = $this->repo->getReplicaDB();
-		$pageId = $dbr->newSelectQueryBuilder()
-			->select( 'page_id' )
-			->from( 'page' )
-			->where( [ 'page_namespace' => NS_FILE, 'page_title' => $this->title->getDBkey() ] )
-			->caller( __METHOD__ )->fetchField();
-
-		if ( $pageId !== false ) {
-			$url = $this->repo->makeUrl( [ 'curid' => $pageId ] );
-			if ( $url !== false ) {
-				return $url;
-			}
-		}
-		return null;
 	}
 
 }

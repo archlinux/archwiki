@@ -28,14 +28,6 @@ The following configuration options will apply only to the default mobile skin -
 Whether to show the language switcher button even if no languages are available
 for the page.
 
-#### $wgMinervaEnableSiteNotice
-
-* Type: `Boolean`
-* Default: `false`
-
-Controls whether site notices should be shown.
-See <https://www.mediawiki.org/wiki/Manual:$wgSiteNotice>.
-
 #### $wgMinervaShowCategories
 
 * Type: `Array`
@@ -107,32 +99,6 @@ Controls whether the history link appears in the page actions menu.
 ```
 Controls whether the main menu is expanded to contain recent changes and various options.
 
-Note, if enabled, then `$wgMinervaPersonalMenu` must also be enabled.
-
-#### $wgMinervaPersonalMenu
-* Type: `Array`
-* Default:
-```php
-  [
-    'base' => false,
-    'amc' => true,
-  ]
-```
-Controls whether a personal menu appears in the header chrome. This menu contains pages such as Special:Watchlist. Note,
-the links displayed in this menu depend on the configuration of `$wgMinervaAdvancedMainMenu`.
-
-When enabled, for logged out users, users will see:
-* log in
-* create account link
-
-When enabled for logged in or AMC users, users will see:
-* user page
-* a sandbox link (if the extension `SandboxLink` is enabled)
-* talk page
-* watchlist
-* contributions
-* log out
-
 #### $wgMinervaOverflowInPageActions
 
 * Type: `Array`
@@ -184,33 +150,9 @@ Group membership can be debugged from the console via:
 And since session ID is an input in calculating the group, reassignment occurs
 when clearing it: `mw.storage.session.remove('mwuser-sessionId')`.
 
-#### $wgMinervaNightMode
+#### $wgMinervaTruncateLeadSection
 
-* Type: `array`
-* Default:
-```php
-  [
-    'base' => false,
-  ]
-```
+* Type: `Boolean`
+* Default: `false`
 
-Temporary feature flag for enabling the night mode feature.
-
-
-#### $wgMinervaNightModeOptions
-
-* Type: `array`
-* Default:
-```php
-  [
-    "exclude" => [
-        "mainpage" => false,
-        "querystring" => [],
-        "namespaces" => [],
-        "pagetitles" => []
-    ]
-  ]
-```
-
-Allows the disabling of the night theme on certain pages.
-NOTE: Vector skin must be enabled to use this functionality.
+Whether to truncate the lead section of an article page via a "Read more" button.

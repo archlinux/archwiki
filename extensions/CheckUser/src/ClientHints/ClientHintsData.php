@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\ClientHints;
 
 use JsonSerializable;
@@ -12,11 +14,14 @@ use TypeError;
  * Value object for modeling user agent client hints data.
  */
 class ClientHintsData implements JsonSerializable {
+	/** Request field that client side code puts the data in. */
+	public const REQUEST_FIELD = 'checkuserclienthints';
+
 	public const HEADER_TO_CLIENT_HINTS_DATA_PROPERTY_NAME = [
 		"Sec-CH-UA" => "brands",
 		"Sec-CH-UA-Arch" => "architecture",
 		"Sec-CH-UA-Bitness" => "bitness",
-		"Sec-CH-UA-Form-Factor" => "formFactor",
+		"Sec-CH-UA-Form-Factors" => "formFactor",
 		"Sec-CH-UA-Full-Version-List" => "fullVersionList",
 		"Sec-CH-UA-Mobile" => "mobile",
 		"Sec-CH-UA-Model" => "model",
@@ -32,7 +37,7 @@ class ClientHintsData implements JsonSerializable {
 	 * @param string|null $architecture
 	 * @param string|null $bitness
 	 * @param string[][]|null $brands
-	 * @param string|null $formFactor
+	 * @param string[]|null $formFactor
 	 * @param string[][]|null $fullVersionList
 	 * @param bool|null $mobile
 	 * @param string|null $model
@@ -47,7 +52,7 @@ class ClientHintsData implements JsonSerializable {
 		private readonly ?string $architecture,
 		private readonly ?string $bitness,
 		private readonly ?array $brands,
-		private readonly ?string $formFactor,
+		private readonly ?array $formFactor,
 		private readonly ?array $fullVersionList,
 		private readonly ?bool $mobile,
 		private readonly ?string $model,
@@ -65,11 +70,18 @@ class ClientHintsData implements JsonSerializable {
 	 * object with the same data.
 	 */
 	public static function newFromSerialisedJsonArray( array $data ): self {
+		// The form factor was a string before it became a list (T438844). Normalise a string
+		// value so that a job which was enqueued before that change, and which therefore
+		// serialised the form factor as a string, does not fail with a TypeError when it runs.
+		$formFactor = $data['formFactor'];
+		if ( $formFactor !== null && !is_array( $formFactor ) ) {
+			$formFactor = [ $formFactor ];
+		}
 		return new self(
 			$data['architecture'],
 			$data['bitness'],
 			$data['brands'],
-			$data['formFactor'],
+			$formFactor,
 			$data['fullVersionList'],
 			$data['mobile'],
 			$data['model'],
@@ -102,10 +114,18 @@ class ClientHintsData implements JsonSerializable {
 				!count( $data['fullVersionList'] )
 			)
 		) {
-			if ( !array_key_exists( 'fullVersionList', $data ) ) {
+			if ( !is_array( $data['fullVersionList'] ?? null ) ) {
 				$data['fullVersionList'] = [];
 			}
 			$data['fullVersionList'][] = $data['uaFullVersion'];
+		}
+		// PHP types do not check the items in a list, and ::toDatabaseRows fails on nested arrays.
+		foreach ( [ 'brands', 'fullVersionList' ] as $key ) {
+			foreach ( is_array( $data[$key] ?? null ) ? $data[$key] : [] as $item ) {
+				if ( is_array( $item ) && array_filter( $item, is_array( ... ) ) ) {
+					throw new TypeError( "The items in $key must not hold arrays" );
+				}
+			}
 		}
 		return new self(
 			$data['architecture'] ?? null,
@@ -122,6 +142,29 @@ class ClientHintsData implements JsonSerializable {
 			null,
 			null
 		);
+	}
+
+	/**
+	 * Get a {@link ClientHintsData} object from the data that client side code sent with the
+	 * request. Returns null, rather than throwing, for anything we can't use, so that the
+	 * action the request performs still goes through.
+	 */
+	public static function newFromRequestField( WebRequest $request ): ?self {
+		$rawValue = $request->getVal( self::REQUEST_FIELD );
+		if ( $rawValue === null || $rawValue === '' ) {
+			return null;
+		}
+
+		$data = json_decode( $rawValue, true );
+		if ( !is_array( $data ) ) {
+			return null;
+		}
+
+		try {
+			return self::newFromJsApi( $data );
+		} catch ( TypeError ) {
+			return null;
+		}
 	}
 
 	/**
@@ -176,6 +219,16 @@ class ClientHintsData implements JsonSerializable {
 						throw new TypeError( "Invalid header $header" );
 					}
 				}, $headerValue );
+			} elseif ( $headerValue && $propertyName === 'formFactor' ) {
+				// Sec-CH-UA-Form-Factors is a list, so it can hold more than one value, such as
+				// '"Tablet", "XR"'. Split it up so that each form factor is stored separately.
+				$headerValue = array_values( array_filter(
+					array_map(
+						static fn ( $value ) => trim( $value, " \n\r\t\v\0\"" ),
+						explode( ',', $headerValue )
+					),
+					static fn ( $value ) => $value !== ''
+				) );
 			} elseif ( $headerValue ) {
 				// The header value needs to be trimmed, along with removing the quotation marks that wrap the value.
 				$headerValue = trim( $headerValue, " \n\r\t\v\0\"" );
@@ -213,7 +266,14 @@ class ClientHintsData implements JsonSerializable {
 	public static function newFromDatabaseRows( array $rows ): self {
 		$data = [];
 		foreach ( $rows as $row ) {
-			if ( in_array( $row['uach_name'], [ 'brands', 'fullVersionList' ] ) ) {
+			if ( $row['uach_name'] === 'formFactor' ) {
+				// There can be multiple form factor values for one reference ID, and unlike
+				// brands they are plain strings with no version number to separate out.
+				if ( !array_key_exists( $row['uach_name'], $data ) ) {
+					$data[$row['uach_name']] = [];
+				}
+				$data[$row['uach_name']][] = $row['uach_value'];
+			} elseif ( in_array( $row['uach_name'], [ 'brands', 'fullVersionList' ] ) ) {
 				// There can be multiple client hint values with this name
 				// for brands and fullVersionList
 				if ( !array_key_exists( $row['uach_name'], $data ) ) {
@@ -240,6 +300,8 @@ class ClientHintsData implements JsonSerializable {
 				// for "mobile" and "woW64"
 				if ( in_array( $row['uach_name'], [ 'mobile', 'woW64' ] ) ) {
 					$value = boolval( $value );
+				} elseif ( $row['uach_name'] === 'isBrowser' ) {
+					$value = intval( $value );
 				}
 				$data[$row['uach_name']] = $value;
 			}

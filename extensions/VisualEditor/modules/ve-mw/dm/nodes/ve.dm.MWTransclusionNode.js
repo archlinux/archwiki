@@ -162,8 +162,7 @@ ve.dm.MWTransclusionNode.static.toDomElements = function ( dataElement, doc, con
 		let value;
 		if (
 			converter.doesModeNeedRendering() &&
-			// Use getHashObjectForRendering to get the rendering from the store
-			( value = store.value( store.hashOfValue( null, OO.getHash( [ this.getHashObjectForRendering( dataElement ), undefined ] ) ) ) )
+			( value = this.fetchGeneratedContents( dataElement, store ) )
 		) {
 			// For the clipboard use the current DOM contents so the user has something
 			// meaningful to paste into external applications
@@ -379,9 +378,10 @@ ve.dm.MWTransclusionNode.static.escapeParameter = function ( param ) {
  *
  * @static
  * @param {Object} content MW data content
+ * @param {boolean} [skipParameters=false] Exclude parameters from result
  * @return {string} Wikitext
  */
-ve.dm.MWTransclusionNode.static.getWikitext = function ( content ) {
+ve.dm.MWTransclusionNode.static.getWikitext = function ( content, skipParameters ) {
 	let wikitext = '';
 
 	// Normalize to multi template format
@@ -395,9 +395,11 @@ ve.dm.MWTransclusionNode.static.getWikitext = function ( content ) {
 			// Template
 			const template = part.template;
 			wikitext += '{{' + template.target.wt;
-			for ( const param in template.params ) {
-				wikitext += '|' + param + '=' +
-					this.escapeParameter( template.params[ param ].wt );
+			if ( !skipParameters ) {
+				for ( const param in template.params ) {
+					wikitext += '|' + param + '=' +
+						this.escapeParameter( template.params[ param ].wt );
+				}
 			}
 			wikitext += '}}';
 		} else {
@@ -424,36 +426,65 @@ ve.dm.MWTransclusionNode.prototype.onAttributeChange = function ( key ) {
 };
 
 /**
- * Check if transclusion contains only a single template.
+ * Check if transclusion contains only a single template and optionally check if
+ * it's part of a list of allowed template names.
  *
- * @param {string|string[]} [allowedTemplates] Names of templates to allow, omit to allow any template name
- * @return {boolean} Transclusion only contains a single template, which is one of the ones in templates
+ * @param {string|string[]} [allowedTemplates] Names of allowed templates, omit to allow any template name
+ * @return {boolean}
  */
 ve.dm.MWTransclusionNode.prototype.isSingleTemplate = function ( allowedTemplates ) {
-	const templateNS = mw.config.get( 'wgNamespaceIds' ).template,
-		parts = this.getPartsList();
-
+	const templateNS = mw.config.get( 'wgNamespaceIds' ).template;
 	function normalizeTemplateTitle( name ) {
 		const title = mw.Title.newFromText( name, templateNS );
 		return title ? title.getPrefixedText() : name;
 	}
 
-	// Bail out as early as possible when no filter is given, or it's not a single part anyway
-	const isSingle = parts.length === 1;
-	if ( !isSingle || !allowedTemplates ) {
-		return isSingle;
+	const templatePart = this.getSingleTemplatePart();
+	if ( !templatePart ) {
+		return false;
 	}
 
-	const singlePart = parts[ 0 ];
-	// It's not a template but e.g. a parser function or raw wikitext content
-	if ( !singlePart.templatePage ) {
-		return false;
+	if ( !allowedTemplates ) {
+		return true;
 	}
 
 	if ( typeof allowedTemplates === 'string' ) {
 		allowedTemplates = [ allowedTemplates ];
 	}
-	return allowedTemplates.some( ( template ) => singlePart.templatePage === normalizeTemplateTitle( template ) );
+
+	return allowedTemplates.some(
+		( template ) => templatePart.templatePage === normalizeTemplateTitle( template )
+	);
+};
+
+/**
+ * Get the name of the template if it's a single template transclusion
+ *
+ * @return {string|undefined} Name of the template, undefined if not a single template transclusion
+ */
+ve.dm.MWTransclusionNode.prototype.getSingleTemplateName = function () {
+	const part = this.getSingleTemplatePart();
+	return part && part.template;
+};
+
+/**
+ * Get the transclusion's template part if it's a single template transclusion
+ *
+ * @return {Object|undefined} Object with template properties, undefined if not a single template transclusion
+ */
+ve.dm.MWTransclusionNode.prototype.getSingleTemplatePart = function () {
+	const parts = this.getPartsList();
+	if ( parts.length !== 1 ) {
+		return;
+	}
+
+	const singlePart = parts[ 0 ];
+	// It's not a template but e.g. a parser function or raw wikitext content
+	if ( !singlePart.templatePage ) {
+		return;
+	}
+
+	return singlePart;
 };
 
 /**
@@ -489,11 +520,12 @@ ve.dm.MWTransclusionNode.prototype.getPartsList = function () {
 /**
  * Wrapper for static method, {@link ve.dm.MWTransclusionNode.static.getWikitext} above.
  *
+ * @param {boolean} skipParameters Exclude parameters from result
  * @return {string} Wikitext
  */
-ve.dm.MWTransclusionNode.prototype.getWikitext = function () {
+ve.dm.MWTransclusionNode.prototype.getWikitext = function ( skipParameters ) {
 	try {
-		return this.constructor.static.getWikitext( this.getAttribute( 'mw' ) );
+		return this.constructor.static.getWikitext( this.getAttribute( 'mw' ), skipParameters );
 	} catch ( e ) {
 		let message;
 		const originalDomElements = this.getOriginalDomElements( this.getStore() );

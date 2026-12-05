@@ -5,13 +5,11 @@ namespace MediaWiki\Tests\Session;
 use DummySessionProvider;
 use InvalidArgumentException;
 use MediaWiki\Config\HashConfig;
-use MediaWiki\Context\RequestContext;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\Request\ProxyLookup;
 use MediaWiki\Session\CookieSessionProvider;
 use MediaWiki\Session\MetadataMergeException;
-use MediaWiki\Session\PHPSessionHandler;
 use MediaWiki\Session\Session;
 use MediaWiki\Session\SessionInfo;
 use MediaWiki\Session\SessionManager;
@@ -20,6 +18,8 @@ use MediaWiki\Session\SessionProvider;
 use MediaWiki\Session\SingleBackendSessionStore;
 use MediaWiki\Session\UserInfo;
 use MediaWiki\User\CentralId\CentralIdLookup;
+use MediaWiki\User\CentralId\CentralIdLookupFactory;
+use MediaWiki\User\CentralId\LocalIdLookup;
 use MediaWiki\User\User;
 use MediaWiki\User\UserIdentity;
 use MediaWiki\User\UserIdentityValue;
@@ -33,7 +33,6 @@ use stdClass;
 use TestLogger;
 use UnexpectedValueException;
 use Wikimedia\Rdbms\IDBAccessObject;
-use Wikimedia\ScopedCallback;
 use Wikimedia\Stats\StatsFactory;
 use Wikimedia\TestingAccessWrapper;
 
@@ -78,6 +77,7 @@ class SessionManagerTest extends MediaWikiIntegrationTestCase {
 			$this->config,
 			$this->logger,
 			$this->getServiceContainer()->getCentralIdLookup(),
+			$this->getServiceContainer()->getCentralIdLookupFactory()->getLocalLookup(),
 			$this->getServiceContainer()->getHookContainer(),
 			$this->getServiceContainer()->getObjectFactory(),
 			$this->getServiceContainer()->getProxyLookup(),
@@ -91,53 +91,6 @@ class SessionManagerTest extends MediaWikiIntegrationTestCase {
 		return [ 'factory' => static function () use ( $object ) {
 			return $object;
 		} ];
-	}
-
-	public function testPHPSessionHandler() {
-		$manager = $this->createManager();
-		$this->setService( 'SessionManager', $manager );
-		PHPSessionHandler::install( $manager );
-		$staticAccess = TestingAccessWrapper::newFromClass( PHPSessionHandler::class );
-		$handler = TestingAccessWrapper::newFromObject( $staticAccess->instance );
-
-		$oldEnable = $handler->enable;
-		$reset[] = new ScopedCallback( static function () use ( $handler, $oldEnable ) {
-			if ( $handler->enable ) {
-				session_write_close();
-			}
-			$handler->enable = $oldEnable;
-		} );
-
-		$handler->enable = true;
-		$context = RequestContext::getMain();
-		$request = new FauxRequest();
-		$context->setRequest( $request );
-		$id = $request->getSession()->getId();
-
-		session_write_close();
-		session_id( '' );
-		$session = $context->getRequest()->getSession();
-		$this->assertSame( $id, $session->getId() );
-
-		session_id( 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' );
-		$session = $context->getRequest()->getSession();
-		$this->assertSame( 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', $session->getId() );
-		$this->assertSame( 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', $request->getSession()->getId() );
-
-		session_write_close();
-		$handler->enable = false;
-		$request = new FauxRequest();
-		$context->setRequest( $request );
-		$id = $request->getSession()->getId();
-
-		session_id( '' );
-		$session = $context->getRequest()->getSession();
-		$this->assertSame( $id, $session->getId() );
-
-		session_id( 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' );
-		$session = $context->getRequest()->getSession();
-		$this->assertSame( $id, $session->getId() );
-		$this->assertSame( $id, $request->getSession()->getId() );
 	}
 
 	public function testConstructor() {
@@ -799,6 +752,63 @@ class SessionManagerTest extends MediaWikiIntegrationTestCase {
 
 		// Again, to ensure it's cached
 		$this->assertEquals( $expect, $manager->getVaryCookies() );
+	}
+
+	public function testGetAllOpenApiSecuritySchemes() {
+		$manager = $this->createManager();
+
+		$providerBuilder = $this->getMockBuilder( DummySessionProvider::class )
+			->onlyMethods( [ 'getOpenApiSecuritySchemes', '__toString' ] );
+
+		$provider1 = $providerBuilder->getMock();
+		$provider1->expects( $this->once() )->method( 'getOpenApiSecuritySchemes' )
+			->willReturn( [
+				'Session' => [ 'type' => 'apiKey', 'in' => 'cookie', 'name' => 'wiki_session' ],
+				'Token' => [ 'type' => 'apiKey', 'in' => 'cookie', 'name' => 'wikiToken' ],
+			] );
+		$provider1->method( '__toString' )
+			->willReturn( 'MockProvider1' );
+
+		$provider2 = $providerBuilder->getMock();
+		$provider2->expects( $this->once() )->method( 'getOpenApiSecuritySchemes' )
+			->willReturn( [] );
+		$provider2->method( '__toString' )
+			->willReturn( 'MockProvider2' );
+
+		$this->config->set( MainConfigNames::SessionProviders, [
+			$this->objectCacheDef( $provider1 ),
+			$this->objectCacheDef( $provider2 ),
+		] );
+
+		// Keys are derived from the provider name (its __toString(), here "MockProvider1",
+		// with backslashes → hyphens) plus the scheme subKey.
+		$expect = [
+			'MockProvider1-Session' => [ 'type' => 'apiKey', 'in' => 'cookie', 'name' => 'wiki_session' ],
+			'MockProvider1-Token' => [ 'type' => 'apiKey', 'in' => 'cookie', 'name' => 'wikiToken' ],
+		];
+
+		$this->assertEquals( $expect, $manager->getAllOpenApiSecuritySchemes() );
+
+		// Again, to ensure it's cached
+		$this->assertEquals( $expect, $manager->getAllOpenApiSecuritySchemes() );
+	}
+
+	public function testGetAllOpenApiSecuritySchemesKeyFormat() {
+		$manager = $this->createManager();
+
+		// Register a provider class whose FQN contains backslashes (MediaWiki\Tests\Session\NamespacedSchemeProvider).
+		// The implementation must replace '\' with '-' when building the key.
+		$this->config->set( MainConfigNames::SessionProviders, [
+			[ 'class' => NamespacedSchemeProvider::class ],
+		] );
+
+		$schemes = $manager->getAllOpenApiSecuritySchemes();
+
+		// This literal key will only be present if str_replace( '\\', '-', $provider::class ) fires.
+		$this->assertArrayHasKey(
+			'MediaWiki-Tests-Session-NamespacedSchemeProvider-Session',
+			$schemes
+		);
 	}
 
 	public function testGetProviders() {
@@ -1733,6 +1743,25 @@ class SessionManagerTest extends MediaWikiIntegrationTestCase {
 		];
 	}
 
+	public function testGetSubjectIdentifier() {
+		$this->setService( 'CentralIdLookup',
+			$this->getMockCentralIdLookup( [ 'Foo' => 123, 'Bar' => 0, 'Boom' => 0 ] ) );
+		$localLookup = $this->getMockCentralIdLookup( [ 'Foo' => 456, 'Bar' => 789, 'Boom' => 0 ], 'localMock:' );
+		$mockFactory = $this->createNoOpMock( CentralIdLookupFactory::class, [ 'getLocalLookup' ] );
+		$mockFactory->method( 'getLocalLookup' )->willReturn( $localLookup );
+		$this->setService( 'CentralIdLookupFactory', $mockFactory );
+		$sessionManager = $this->createManager();
+
+		$this->assertSame( 'mw:anon',
+			$sessionManager->getSubjectIdentifier( UserIdentityValue::newAnonymous( '1.2.3.4' ) ) );
+		$this->assertSame( 'mw:mock::123',
+			$sessionManager->getSubjectIdentifier( UserIdentityValue::newRegistered( 456, 'Foo' ) ) );
+		$this->assertSame( 'mw:localMock:testwiki:789',
+			$sessionManager->getSubjectIdentifier( UserIdentityValue::newRegistered( 789, 'Bar' ) ) );
+		$this->assertSame( 'mw:anon',
+			$sessionManager->getSubjectIdentifier( UserIdentityValue::newRegistered( 1000, 'Boom' ) ) );
+	}
+
 	public function testGetJwtData() {
 		MWTimestamp::setFakeTime( 1234567 );
 		$this->overrideConfigValue( MainConfigNames::CanonicalServer, 'http://example.org' );
@@ -1765,9 +1794,14 @@ class SessionManagerTest extends MediaWikiIntegrationTestCase {
 		}
 	}
 
-	private function getMockCentralIdLookup( array $userNameToCentralIdMap ): CentralIdLookup {
-		$lookup = $this->createNoOpMock( CentralIdLookup::class, [ 'getScope', 'lookupOwnedUserNames' ] );
-		$lookup->method( 'getScope' )->willReturn( 'mock:' );
+	private function getMockCentralIdLookup(
+		array $userNameToCentralIdMap,
+		bool $local = false
+	): CentralIdLookup {
+		$class = $local ? LocalIdLookup::class : CentralIdLookup::class;
+		$scope = $local ? 'localMock:testwiki' : 'mock:';
+		$lookup = $this->createNoOpMock( $class, [ 'getScope', 'lookupOwnedUserNames' ] );
+		$lookup->method( 'getScope' )->willReturn( $scope );
 		$lookup->method( 'lookupOwnedUserNames' )->willReturnCallback(
 			static function ( $nameToIdMap, $audience, $flags ) use ( $userNameToCentralIdMap ) {
 				if ( !( $flags & IDBAccessObject::READ_LATEST ) ) {
@@ -1777,5 +1811,18 @@ class SessionManagerTest extends MediaWikiIntegrationTestCase {
 			}
 		);
 		return $lookup;
+	}
+}
+
+/**
+ * Fixture for testGetAllOpenApiSecuritySchemesKeyFormat: a namespaced provider whose FQN
+ * contains backslashes, letting the test assert the exact hyphen-separated key produced by
+ * str_replace( '\\', '-', $provider::class ).
+ */
+class NamespacedSchemeProvider extends DummySessionProvider {
+	public function getOpenApiSecuritySchemes(): array {
+		return [
+			'Session' => [ 'type' => 'apiKey', 'in' => 'cookie', 'name' => 'test_session' ],
+		];
 	}
 }

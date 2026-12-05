@@ -52,6 +52,8 @@
 	"nuke-searchnotice-minmorethanmax": "Kích thước tối thiểu bằng byte vượt quá kích thước tối đa, vì vậy không có trang nào đáp ứng được tiêu chí này.",
 	"nuke-searchnotice-negmax": "Kích thước tối thiểu (tính bằng byte) nhỏ hơn 0 sẽ bị bỏ qua",
 	"nuke-searchnotice-negmin": "Kích thước tối thiểu (tính bằng byte) nhỏ hơn 0 sẽ bị bỏ qua",
+	"nuke-searchnotice-min-exceeds-max": "Kích thước tối thiểu tính bằng byte vượt quá kích thước trang tối đa cho phép.",
+	"nuke-searchnotice-max-exceeds-max": "Kích thước tối đa tính bằng byte vượt quá kích thước trang tối đa cho phép.",
 	"nuke-noselected": "Để tiếp tục, hãy chọn các trang cần được thêm vào hàng đợi xóa.",
 	"nuke-associated-limited": "Không thể truy xuất một số trang vì việc truy xuất các trang liên quan (trang thảo luận, đổi hướng) sẽ vượt quá giới hạn.",
 	"nuke-viewchanges": "lịch sử",

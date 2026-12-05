@@ -25,21 +25,21 @@ class GenerateCollationData extends Maintenance {
 	/** @var string The directory with source data files in it */
 	public $dataDir;
 
-	/** @var int The primary weights, indexed by codepoint */
+	/** @var array<int,string> The primary weights, indexed by codepoint */
 	public $weights;
 
 	/**
 	 * A hashtable keyed by codepoint, where presence indicates that a character
 	 * has a decomposition mapping. This makes it non-preferred for group header
 	 * selection.
-	 * @var string[]
+	 * @var array<int,bool>
 	 */
 	public $mappedChars;
 
-	/** @var string */
+	/** @var resource|bool */
 	public $debugOutFile;
 
-	/** @var string[] */
+	/** @var int[][] */
 	private $groups;
 
 	public function __construct() {
@@ -111,12 +111,13 @@ class GenerateCollationData extends Maintenance {
 		// but do not skip a normal space (U+0020) since
 		// people like to use that as a fake no header symbol.
 		$category = substr( $data['gc'], 0, 1 );
+		// @phan-suppress-next-line PhanParamSuspiciousOrder False positive
 		if ( !str_contains( 'LNPS', $category )
 			&& $data['cp'] !== '0020'
 		) {
 			return;
 		}
-		$cp = hexdec( $data['cp'] );
+		$cp = (int)hexdec( $data['cp'] );
 
 		// Skip the CJK ideograph blocks, as an optimisation measure.
 		// UCA doesn't sort them properly anyway, without tailoring.
@@ -160,6 +161,7 @@ class GenerateCollationData extends Maintenance {
 		}
 
 		$goodTertiaryChars = [];
+		$primaryWeights = [];
 
 		// For each character with an entry in allkeys.txt, overwrite the implicit
 		// entry in $this->weights that came from the UCD.
@@ -172,15 +174,11 @@ class GenerateCollationData extends Maintenance {
 				continue;
 			}
 
-			$cp = hexdec( $m[1] );
+			$cp = (int)hexdec( $m[1] );
 			$allWeights = trim( $m[2] );
 			$primary = '';
 			$tertiary = '';
 
-			if ( !isset( $this->weights[$cp] ) ) {
-				// Non-printable, ignore
-				continue;
-			}
 			foreach ( StringUtils::explode( '[', $allWeights ) as $weightStr ) {
 				if ( preg_match_all( '/[*.]([0-9A-F]+)/', $weightStr, $m ) ) {
 					if ( $m[1][0] !== '0000' ) {
@@ -190,6 +188,13 @@ class GenerateCollationData extends Maintenance {
 						$tertiary .= '.' . $m[1][2];
 					}
 				}
+			}
+			// Track all primary weights for the expansion detection
+			$primaryWeights[$primary] = true;
+
+			// Skip characters excluded from header selection by charCallback()
+			if ( !isset( $this->weights[$cp] ) ) {
+				continue;
 			}
 			$this->weights[$cp] = $primary;
 			if ( $tertiary === '.0008'
@@ -225,7 +230,7 @@ class GenerateCollationData extends Maintenance {
 
 		foreach ( $this->groups as $weight => $group ) {
 			if ( preg_match( '/(\.[0-9A-F]*)\./', $weight, $m ) ) {
-				if ( isset( $this->groups[$m[1]] ) ) {
+				if ( isset( $primaryWeights[$m[1]] ) ) {
 					unset( $this->groups[$weight] );
 				}
 			}
@@ -281,7 +286,11 @@ class GenerateCollationData extends Maintenance {
 		$writer = new StaticArrayWriter();
 		file_put_contents(
 			MW_INSTALL_PATH . '/languages/data/first-letters-root.php',
-			$writer->create( $headerChars, 'File created by generateCollationData.php' )
+			$writer->create(
+				$headerChars,
+				"File created by maintenance/language/generateCollationData.php\n"
+					. "@codeCoverageIgnore"
+			)
 		);
 		echo "first-letters-root: file written.\n";
 	}

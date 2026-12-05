@@ -10,6 +10,7 @@ namespace MediaWiki\Api;
 
 use MediaWiki\Context\DerivativeContext;
 use MediaWiki\Context\IContextSource;
+use MediaWiki\Debug\MWDebug;
 use MediaWiki\Html\Html;
 use MediaWiki\Html\HtmlHelper;
 use MediaWiki\Json\FormatJson;
@@ -64,6 +65,12 @@ class ApiHelp extends ApiBase {
 		$out->disallowUserJs();
 		$out->reduceAllowedModules( RL\Module::TYPE_SCRIPTS, RL\Module::ORIGIN_NONE );
 		$context->setOutput( $out );
+
+		// If no parameters were passed (not even action=help), display the TOC.
+		// It's a special case for the landing page because it's much nicer with a TOC.
+		if ( !$context->getRequest()->getValues() ) {
+			$params['toc'] = true;
+		}
 
 		self::getHelp( $context, $modules, $params );
 
@@ -163,11 +170,6 @@ class ApiHelp extends ApiBase {
 			$cacheKey = null;
 		}
 
-		// If no parameters were passed (not even action=help), display the TOC.
-		// It's a special case for the landing page because it's much nicer with a TOC.
-		if ( !$context->getRequest()->getValues() ) {
-			$options['toc'] = true;
-		}
 		$options['recursivesubmodules'] = !empty( $options['recursivesubmodules'] );
 		$options['submodules'] = $options['recursivesubmodules'] || !empty( $options['submodules'] );
 		$haveModules = [];
@@ -666,11 +668,15 @@ class ApiHelp extends ApiBase {
 				);
 			}
 
-			$module->modifyHelp( $help, $suboptions, $haveModules );
+			if (
+				$module instanceof ApiMain ||
+				MWDebug::detectDeprecatedOverride( $module, ApiBase::class, 'modifyHelp', '1.47' )
+			) {
+				$module->modifyHelp( $help, $suboptions, $haveModules );
+			}
 
 			if ( $module->getHookContainer()->isRegistered( 'APIHelpModifyOutput' ) ) {
-				// XXX: we should probably deprecate this hook so that we can
-				// migrate the $haveModules format.
+				// Hook is also deprecated since 1.47
 				if ( !empty( $suboptions['toc'] ) ) {
 					$haveModules = array_map(
 						static fn ( $s )=>$s->toLegacy(), $haveModules

@@ -18,6 +18,7 @@
 			"Iriman",
 			"Jdforrester",
 			"Jeeputer",
+			"LProfo",
 			"Ladsgroup",
 			"Leyth",
 			"LordProfo",
@@ -34,8 +35,7 @@
 			"Taha",
 			"الناز",
 			"درفش کاویانی",
-			"فلورانس",
-			"LProfo"
+			"فلورانس"
 		]
 	},
 	"collabpad-doctitle": "CollabPad: $1",
@@ -70,6 +70,7 @@
 	"visualeditor-ca-editsource-section": "ویرایش مبدأ",
 	"visualeditor-ca-editsource-section-hint": "ویرایش کد مبدأ بخش: $1",
 	"visualeditor-categories-tool": "رده‌ها",
+	"visualeditor-config-save-invalid-schema": "پیکربندی نامعتبر است: $1",
 	"visualeditor-changedesc-mwcategory-sortkey-changed": "کلید مرتب‌سازی از $1 به $2 تغییر یافت",
 	"visualeditor-changedesc-mwcategory-sortkey-set": "کلید مرتب‌سازی روی $1 تنظیم شد",
 	"visualeditor-changedesc-mwcategory-sortkey-unset": "کلید مرتب‌سازی $1 حذف شد",
@@ -278,6 +279,7 @@
 	"visualeditor-includes-includeonly-description": "هنگامی که محتوای این صفحه در صفحه‌ای دیگر استفاده شده باشد، محتوای اضافی زیر در اینجا قرار خواهد گرفت:",
 	"visualeditor-includes-documentation": "[//www.mediawiki.org/wiki/Special:MyLanguage/Transclusion#Partial_transclusion دربارهٔ تراگنجانش جزئی بیشتر بدانید]",
 	"visualeditor-languages-tool": "زبان‌ها",
+	"visualeditor-linkcompletion-header": "درج پیوند:",
 	"visualeditor-linkcontext-uneditable": "متأسفیم، این پیوند در حال حاضر تنها در حالت ویرایش متنی قابل ویرایش است.",
 	"visualeditor-linkinspector-button-link-external": "وب‌گاه بیرونی",
 	"visualeditor-linkinspector-button-link-internal": "جستجوی صفحه‌های داخلی",
@@ -381,6 +383,7 @@
 	"visualeditor-loaderror-wrongmode": "تلاش برای بارگیری ویرایشگر در حالت نادرست (نوع داده: «$1»، حالت ویرایشگر: «$2»).",
 	"visualeditor-settings-tool": "تنظیمات صفحه",
 	"visualeditor-special-characters-group-other": "استفادهٔ غالب",
+	"visualeditor-templatecompletion-header": "درج الگو:",
 	"visualeditor-templatesused-tool": "الگوهای استفاده شده",
 	"visualeditor-title-error": "عنوان نامعتبر.",
 	"visualeditor-toload": "ویرایشگر هنوز در حال بارگیری است. اگر این پیام را بعد از چند ثانیه مشاهده می‌کنید لطفاً [$1 این صفحه] را تازه‌سازی کنید.",

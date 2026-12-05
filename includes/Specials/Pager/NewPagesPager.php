@@ -7,7 +7,7 @@
 
 namespace MediaWiki\Specials\Pager;
 
-use MediaWiki\ChangeTags\ChangeTags;
+use MediaWiki\ChangeTags\ChangeTagsFormatter;
 use MediaWiki\ChangeTags\ChangeTagsStore;
 use MediaWiki\CommentFormatter\RowCommentFormatter;
 use MediaWiki\Content\IContentHandlerFactory;
@@ -64,6 +64,7 @@ class NewPagesPager extends ReverseChronologicalPager {
 		private readonly IContentHandlerFactory $contentHandlerFactory,
 		private readonly TempUserConfig $tempUserConfig,
 		private readonly RecentChangeFactory $rcFactory,
+		private readonly ChangeTagsFormatter $changeTagsFormatter,
 		protected readonly FormOptions $opts,
 	) {
 		parent::__construct( $context, $linkRenderer );
@@ -142,15 +143,11 @@ class NewPagesPager extends ReverseChronologicalPager {
 		];
 
 		// Modify query for tags
-		$this->changeTagsStore->modifyDisplayQuery(
-			$info['tables'],
-			$info['fields'],
-			$info['conds'],
-			$info['join_conds'],
-			$info['options'],
-			$this->opts['tagfilter'],
-			$this->opts['tagInvert']
+		$queryBuilder = $this->getDatabase()->newSelectQueryBuilder()->queryInfo( $info );
+		$this->changeTagsStore->addTagsToDisplayQuery(
+			$queryBuilder, 'recentchanges', $this->getAuthority(), $this->opts['tagfilter'], $this->opts['tagInvert']
 		);
+		$info = $queryBuilder->getQueryInfo( 'join_conds' );
 
 		return $info;
 	}
@@ -269,10 +266,10 @@ class NewPagesPager extends ReverseChronologicalPager {
 					$this->getUser()->getName(),
 					$lang->getCode()
 				),
-				fn () => ChangeTags::formatSummaryRow(
+				fn () => $this->changeTagsFormatter->formatTagsAsSummaryList(
 					$row->ts_tags,
-					'newpages',
-					$this->getContext()
+					$this->getContext(),
+					$this->getAuthority()
 				)
 			);
 			$classes = array_merge( $classes, $newClasses );
@@ -358,6 +355,7 @@ class NewPagesPager extends ReverseChronologicalPager {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
@@ -366,3 +364,4 @@ class_alias( NewPagesPager::class, 'NewPagesPager' );
 
 /** @deprecated class alias since 1.46 */
 class_alias( NewPagesPager::class, 'MediaWiki\\Pager\\NewPagesPager' );
+// @codeCoverageIgnoreEnd

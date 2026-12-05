@@ -6,10 +6,26 @@ namespace MediaWiki\Extension\Math\WikiTexVC\Nodes;
 
 use Generator;
 use InvalidArgumentException;
+use MediaWiki\Extension\Math\WikiTexVC\MMLmappings\TexConstants\TexClass;
+use MediaWiki\Extension\Math\WikiTexVC\MMLmappings\Util\MMLutil;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLbase;
+use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmo;
+use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmrow;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmtable;
+use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmtd;
+use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmtr;
+use MediaWiki\Extension\Math\WikiTexVC\Render\RenderContext;
+use MediaWiki\Extension\Math\WikiTexVC\TexUtil;
 
 class Matrix extends TexArray {
+	/**
+	 * Row gap in em where texutil.json sets none.
+	 * MathJax Array: swh:1:cnt:0dc9c1b9d75e51da3f0b700e6e3286b5f8072d72;lines=1946-1949
+	 * texutil.json, aligned and alignedat:
+	 * swh:1:cnt:0dc9c1b9d75e51da3f0b700e6e3286b5f8072d72;lines=2142-2146
+	 * cases and smallmatrix: swh:1:cnt:e0efdcf32754521fd6740c1ff155ff50e770af9d;lines=210-220,227
+	 */
+	private const float DEFAULT_ROW_SPACING = 0.4;
 
 	private array $lines = [];
 
@@ -29,7 +45,9 @@ class Matrix extends TexArray {
 			if ( !$row instanceof TexArray ) {
 				throw new InvalidArgumentException( 'Nested arguments have to be type of TexArray' );
 			}
-			$this->lines[] = $row->containsFunc( '\hline' );
+			$firstCell = $row->first();
+			$inner = $firstCell instanceof TexArray ? $firstCell->first() : null;
+			$this->lines[] = $inner instanceof Literal && trim( $inner->getArg() ) === '\\hline';
 		}
 		if ( $mainarg instanceof Matrix ) {
 			$this->args = $mainarg->args;
@@ -107,19 +125,15 @@ class Matrix extends TexArray {
 	}
 
 	/** @inheritDoc */
-	public function renderMML( $arguments = [], &$state = [] ): string {
-		return (string)$this->toMMLTree( $arguments, $state );
-	}
-
-	/** @inheritDoc */
-	public function toMMLTree( $arguments = [], &$state = [] ): MMLbase {
-		$mml = $this->parseToMML( $this->getTop(), $arguments, null );
-		// Bug T418073
-		$displayStyle = $state['styleArgs']['displaystyle'] ?? 'true';
-		if ( $mml instanceof MMLmtable && $displayStyle === 'true' ) {
-			$mml->setAttribute( 'displaystyle', $displayStyle );
-		}
-		return $mml;
+	public function argContext( TexNode $arg, RenderContext $ctx, array $links = [], ?array $colors = null
+	): RenderContext {
+		// TeX sets each cell as a $...$ formula, which starts in text style; texutil.json lists exceptions.
+		// plain.tex \matrix: swh:1:cnt:0f363a96c0e1f93d830e97534b1fe07861fdae69;lines=1093-1096
+		// amsmath matrix: swh:1:cnt:d4a287b9531788cd614d524bdd53f38681a63902;lines=2525-2527
+		$style = self::macroArgStyle( $this->getTop(), 0, RenderContext::TEXT );
+		$inMatrix = $this->definition()['vline'] ?? true;
+		return $ctx->forArgument( $style, $ctx->font, inMatrix: $inMatrix,
+			squashLiterals: $ctx->squashLiterals, colorDefinitions: $colors, links: $links );
 	}
 
 	private function renderMatrix( Matrix $matrix ): string {
@@ -165,7 +179,7 @@ class Matrix extends TexArray {
 			return $a;
 		}
 
-		$reduced = array_reduce( $a, [ self::class, 'reduceCallback' ], [] );
+		$reduced = array_reduce( $a, self::reduceCallback( ... ), [] );
 		return $reduced;
 	}
 
@@ -199,12 +213,12 @@ class Matrix extends TexArray {
 		$this->renderedColumSpecs = trim( $colSpecs->render(), "{} \n\r\t\v\x00" );
 		$colNo = 0;
 		$this->boarder = [];
-		if ( $this->top === 'alignedat' && is_numeric( $this->renderedColumSpecs ) ) {
-			$this->alignInfo = $this->getRlSequence( (int)$this->renderedColumSpecs );
-			return;
-		}
-		if ( $this->top === 'aligned' ) {
-			$this->alignInfo = $this->getRlSequence();
+		$definition = $this->definition();
+		if ( isset( $definition['align'] ) ) {
+			// TODO: aligned would need to guess the number of columns from the content
+			$repeat = is_numeric( $this->renderedColumSpecs ) ? (int)$this->renderedColumSpecs
+				: $definition['repeat'] ?? 1;
+			$this->alignInfo = array_merge( ...array_fill( 0, $repeat, $definition['align'] ) );
 			return;
 		}
 		foreach ( str_split( $this->renderedColumSpecs ) as $chr ) {
@@ -218,8 +232,9 @@ class Matrix extends TexArray {
 		}
 	}
 
-	private function getRlSequence( int $length = 10 ): array {
-		return str_split( str_repeat( 'rl', (int)ceil( $length / 2 ) ) );
+	/** The entry of this environment under matrix in texutil.json */
+	private function definition(): array {
+		return TexUtil::getInstance()->matrix( $this->top ) ?: [];
 	}
 
 	public function getBoarder(): array {
@@ -237,4 +252,82 @@ class Matrix extends TexArray {
 		return '\\\\' . $rowSpecs;
 	}
 
+	/** @inheritDoc */
+	public function toMMLTree( RenderContext $ctx = new RenderContext() ): MMLbase {
+		$definition = $this->definition();
+		// MathJax Matrix: swh:1:cnt:0dc9c1b9d75e51da3f0b700e6e3286b5f8072d72;lines=1547-1610
+		$resInner = [];
+		$boarder = $this->getBoarder();
+		$align = $this->getAlign();
+		$rowNo = 0;
+		$lines = $this->getLines();
+		foreach ( $this as $row ) {
+			$rowCtx = $this->argContext( $row, $ctx );
+			$innerInnter = [];
+			$colNo = 0;
+			$isEmptyLine = true;
+			$rowAttributes = [];
+			$rowSpecs = $row->getRowSpecs();
+			if ( $rowSpecs ) {
+				// \\[…] adds to the row gap: swh:1:cnt:960fa3a2a557e1777df38426031a3ca90df604f2;lines=1421-1437
+				$rowAttributes['style'] = 'padding-bottom: ' . MMLutil::round2em( max( 0,
+						( $definition['rowspacing'] ?? self::DEFAULT_ROW_SPACING ) + $rowSpecs->toEm() ) ) . ';';
+			}
+			foreach ( $row  as $cell ) {
+				$cellCtx = $row->argContext( $cell, $rowCtx );
+				$usedArg = clone $cell;
+				if ( $usedArg instanceof TexArray &&
+					$usedArg->getLength() >= 1
+				) {
+					$firstArg = $usedArg[0];
+					if ( $firstArg instanceof Literal &&
+						$firstArg->getArg() === '\\hline '
+					) {
+						$usedArg->pop();
+					}
+				}
+				$mtdAttributes = $rowAttributes;
+				$texclass = $lines[$rowNo] ? TexClass::TOP : '';
+				$texclass .= $lines[$rowNo + 1] ?? false ? ' ' . TexClass::BOTTOM : '';
+				$texclass .= $boarder[$colNo] ?? false ? ' ' . TexClass::LEFT : '';
+				$texclass .= $boarder[$colNo + 1 ] ?? false ? ' ' . TexClass::RIGHT : '';
+				if ( in_array( $align[$colNo] ?? [], [ 'l', 'r' ] ) ) {
+					// @phan-suppress-next-line PhanTypeArraySuspiciousNullable
+					$texclass .= ' mwe-math-columnalign-' . $align[$colNo];
+				}
+				$texclass = trim( $texclass );
+				if ( $texclass ) {
+					$mtdAttributes['class'] = $texclass;
+				}
+				$isEmptyLine = $isEmptyLine && $usedArg->isEmpty();
+				if ( preg_match( '/^aligned(at)?$/', $this->top ) && ( $align[$colNo] ?? '' ) === 'l' ) {
+					// amsmath starts each left column with {}
+					// aligned swh:1:cnt:e05c33e5d589cd1cb1ab6d74840bb02ea6f08273;lines=3927
+					// align swh:1:cnt:e05c33e5d589cd1cb1ab6d74840bb02ea6f08273;lines=5611
+					// TODO: flalign and split do the same once they are supported
+					$usedArg = new TexArray( TexArray::newCurly(), $usedArg );
+				}
+				$innerInnter[] = new MMLmtd( "", $mtdAttributes, $usedArg->toMMLTree( $cellCtx ) );
+				$colNo++;
+			}
+			$rowNo++;
+			// empty trailing lines with only one empty cell should not be rendered
+			if ( $rowNo === count( $lines ) && $colNo === 1 && $isEmptyLine ) {
+				break;
+			}
+			$resInner[] = new MMLmtr( "", [], ...$innerInnter );
+		}
+		$mtable = new MMLmtable( '', isset( $definition['class'] ) ? [ 'class' => $definition['class'] ] : [] );
+		$mtable->addChild( ...$resInner );
+		if ( !isset( $definition['open'] ) ) {
+			// Bug T418073
+			$mtable->setAttribute( 'displaystyle', 'true' );
+			return $mtable;
+		}
+		$open = new MMLmo( TexClass::OPEN, [], $definition['open'] );
+		// MathJax gives an empty closing fence the width of a null delimiter.
+		$close = new MMLmo( TexClass::CLOSE,
+			[ "data-mwe-fence" => "true", "stretchy" => "true", "symmetric" => "true" ], $definition['close'] );
+		return new MMLmrow( TexClass::ORD, [], $open, $mtable, $close );
+	}
 }

@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * @license GPL-2.0-or-later
  */
@@ -62,7 +63,7 @@ class TOTPSecondaryAuthenticationProvider extends AbstractSecondaryAuthenticatio
 		}
 
 		// Check for (and increment) rate limiter before doing the auth
-		if ( $user->pingLimiter( 'badoath' ) ) {
+		if ( $user->pingLimiter( 'badoath' ) || $user->pingLimiter( 'badoath-long' ) ) {
 			return AuthenticationResponse::newUI(
 				[ new TOTPAuthenticationRequest() ],
 				new Message( 'oathauth-throttled' ),
@@ -73,7 +74,10 @@ class TOTPSecondaryAuthenticationProvider extends AbstractSecondaryAuthenticatio
 		$authUser = $this->userRepository->findByUser( $user );
 		$token = $request->OATHToken;
 
-		if ( $this->module->verify( $authUser, [ 'token' => $token ] ) ) {
+		if ( $this->module->verify( $authUser, [
+			'token' => $token,
+			'disableRecoveryCodeFallback' => ReauthPrimaryAuthenticationProvider::isRestrictedReauth( $this->manager ),
+		] ) ) {
 			return AuthenticationResponse::newPass();
 		}
 

@@ -29,6 +29,7 @@ use MediaWiki\User\Options\UserOptionsLookup;
 use MediaWiki\User\User;
 use MediaWiki\User\UserNamePrefixSearch;
 use MediaWiki\User\UserNameUtils;
+use Wikimedia\Codex\Localization\MediaWikiLocalization;
 use Wikimedia\Codex\Utility\Codex;
 use Wikimedia\IPUtils;
 use Wikimedia\Rdbms\IConnectionProvider;
@@ -224,19 +225,8 @@ class SpecialNuke extends SpecialPage {
 			$originalPages = [];
 		}
 
-		// Retrieve the maximum page size in kilobytes
-		$maxPageSizeKB = $this->getConfig()->get( 'MaxArticleSize' );
-
-		// Convert the size to bytes
-		$maxPageSizeBytes = $maxPageSizeKB * 1024;
-
-		$maxSizeUserConfig = $maxPageSizeBytes;
-
-		// getInt doesn't treat "" as null, so we need to manually do this instead of parsing
-		// $maxSizeUserConfig directly to getInt as the fallback
-		if ( $req->getRawVal( 'maxPageSize' ) != "" ) {
-			$maxSizeUserConfig = $req->getInt( 'maxPageSize', $maxSizeUserConfig );
-		}
+		$minPageSize = $req->getIntOrNull( 'minPageSize' );
+		$maxPageSize = $req->getIntOrNull( 'maxPageSize' );
 
 		return new NukeContext( [
 			'requestContext' => $this->getContext(),
@@ -261,8 +251,8 @@ class SpecialNuke extends SpecialPage {
 			'originalPages' => $originalPages,
 
 			// default to 0 (no limit) if the parameters are not set
-			'minPageSize' => $req->getInt( 'minPageSize', 0 ),
-			'maxPageSize' => $maxSizeUserConfig,
+			'minPageSize' => $minPageSize,
+			'maxPageSize' => $maxPageSize,
 		] );
 	}
 
@@ -284,7 +274,7 @@ class SpecialNuke extends SpecialPage {
 		// Possible values: 'codex', 'htmlform'
 		switch ( $formType ) {
 			case 'codex':
-				$codex = new Codex();
+				$codex = new Codex( new MediaWikiLocalization( $this->getContext() ) );
 				return new SpecialNukeCodexUIRenderer(
 					$context,
 					$this,
@@ -540,8 +530,12 @@ class SpecialNuke extends SpecialPage {
 			$namespaces
 		);
 
-		$nukeQueryBuilder->filterByMinPageSize( $context->getMinPageSize() );
-		$nukeQueryBuilder->filterByMaxPageSize( $context->getMaxPageSize() );
+		if ( $context->getMinPageSize() !== null ) {
+			$nukeQueryBuilder->filterByMinPageSize( (int)$context->getMinPageSize() );
+		}
+		if ( $context->getMaxPageSize() !== null ) {
+			$nukeQueryBuilder->filterByMaxPageSize( (int)$context->getMaxPageSize() );
+		}
 
 		$result = $nukeQueryBuilder
 			->build()
@@ -774,7 +768,7 @@ class SpecialNuke extends SpecialPage {
 			} else {
 				$job = new DeletePageJob( [
 					'namespace' => $title->getNamespace(),
-					'title' => $title->getDBKey(),
+					'title' => $title->getDBkey(),
 					'reason' => $reason,
 					'userId' => $user->getId(),
 					'wikiPageId' => $title->getId(),

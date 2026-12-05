@@ -15,6 +15,7 @@ use MediaWiki\Page\RedirectStore;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\Parsoid\Config\SiteConfig as ParsoidSiteConfig;
 use MediaWiki\Parser\Parsoid\HtmlTransformFactory;
+use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Rest\RequestInterface;
 use MediaWiki\Rest\ResponseFactory;
@@ -22,6 +23,7 @@ use MediaWiki\Rest\Router;
 use MediaWiki\Revision\RevisionLookup;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\RevisionRenderer;
+use MediaWiki\ShadowPage\ShadowPageLoader;
 use MediaWiki\Title\TitleFactory;
 use MediaWiki\Title\TitleFormatter;
 use Wikimedia\Bcp47Code\Bcp47Code;
@@ -56,6 +58,8 @@ class PageRestHelperFactory {
 	private IConnectionProvider $dbProvider;
 	private ChangeTagsStore $changeTagsStore;
 	private StatsFactory $statsFactory;
+	private ShadowPageLoader $shadowPageLoader;
+	private PageBundleParserOutputConverter $pageBundleParserOutputConverter;
 
 	public function __construct(
 		ServiceOptions $options,
@@ -74,7 +78,9 @@ class PageRestHelperFactory {
 		TitleFactory $titleFactory,
 		IConnectionProvider $dbProvider,
 		ChangeTagsStore $changeTagsStore,
-		StatsFactory $statsFactory
+		StatsFactory $statsFactory,
+		ShadowPageLoader $shadowPageLoader,
+		PageBundleParserOutputConverter $pageBundleParserOutputConverter,
 	) {
 		$this->options = $options;
 		$this->revisionLookup = $revisionLookup;
@@ -93,6 +99,8 @@ class PageRestHelperFactory {
 		$this->titleFactory = $titleFactory;
 		$this->dbProvider = $dbProvider;
 		$this->changeTagsStore = $changeTagsStore;
+		$this->shadowPageLoader = $shadowPageLoader;
+		$this->pageBundleParserOutputConverter = $pageBundleParserOutputConverter;
 	}
 
 	public function newRevisionContentHelper(): RevisionContentHelper {
@@ -103,7 +111,8 @@ class PageRestHelperFactory {
 			$this->pageLookup,
 			$this->titleFactory,
 			$this->dbProvider,
-			$this->changeTagsStore
+			$this->changeTagsStore,
+			$this->shadowPageLoader,
 		);
 	}
 
@@ -115,7 +124,8 @@ class PageRestHelperFactory {
 			$this->pageLookup,
 			$this->titleFactory,
 			$this->dbProvider,
-			$this->changeTagsStore
+			$this->changeTagsStore,
+			$this->shadowPageLoader,
 		);
 	}
 
@@ -168,6 +178,7 @@ class PageRestHelperFactory {
 			$this->htmlTransformFactory,
 			$this->contentHandlerFactory,
 			$this->languageFactory,
+			$this->pageBundleParserOutputConverter,
 			$page,
 			$parameters,
 			$authority,
@@ -177,14 +188,15 @@ class PageRestHelperFactory {
 		);
 	}
 
-	/**
-	 * @note Since 1.43, passing a null $page is deprecated.
-	 */
-	public function newHtmlMessageOutputHelper( ?PageIdentity $page = null ): HtmlMessageOutputHelper {
-		if ( $page === null ) {
-			wfDeprecated( __METHOD__ . ' with null $page', '1.43' );
-		}
-		return new HtmlMessageOutputHelper( $page );
+	public function newHtmlShadowOutputHelper( PageIdentity $page, ParserOptions $parserOptions
+	): HtmlShadowOutputHelper {
+		return new HtmlShadowOutputHelper(
+			$this->shadowPageLoader,
+			$this->titleFormatter,
+			$this->pageBundleParserOutputConverter,
+			$parserOptions,
+			$page
+		);
 	}
 
 	/**
@@ -213,6 +225,7 @@ class PageRestHelperFactory {
 			$this->parserOutputAccess,
 			$this->pageLookup,
 			$this->revisionLookup,
+			$this->pageBundleParserOutputConverter,
 			$envOptions,
 			$page,
 			$body ?? '',
@@ -228,7 +241,7 @@ class PageRestHelperFactory {
 	public function newPageRedirectHelper(
 		ResponseFactory $responseFactory,
 		Router $router,
-		string $route,
+		string $pathWithModulePrefix,
 		RequestInterface $request
 	): PageRedirectHelper {
 		return new PageRedirectHelper(
@@ -236,7 +249,7 @@ class PageRestHelperFactory {
 			$this->titleFormatter,
 			$responseFactory,
 			$router,
-			$route,
+			$pathWithModulePrefix,
 			$request,
 			$this->languageConverterFactory
 		);

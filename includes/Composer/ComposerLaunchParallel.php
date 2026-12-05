@@ -13,6 +13,7 @@ use MediaWiki\Composer\PhpUnitSplitter\PhpUnitXml;
 use MediaWiki\Composer\PhpUnitSplitter\SplitGroupExecutor;
 use MediaWiki\Maintenance\ForkController;
 use Shellbox\Shellbox;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 $basePath = getenv( 'MW_INSTALL_PATH' ) !== false ? getenv( 'MW_INSTALL_PATH' ) : __DIR__ . '/../..';
 
@@ -73,23 +74,11 @@ class ComposerLaunchParallel extends ForkController {
 		);
 
 		/**
-		 * By default, the splitting process splits the tests into 8 groups. 7 of the groups are composed
-		 * of evenly distributed test classes extracted from the `--list-tests-xml` phpunit function. The
-		 * last group contains just the ExtensionsParserTestSuite.  We first check if
+		 * By default, the splitting process splits the tests into 8 groups.  We first check if
 		 * PHPUNIT_PARALLEL_GROUP_COUNT is set in the environment, and override the group count
 		 * if so.
 		 */
-		$splitGroupCount = self::getSplitGroupCount();
-		if ( !$this->isDatabaseRun() ) {
-			/**
-			 * In the splitting, we put ExtensionsParserTestSuite in `split_group_7` on its own. We only
-			 * need to run `split_group_7` when we run Database tests, since all Parser tests use the
-			 * database. Running `split_group_7` when no matches tests get executed results in a phpunit
-			 * error code.
-			 */
-			$splitGroupCount = $splitGroupCount - 1;
-		}
-		parent::__construct( $splitGroupCount );
+		parent::__construct( self::getSplitGroupCount() );
 	}
 
 	private function isDatabaseRun(): bool {
@@ -165,7 +154,7 @@ class ComposerLaunchParallel extends ForkController {
 	 * @throws LockingException
 	 */
 	private function runTestSuite( int $groupId ): void {
-		$startTime = microtime( true );
+		$startTime = ConvertibleTimestamp::hrtime();
 		$excludeGroups = array_diff( $this->excludeGroups, $this->groups );
 		$groupName = $this->getGroupName();
 		$resultCacheFile = $this->getLogFilePath( "phpunit_group_{$groupId}_{$groupName}.result.cache" );
@@ -184,7 +173,10 @@ class ComposerLaunchParallel extends ForkController {
 			);
 		}
 		$this->composerSystemInterface->print( $consoleOutput );
-		$this->updateTestTimings( $this->getChildNumber(), microtime( true ) - $startTime );
+		$this->updateTestTimings(
+			$this->getChildNumber(),
+			( ConvertibleTimestamp::hrtime() - $startTime ) / 1e9
+		);
 		$this->composerSystemInterface->exit( $result->getExitCode() );
 	}
 

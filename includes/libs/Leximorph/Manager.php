@@ -7,6 +7,7 @@
 namespace Wikimedia\Leximorph;
 
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Wikimedia\Leximorph\Handler\Bidi;
 use Wikimedia\Leximorph\Handler\Formal;
 use Wikimedia\Leximorph\Handler\Gender;
@@ -27,16 +28,15 @@ use Wikimedia\Leximorph\Util\JsonLoader;
  * Note that Gender and Bidi handlers are language independent.
  *
  * Usage Example:
- * <code>
+ * @code
  *            $manager = new Manager( 'en', new NullLogger() );
  *            $pluralHandler = $manager->getPlural();
  *            echo $pluralHandler->process( 3, [ 'article', 'articles' ] );
- * </code>
+ * @endcode
  *
  * @newable
  * @since     1.45
  * @author    Doğu Abaris (abaris@null.net)
- * @license   https://www.gnu.org/copyleft/gpl.html GPL-2.0-or-later
  */
 final class Manager {
 
@@ -54,15 +54,13 @@ final class Manager {
 	 *
 	 * @var array<class-string, array<string, mixed>>
 	 */
-	private const HANDLER_SPECS = [
+	private const array HANDLER_SPECS = [
 		Bidi::class => [
 			'args' => [],
 			'needsProvider' => true,
 		],
 		Formal::class => [
 			'args' => [],
-			'langDependent' => true,
-			'needsLogger' => true,
 			'needsProvider' => true,
 		],
 		Gender::class => [
@@ -81,6 +79,8 @@ final class Manager {
 		],
 	];
 
+	private Provider $provider;
+
 	/**
 	 * Initializes a new Manager instance with a default language code.
 	 *
@@ -91,7 +91,8 @@ final class Manager {
 	 */
 	public function __construct( string $langCode, ?LoggerInterface $logger = null ) {
 		$this->langCode = $langCode;
-		$this->logger = $logger;
+		$this->logger = $logger ?? new NullLogger();
+		$this->provider = new Provider( $this->langCode, $this->logger );
 	}
 
 	/**
@@ -117,7 +118,7 @@ final class Manager {
 	protected function getSpecArgs( array $spec, LoggerInterface $logger ): array {
 		$args = [];
 		if ( $spec['needsProvider'] ?? false ) {
-			$args[] = new Provider( $this->langCode, $logger );
+			$args[] = $this->provider;
 		}
 		if ( $spec['needsPostProcessor'] ?? false ) {
 			$args[] = new GrammarFallbackRegistry();
@@ -139,7 +140,6 @@ final class Manager {
 	 * Get the Bidi handler.
 	 *
 	 * @since 1.45
-	 * @return Bidi
 	 */
 	public function getBidi(): Bidi {
 		return $this->createFromSpec( Bidi::class );
@@ -149,7 +149,6 @@ final class Manager {
 	 * Get the Formal handler.
 	 *
 	 * @since 1.45
-	 * @return Formal
 	 */
 	public function getFormal(): Formal {
 		return $this->createFromSpec( Formal::class );
@@ -159,7 +158,6 @@ final class Manager {
 	 * Get the Gender handler.
 	 *
 	 * @since 1.45
-	 * @return Gender
 	 */
 	public function getGender(): Gender {
 		return $this->createFromSpec( Gender::class );
@@ -169,7 +167,6 @@ final class Manager {
 	 * Get the Grammar handler.
 	 *
 	 * @since 1.45
-	 * @return Grammar
 	 */
 	public function getGrammar(): Grammar {
 		return $this->createFromSpec( Grammar::class );
@@ -179,7 +176,6 @@ final class Manager {
 	 * Get the Plural handler.
 	 *
 	 * @since 1.45
-	 * @return Plural
 	 */
 	public function getPlural(): Plural {
 		return $this->createFromSpec( Plural::class );

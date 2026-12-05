@@ -8,12 +8,14 @@ use MediaWiki\Config\ServiceOptions;
 use MediaWiki\MainConfigNames;
 use MediaWiki\OutputTransform\Stages\AddRedirectHeader;
 use MediaWiki\OutputTransform\Stages\AddWrapperDivClass;
-use MediaWiki\OutputTransform\Stages\DeduplicateStyles;
 use MediaWiki\OutputTransform\Stages\DeduplicateStylesDOM;
+use MediaWiki\OutputTransform\Stages\DeduplicateStylesText;
+use MediaWiki\OutputTransform\Stages\ExecuteFirstStageTransformHooks;
+use MediaWiki\OutputTransform\Stages\ExecuteLastStageTransformHooks;
 use MediaWiki\OutputTransform\Stages\ExecutePostCacheTransformHooks;
 use MediaWiki\OutputTransform\Stages\ExpandRelativeAttrs;
-use MediaWiki\OutputTransform\Stages\ExpandToAbsoluteUrls;
-use MediaWiki\OutputTransform\Stages\ExtractBody;
+use MediaWiki\OutputTransform\Stages\ExpandToAbsoluteUrlsDOM;
+use MediaWiki\OutputTransform\Stages\ExpandToAbsoluteUrlsText;
 use MediaWiki\OutputTransform\Stages\HandleParsoidSectionLinks;
 use MediaWiki\OutputTransform\Stages\HandleSectionLinks;
 use MediaWiki\OutputTransform\Stages\HandleTOCMarkersDOM;
@@ -43,15 +45,15 @@ class DefaultOutputPipelineFactory {
 	];
 
 	private const CORE_LIST = [
-		'ExtractBody' => [
-			'class' => ExtractBody::class,
+		'ExecuteFirstStageTransformHooks' => [
+			'class' => ExecuteFirstStageTransformHooks::class,
 			'services' => [
-				'UrlUtils',
+				'HookContainer',
 			],
 		],
-		'AddRedirectHeader' =>
-			AddRedirectHeader::class,
-
+		'AddRedirectHeader' => [
+			'class' => AddRedirectHeader::class,
+		],
 		'RenderDebugInfo' => [
 			'class' => RenderDebugInfo::class,
 			'services' => [
@@ -126,7 +128,6 @@ class DefaultOutputPipelineFactory {
 		'ParsoidLocalization' => [
 			'class' => ParsoidLocalization::class,
 			'services' => [
-				'TitleFactory',
 				'LanguageFactory',
 			]
 		],
@@ -138,13 +139,13 @@ class DefaultOutputPipelineFactory {
 				],
 			],
 			'domStage' => [
-				'class' => HandleTOCMarkersDOM::class
+				'class' => HandleTOCMarkersDOM::class,
 			],
 			'exclusive' => false
 		],
 		'DeduplicateStyles' => [
 			'textStage' => [
-				'class' => DeduplicateStyles::class,
+				'class' => DeduplicateStylesText::class,
 			],
 			'domStage' => [
 				'class' => DeduplicateStylesDOM::class,
@@ -152,15 +153,37 @@ class DefaultOutputPipelineFactory {
 			'exclusive' => false
 		],
 
-		'ExpandToAbsoluteUrls' =>
-			ExpandToAbsoluteUrls::class,
+		'ExpandToAbsoluteUrls' => [
+			'textStage' => [
+				'class' => ExpandToAbsoluteUrlsText::class,
+			],
+			'domStage' => [
+				'class' => ExpandToAbsoluteUrlsDOM::class,
+				'services' => [
+					'UrlUtils',
+				],
+			],
+			'exclusive' => false
+		],
 
-		'HydrateHeaderPlaceholders' =>
-			HydrateHeaderPlaceholders::class,
+		'HydrateHeaderPlaceholders' => [
+			'class' => HydrateHeaderPlaceholders::class,
+			'services' => [
+				'SlotRoleRegistry',
+			]
+		],
+
+		'ExecuteLastStageTransformHooks' => [
+			'class' => ExecuteLastStageTransformHooks::class,
+			'services' => [
+				'HookContainer',
+			],
+		],
 
 		# This should be last, in order to ensure final output is hardened
-		'HardenNFC' =>
-			HardenNFC::class,
+		'HardenNFC' => [
+			'class' => HardenNFC::class,
+		]
 	];
 
 	public function __construct(
@@ -176,13 +199,23 @@ class DefaultOutputPipelineFactory {
 		$this->objectFactory = $objectFactory;
 	}
 
+	public function buildDefaultOutputPipeline(): OutputTransformPipeline {
+		return $this->buildPipeline();
+	}
+
+	public function buildLanguageConverterPipeline(): OutputTransformPipeline {
+		return $this->buildPipeline( only: [ 'ParsoidLanguageConverter' ] );
+	}
+
 	/**
 	 * Creates a pipeline of transformations to transform the content of the ParserOutput object from "parsed HTML"
 	 * to "output HTML" and returns it.
 	 * @internal
+	 * @param ?list<string> $only If provided, create a pipeline consisting
+	 *  only of the named stages.
 	 * @return OutputTransformPipeline
 	 */
-	public function buildPipeline(): OutputTransformPipeline {
+	private function buildPipeline( ?array $only = null ): OutputTransformPipeline {
 		// Add extension stages
 		$list = array_merge(
 			self::CORE_LIST,
@@ -190,7 +223,10 @@ class DefaultOutputPipelineFactory {
 		);
 
 		$otp = new OutputTransformPipeline();
-		foreach ( $list as $spec ) {
+		foreach ( $list as $stageName => $spec ) {
+			if ( $only !== null && !in_array( $stageName, $only, true ) ) {
+				continue;
+			}
 			if ( is_array( $spec ) &&
 				array_key_exists( 'domStage', $spec ) &&
 				array_key_exists( 'textStage', $spec )
@@ -198,15 +234,21 @@ class DefaultOutputPipelineFactory {
 				$args = [
 					$this->objectFactory->createObject( $spec['textStage'],
 					[
-						'assertClass' => ContentTextTransformStage::class,
+						// This stage is also required to implement
+						// TextTransformStage by the
+						// ContentHolderTransformStage constructor
+						'assertClass' => OutputTransformStage::class,
 						'allowClassName' => true,
 					] + $this->makeExtraArgs( $spec['textStage'] ) ),
 					$this->objectFactory->createObject( $spec['domStage'],
 						[
-							'assertClass' => ContentDOMTransformStage::class,
+							// This stage is also required to implement
+							// DOMTransformStage by the
+							// ContentHolderTransformStage constructor
+							'assertClass' => OutputTransformStage::class,
 							'allowClassName' => true,
 						] + $this->makeExtraArgs( $spec['domStage'] ) ),
-					$spec['exclusive'] ?? false
+					$spec['exclusive'] ?? false,
 				];
 				$spec = [
 					'class' => ContentHolderTransformStage::class,
@@ -239,6 +281,7 @@ class DefaultOutputPipelineFactory {
 			$class ? $class::CONSTRUCTOR_OPTIONS : [],
 			$this->config
 		);
-		return [ 'extraArgs' => [ $svcOptions, $this->logger ] ];
+		$extraArgs = [ $svcOptions, $this->logger ];
+		return [ 'extraArgs' => $extraArgs ];
 	}
 }

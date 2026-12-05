@@ -4,6 +4,8 @@ use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\Notifications\AttributeManager;
 use MediaWiki\Extension\Notifications\Cache\RevisionLocalCache;
 use MediaWiki\Extension\Notifications\Cache\TitleLocalCache;
+use MediaWiki\Extension\Notifications\Controller\EventController;
+use MediaWiki\Extension\Notifications\DbDomains;
 use MediaWiki\Extension\Notifications\Mapper\EventMapper;
 use MediaWiki\Extension\Notifications\Mapper\NotificationMapper;
 use MediaWiki\Extension\Notifications\Push\NotificationServiceClient;
@@ -32,12 +34,21 @@ return [
 		);
 	},
 
+	'EchoEventController' => static function ( MediaWikiServices $services ): EventController {
+		return new EventController(
+			$services->get( 'EchoEventMapper' ),
+			$services->get( 'EchoNotificationMapper' ),
+			$services->getDBLoadBalancerFactory(),
+			$services->getUserFactory()
+		);
+	},
+
 	'EchoEventMapper' => static function ( MediaWikiServices $services ): EventMapper {
-		return new EventMapper();
+		return new EventMapper( $services->getConnectionProvider() );
 	},
 
 	'EchoNotificationMapper' => static function ( MediaWikiServices $services ): NotificationMapper {
-		return new NotificationMapper();
+		return new NotificationMapper( $services->getConnectionProvider() );
 	},
 
 	'EchoPushNotificationServiceClient' => static function (
@@ -55,15 +66,17 @@ return [
 
 	'EchoPushSubscriptionManager' => static function ( MediaWikiServices $services ): SubscriptionManager {
 		$echoConfig = $services->getConfigFactory()->makeConfig( 'Echo' );
-		// Use shared DB/cluster for push subscriptions
-		$cluster = $echoConfig->get( 'EchoSharedTrackingCluster' );
-		$database = $echoConfig->get( 'EchoSharedTrackingDB' ) ?: false;
+		// Use the shared virtual domain for push subscriptions
 		$loadBalancerFactory = $services->getDBLoadBalancerFactory();
-		$loadBalancer = $cluster
-			? $loadBalancerFactory->getExternalLB( $cluster )
-			: $loadBalancerFactory->getMainLB( $database );
-		$dbw = $loadBalancer->getConnection( DB_PRIMARY, [], $database );
-		$dbr = $loadBalancer->getConnection( DB_REPLICA, [], $database );
+		$loadBalancer = $loadBalancerFactory->getLoadBalancer( DbDomains::VIRTUAL_SHARED_DOMAIN );
+		$dbw = $loadBalancerFactory->getPrimaryDatabase( DbDomains::VIRTUAL_SHARED_DOMAIN );
+		$dbr = $loadBalancerFactory->getReplicaDatabase( DbDomains::VIRTUAL_SHARED_DOMAIN );
+		// The load balancer only selects the cluster the virtual domain maps to,
+		// not the database within it; its local domain is the current wiki.
+		// get{Primary,Replica}Database aquire the correct connection.
+		// This is a bug in the load balancer; until it is fixed,
+		// take the domain ID from the mapped domain from the connection instead (T435305).
+		$dbDomain = $dbr->getDomainID();
 
 		$pushProviderStore = new NameTableStore(
 			$loadBalancer,
@@ -73,7 +86,7 @@ return [
 			'epp_id',
 			'epp_name',
 			null,
-			$database
+			$dbDomain
 		);
 
 		$pushTopicStore = new NameTableStore(
@@ -84,7 +97,7 @@ return [
 			'ept_id',
 			'ept_text',
 			null,
-			$database
+			$dbDomain
 		);
 
 		$maxSubscriptionsPerUser = $echoConfig->get( 'EchoPushMaxSubscriptionsPerUser' );

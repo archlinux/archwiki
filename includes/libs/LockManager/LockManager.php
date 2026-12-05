@@ -10,6 +10,7 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use StatusValue;
 use Wikimedia\RequestTimeout\RequestTimeout;
+use Wikimedia\ScopedCallback;
 use Wikimedia\WaitConditionLoop;
 
 /**
@@ -33,7 +34,7 @@ use Wikimedia\WaitConditionLoop;
  * @ingroup LockManager
  * @since 1.19
  */
-abstract class LockManager {
+abstract class LockManager implements ILockManager {
 	/** @var LoggerInterface */
 	protected $logger;
 
@@ -122,15 +123,20 @@ abstract class LockManager {
 	 * @return StatusValue
 	 * @since 1.22
 	 */
-	final public function lockByType( array $pathsByType, $timeout = 0 ) {
+	public function lockByType( array $pathsByType, $timeout = 0 ) {
 		$pathsByType = $this->normalizePathsByType( $pathsByType );
 
 		$status = null;
 		$loop = new WaitConditionLoop(
 			function () use ( &$status, $pathsByType ) {
 				$status = $this->doLockByType( $pathsByType );
-
-				return $status->isOK() ?: WaitConditionLoop::CONDITION_CONTINUE;
+				if ( $status->isOK() ) {
+					return WaitConditionLoop::CONDITION_REACHED;
+				} elseif ( $status->hasMessage( 'lockmanager-fail-conflict' ) ) {
+					return WaitConditionLoop::CONDITION_CONTINUE;
+				} else {
+					return WaitConditionLoop::CONDITION_ABORTED;
+				}
 			},
 			$timeout
 		);
@@ -200,64 +206,53 @@ abstract class LockManager {
 	}
 
 	/**
+	 * Acquire a set of locks without blocking
+	 *
+	 * If some locks could not be acquired, then the other locks should be released.
+	 * This must set the "lockmanager-fail-conflict" error if there are any lock conflicts.
+	 *
+	 * @param array $pathsByType Map of LockManager::LOCK_* constants to lists of paths
+	 * @return StatusValue
 	 * @see LockManager::lockByType()
-	 * @stable to override
+	 */
+	abstract protected function doLockByType( array $pathsByType );
+
+	/**
+	 * Release a set of locks
+	 *
 	 * @param array $pathsByType Map of LockManager::LOCK_* constants to lists of paths
 	 * @return StatusValue
-	 * @since 1.22
-	 */
-	protected function doLockByType( array $pathsByType ) {
-		$status = StatusValue::newGood();
-		$lockedByType = []; // map of (type => paths)
-		foreach ( $pathsByType as $type => $paths ) {
-			$status->merge( $this->doLock( $paths, $type ) );
-			if ( $status->isOK() ) {
-				$lockedByType[$type] = $paths;
-			} else {
-				// Release the subset of locks that were acquired
-				foreach ( $lockedByType as $lType => $lPaths ) {
-					$status->merge( $this->doUnlock( $lPaths, $lType ) );
-				}
-				break;
-			}
-		}
-
-		return $status;
-	}
-
-	/**
-	 * Lock resources with the given keys and lock type
-	 *
-	 * @param array $paths List of paths
-	 * @param int $type LockManager::LOCK_* constant
-	 * @return StatusValue
-	 */
-	abstract protected function doLock( array $paths, $type );
-
-	/**
 	 * @see LockManager::unlockByType()
-	 * @stable to override
-	 * @param array $pathsByType Map of LockManager::LOCK_* constants to lists of paths
-	 * @return StatusValue
-	 * @since 1.22
 	 */
-	protected function doUnlockByType( array $pathsByType ) {
-		$status = StatusValue::newGood();
-		foreach ( $pathsByType as $type => $paths ) {
-			$status->merge( $this->doUnlock( $paths, $type ) );
-		}
+	abstract protected function doUnlockByType( array $pathsByType );
 
-		return $status;
+	/**
+	 * @inheritDoc
+	 */
+	final public function lockKey( string $key, int $timeout = 0 ): bool {
+		return $this->lockByType( [ self::LOCK_EX => [ $key ] ], $timeout )->isOK();
 	}
 
 	/**
-	 * Unlock resources with the given keys and lock type
-	 *
-	 * @param array $paths List of paths
-	 * @param int $type LockManager::LOCK_* constant
-	 * @return StatusValue
+	 * @inheritDoc
 	 */
-	abstract protected function doUnlock( array $paths, $type );
+	final public function unlockKey( string $key ): bool {
+		return $this->unlockByType( [ self::LOCK_EX => [ $key ] ] )->isOK();
+	}
+
+	/**
+	 * @inheritDoc
+	 */
+	final public function scopedLock( string $key, int $timeout = 0 ): ?ScopedCallback {
+		if ( !$this->lockKey( $key, $timeout ) ) {
+			return null;
+		}
+		$lockManager = $this;
+		$unlocker = new ScopedCallback( static function () use ( $key, $lockManager ) {
+			$lockManager->unlock( [ $key ] );
+		} );
+		return $unlocker;
+	}
 }
 /** @deprecated class alias since 1.46 */
 class_alias( LockManager::class, 'LockManager' );

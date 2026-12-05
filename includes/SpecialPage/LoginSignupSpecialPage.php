@@ -188,6 +188,7 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 		$this->mLoaded = true;
 		$request = $this->getRequest();
 
+		// set securityLevel early, loadAuth might rely on it
 		$securityLevel = $this->getRequest()->getText( 'force' );
 		if (
 			$securityLevel &&
@@ -249,7 +250,7 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 
 	/** @inheritDoc */
 	protected function getPreservedParams( $options = [] ) {
-		$params = parent::getPreservedParams( $options );
+		$params = $options['params'] ?? [];
 
 		// Override returnto* with their property-based values, to account for the
 		// special-casing in load().
@@ -275,12 +276,8 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 			$params['fromhttp'] = $this->mFromHTTP ? '1' : null;
 		}
 
-		$displayMode = $this->getLoginHelper()->getDisplayMode();
-		if ( $displayMode !== LoginHelper::DISPLAY_MODE_DEFAULT ) {
-			$params[ LoginHelper::DISPLAY_MODE_PARAM_NAME ] = $displayMode;
-		}
-
-		return array_filter( $params, static fn ( $val ) => $val !== null );
+		$options['params'] = $params;
+		return parent::getPreservedParams( $options );
 	}
 
 	/** @inheritDoc */
@@ -288,6 +285,19 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 		// finish initializing the class before processing the request - T135924
 		$this->loadRequestParameters();
 		return parent::beforeExecute( $subPage );
+	}
+
+	/**
+	 * Make sure that the user can use this page. Subclasses can override this method
+	 * to show a custom error page instead of an exception.
+	 *
+	 * @stable to override
+	 * @since 1.48
+	 * @return bool False if the method shows an error page and the page must stop
+	 */
+	protected function checkPermissionsOrShowError(): bool {
+		$this->checkPermissions();
+		return true;
 	}
 
 	/**
@@ -330,7 +340,9 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 		}
 
 		$this->setHeaders();
-		$this->checkPermissions();
+		if ( !$this->checkPermissionsOrShowError() ) {
+			return;
+		}
 
 		// Make sure the system configuration allows log in / sign up
 		if ( !$this->isSignup() && !$authManager->canAuthenticateNow() ) {
@@ -493,6 +505,21 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 		}
 	}
 
+	/** @inheritDoc */
+	protected function getAuthenticationRequests( $action, ?UserIdentity $user = null ) {
+		$options = [];
+		if ( $action === AuthManager::ACTION_LOGIN && $this->securityLevel !== null ) {
+			if ( $this->getUser()->isRegistered() ) {
+				$options['securityLevel'] = $this->securityLevel;
+			} else {
+				// TODO might be nice to show an error. For now just do nothing,
+				// the user will be redirected after login to the reauth form anyway.
+			}
+		}
+		return $this->getAuthManager()->getAuthenticationRequests( $action,
+			$user, $options );
+	}
+
 	/**
 	 * Determine if the login form can be bypassed. This will be the case when no more than one
 	 * button is present and no other user input fields that are not marked as 'skippable' are
@@ -586,8 +613,7 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 		if ( !$requests ) {
 			$this->authAction = $this->getDefaultAction( $this->subPage );
 			$this->authForm = null;
-			$requests = MediaWikiServices::getInstance()->getAuthManager()
-				->getAuthenticationRequests( $this->authAction, $user );
+			$requests = $this->getAuthenticationRequests( $this->authAction, $user );
 		}
 
 		// Generic styles and scripts for both login and signup form
@@ -601,14 +627,20 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 			$out->addModuleStyles( [
 				'mediawiki.special.userlogin.signup.styles'
 			] );
-			if ( $this->shouldShowCreateAccountUsernamePolicyPopover() ) {
-				$out->addJsConfigVars( [
-					'wgCreateAccountUsernamePolicyPopoverMsgs' => [
-						'title' => $this->msg( 'createacct-username-policy-popover-title' )->text(),
-						'bulletsHtml' => $this->getCreateAccountUsernamePolicyPopoverBulletsHtml(),
-					],
-				] );
+			$userPolicyTitleUrl = false;
+			if ( !$this->msg( 'createacct-helpusername-url' )->inContentLanguage()->isDisabled() ) {
+				$titleFactory = MediaWikiServices::getInstance()->getTitleFactory();
+				$userPolicyTitle = $titleFactory->newFromText(
+					$this->msg( 'createacct-helpusername-url' )->inContentLanguage()->text(),
+				);
+				if ( $userPolicyTitle && ( $userPolicyTitle->exists() || $userPolicyTitle->isExternal() ) ) {
+					$userPolicyTitleUrl = $userPolicyTitle->getFullURL();
+				}
 			}
+			$out->addJsConfigVars( [
+				'wgCreateAccountUsernamePolicyUrl' => $userPolicyTitleUrl,
+				'wgCreateAccountUsernamePolicyBulletsHtml' => $this->getCreateAccountUsernamePolicyBulletsHtml()
+			] );
 		} else {
 			// Additional styles for login form
 			$out->addModuleStyles( [
@@ -637,7 +669,46 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 		// warning header for non-standard workflows (e.g. security reauthentication)
 		if ( $this->getUser()->isNamed() && !$this->isContinued() ) {
 			if ( !$this->isSignup() && $this->securityLevel ) {
-				$submitStatus->warning( 'userlogin-reauth', $this->getUser()->getName() );
+				$securityLevelLower = strtolower( $this->securityLevel );
+				$reauthSubaction = $this->getRequest()->getRawVal( 'reauthSubaction' );
+				if (
+					$reauthSubaction !== null &&
+					$this->msg( "userlogin-reauth-banner-$securityLevelLower-$reauthSubaction" )->exists()
+				) {
+					$submitStatus->warning( "userlogin-reauth-banner-$securityLevelLower-$reauthSubaction" );
+				} elseif ( $this->msg( "userlogin-reauth-banner-$securityLevelLower" )->exists() ) {
+					$submitStatus->warning( "userlogin-reauth-banner-$securityLevelLower" );
+				} else {
+					$submitStatus->warning( 'userlogin-reauth-banner-generic', $this->securityLevel );
+				}
+
+				// Build cancel link
+				$cancelLinkAttribs = [ 'class' => 'mw-authentication-popup-cancel' ];
+				if ( $this->getLoginHelper()->isDisplayModePopup() ) {
+					$cancelLinkAttribs['class'] .= ' mw-authentication-popup-link';
+					$this->getOutput()->addModules( 'mediawiki.authenticationPopup.cancel' );
+				}
+				$returnTitle = Title::newFromText( $this->mReturnTo );
+				if ( $returnTitle && !$returnTitle->isSpecialPage() ) {
+					$cancelLink = $this->getLinkRenderer()->makeLink(
+						$returnTitle->createFragmentTarget( $this->mReturnToAnchor ),
+						$this->msg( 'userlogin-reauth-description-link' )->text(),
+						$cancelLinkAttribs,
+						wfCgiToArray( $this->mReturnToQuery )
+					);
+				} else {
+					$cancelLink = $this->getLinkRenderer()->makeLink(
+						Title::newMainPage(),
+						$this->msg( 'userlogin-reauth-description-link' )->text(),
+						$cancelLinkAttribs
+					);
+				}
+
+				$form->addHeaderHtml(
+					$this->msg( 'userlogin-reauth-description' )
+						->rawParams( $cancelLink )
+						->parseAsBlock()
+				);
 			} else {
 				// User is accessing the login or signup page while already logged in.
 				// Add a big warning and a button to leave this page (T284927),
@@ -716,7 +787,7 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 			$this->getHookRunner()->onSpecialCreateAccountBenefits(
 				$benefitsContainerHtml, $info, $options
 			);
-			$benefitsContainerHtml ??= $this->getBenefitsContainerHtml();
+			$benefitsContainerHtml ??= '';
 			$formAndBenefits = $options['beforeForm']
 				? ( $benefitsContainerHtml . $formBlock )
 				: ( $formBlock . $benefitsContainerHtml );
@@ -729,97 +800,6 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 			. Html::rawElement( 'div', [ 'class' => 'mw-ui-container' ],
 				$formAndBenefits
 			);
-	}
-
-	/**
-	 * The HTML to be shown in the "benefits to signing in / creating an account" section of the signup/login page.
-	 *
-	 * @unstable Experimental method added in 1.38. As noted in the comment from 2015 for getPageHtml,
-	 *   this should use a template.
-	 * @return string
-	 */
-	protected function getBenefitsContainerHtml(): string {
-		$benefitsContainer = '';
-		$this->getOutput()->addModuleStyles( [ 'oojs-ui.styles.icons-user' ] );
-		if ( $this->isSignup() && $this->showExtraInformation() ) {
-			if ( !$this->getUser()->isTemp() ) {
-				// The following messages are used here:
-				// * createacct-benefit-icon1 createacct-benefit-head1 createacct-benefit-text1
-				// * createacct-benefit-icon2 createacct-benefit-head2 createacct-benefit-text2
-				// * createacct-benefit-icon3 createacct-benefit-head3 createacct-benefit-text3
-				$benefitCount = 3;
-				$benefitList = '';
-				for ( $benefitIdx = 1; $benefitIdx <= $benefitCount; $benefitIdx++ ) {
-					$numberUnescaped = $this->msg( "createacct-benefit-head$benefitIdx" )->text();
-					$numberHtml = Html::rawElement( 'strong', [], $numberUnescaped );
-					$iconClass = $this->msg( "createacct-benefit-icon$benefitIdx" )->text();
-					$benefitList .= Html::rawElement( 'div', [ 'class' => "mw-number-text $iconClass" ],
-						Html::rawElement( 'p', [],
-							$this->msg( "createacct-benefit-text$benefitIdx" )->params(
-								$numberUnescaped,
-								$numberHtml
-							)->parse()
-						)
-					);
-				}
-				$benefitsContainer = Html::rawElement( 'div', [ 'class' => 'mw-createacct-benefits-container' ],
-					Html::element( 'div', [ 'class' => 'mw-createacct-benefits-heading' ],
-						$this->msg( 'createacct-benefit-heading' )->text()
-					)
-					. Html::rawElement( 'div', [ 'class' => 'mw-createacct-benefits-list' ], $benefitList )
-				);
-			} else {
-				$benefitList = '';
-				$this->getOutput()->addModuleStyles(
-					[
-						'oojs-ui.styles.icons-moderation',
-						'oojs-ui.styles.icons-interactions',
-					]
-				);
-				$benefits = [
-					[
-						'icon' => 'oo-ui-icon-unStar',
-						'description' => $this->msg( "benefit-1-description" )->escaped()
-					],
-					[
-						'icon' => 'oo-ui-icon-userContributions',
-						'description' => $this->msg( "benefit-2-description" )->escaped()
-					],
-					[
-						'icon' => 'oo-ui-icon-settings',
-						'description' => $this->msg( "benefit-3-description" )->escaped()
-					]
-				];
-				foreach ( $benefits as $benefit ) {
-					$benefitContent = Html::rawElement( 'div', [ 'class' => 'mw-benefit-item' ],
-						Html::rawElement( 'span', [ 'class' => $benefit[ 'icon' ] ] )
-						. Html::rawElement( 'p', [], $benefit['description'] )
-					);
-
-					$benefitList .= Html::rawElement(
-						'div', [ 'class' => 'mw-benefit-item-wrapper' ], $benefitContent );
-				}
-
-				$benefitsListWrapper = Html::rawElement(
-					'div', [ 'class' => 'mw-benefit-list-wrapper' ], $benefitList );
-
-				$headingSubheadingWrapper = Html::rawElement( 'div', [ 'class' => 'mw-heading-subheading-wrapper' ],
-					Html::element( 'h2', [],
-						$this->msg( 'createacct-benefit-heading-temp-user' )->text()
-					)
-					. Html::element( 'p', [ 'class' => 'mw-benefit-subheading' ],
-						$this->msg( 'createacct-benefit-subheading-temp-user' )->text()
-					)
-				);
-
-				$benefitsContainer = Html::rawElement(
-					'div', [ 'class' => 'mw-createacct-benefits-container' ],
-					$headingSubheadingWrapper
-					. $benefitsListWrapper
-				);
-			}
-		}
-		return $benefitsContainer;
 	}
 
 	/**
@@ -900,43 +880,20 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 	}
 
 	/**
-	 * Whether to show the Minerva username policy popover on Special:CreateAccount.Defaults to false;
-	 * extensions opt in via CreateAccountShouldShowUsernamePolicyPopover (e.g. set true for
-	 * experiment treatment). Everyone else on Minerva keeps createacct-username-help / label links.
+	 * Parsed HTML for the username policy popover bullet list items.
 	 *
-	 * @return bool
-	 */
-	protected function shouldShowCreateAccountUsernamePolicyPopover(): bool {
-		if ( !$this->isSignup() ) {
-			return false;
-		}
-		if ( $this->getSkin()->getSkinName() !== 'minerva' ) {
-			return false;
-		}
-		$show = false;
-		$this->getHookRunner()->onCreateAccountShouldShowUsernamePolicyPopover(
-			$this,
-			$show
-		);
-		return $show;
-	}
-
-	/**
-	 * Parsed HTML for the username policy popover bullet list.
+	 * This is needed, because the community might override these messages with ones that inlcude local links.
+	 * But if those links are rendered in javascript, then they would point to pages on the auth-domain,
+	 * and that doesn't work.
 	 *
-	 * @return string
+	 * @return string[]
 	 */
-	protected function getCreateAccountUsernamePolicyPopoverBulletsHtml(): string {
-		$items = [
+	private function getCreateAccountUsernamePolicyBulletsHtml(): array {
+		return [
 			$this->msg( 'createacct-username-policy-popover-bullet1' )->parse(),
 			$this->msg( 'createacct-username-policy-popover-bullet2' )->parse(),
 			$this->msg( 'createacct-username-policy-popover-bullet3' )->parse(),
 		];
-		$lis = '';
-		foreach ( $items as $html ) {
-			$lis .= Html::rawElement( 'li', [], $html );
-		}
-		return Html::rawElement( 'ul', [ 'class' => 'mw-createaccount-username-policy-popover-list' ], $lis );
 	}
 
 	/**
@@ -962,24 +919,28 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 			], Html::element( 'span', [ 'class' => 'mw-secure--icon' ] ) .
 				$this->msg( 'userlogin-signwithsecure' )->parse() );
 		}
-		$usernameHelpLink = '';
-		if ( !$this->msg( 'createacct-helpusername' )->isDisabled() ) {
-			$usernameHelpLink = Html::rawElement( 'span', [
-				'class' => 'mw-login-flush-right',
-			], $this->msg( 'createacct-helpusername' )->parse() );
-		}
 
 		if ( $this->isSignup() ) {
 			$config = $this->getConfig();
+			$usernameHelpButton = Html::rawElement(
+				'button',
+				[
+					'id' => 'mw-username-help',
+					'type' => 'button',
+					'class' => 'cdx-button cdx-button--icon-only cdx-button--weight-quiet cdx-button--size-small',
+					'aria-label' => $this->msg( 'userlogin-yourname-desc-button-a11y-label' )->text(),
+				],
+				Html::element( 'span', [ 'class' => 'cdx-button__icon' ] )
+			);
 			$hideIf = isset( $fieldInfo['mailpassword'] ) ? [ 'hide-if' => [ '===', 'mailpassword', '1' ] ] : [];
-			$showCreateAccountUsernamePolicyPopover = $this->shouldShowCreateAccountUsernamePolicyPopover();
 			$fieldDefinitions = [
 				'username' => [
-					'label-raw' => $this->msg( 'userlogin-yourname' )->escaped()
-						. ( $showCreateAccountUsernamePolicyPopover ? '' : $usernameHelpLink ),
+					'label-raw' => $this->msg( 'userlogin-yourname' )->escaped(),
 					'id' => 'wpName2',
 					'placeholder-message' => $isLoggedIn ? 'createacct-another-username-ph'
 						: 'userlogin-yourname-ph',
+					'description-raw' => $this->msg( 'userlogin-yourname-desc' )->escaped() . $usernameHelpButton,
+					'cssclass' => 'mw-createacct-username',
 				],
 				'mailpassword' => [
 					// create account without providing password, a temporary one will be mailed
@@ -992,7 +953,8 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 					'id' => 'wpPassword2',
 					'autocomplete' => 'new-password',
 					'placeholder-message' => 'createacct-yourpassword-ph',
-					'help-message' => 'createacct-useuniquepass',
+						'help-message' => '',
+						'end-icon-class' => 'mw-password-reveal-icon'
 				] + $hideIf,
 				'domain' => [],
 				'retype' => [
@@ -1013,11 +975,11 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 						return true;
 					},
 					'placeholder-message' => 'createacct-yourpasswordagain-ph',
+						'end-icon-class' => 'mw-password-reveal-icon'
 				] + $hideIf,
 				'email' => [
 					'type' => 'email',
-					'label-message' => $config->get( MainConfigNames::EmailConfirmToEdit )
-						? 'createacct-emailrequired' : 'createacct-emailoptional',
+					'label-message' => 'createacct-emailrequired',
 					'id' => 'wpEmail',
 					'cssclass' => 'loginText',
 					'size' => '20',
@@ -1025,6 +987,7 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 					'autocomplete' => 'email',
 					// FIXME will break non-standard providers
 					'required' => $config->get( MainConfigNames::EmailConfirmToEdit ),
+					'show-optional-flag' => !$config->get( MainConfigNames::EmailConfirmToEdit ),
 					'validation-callback' => function ( $value, $alldata ) {
 						// AuthManager will check most of these, but that will make the auth
 						// session fail and this won't, so nicer to do it this way
@@ -1102,21 +1065,6 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 				],
 			];
 
-			if ( $showCreateAccountUsernamePolicyPopover ) {
-				// createacct-username-policy-popover-trigger-line is one sentence with $1 = the <a>…</a>
-				// The anchor text uses trigger-link so the
-				// label is translated without putting raw HTML in i18n files.
-				$chooseCarefullyLink = Html::element( 'a', [
-					'href' => '#',
-					'class' => 'mw-createaccount-username-policy-choose-carefully',
-				], $this->msg( 'createacct-username-policy-popover-trigger-link' )->text() );
-				$fieldDefinitions['username']['description-raw'] = $this->msg(
-					'createacct-username-policy-popover-trigger-line'
-				)->rawParams( $chooseCarefullyLink )->parse();
-			} elseif ( !$this->msg( 'createacct-username-help' )->isDisabled() ) {
-				$fieldDefinitions['username']['help-message'] = 'createacct-username-help';
-			}
-
 			if ( $this->loginHelper->isDisplayModePopup() ) {
 				$fieldDefinitions['redirectnotice'] = [
 					'type' => 'info',
@@ -1151,7 +1099,7 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 					$changePassword ? [
 						'autocomplete' => 'new-password',
 						'placeholder-message' => 'createacct-yourpassword-ph',
-						'help-message' => 'createacct-useuniquepass',
+						'help-message' => '',
 					] : [
 						'id' => 'wpPassword1',
 						'autocomplete' => 'current-password',
@@ -1176,10 +1124,13 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 				'loginattempt' => [
 					// submit button
 					'type' => 'submit',
-					// The following messages are used here:
-					// * pt-login-button
-					// * pt-login-continue-button
-					'default' => $this->msg( 'pt-login-' . $continuePart . 'button' )->text(),
+					'default' => $this->msg( $this->securityLevel ?
+							'pt-login-reauth-button' :
+							// The following messages are used here:
+							// * pt-login-button
+							// * pt-login-continue-button
+							'pt-login-' . $continuePart . 'button'
+						)->text(),
 					'id' => 'wpLoginAttempt',
 					'weight' => 100,
 				],
@@ -1227,6 +1178,23 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 				'cssclass' => 'loginPassword mw-userlogin-password',
 				'size' => 20,
 				// 'required' => true,
+			];
+		}
+
+		if ( $this->getUser()->isNamed() && $this->securityLevel ) {
+			// Keep the 'username' field key in the descriptor so the form processor
+			// still binds POST['wpName'] -> $data['username'] for the AuthenticationRequest,
+			// but render it as a hidden input. Add a separate info field for the visual.
+			$fieldDefinitions['username']['type'] = 'hidden';
+			$fieldDefinitions['username']['default'] = $this->getUser()->getName();
+			unset( $fieldDefinitions['username']['placeholder-message'] );
+			unset( $fieldDefinitions['username']['label-raw'] );
+
+			$fieldDefinitions['usernameDisplay'] = [
+				'type' => 'info',
+				'default' => $this->msg( 'userlogin-yourname-reauth', $this->getUser()->getName() )->parse(),
+				'raw' => true,
+				'weight' => -10,
 			];
 		}
 
@@ -1440,7 +1408,7 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 			unset( $formDescriptor['createaccount'], $formDescriptor['loginattempt'] );
 		}
 
-		if ( $this->getUser()->isNamed() && !$this->isContinued() ) {
+		if ( $this->getUser()->isNamed() && !$this->isContinued() && !$this->securityLevel ) {
 			// Remove 'primary' flag from the default form submission button if the user is already logged in
 			if ( isset( $formDescriptor['createaccount'] ) ) {
 				$formDescriptor['createaccount']['flags'] = [ 'progressive' ];
@@ -1484,5 +1452,7 @@ abstract class LoginSignupSpecialPage extends AuthManagerSpecialPage {
 
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( LoginSignupSpecialPage::class, 'LoginSignupSpecialPage' );
+// @codeCoverageIgnoreEnd

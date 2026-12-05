@@ -5,6 +5,10 @@
 	margin: 0;
 }
 
+.mw-checkuser-suggestedinvestigations-metadata {
+	color: @color-base--subtle;
+}
+
 // The "Show more" button is added by JS, so hide the extra items only if we have JS enabled
 // stylelint-disable-next-line selector-class-pattern
 html.client-js .mw-checkuser-suggestedinvestigations-user-defaulthide {
@@ -32,6 +36,10 @@ html.client-js .mw-checkuser-suggestedinvestigations-user-defaulthide {
 		.cdx-mixin-css-icon( @cdx-icon-edit );
 	}
 
+	&--multilock {
+		.cdx-mixin-css-icon( @cdx-icon-lock );
+	}
+
 	&--filter {
 		.cdx-mixin-css-icon( @cdx-icon-funnel );
 	}
@@ -39,18 +47,25 @@ html.client-js .mw-checkuser-suggestedinvestigations-user-defaulthide {
 	&--close {
 		.cdx-mixin-css-icon( @cdx-icon-close );
 	}
+
+	&--undo {
+		.cdx-mixin-css-icon( @cdx-icon-undo );
+	}
 }
 
 // Make the "Filter" button info chip look more like a progressive button to match the design spec
+/* stylelint-disable selector-class-pattern */
 .mw-checkuser-suggestedinvestigations-filter-button {
 	.mw-checkuser-suggestedinvestigations-filter-button-filters-applied-chip {
 		background-color: @background-color-progressive;
 		border: 0;
-		color: @color-inverted-fixed;
+
+		.cdx-info-chip__text {
+			color: @color-inverted-fixed;
+		}
 	}
 }
 
-/* stylelint-disable selector-class-pattern */
 .cdx-message--user-dismissable.ext-checkuser-suggestedinvestigations-dismissable-warning {
 	transition: opacity 400ms;
 
@@ -61,6 +76,10 @@ html.client-js .mw-checkuser-suggestedinvestigations-user-defaulthide {
 	&--hidden {
 		display: none;
 	}
+}
+
+.cdx-table__header__caption {
+	flex: 0 0 100%;
 }
 
 // Hide the mobile "Filter" button when screen is wide enough and hide the desktop
@@ -80,7 +99,10 @@ html.client-js .mw-checkuser-suggestedinvestigations-user-defaulthide {
 
 	@media all and ( max-width: @max-width-breakpoint-mobile ) {
 		.cdx-table__header {
-			display: none;
+			.cdx-table__header__caption,
+			.mw-checkuser-suggestedinvestigations-filter-button {
+				display: none;
+			}
 		}
 
 		.cdx-table-pager__start {
@@ -98,12 +120,22 @@ html.client-js .mw-checkuser-suggestedinvestigations-user-defaulthide {
 		}
 
 		.cdx-table__header {
-			display: block;
-		}
-
-		.mw-checkuser-suggestedinvestigations-filter-button {
-			float: right;
+			display: flex;
+			flex: auto;
+			justify-content: space-between;
 		}
 	}
+}
+
+.ext-checkuser-suggestedinvestigations-filter-dialog {
+	.cdx-dialog__footer {
+		display: flex;
+		gap: @spacing-horizontal-button;
+		justify-content: end;
+	}
+}
+
+.mw-checkuser-suggestedinvestigations-queue-views-button-group {
+	display: flex;
 }
 /* stylelint-enable selector-class-pattern */

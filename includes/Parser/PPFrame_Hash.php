@@ -9,9 +9,11 @@ namespace MediaWiki\Parser;
 
 use InvalidArgumentException;
 use MediaWiki\Message\Message;
+use MediaWiki\Parser\Parsoid\Config\DataAccess;
 use MediaWiki\Title\Title;
 use RuntimeException;
 use Stringable;
+use Wikimedia\Parsoid\Fragments\HeadingPFragment;
 
 /**
  * An expansion frame, used as a context to expand the result of preprocessToObj()
@@ -342,8 +344,7 @@ class PPFrame_Hash implements Stringable, PPFrame {
 					}
 					$out .= $s;
 				} else {
-					$out .= $this->parser->extensionSubstitution( $bits, $this,
-						(bool)( $flags & PPFrame::PROCESS_NOWIKI ) );
+					$out .= $this->parser->extensionSubstitution( $bits, $this );
 				}
 			} elseif ( $contextName === 'h' ) {
 				# Heading
@@ -358,6 +359,22 @@ class PPFrame_Hash implements Stringable, PPFrame {
 					$s = substr( $s, 0, $bits['level'] ) . $marker . substr( $s, $bits['level'] );
 					$this->parser->getStripState()->addGeneral( $marker, '' );
 					$out .= $s;
+				} elseif (
+					$this->parser->useParsoidFragments() &&
+					$this->parser->getOutputType() === Parser::OT_PREPROCESS
+				) {
+					$s = $this->expand( $contextChildren, $flags );
+					$fragment = DataAccess::unstripForParsoid( $s, $this->parser );
+					$bits = PPNode_Hash_Tree::splitRawHeading( $contextChildren );
+					$pFragment = new HeadingPFragment( $fragment, $this->title, $bits['i'] );
+
+					// Just generate a unique marker
+					$this->parser->mHeadings[] = [];
+					$serial = count( $this->parser->mHeadings ) - 1;
+					$marker = Parser::MARKER_PREFIX . "-h-$serial-" . Parser::MARKER_SUFFIX;
+
+					$this->parser->getStripState()->addParsoidOpaque( $marker, $pFragment );
+					$out .= $marker;
 				} else {
 					# Expand in virtual stack
 					$newIterator = $contextChildren;

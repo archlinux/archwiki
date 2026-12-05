@@ -45,7 +45,6 @@ use MediaWiki\Title\Title;
 use MediaWiki\User\UserFactory;
 use MediaWiki\Watchlist\WatchedItemStoreInterface;
 use Wikimedia\ObjectCache\WANObjectCache;
-use Wikimedia\Rdbms\Database;
 use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\IDBAccessObject;
 use Wikimedia\Rdbms\IExpression;
@@ -248,9 +247,8 @@ class InfoAction extends FormlessAction {
 				'tr',
 				[
 					'id' => $id === null ? null : 'mw-' . $id,
-					'style' => 'vertical-align: top;',
 				],
-				Html::rawElement( 'td', [], $name ) .
+				Html::rawElement( 'th', [ 'scope' => 'row' ], $name ) .
 					Html::rawElement( 'td', [], $value )
 			);
 	}
@@ -831,6 +829,10 @@ class InfoAction extends FormlessAction {
 			$rights[] = 'edituserjs';
 		} elseif ( $title->isUserJsonConfigPage() ) {
 			$rights[] = 'edituserjson';
+		} elseif ( $title->inNamespace( NS_USER )
+			&& $this->context->getConfig()->get( MainConfigNames::RestrictUserPageEditing )
+		) {
+			$rights[] = 'editalluserpages';
 		} else {
 			$namespaceProtection = $this->context->getConfig()->get( MainConfigNames::NamespaceProtection );
 			$right = $namespaceProtection[$title->getNamespace()] ?? null;
@@ -860,12 +862,11 @@ class InfoAction extends FormlessAction {
 		return $cache->getWithSetCallback(
 			self::getCacheKey( $cache, $page->getTitle(), $page->getLatest() ),
 			WANObjectCache::TTL_WEEK,
-			function ( $oldValue, &$ttl, &$setOpts ) use ( $page, $config, $fname ) {
+			function () use ( $page, $config, $fname ) {
 				$title = $page->getTitle();
 				$id = $title->getArticleID();
 
 				$dbr = $this->dbProvider->getReplicaDatabase();
-				$setOpts += Database::getCacheSetOptions( $dbr );
 
 				$field = 'rev_actor';
 				$pageField = 'rev_page';

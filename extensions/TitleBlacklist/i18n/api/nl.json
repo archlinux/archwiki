@@ -3,8 +3,8 @@
 		"authors": [
 			"Mainframe98",
 			"McDutchie",
-			"Sjoerddebruin",
-			"Siebrand"
+			"Siebrand",
+			"Sjoerddebruin"
 		]
 	},
 	"apihelp-titleblacklist-summary": "Een paginatitel, bestandsnaam of gebruikersnaam valideren aan de hand van de TitleBlacklist.",

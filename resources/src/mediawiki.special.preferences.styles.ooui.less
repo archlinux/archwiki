@@ -227,11 +227,29 @@
 			}
 		}
 
-		// Hide all but the first panel before infusion
+		// Styles for before the section panels get turned into section tabs
 		&:not( .mw-prefs-tabs-infused ) {
-			.oo-ui-tabPanelLayout:not( :first-child ) {
-				display: none;
+			// If we're not linking to a section,
+			// hide all the panels except for the first one.
+			&:not( :has( :target ) ) {
+				.oo-ui-tabPanelLayout:not( :first-child ) {
+					display: none;
+				}
 			}
+
+			// If we are linking to a section (or a specific field),
+			// hide all the panels except for that one (or the one that contains the field).
+			&:has( :target ) {
+				.oo-ui-tabPanelLayout:not( :has( :target ) ) {
+					display: none;
+				}
+			}
+		}
+
+		// If we are linking to a section, keep the scroll position at the top of the page,
+		// instead of scrolling a little bit down to where the section content starts.
+		.oo-ui-tabPanelLayout > fieldset:target {
+			scroll-margin-top: 9999px;
 		}
 	}
 
@@ -251,9 +269,10 @@
 }
 
 @media all and ( min-width: @min-width-breakpoint-tablet ) {
-	/* Make the "Basic information" section more compact */
+	/* Make the "Basic information" and "Account security" sections more compact */
 	/* OOUI's `align: 'left'` for FieldLayouts sucks, so we do our own */
-	#mw-htmlform-info {
+	#mw-htmlform-info,
+	#mw-htmlform-accountsecurity {
 		> .oo-ui-fieldLayout-align-top > .oo-ui-fieldLayout-body > .oo-ui-fieldLayout-header {
 			display: inline-block;
 			width: 20%;

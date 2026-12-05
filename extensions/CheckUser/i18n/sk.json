@@ -6,11 +6,11 @@
 			"KormiSK",
 			"Luky001",
 			"Martin Kozák",
+			"Spider 001757",
 			"Sudo77(new)",
 			"Teslaton",
 			"Vlad5250",
-			"Wizzard",
-			"Spider 001757"
+			"Wizzard"
 		]
 	},
 	"checkuser-summary": "Tento nástroj prehľadáva nedávne zmeny, aby získal IP adresy použité používateľom alebo zobrazil údaje o úpravách/používateľoch pre IP adresu.\nPoužívateľov a úpravy z klientskej IP adresy možno získať prostredníctvom hlavičiek XFF pridaním „/xff“ k IP adrese. Podporované sú IPv4 (CIDR $1-32) a IPv6 (CIDR $2-128).\nZ výkonnostných dôvodov sa nevráti viac ako $3 úprav.\nPoužívajte v súlade s pravidlami.",
@@ -58,8 +58,10 @@
 	"checkuser-filter-title": "Filtre",
 	"checkuser-filter-hide-temporary-accounts": "Skryť dočasné účty",
 	"checkuser-cidr-label": "Nájsť spoločný rozsah zoznam IP adries a doňho patriace adresy",
-	"checkuser-cidr-res": "Spoločná sieť v CIDR zápise:",
+	"checkuser-cidr-no-script-message": "Tento nástroj vyžaduje na fungovanie povolený JavaScript. Pre použitie tohto nástroja povoľte JavaScript.",
+	"checkuser-cidr-res": "Spoločný rozsah:",
 	"checkuser-cidr-affected-ips": "Dotknuté IP adresy:",
+	"checkuser-cidr-mixed-address-families": "Nedá sa vypočítať spoločný rozsah: zoznam obsahuje adresy IPv4 aj IPv6.",
 	"checkuser-cidr-too-small": "Rozsah je príliš veľký",
 	"checkuser-cidr-tool-links-checkuser": "Skontrolovať tento rozsah",
 	"checkuser-cidr-tool-links-checkuserlog": "Predchádzajúce kontroly tohto rozsahu",
@@ -124,6 +126,7 @@
 	"checkuser-global-contributions-link-sidebar": "Globálne príspevky",
 	"checkuser-tempaccount-reveal-ip-button-label": "zobraziť IP",
 	"checkuser-ipinfo-global-contributions-url-text": "Zobraziť globálne príspevky",
+	"checkuser-suggestedinvestigations-action-multilock": "Zamknúť účty",
 	"checkuser-contributions-temporary-accounts-show-related": "Zobraziť všetky príspevky z týchto účtov",
 	"checkuser-contributions-temporary-account-bucketcount": "Počet dočasných účtov zo všetkých priradených IP adries: $1.",
 	"checkuser-contributions-temporary-accounts-on-ip": "Počet dočasných účtov na tejto IP adrese: $1.",

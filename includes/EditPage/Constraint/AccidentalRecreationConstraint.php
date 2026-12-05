@@ -6,12 +6,13 @@
 
 namespace MediaWiki\EditPage\Constraint;
 
-use MediaWiki\EditPage\EditPageStatus;
 use MediaWiki\Logging\DatabaseLogEntry;
 use MediaWiki\Logging\LogFormatterFactory;
 use MediaWiki\Logging\LogPage;
 use MediaWiki\Message\Message;
+use MediaWiki\PageEdit\PageEditStatus;
 use MediaWiki\Title\Title;
+use Wikimedia\Message\MessageSpecifier;
 use Wikimedia\Message\MessageValue;
 use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\SelectQueryBuilder;
@@ -31,13 +32,13 @@ class AccidentalRecreationConstraint extends EditConstraint {
 		private readonly Title $title,
 		private readonly bool $allowRecreation,
 		private readonly ?string $startTime,
-		private readonly ?string $submitButtonLabel,
+		private readonly ?MessageSpecifier $submitButtonLabel,
 	) {
 	}
 
-	public function checkConstraint(): EditPageStatus {
+	public function checkConstraint(): PageEditStatus {
 		if ( $this->allowRecreation ) {
-			return EditPageStatus::newGood();
+			return PageEditStatus::newGood();
 		}
 		$deletion = $this->getDeletionSinceLastEdit();
 		if ( $deletion ) {
@@ -48,7 +49,7 @@ class AccidentalRecreationConstraint extends EditConstraint {
 					: $deletion->getPerformerIdentity()->getName();
 				$commentHtml = $logFormatter->getComment();
 
-				return EditPageStatus::newGood( self::AS_ARTICLE_WAS_DELETED )
+				return PageEditStatus::newGood( self::AS_ARTICLE_WAS_DELETED )
 					->setOK( false )
 					->warning(
 						$commentHtml === ''
@@ -56,15 +57,15 @@ class AccidentalRecreationConstraint extends EditConstraint {
 							: 'edit-constraint-confirmrecreate',
 						$username,
 						Message::rawParam( $commentHtml ),
-						new MessageValue( $this->submitButtonLabel ),
+						$this->submitButtonLabel,
 					);
 			} else {
-				return EditPageStatus::newGood( self::AS_ARTICLE_WAS_DELETED )
+				return PageEditStatus::newGood( self::AS_ARTICLE_WAS_DELETED )
 					->setOK( false )
 					->warning( 'deletedwhileediting' );
 			}
 		}
-		return EditPageStatus::newGood();
+		return PageEditStatus::newGood();
 	}
 
 	/**

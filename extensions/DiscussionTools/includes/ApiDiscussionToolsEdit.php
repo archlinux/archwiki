@@ -8,11 +8,13 @@ use MediaWiki\Api\ApiUsageException;
 use MediaWiki\Config\Config;
 use MediaWiki\Config\ConfigFactory;
 use MediaWiki\Context\DerivativeContext;
-use MediaWiki\Extension\DiscussionTools\Hooks\HookUtils;
+use MediaWiki\Context\IContextSource;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Extension\DiscussionTools\ThreadItem\ContentCommentItem;
 use MediaWiki\Extension\VisualEditor\ApiParsoidTrait;
 use MediaWiki\Extension\VisualEditor\VisualEditorParsoidClientFactory;
 use MediaWiki\Logger\LoggerFactory;
+use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Request\DerivativeRequest;
 use MediaWiki\Revision\RevisionLookup;
 use MediaWiki\Skin\SkinFactory;
@@ -42,6 +44,8 @@ class ApiDiscussionToolsEdit extends ApiBase {
 		private readonly SkinFactory $skinFactory,
 		ConfigFactory $configFactory,
 		private readonly RevisionLookup $revisionLookup,
+		private readonly ExtensionRegistry $extensionRegistry,
+		private readonly ?CaptchaFactory $captchaFactory,
 	) {
 		parent::__construct( $main, $name );
 		$this->config = $configFactory->makeConfig( 'discussiontools' );
@@ -60,13 +64,6 @@ class ApiDiscussionToolsEdit extends ApiBase {
 		if ( !$title ) {
 			$this->dieWithError( [ 'apierror-invalidtitle', wfEscapeWikiText( $params['page'] ) ] );
 		}
-
-		$autoSubscribe = $params['autosubscribe'] === 'yes' ||
-			( $this->config->get( 'DiscussionToolsAutoTopicSubEditor' ) === 'discussiontoolsapi' &&
-			HookUtils::shouldAddAutoSubscription( $this->getUser(), $title ) &&
-			$params['autosubscribe'] === 'default' );
-		$subscribableHeadingName = null;
-		$subscribableSectionTitle = '';
 
 		$this->getErrorFormatter()->setContextTitle( $title );
 
@@ -186,48 +183,23 @@ class ApiDiscussionToolsEdit extends ApiBase {
 							'starttimestamp' => wfTimestampNow(),
 							'useskin' => $params['useskin'],
 							'watchlist' => $params['watchlist'],
-							'captchaid' => $params['captchaid'],
-							'captchaword' => $params['captchaword'],
-							// Always fetch content if auto-subscribing, it's needed below (T359751)
-							'nocontent' => $autoSubscribe ? null : $params['nocontent'],
+							'nocontent' => $params['nocontent'],
 							// NOTE: Must use getText() to work; PHP array from $params['tags'] is not understood
 							// by the visualeditoredit API.
 							'tags' => $this->getRequest()->getText( 'tags' ),
 							'returnto' => $params['returnto'],
 							'returntoquery' => $params['returntoquery'],
 							'returntoanchor' => $params['returntoanchor'],
-						] + $mobileFormatParams,
-						/* was posted? */ true
+						] + $mobileFormatParams + $this->getCaptchaParams( $params, $title, $context ),
+						wasPosted: true
 					)
 				);
-				$api = new ApiMain(
-					$context,
-					/* enable write? */ true
-				);
+				$api = new ApiMain( $context, enableWrite: true );
 
 				$api->execute();
 
 				$data = $api->getResult()->getResultData();
 				$result = $data['visualeditoredit'];
-
-				if ( $autoSubscribe && isset( $result['content'] ) ) {
-					// Determining the added topic's name directly is hard (we'd have to ensure we have the
-					// same timestamp, and replicate some CommentParser stuff). Just pull it out of the response.
-					$doc = DOMUtils::parseHTML( $result['content'] );
-					$container = DOMCompat::getBody( $doc );
-					$threadItemSet = $this->commentParser->parse( $container, $title->getTitleValue() );
-					$threads = $threadItemSet->getThreads();
-					if ( count( $threads ) ) {
-						$lastHeading = end( $threads );
-						$subscribableHeadingName = $lastHeading->getName();
-						$subscribableSectionTitle = $lastHeading->getLinkableTitle();
-					}
-					if ( $params['nocontent'] ) {
-						// We had to fetch content even if not requested by the caller (T359751), but pretend we didn't
-						unset( $result['content'] );
-						$result['nocontent'] = true;
-					}
-				}
 
 				break;
 
@@ -328,14 +300,6 @@ class ApiDiscussionToolsEdit extends ApiBase {
 						$this->msg( 'discussiontools-defaultsummary-reply' )->inContentLanguage()->text();
 				}
 
-				if ( $autoSubscribe ) {
-					$heading = $comment->getSubscribableHeading();
-					if ( $heading ) {
-						$subscribableHeadingName = $heading->getName();
-						$subscribableSectionTitle = $heading->getLinkableTitle();
-					}
-				}
-
 				$context = new DerivativeContext( $this->getContext() );
 				$context->setRequest(
 					new DerivativeRequest(
@@ -353,8 +317,6 @@ class ApiDiscussionToolsEdit extends ApiBase {
 							'etag' => $headers['etag'] ?? null,
 							'useskin' => $params['useskin'],
 							'watchlist' => $params['watchlist'],
-							'captchaid' => $params['captchaid'],
-							'captchaword' => $params['captchaword'],
 							'nocontent' => $params['nocontent'],
 							// NOTE: Must use getText() to work; PHP array from $params['tags'] is not understood
 							// by the visualeditoredit API.
@@ -362,14 +324,11 @@ class ApiDiscussionToolsEdit extends ApiBase {
 							'returnto' => $params['returnto'],
 							'returntoquery' => $params['returntoquery'],
 							'returntoanchor' => $params['returntoanchor'],
-						],
-						/* was posted? */ true
+						] + $this->getCaptchaParams( $params, $title, $context ),
+						wasPosted: true
 					)
 				);
-				$api = new ApiMain(
-					$context,
-					/* enable write? */ true
-				);
+				$api = new ApiMain( $context, enableWrite: true );
 
 				$api->execute();
 
@@ -387,12 +346,6 @@ class ApiDiscussionToolsEdit extends ApiBase {
 			// Comment was not actually saved, so for this API, that's an error.
 			// This should not be possible after T313100.
 			$this->dieWithError( 'discussiontools-error-comment-not-saved', 'comment-comment-not-saved' );
-		}
-
-		if ( $autoSubscribe && $subscribableHeadingName ) {
-			$subsTitle = $title->createFragmentTarget( $subscribableSectionTitle );
-			$this->subscriptionStore
-				->addAutoSubscriptionForUser( $this->getUser(), $subsTitle, $subscribableHeadingName );
 		}
 
 		// Check the post was successful (could have been blocked by ConfirmEdit) before
@@ -414,6 +367,28 @@ class ApiDiscussionToolsEdit extends ApiBase {
 	}
 
 	/**
+	 * Given the list of parsed discussiontoolsedit API parameters and relevant title,
+	 * returns a CAPTCHA API data to append to the edit API call.
+	 */
+	private function getCaptchaParams( array $params, Title $title, IContextSource $context ): array {
+		if ( !$this->extensionRegistry->isLoaded( 'ConfirmEdit' ) ) {
+			return [];
+		}
+
+		$contextForCaptchaFactory = new DerivativeContext( $context );
+		$contextForCaptchaFactory->setTitle( $title );
+		$captchaInstance = $this->captchaFactory->getGlobalInstanceFromContext( $contextForCaptchaFactory );
+
+		$returnArray = [];
+		foreach ( $captchaInstance->getApiParams() as $captchaApiParam ) {
+			if ( array_key_exists( $captchaApiParam, $params ) ) {
+				$returnArray[$captchaApiParam] = $params[$captchaApiParam];
+			}
+		}
+		return $returnArray;
+	}
+
+	/**
 	 * @inheritDoc
 	 */
 	public function getAllowedParams() {
@@ -426,14 +401,6 @@ class ApiDiscussionToolsEdit extends ApiBase {
 				],
 				ApiBase::PARAM_HELP_MSG => 'apihelp-visualeditoredit-param-paction',
 				ApiBase::PARAM_HELP_MSG_PER_VALUE => [],
-			],
-			'autosubscribe' => [
-				ParamValidator::PARAM_TYPE => [
-					'yes',
-					'no',
-					'default'
-				],
-				ParamValidator::PARAM_DEFAULT => 'default',
 			],
 			'page' => [
 				ParamValidator::PARAM_REQUIRED => true,

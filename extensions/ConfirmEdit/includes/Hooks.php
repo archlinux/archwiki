@@ -1,21 +1,18 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit;
 
-use BadMethodCallException;
 use MediaWiki\Api\Hook\APIGetAllowedParamsHook;
 use MediaWiki\Auth\AuthenticationRequest;
 use MediaWiki\Content\Content;
 use MediaWiki\Content\TextContent;
 use MediaWiki\Context\IContextSource;
+use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\ConfirmEdit\Auth\CaptchaAuthenticationRequest;
-use MediaWiki\Extension\ConfirmEdit\FancyCaptcha\FancyCaptcha;
-use MediaWiki\Extension\ConfirmEdit\hCaptcha\HCaptcha;
-use MediaWiki\Extension\ConfirmEdit\Hooks\HookRunner;
-use MediaWiki\Extension\ConfirmEdit\QuestyCaptcha\QuestyCaptcha;
-use MediaWiki\Extension\ConfirmEdit\ReCaptchaNoCaptcha\ReCaptchaNoCaptcha;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha;
-use MediaWiki\Extension\ConfirmEdit\Turnstile\Turnstile;
 use MediaWiki\Hook\AlternateEditPreviewHook;
 use MediaWiki\Hook\EditFilterMergedContentHook;
 use MediaWiki\Hook\EditPage__showEditForm_fieldsHook;
@@ -23,9 +20,6 @@ use MediaWiki\Hook\EditPageBeforeEditButtonsHook;
 use MediaWiki\Html\Html;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Permissions\Hook\TitleReadWhitelistHook;
-use MediaWiki\Registration\ExtensionRegistry;
-use MediaWiki\ResourceLoader\Hook\ResourceLoaderRegisterModulesHook;
-use MediaWiki\ResourceLoader\ResourceLoader;
 use MediaWiki\SpecialPage\Hook\AuthChangeFormFieldsHook;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Specials\Hook\EmailUserFormHook;
@@ -44,22 +38,15 @@ class Hooks implements
 	EmailUserFormHook,
 	EmailUserHook,
 	TitleReadWhitelistHook,
-	ResourceLoaderRegisterModulesHook,
 	PageSaveCompleteHook,
 	EditPage__showEditForm_fieldsHook,
 	EditFilterMergedContentHook,
 	APIGetAllowedParamsHook,
 	AuthChangeFormFieldsHook
 {
-
-	/**
-	 * @var SimpleCaptcha[][] Captcha instances, where the keys are action => captcha type and the
-	 *   values are an instance of that captcha type.
-	 */
-	protected static array $instance = [];
-
 	public function __construct(
 		private readonly WANObjectCache $cache,
+		private readonly CaptchaFactory $captchaFactory,
 	) {
 	}
 
@@ -69,40 +56,11 @@ class Hooks implements
 	 * If a specific Captcha is not defined in $wgCaptchaTriggers[$action]['class'],
 	 * $wgCaptchaClass will be returned instead.
 	 *
-	 * @stable to call - May be used by code not visible in codesearch
+	 * @deprecated Since 1.47 - Use {@link ConfirmEditCaptchaFactory::getGlobalInstance} instead.
 	 */
 	public static function getInstance( string $action = '' ): SimpleCaptcha {
-		static $map = [
-			'SimpleCaptcha' => SimpleCaptcha::class,
-			'FancyCaptcha' => FancyCaptcha::class,
-			'QuestyCaptcha' => QuestyCaptcha::class,
-			'ReCaptchaNoCaptcha' => ReCaptchaNoCaptcha::class,
-			'HCaptcha' => HCaptcha::class,
-			'Turnstile' => Turnstile::class,
-		];
-
-		$config = MediaWikiServices::getInstance()->getMainConfig();
-		$captchaTriggers = $config->get( 'CaptchaTriggers' );
-		$defaultCaptchaClass = $config->get( 'CaptchaClass' );
-
-		// Check for the newer style captcha trigger array
-		$class = $captchaTriggers[$action]['class'] ?? $defaultCaptchaClass;
-
-		$hookRunner = new HookRunner(
-			MediaWikiServices::getInstance()->getHookContainer()
-		);
-		// Allow hook implementers to override the class that's about to be cached.
-		$hookRunner->onConfirmEditCaptchaClass( $action, $class );
-
-		if ( !isset( static::$instance[$action][$class] ) ) {
-			// There is not a cached instance, construct a new one based on the mapping
-			/** @var SimpleCaptcha $classInstance */
-			$classInstance = new ( $map[$class] ?? $map[$defaultCaptchaClass] ?? $defaultCaptchaClass );
-			$classInstance->setConfig( $captchaTriggers[$action]['config'] ?? [] );
-			static::$instance[$action][$class] = $classInstance;
-		}
-
-		return static::$instance[$action][$class];
+		wfDeprecated( __METHOD__, '1.47' );
+		return MediaWikiServices::getInstance()->get( 'ConfirmEditCaptchaFactory' )->getGlobalInstance( $action );
 	}
 
 	/**
@@ -110,18 +68,22 @@ class Hooks implements
 	 *
 	 * This includes the default/fallback Captcha of $wgCaptchaClass and any set under
 	 * $wgCaptchaTriggers[$action]['class'].
+	 *
+	 * @return array<class-string,SimpleCaptcha>
 	 */
 	public static function getActiveCaptchas(): array {
 		$instances = [];
 
 		// We can't rely on static::$instance being loaded with all Captcha Types, so make our own list.
-		$defaultCaptcha = self::getInstance();
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = MediaWikiServices::getInstance()->get( 'ConfirmEditCaptchaFactory' );
+		$defaultCaptcha = $captchaFactory->getGlobalInstance();
 		$instances[ ( new ReflectionClass( $defaultCaptcha ) )->getShortName() ] = $defaultCaptcha;
 
 		$captchaTriggers = MediaWikiServices::getInstance()->getMainConfig()->get( 'CaptchaTriggers' );
 		foreach ( $captchaTriggers as $action => $trigger ) {
 			if ( isset( $trigger['class'] ) ) {
-				$class = self::getInstance( $action );
+				$class = $captchaFactory->getGlobalInstance( $action );
 				$instances[ $trigger['class'] ] = $class;
 			}
 		}
@@ -129,24 +91,16 @@ class Hooks implements
 		return $instances;
 	}
 
-	/**
-	 * Clears the global Captcha cache for testing
-	 *
-	 * @codeCoverageIgnore
-	 * @internal Only for use in PHPUnit tests.
-	 */
-	public static function unsetInstanceForTests(): void {
-		if ( !defined( 'MW_PHPUNIT_TEST' ) ) {
-			throw new BadMethodCallException( 'Cannot unset ' . __CLASS__ . ' instance in operation.' );
-		}
-		static::$instance = [];
-	}
-
 	/** @inheritDoc */
-	public function onEditFilterMergedContent( IContextSource $context, Content $content, Status $status,
-		$summary, User $user, $minoredit
-	) {
-		$simpleCaptcha = self::getInstance( self::getCaptchaTriggerActionFromTitle( $context->getTitle() ) );
+	public function onEditFilterMergedContent(
+		IContextSource $context,
+		Content $content,
+		Status $status,
+		$summary,
+		User $user,
+		$minoredit
+	): bool {
+		$simpleCaptcha = $this->captchaFactory->getGlobalInstanceFromContext( $context );
 		// Set a flag indicating that ConfirmEdit's implementation of
 		// EditFilterMergedContent ran.
 		// This can be checked by other MediaWiki extensions, e.g. AbuseFilter.
@@ -175,37 +129,36 @@ class Hooks implements
 	/**
 	 * Get the relevant CaptchaTriggers action depending on whether the page exists
 	 *
+	 * @deprecated Since 1.47 - Use {@link CaptchaFactory::getGlobalInstanceFromContext} instead.
 	 * @param Title $title
 	 * @return string one of "edit" or "create"
 	 * @see CaptchaTriggers::EDIT
 	 * @see CaptchaTriggers::CREATE
 	 */
 	public static function getCaptchaTriggerActionFromTitle( Title $title ): string {
+		wfDeprecated( __METHOD__, '1.47' );
 		return $title->exists() ? CaptchaTriggers::EDIT : CaptchaTriggers::CREATE;
 	}
 
 	/** @inheritDoc */
-	public function onEditPageBeforeEditButtons( $editpage, &$buttons, &$tabindex ) {
-		self::getInstance(
-			self::getCaptchaTriggerActionFromTitle( $editpage->getTitle() )
-		)->editShowCaptcha( $editpage );
+	public function onEditPageBeforeEditButtons( $editpage, &$buttons, &$tabindex ): void {
+		$this->captchaFactory->getGlobalInstanceFromContext( $editpage->getContext() )->editShowCaptcha( $editpage );
 	}
 
 	/** @inheritDoc */
-	public function onEditPage__showEditForm_fields( $editor, $out ) {
-		self::getInstance(
-			self::getCaptchaTriggerActionFromTitle( $out->getTitle() )
-		)->showEditFormFields( $editor, $out );
+	public function onEditPage__showEditForm_fields( $editor, $out ): void {
+		$this->captchaFactory->getGlobalInstanceFromContext( $out )->showEditFormFields( $editor, $out );
 	}
 
 	/** @inheritDoc */
 	public function onEmailUserForm( &$form ) {
-		return self::getInstance( CaptchaTriggers::SENDEMAIL )->injectEmailUser( $form );
+		return $this->captchaFactory->getGlobalInstance( CaptchaTriggers::SENDEMAIL )->injectEmailUser( $form );
 	}
 
 	/** @inheritDoc */
 	public function onEmailUser( &$to, &$from, &$subject, &$text, &$error ) {
-		return self::getInstance( CaptchaTriggers::SENDEMAIL )->confirmEmailUser( $from, $to, $subject, $text, $error );
+		return $this->captchaFactory->getGlobalInstance( CaptchaTriggers::SENDEMAIL )
+			->confirmEmailUser( $from, $to, $subject, $text, $error );
 	}
 
 	/** @inheritDoc */
@@ -236,8 +189,11 @@ class Hooks implements
 			return;
 		}
 
-		self::getInstance( $req->getAction() )
-			->onAuthChangeFormFields( $requests, $fieldInfo, $formDescriptor, $action );
+		$captcha = $this->captchaFactory->getGlobalInstanceFromAuthenticationRequest(
+			$req,
+			RequestContext::getMain()->getRequest()->getSession()
+		);
+		$captcha->onAuthChangeFormFields( $requests, $fieldInfo, $formDescriptor, $action );
 	}
 
 	/** @codeCoverageIgnore */
@@ -343,36 +299,4 @@ class Hooks implements
 
 		return false;
 	}
-
-	/** @inheritDoc */
-	public function onResourceLoaderRegisterModules( ResourceLoader $rl ): void {
-		$extensionRegistry = ExtensionRegistry::getInstance();
-		$messages = [
-			'colon-separator',
-			'captcha-edit',
-			'captcha-label'
-		];
-
-		if ( $extensionRegistry->isLoaded( 'QuestyCaptcha' ) ) {
-			$messages[] = 'questycaptcha-edit';
-		}
-
-		if ( $extensionRegistry->isLoaded( 'FancyCaptcha' ) ) {
-			$messages[] = 'fancycaptcha-edit';
-			$messages[] = 'fancycaptcha-reload-text';
-			$messages[] = 'fancycaptcha-imgcaptcha-ph';
-		}
-
-		$rl->register( [
-			'ext.confirmEdit.CaptchaInputWidget' => [
-				'localBasePath' => dirname( __DIR__ ),
-				'remoteExtPath' => 'ConfirmEdit',
-				'scripts' => 'resources/libs/ext.confirmEdit.CaptchaInputWidget.js',
-				'styles' => 'resources/libs/ext.confirmEdit.CaptchaInputWidget.less',
-				'messages' => $messages,
-				'dependencies' => 'oojs-ui-core',
-			]
-		] );
-	}
-
 }

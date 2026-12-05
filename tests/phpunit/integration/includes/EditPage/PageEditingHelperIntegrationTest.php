@@ -2,9 +2,7 @@
 
 namespace MediaWiki\Tests\Integration\EditPage;
 
-use MediaWiki\Context\RequestContext;
 use MediaWiki\EditPage\PageEditingHelper;
-use MediaWiki\Page\Article;
 use MediaWikiIntegrationTestCase;
 
 /**
@@ -36,6 +34,10 @@ class PageEditingHelperIntegrationTest extends MediaWikiIntegrationTestCase {
 			'#%F0%9F%98%80',
 			$helper->guessSectionName( '😀' ),
 			'Special characters should be URL-encoded in the guessed section name (T216029).'
+		);
+		$this->assertSame(
+			'',
+			$helper->guessSectionName( '' )
 		);
 	}
 
@@ -90,7 +92,8 @@ class PageEditingHelperIntegrationTest extends MediaWikiIntegrationTestCase {
 		$this->assertTrue(
 			$page->getContent()->equals( $this->getPageEditingHelper()->getOriginalContent(
 				$this->getTestUser()->getAuthority(),
-				Article::newFromWikiPage( $page, RequestContext::getMain() ),
+				$page,
+				$page->getRevisionRecord(),
 				$page->getContentModel(),
 				''
 			) ),
@@ -102,7 +105,8 @@ class PageEditingHelperIntegrationTest extends MediaWikiIntegrationTestCase {
 		$this->assertTrue(
 			$this->getPageEditingHelper()->getOriginalContent(
 				$this->getTestUser()->getAuthority(),
-				Article::newFromWikiPage( $page, RequestContext::getMain() ),
+				$page,
+				$page->getRevisionRecord(),
 				$page->getContentModel(),
 				''
 			)->isEmpty(),

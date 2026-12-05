@@ -1,16 +1,15 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\Tests\Integration;
 
 use MediaWiki\Content\ContentHandler;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\EditPage\EditPage;
 use MediaWiki\Extension\ConfirmEdit\CaptchaTriggers;
-use MediaWiki\Extension\ConfirmEdit\FancyCaptcha\FancyCaptcha;
-use MediaWiki\Extension\ConfirmEdit\hCaptcha\HCaptcha;
 use MediaWiki\Extension\ConfirmEdit\Hooks;
-use MediaWiki\Extension\ConfirmEdit\QuestyCaptcha\QuestyCaptcha;
-use MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Page\Article;
 use MediaWiki\Status\Status;
 use MediaWikiIntegrationTestCase;
@@ -20,115 +19,25 @@ use MediaWikiIntegrationTestCase;
  * @group Database
  */
 class HooksTest extends MediaWikiIntegrationTestCase {
+	use CaptchaTestHelperTrait;
 
 	protected function setUp(): void {
 		parent::setUp();
-
-		Hooks::unsetInstanceForTests();
+		self::clearCaptchaFactoryGlobalInstances();
 	}
 
-	public function testGetInstanceNewStyleTriggers() {
-		$this->overrideConfigValues(
-			[
-				'CaptchaClass' => 'SimpleCaptcha',
-				'CaptchaTriggers' => [
-					// New style trigger
-					'edit' => [
-						'trigger' => true,
-						'class' => 'FancyCaptcha',
-					],
-					// Old style trigger
-					'move' => false,
-				]
-			]
+	private function getObjectUnderTest(): Hooks {
+		return new Hooks(
+			$this->getServiceContainer()->getMainWANObjectCache(),
+			$this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' )
 		);
-
-		// Returns the default for $wgCaptchaClass
-		$this->assertInstanceOf( SimpleCaptcha::class, Hooks::getInstance() );
-
-		// Returns the default for $wgCaptchaClass, because it uses the old style trigger (boolean)
-		$this->assertInstanceOf( SimpleCaptcha::class, Hooks::getInstance( 'move' ) );
-
-		// Returns the default for $wgCaptchaClass, because the trigger isn't defined
-		$this->assertInstanceOf( SimpleCaptcha::class, Hooks::getInstance( 'foo' ) );
-
-		// Returns the FancyCaptcha instance for the edit trigger
-		$this->assertInstanceOf( FancyCaptcha::class, Hooks::getInstance( 'edit' ) );
-	}
-
-	public function testOnConfirmEditHooksGetInstance() {
-		$session = RequestContext::getMain()->getRequest()->getSession();
-		$session->remove(
-			SimpleCaptcha::ABUSEFILTER_CAPTCHA_CONSEQUENCE_SESSION_KEY
-		);
-
-		$this->overrideConfigValues( [
-			'CaptchaClass' => 'SimpleCaptcha',
-			'CaptchaTriggers' => [ 'createaccount' => [
-				'trigger' => true,
-				'class' => 'FancyCaptcha',
-			] ]
-		] );
-		$this->setTemporaryHook( 'ConfirmEditCaptchaClass', static function ( $action, &$className ) {
-			if ( $action === 'createaccount' ) {
-				$className = 'HCaptcha';
-			} elseif ( $action === 'edit' ) {
-				$className = 'QuestyCaptcha';
-			} elseif ( $action === 'badlogin' ) {
-				$className = 'HCaptcha';
-			}
-		} );
-
-		$instance = Hooks::getInstance( 'createaccount' );
-		$this->assertInstanceOf( HCaptcha::class, $instance );
-		$instance->setForceShowCaptcha( true );
-		$newInstance = Hooks::getInstance( 'createaccount' );
-		$this->assertTrue(
-			$newInstance->shouldForceShowCaptcha(),
-			'Calling ::getInstance() again returns the cached instance'
-		);
-
-		// forceShowCaptcha is "sticky": Once set for an action (i.e. the above
-		// call to setForceShowCaptcha), it will remain set for any action in
-		// the current user session. That means checking it for this instance
-		// ('badlogin') will still return true even if it was set for a different
-		// instance ('createaccount').
-		$instance = Hooks::getInstance( 'badlogin' );
-		$this->assertInstanceOf( HCaptcha::class, $instance );
-		$this->assertTrue( $instance->shouldForceShowCaptcha() );
-
-		// Once the static cache is removed and the session storage cleared,
-		// a check on an instance for 'badlogin' will fall back to not forcing
-		// showing the captcha.
-		$session->remove(
-			SimpleCaptcha::ABUSEFILTER_CAPTCHA_CONSEQUENCE_SESSION_KEY
-		);
-		Hooks::unsetInstanceForTests();
-		$instance = Hooks::getInstance( 'badlogin' );
-		$this->assertInstanceOf( HCaptcha::class, $instance );
-		$this->assertFalse( $instance->shouldForceShowCaptcha() );
-
-		$instance = Hooks::getInstance( 'edit' );
-		$this->assertInstanceOf( QuestyCaptcha::class, $instance );
-		$this->assertFalse( $instance->shouldForceShowCaptcha() );
-
-		$instance = Hooks::getInstance( 'move' );
-		$this->assertInstanceOf( SimpleCaptcha::class, $instance );
-		$this->assertFalse( $instance->shouldForceShowCaptcha() );
-
-		// Check that cached instance is returned when no action is specified.
-		$instance = Hooks::getInstance();
-		$instance->setForceShowCaptcha( true );
-		$this->assertInstanceOf( SimpleCaptcha::class, $instance );
-		$instance = Hooks::getInstance();
-		$this->assertInstanceOf( SimpleCaptcha::class, $instance );
-		$this->assertTrue( $instance->shouldForceShowCaptcha() );
 	}
 
 	/**
 	 * @dataProvider provideGetCaptchaTriggerActionFromPage
 	 */
 	public function testGetCaptchaTriggerActionFromPage( bool $pageExists, string $expectedAction ) {
+		$this->hideDeprecated( 'MediaWiki\Extension\ConfirmEdit\Hooks::getCaptchaTriggerActionFromTitle' );
 		$page = $pageExists ? $this->getExistingTestPage() : $this->getNonExistingTestPage();
 		$actualAction = Hooks::getCaptchaTriggerActionFromTitle( $page->getTitle() );
 		$this->assertEquals( $expectedAction, $actualAction );
@@ -143,7 +52,6 @@ class HooksTest extends MediaWikiIntegrationTestCase {
 		$requestContext->setWikiPage( $wikiPage );
 		// User is needed due to code in EditPage's constructor
 		$requestContext->setUser( $this->getTestUser()->getUser() );
-		$hooks = new Hooks( $this->getServiceContainer()->getMainWANObjectCache() );
 		$article = $this->createMock( Article::class );
 		$article->method( 'getPage' )->willReturn( $wikiPage );
 		$article->method( 'getTitle' )->willReturn( $wikiPage->getTitle() );
@@ -157,7 +65,7 @@ class HooksTest extends MediaWikiIntegrationTestCase {
 				$this->assertEquals( $expectedAction, $action );
 			}
 		);
-		$hooks->onEditPageBeforeEditButtons( $editPage, $buttons, $tabindex );
+		$this->getObjectUnderTest()->onEditPageBeforeEditButtons( $editPage, $buttons, $tabindex );
 	}
 
 	/**
@@ -168,7 +76,6 @@ class HooksTest extends MediaWikiIntegrationTestCase {
 		$requestContext = RequestContext::getMain();
 		$requestContext->setWikiPage( $wikiPage );
 		$requestContext->setUser( $this->getTestUser()->getUser() );
-		$hooks = new Hooks( $this->getServiceContainer()->getMainWANObjectCache() );
 		$article = $this->createMock( Article::class );
 		$article->method( 'getPage' )->willReturn( $wikiPage );
 		$article->method( 'getTitle' )->willReturn( $wikiPage->getTitle() );
@@ -178,7 +85,7 @@ class HooksTest extends MediaWikiIntegrationTestCase {
 			function ( $action, &$_ ) use ( $expectedAction ) {
 				$this->assertEquals( $expectedAction, $action );
 			} );
-		$hooks->onEditPage__showEditForm_fields( $editPage, $requestContext->getOutput() );
+		$this->getObjectUnderTest()->onEditPage__showEditForm_fields( $editPage, $requestContext->getOutput() );
 	}
 
 	public static function provideGetCaptchaTriggerActionFromPage(): array {
@@ -200,19 +107,20 @@ class HooksTest extends MediaWikiIntegrationTestCase {
 		$context->setUser( $user );
 		$context->setTitle( $title );
 
-		$simpleCaptcha = Hooks::getInstance( 'create' );
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = $this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' );
+		$simpleCaptcha = $captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE );
 		$this->assertFalse(
 			$simpleCaptcha->editFilterMergedContentHandlerAlreadyInvoked(),
 			'::editFilterMergedContentHandlerAlreadyInvoked should be false before hook is run'
 		);
 
-		$hooks = new Hooks( $this->getServiceContainer()->getMainWANObjectCache() );
-		$this->assertTrue( $hooks->onEditFilterMergedContent(
+		$this->assertTrue( $this->getObjectUnderTest()->onEditFilterMergedContent(
 			$context, ContentHandler::makeContent( '', $title ), $status, '', $user, false
 		) );
 		$this->assertStatusGood( $status );
 
-		$simpleCaptcha = Hooks::getInstance( 'create' );
+		$simpleCaptcha = $captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE );
 		$this->assertTrue(
 			$simpleCaptcha->editFilterMergedContentHandlerAlreadyInvoked(),
 			'::editFilterMergedContentHandlerAlreadyInvoked should be true after hook is run'
@@ -234,16 +142,17 @@ class HooksTest extends MediaWikiIntegrationTestCase {
 		$context->setUser( $user );
 		$context->setTitle( $title );
 
-		$simpleCaptcha = Hooks::getInstance( 'create' );
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = $this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' );
+		$simpleCaptcha = $captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE );
 		$this->assertFalse( $simpleCaptcha->editFilterMergedContentHandlerAlreadyInvoked() );
 
-		$hooks = new Hooks( $this->getServiceContainer()->getMainWANObjectCache() );
-		$this->assertFalse( $hooks->onEditFilterMergedContent(
+		$this->assertFalse( $this->getObjectUnderTest()->onEditFilterMergedContent(
 			$context, ContentHandler::makeContent( '', $title ), $status, '', $user, false
 		) );
 		$this->assertStatusNotGood( $status );
 
-		$simpleCaptcha = Hooks::getInstance( 'create' );
+		$simpleCaptcha = $captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE );
 		$this->assertTrue(
 			$simpleCaptcha->editFilterMergedContentHandlerAlreadyInvoked(),
 			'::editFilterMergedContentHandlerAlreadyInvoked should be true after hook is run'

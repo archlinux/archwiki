@@ -1,17 +1,25 @@
 {
 	"@metadata": {
 		"authors": [
-			"Dj",
-			"Bencemac"
+			"Bencemac",
+			"Dj"
 		]
 	},
 	"hcaptcha-desc": "[https://www.hcaptcha.com/ hCaptcha] modul a ConfirmEdit kiterjesztéshez",
+	"hcaptcha-edit": "A wiki automatizált szerkesztési spamekkel szembeni védelme érdekében kérjük, oldd meg a következő hCaptcha-feladatot:",
+	"hcaptcha-addurl": "A szerkesztésed új külső hivatkozásokat tartalmaz. A wiki automatizált spamekkel szembeni védelme érdekében kérjük, oldd meg a következő hCaptcha-feladatot:",
+	"hcaptcha-badlogin": "A wiki automatizált jelszófeltöréssel szembeni védelme érdekében kérjük, oldd meg a következő hCaptcha-feladatot:",
+	"hcaptcha-createaccount": "A wiki automatizált fióklétrehozással szembeni védelme érdekében kérjük, oldd meg a következő hCaptcha-feladatot:",
+	"hcaptcha-createaccount-fail": "Úgy tűnik, nem oldottad meg a hCaptcha-feladatot.",
+	"hcaptcha-create": "A wiki automatizált laplétrehozással szembeni védelme érdekében kérjük, oldd meg a következő hCaptcha-feladatot:",
+	"hcaptcha-help": "Oldj meg egy hCaptcha-feladatot, és a válasz értékét add vissza captchaWord néven.",
 	"hcaptcha-privacy-policy": "Ezt a webhelyet a hCaptcha védi. A szolgáltatás [https://www.hcaptcha.com/privacy adatvédelmi irányelvei] és [https://www.hcaptcha.com/terms szolgáltatási feltételei] érvényesek.",
 	"hcaptcha-challenge-closed": "A folytatáshoz meg kell oldanod a CAPTCHA-feladatot.",
 	"hcaptcha-challenge-expired": "Lejárt a CAPTCHA-feladat megoldására rendelkezésre álló idő. Próbáld újra.",
 	"hcaptcha-generic-error": "Hiba történt az űrlap betöltése közben. A folytatáshoz újra kell töltened a lapot.",
 	"hcaptcha-internal-error": "Belső hiba történt az űrlap elküldése közben. Próbáld újra.",
 	"hcaptcha-network-error": "Hálózati hiba történt az űrlap elküldése közben. Ellenőrizd, hogy működik-e az internetkapcsolatod, majd próbáld újra.",
+	"hcaptcha-rate-limited": "Túl sokszor próbáltad megoldani a CAPTCHA-feladatot. Várj egy kicsit, mielőtt újra próbálkozol.",
 	"hcaptcha-loading-indicator-label": "Várj, amíg befejeződik az űrlap betöltése…",
 	"hcaptcha-missing-token": "Az űrlap betöltése még nem fejeződött be. Várj néhány másodpercet, majd próbáld újra.",
 	"hcaptcha-noscript": "A folytatáshoz JavaScript szükséges. Engedélyezd a JavaScriptet a böngésződ beállításaiban, majd frissítsd a lapot.",

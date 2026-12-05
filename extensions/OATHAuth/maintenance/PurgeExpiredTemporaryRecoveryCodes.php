@@ -1,12 +1,12 @@
 <?php
+declare( strict_types=1 );
+
 /**
  * @license GPL-2.0-or-later
  *
  * @file
  * @ingroup Maintenance
  */
-
-declare( strict_types = 1 );
 
 namespace MediaWiki\Extension\OATHAuth\Maintenance;
 
@@ -59,7 +59,7 @@ class PurgeExpiredTemporaryRecoveryCodes extends Maintenance {
 
 			// Creating a new key object will remove expired codes.
 			// So if the count is the same, there are no expired codes to remove.
-			$key = RecoveryCodeKeys::newFromArray( $data );
+			$key = RecoveryCodeKeys::newFromArray( $data, true );
 			if ( count( $key->getRecoveryCodes() ) === $numberOfKeys ) {
 				continue;
 			}

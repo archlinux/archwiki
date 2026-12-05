@@ -100,7 +100,7 @@ ve.ce.TableNode.prototype.onSetup = function () {
 		position: this.updateOverlayDebounced,
 		activation: 'onSurfaceActivation'
 	} );
-	this.surface.getSurface().$scrollListener[ 0 ].addEventListener( 'scroll', this.onWindowScrollThrottled, { passive: true } );
+	this.surface.getSurface().$scrollListener.on( 'scroll', this.onWindowScrollThrottled );
 };
 
 /**
@@ -121,7 +121,7 @@ ve.ce.TableNode.prototype.onTeardown = function () {
 	this.surface.getModel().disconnect( this );
 	this.surface.disconnect( this );
 	this.$overlay.remove();
-	this.surface.getSurface().$scrollListener[ 0 ].removeEventListener( 'scroll', this.onWindowScrollThrottled );
+	this.surface.getSurface().$scrollListener.off( 'scroll', this.onWindowScrollThrottled );
 
 	this.surface = null;
 };
@@ -182,7 +182,7 @@ ve.ce.TableNode.prototype.onTableMouseDown = function ( e ) {
 		selection instanceof ve.dm.TableSelection &&
 		selection.containsCell( endCell )
 	) {
-		// Right click within the current selection, or any click in deactviated selection:
+		// Right click within the current selection, or any click in deactivated selection:
 		// leave selection as is
 		newSelection = selection;
 		// Make sure there's a startCell
@@ -354,7 +354,7 @@ ve.ce.TableNode.prototype.onTableMouseUp = function () {
  * Set the editing state of the table
  *
  * @param {boolean} isEditing The table is being edited
- * @param {boolean} noSelect Don't change the selection
+ * @param {boolean} [noSelect=false] Don't change the selection
  */
 ve.ce.TableNode.prototype.setEditing = function ( isEditing, noSelect ) {
 	const surfaceModel = this.surface.getModel(),

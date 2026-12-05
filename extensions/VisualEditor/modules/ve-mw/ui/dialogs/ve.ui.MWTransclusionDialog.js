@@ -642,6 +642,16 @@ ve.ui.MWTemplateDialog.prototype.getMessageButton = function ( message, icon ) {
 			framed: false
 		} );
 	button.$button.attr( 'role', 'link' );
+	// T430672
+	button.$button.on( 'click', () => {
+		const isCitation = ve.init.target.activeTemplateDialogIsCitation;
+		const action = icon === 'keyboard' ? 'link-click-keyboard-shortcuts' : 'link-click-edit-templates';
+
+		ve.track( 'activity.transclusion', { action } );
+		if ( isCitation ) {
+			ve.track( 'activity.transclusion-cite', { action } );
+		}
+	} );
 	return button;
 };
 

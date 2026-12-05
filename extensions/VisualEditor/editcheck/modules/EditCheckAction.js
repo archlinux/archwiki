@@ -12,17 +12,27 @@
  * @param {jQuery|string|Function|OO.ui.HtmlSnippet} [config.title] Title
  * @param {jQuery|string|Function|OO.ui.HtmlSnippet} [config.message] Body message
  * @param {jQuery|string|Function|OO.ui.HtmlSnippet} [config.prompt] Prompt to show before choices
+ * @param {jQuery|string|Function|OO.ui.HtmlSnippet} [config.footer] Footer to show after choices
+ * @param {string} [config.footerIcon] Icon to show next to footer
  * @param {string} [config.id] Optional unique identifier
+ * @param {string} [config.name] Name to report this action as, if it should be
+ *  distinguished from other actions of the same check
  * @param {string} [config.icon] Optional icon name
  * @param {string} [config.type='warning'] Type of message (e.g., 'warning', 'error')
  * @param {boolean} [config.suggestion] Whether this is a suggestion
  * @param {Object[]} [config.choices] User choices
+ * @param {boolean} [config.trackId] Whether to include the action's ID in instrumentation
+ * @param {boolean} [config.collapsible=true] Whether the widget can be expanded and collapsed
+ * @param {string} [config.messageType] Name of the mw.editcheck.SystemMessageEditCheck
+ *  messageType this action was built from. Used only to give the widget a
+ *  `ve-ui-editCheckActionWidget-<messageType>` class as a styling hook.
  */
 mw.editcheck.EditCheckAction = function MWEditCheckAction( config ) {
 	// Mixin constructor
 	OO.EventEmitter.call( this );
 
 	this.mode = config.mode || '';
+	this.messageType = config.messageType;
 	this.check = config.check;
 	this.fragments = config.fragments;
 	this.originalText = this.fragments.map( ( fragment ) => fragment.getText() );
@@ -31,14 +41,20 @@ mw.editcheck.EditCheckAction = function MWEditCheckAction( config ) {
 	this.message = config.message;
 	this.prompt = config.prompt;
 	this.footer = config.footer;
+	this.footerIcon = config.footerIcon;
 	this.id = config.id;
+	this.name = config.name;
 	this.title = config.title;
 	this.icon = config.icon;
 	this.type = config.type || 'warning';
 	this.choices = config.choices || config.check.constructor.static.choices;
 	this.suggestion = config.suggestion;
+	this.trackId = !!config.trackId;
+	this.collapsible = config.collapsible !== false;
 	this.widget = null;
 	this.stale = false;
+	this.completed = false;
+	this.completionIntended = false;
 };
 
 /* Inheritance */
@@ -75,6 +91,16 @@ OO.mixinClass( mw.editcheck.EditCheckAction, OO.EventEmitter );
  * @param {boolean} seen The check is seen
  */
 
+/**
+ * Fired when the action is completed successfully
+ * Unlike 'discard', this represents an actual outcome of the action,
+ * not just it being removed from the action list
+ *
+ * @event mw.editcheck.EditCheckAction#complete
+ * @param {jQuery|string|Function|OO.ui.HtmlSnippet} [message] Message to show for this
+ *  outcome that overrides the check's successResult message
+ */
+
 /* Methods */
 
 /**
@@ -103,6 +129,21 @@ mw.editcheck.EditCheckAction.static.compareStarts = function ( a, b ) {
 };
 
 /**
+ * Find the actions in a list that are equal to some actions
+ *
+ * Actions with no equal action in the list are removed.
+ *
+ * @param {mw.editcheck.EditCheckAction[]} actions Actions to find
+ * @param {mw.editcheck.EditCheckAction[]} list Actions to search
+ * @return {mw.editcheck.EditCheckAction[]} Actions from the list
+ */
+mw.editcheck.EditCheckAction.static.findEqualActions = function ( actions, list ) {
+	return actions
+		.map( ( action ) => list.find( ( listAction ) => listAction.equals( action ) ) )
+		.filter( ( action ) => action );
+};
+
+/**
  * Get the action's title
  *
  * @return {jQuery|string|Function|OO.ui.HtmlSnippet}
@@ -118,6 +159,15 @@ mw.editcheck.EditCheckAction.prototype.getTitle = function () {
  */
 mw.editcheck.EditCheckAction.prototype.getFooter = function () {
 	return this.footer || this.check.getFooter( this );
+};
+
+/**
+ * Get the action's footerIcon, if any
+ *
+ * @return {string|undefined}
+ */
+mw.editcheck.EditCheckAction.prototype.getFooterIcon = function () {
+	return this.footerIcon || this.check.getFooterIcon( this );
 };
 
 /**
@@ -167,12 +217,12 @@ mw.editcheck.EditCheckAction.prototype.getDescription = function () {
 };
 
 /**
- * Get the type of this action (e.g., 'warning', 'error')
+ * Get the type of this action ('warning', 'error', 'progressive')
  *
  * @return {string}
  */
 mw.editcheck.EditCheckAction.prototype.getType = function () {
-	if ( this.suggestion ) {
+	if ( this.suggestion && !this.check.constructor.static.fixedType ) {
 		return 'progressive';
 	}
 	return this.type;
@@ -184,6 +234,27 @@ mw.editcheck.EditCheckAction.prototype.getType = function () {
  * @return {string} Check type name
  */
 mw.editcheck.EditCheckAction.prototype.getName = function () {
+	return this.name || this.check.getName();
+};
+
+/**
+ * Get the ID of the community-defined rule that produced this action
+ *
+ * The ID has no fixed set of values, so metrics must not use it as the check
+ * name.
+ *
+ * @return {string|null} Rule ID, or null if the check has no sub-rules
+ */
+mw.editcheck.EditCheckAction.prototype.getRuleId = function () {
+	return null;
+};
+
+/**
+ * Get the anchor of this action's row on Special:EditChecks
+ *
+ * @return {string}
+ */
+mw.editcheck.EditCheckAction.prototype.getConfigAnchor = function () {
 	return this.check.getName();
 };
 
@@ -196,6 +267,35 @@ mw.editcheck.EditCheckAction.prototype.isSuggestion = function () {
 	return this.suggestion;
 };
 
+mw.editcheck.EditCheckAction.prototype.isExperimental = function () {
+	return ( !this.suggestion && !this.check.config.showAsCheck ) ||
+		( this.suggestion && !this.check.config.showAsSuggestion );
+};
+
+/**
+ * Whether widget needs to be redrawn using fresh data, without a full rerender
+ *
+ * Called from Controller#updateForListener when a new action #equals the old one,
+ * but there is an update to some data that is displayed in the widget
+ *
+ * @param {mw.editcheck.EditCheckAction} action the new, equivalent action
+ * @return {boolean} Whether widget needs to be redrawn
+ */
+mw.editcheck.EditCheckAction.prototype.updateFrom = function () {
+	return false;
+};
+
+/**
+ * Refresh the rendered widget to reflect any changes since it was last built
+ *
+ * Currently only updates the card description but this could be extended if other getters become stale(-able) too
+ */
+mw.editcheck.EditCheckAction.prototype.refreshWidget = function () {
+	if ( this.widget ) {
+		this.widget.setMessage( this.getDescription() );
+	}
+};
+
 /**
  * Render as an EditCheckActionWidget
  *
@@ -205,30 +305,33 @@ mw.editcheck.EditCheckAction.prototype.isSuggestion = function () {
  * @return {mw.editcheck.EditCheckActionWidget}
  */
 mw.editcheck.EditCheckAction.prototype.render = function ( collapsed, singleAction, surface ) {
-	const enabledByDefault = ( !this.suggestion && this.check.config.showAsCheck ) ||
-		( this.suggestion && this.check.config.showAsSuggestion );
 	this.widget = new mw.editcheck.EditCheckActionWidget( {
 		type: this.getType(),
 		icon: this.icon,
 		name: this.getName(),
+		checkName: this.check.getName(),
+		configAnchor: this.getConfigAnchor(),
+		isSystemCheck: this.check.isSystemCheck(),
 		label: this.getTitle(),
 		message: this.getDescription(),
 		footer: this.getFooter(),
+		footerIcon: this.getFooterIcon(),
 		prompt: this.getPrompt(),
 		choices: this.getChoices(),
 		mode: this.mode,
 		singleAction,
 		suggestion: this.suggestion,
-		experimental: !enabledByDefault
+		experimental: this.isExperimental(),
+		collapsible: this.collapsible,
+		classes: this.messageType ? [ 've-ui-editCheckActionWidget-' + this.messageType ] : undefined
 	} );
 	this.widget.connect( this, {
 		actionClick: [ 'onActionClick', surface ]
 	} );
-	// On mobile, 'shown' is already emitted by the GutterSidebarEditCheckDialog, so skip emitting here
-	// (though technically the controller should dedupe anyway)
-	if ( !OO.ui.isMobile() ) {
-		this.emit( 'shown' );
-	}
+	// On mobile, the gutter usually emits 'shown' before this. The pre-save
+	// dialog has no gutter, so emit here too. The controller records 'shown'
+	// once for each action.
+	this.emit( 'shown' );
 	this.widget.once( 'actionSeen', this.onActionSeen.bind( this ) );
 	this.widget.toggleCollapse( collapsed );
 
@@ -312,22 +415,29 @@ mw.editcheck.EditCheckAction.prototype.equals = function ( other, allowOverlaps 
 };
 
 /**
- * Update the stale state of the action based on the text, or force a specific state
+ * Update the stale state of the action
  *
- * @param {boolean} [forceStale] Force the action into a stale or not-stale state
+ * The action is stale while the user revises it (see #startRevising), or
+ * when its text changed since the check last ran.
+ *
+ * @param {boolean} [resetText=false] The check ran again on the current text
+ * @return {boolean} The stale state changed
  */
-mw.editcheck.EditCheckAction.prototype.updateStale = function ( forceStale ) {
+mw.editcheck.EditCheckAction.prototype.updateStale = function ( resetText ) {
 	const wasStale = this.isStale();
-	if ( forceStale !== undefined ) {
-		this.originalText = forceStale ? null : this.fragments.map( ( fragment ) => fragment.getText() );
+	// Revising ends when the selection leaves the action, which clears the 'revising' tag
+	if ( !this.isRevising() && ( resetText || !this.originalText ) ) {
+		this.originalText = this.fragments.map( ( fragment ) => fragment.getText() );
 	}
 	this.stale = !this.originalText || !OO.compare(
 		this.originalText,
 		this.fragments.map( ( fragment ) => fragment.getText() )
 	);
-	if ( wasStale !== this.stale ) {
+	if ( wasStale !== this.isStale() ) {
 		this.emit( 'stale', this.stale );
+		return true;
 	}
+	return false;
 };
 
 /**
@@ -343,10 +453,96 @@ mw.editcheck.EditCheckAction.prototype.isStale = function () {
 };
 
 /**
+ * Start revising the action, which makes it stale
+ *
+ * The 'revising' tag is cleared when the selection leaves the action's
+ * fragments, and this stops the revising.
+ */
+mw.editcheck.EditCheckAction.prototype.startRevising = function () {
+	// Include insertions, so text typed at the edges stays in the tagged range
+	this.check.tagFragments( 'revising', this.fragments, true, this.getTagName(), true );
+	this.originalText = null;
+	this.updateStale();
+};
+
+/**
+ * Stop revising the action, and accept its current text as checked
+ */
+mw.editcheck.EditCheckAction.prototype.stopRevising = function () {
+	// A tag left until the selection leaves would cause a refresh, which
+	// replaces the branch node run that clears staleness from typing.
+	this.check.untagFragments( 'revising', this.fragments, this.getTagName() );
+	this.originalText = this.fragments.map( ( fragment ) => fragment.getText() );
+	this.updateStale();
+};
+
+/**
+ * Check if the user is revising the action
+ *
+ * Only this action object is revising. Other actions in the tagged range are
+ * not, e.g. an action that replaces this one after the paragraph is split.
+ *
+ * This always uses the fragments, also for actions with an ID, because the
+ * tag must be cleared when the selection leaves a range.
+ *
+ * @return {boolean}
+ */
+mw.editcheck.EditCheckAction.prototype.isRevising = function () {
+	return !this.originalText && this.fragments.some( ( fragment ) => {
+		const range = fragment.getSelection().getCoveringRange();
+		return !!range && this.check.isTaggedRange( 'revising', range, this.getTagName() );
+	} );
+};
+
+/**
  * Method called by the controller when the action is removed from the action list
+ *
+ * Also checks if a check previously called #intendComplete on this action,
+ * in which case that completion is finished here.
  */
 mw.editcheck.EditCheckAction.prototype.discarded = function () {
+	if ( this.completionIntended ) {
+		this.complete();
+	}
 	this.emit( 'discard' );
+};
+
+/**
+ * Method called by a check when the action being discarded should indicate it's been completed
+ *
+ * For use by checks whose own workflow can be cancelled without the check knowing.
+ */
+mw.editcheck.EditCheckAction.prototype.intendComplete = function () {
+	this.completionIntended = true;
+};
+
+/**
+ * Cancel a previous call to #intendComplete
+ *
+ * Used when the check was dismissed before the user finished applying the fix.
+ *
+ */
+mw.editcheck.EditCheckAction.prototype.cancelComplete = function () {
+	this.completionIntended = false;
+};
+
+/**
+ * Method called when the action is completed successfully
+ *
+ * Call this before the action is removed from the action list. Then the system
+ * message is in the list when a dialog updates, and the dialog does not close.
+ *
+ * @param {jQuery|string|Function|OO.ui.HtmlSnippet} [message] Message to show for this
+ *  outcome that overrides the check's successResult message
+ *
+ * @fires mw.editcheck.EditCheckAction#complete
+ */
+mw.editcheck.EditCheckAction.prototype.complete = function ( message ) {
+	if ( this.completed ) {
+		return;
+	}
+	this.completed = true;
+	this.emit( 'complete', message );
 };
 
 /**
@@ -412,7 +608,9 @@ mw.editcheck.EditCheckAction.prototype.select = function ( surface, selectFocusR
 		}
 	} else {
 		const checkRange = this.getFocusSelection().getCoveringRange();
-		if ( selectFocusRange || surfaceView.findFocusedNode( checkRange ) ) {
+		// On mobile a node-covering selection opens the context, and the context
+		// closes the edit check drawer. Make this selection only on request.
+		if ( selectFocusRange || ( !OO.ui.isMobile() && surfaceView.findFocusedNode( checkRange ) ) ) {
 			surfaceModel.setLinearSelection( checkRange );
 		} else {
 			const surfaceRange = surfaceModel.getSelection().getCoveringRange();
@@ -463,22 +661,10 @@ mw.editcheck.EditCheckAction.prototype.isDismissed = function () {
 };
 
 /**
- * Check whether every range of this action has been tagged for this check
+ * Get action's id if it's configured to include it in its instrumentation
  *
- * @param {string} tag
- * @return {boolean}
+ * @return {string} suffix with ID, or an empty string
  */
-mw.editcheck.EditCheckAction.prototype.isTagged = function ( tag ) {
-	return this.fragments.every( ( fragment ) => {
-		const sel = fragment.getSelection();
-		let fragmentRange;
-		if ( sel instanceof ve.dm.LinearSelection ) {
-			fragmentRange = sel.getRange();
-		} else if ( sel instanceof ve.dm.TableSelection ) {
-			fragmentRange = sel.getCoveringRange();
-		} else {
-			return false;
-		}
-		return this.check.isTaggedRange( fragmentRange, tag );
-	} );
+mw.editcheck.EditCheckAction.prototype.getTrackingIdSuffix = function () {
+	return this.trackId ? `-id-${ this.id }` : '';
 };

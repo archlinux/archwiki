@@ -5,7 +5,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Slaga foeura i miniadure a una grandezza maggiora in una interfacia a schermo intero",
-	"multimediaviewer-optin-pref": "Ativa <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
 	"multimediaviewer-file-page": "Và a la pagina del fail corispondenta",
 	"multimediaviewer-repository-local": "Di alter detali",
 	"multimediaviewer-datetime-created": "Cread: $1",
@@ -15,8 +14,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 e $2",
 	"multimediaviewer-metadata-error": "Impossibil caregà i dati de l'imagin (eror: $1)",
 	"multimediaviewer-thumbnail-error": "Ne rincress, el fail el po vesser minga mostrad",
-	"multimediaviewer-thumbnail-error-description": "El par che ghe sia un problema tecnich. Semai che 'l persista te podet $1. Eror: $2",
-	"multimediaviewer-thumbnail-error-retry": "prova an'mò",
 	"multimediaviewer-license-cc-pd": "Domini Publich",
 	"multimediaviewer-license-pd": "Domini Publich",
 	"multimediaviewer-license-default": "Varda la licenza",
@@ -96,14 +93,5 @@
 	"multimediaviewer-reuse-warning-noattribution": "Quell fail chì el gh'hà minga di atribuzzion.",
 	"multimediaviewer-reuse-warning-generic": "Controla i [$1 so detali] inanz de drovall.",
 	"multimediaviewer-attr-plain": "Normal",
-	"multimediaviewer-disable-confirmation-header": "T'hee disativad el Visualizador Audiovisiv",
-	"multimediaviewer-disable-confirmation-text": "La volta che la ven che te clichet in su una minadura in su $1, te vedaret tut i detali del fail.",
-	"multimediaviewer-enable-dialog-header": "Ativà el Visualizador Audiovisiv?",
-	"multimediaviewer-enable-text-header": "Ativa come predefinida questa fonzion che la fà vedè tut i fail audiovisiv.",
-	"multimediaviewer-enable-submit-button": "Ativa el Visualizador Audiovisiv",
-	"multimediaviewer-enable-confirmation-header": "T'hee ativad el Visualizador Audiovisiv per tut i fail",
-	"multimediaviewer-enable-confirmation-text": "La volta che la ven che te clichet in su una miniadura $1, el sarà drovad el Visualizador Audiovisiv.",
-	"multimediaviewer-enable-alert": "Adess el Visualizador Audiovisiv l'è disativad",
-	"multimediaviewer-disable-info-title": "T'hee disativad el Visualizador Audiovisiv",
-	"multimediaviewer-disable-info": "Te podet ancamò vedè i fail deperlor cont el Visualizador Audiovisiv."
+	"multimediaviewer-optin-pref": "Ativa <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>"
 }

@@ -5,7 +5,6 @@
 module.exports = function () {
 	const
 		ms = require( 'mobile.startup' ),
-		PageHTMLParser = ms.PageHTMLParser,
 		permissions = mw.config.get( 'wgMinervaPermissions' ) || {},
 		time = ms.time,
 		DateFormatter = require( 'mediawiki.DateFormatter' ),
@@ -15,136 +14,14 @@ module.exports = function () {
 		TitleUtil = require( './TitleUtil.js' ),
 		issues = require( './page-issues/index.js' ),
 		Toolbar = require( './Toolbar.js' ),
+		truncateLeadSection = require( './truncateLeadSection.js' ),
 		ToggleList = require( '../../includes/Skins/ToggleList/ToggleList.js' ),
 		TabScroll = require( './TabScroll.js' ),
 		router = require( 'mediawiki.router' ),
 		ctaDrawers = require( './ctaDrawers.js' ),
-		desktopMMV = mw.loader.getState( 'mmv.bootstrap' ),
 		overlayManager = ms.getOverlayManager(),
-		currentPage = ms.currentPage(),
 		currentPageHTMLParser = ms.currentPageHTMLParser(),
-		api = new mw.Api(),
 		namespaceIDs = mw.config.get( 'wgNamespaceIds' );
-
-	/**
-	 * Event handler for clicking on an image thumbnail
-	 *
-	 * @param {MouseEvent} ev
-	 * @ignore
-	 */
-	function onClickImage( ev ) {
-		// Do not interfere when a modifier key is pressed.
-		if ( ev.altKey || ev.ctrlKey || ev.shiftKey || ev.metaKey ) {
-			return;
-		}
-
-		const el = ev.target.closest( PageHTMLParser.THUMB_SELECTOR );
-		if ( !el ) {
-			return;
-		}
-
-		const thumb = currentPageHTMLParser.getThumbnail( $( el ) );
-		if ( !thumb ) {
-			return;
-		}
-
-		ev.preventDefault();
-		routeThumbnail( thumb );
-	}
-
-	/**
-	 * @param {jQuery.Element} thumbnail
-	 * @ignore
-	 */
-	function routeThumbnail( thumbnail ) {
-		router.navigate( '#/media/' + encodeURIComponent( thumbnail.getFileName() ) );
-	}
-
-	/**
-	 * Add routes to images and handle clicks
-	 *
-	 * @method
-	 * @ignore
-	 * @param {HTMLElement} container Container to search within
-	 */
-	function initMediaViewer( container ) {
-		// T360781 Ensure correct type before using `addEventListener`.
-		if ( container instanceof HTMLElement ) {
-			container.addEventListener( 'click', onClickImage );
-		}
-	}
-
-	/**
-	 * Hijack the Special:Languages link and replace it with a trigger to a languageOverlay
-	 * that displays the same data
-	 *
-	 * @ignore
-	 */
-	function initButton() {
-		// This catches language selectors in page actions and in secondary actions (e.g. Main Page)
-		// eslint-disable-next-line no-jquery/no-global-selector
-		const $primaryBtn = $( '.language-selector' );
-
-		if ( $primaryBtn.length ) {
-			// We only bind the click event to the first language switcher in page
-			$primaryBtn.on( 'click', ( ev ) => {
-				ev.preventDefault();
-
-				if ( $primaryBtn.attr( 'href' ) || $primaryBtn.find( 'a' ).length ) {
-					router.navigate( '/languages' );
-				} else {
-					mw.notify( mw.msg( 'mobile-frontend-languages-not-available' ), {
-						tag: 'languages-not-available'
-					} );
-				}
-			} );
-		}
-	}
-
-	/**
-	 * Returns a rejected promise if MultimediaViewer is available. Otherwise
-	 * returns the mediaViewerOverlay
-	 *
-	 * @method
-	 * @ignore
-	 * @param {string} title the title of the image
-	 * @return {void|Overlay} note must return void if the overlay should not show (see T262703)
-	 *  otherwise an Overlay is expected and this can lead to e.on/off is not a function
-	 */
-	function makeMediaViewerOverlayIfNeeded( title ) {
-		if ( mw.loader.getState( 'mmv.bootstrap' ) === 'ready' ) {
-			// This means MultimediaViewer has been installed and is loaded.
-			// Avoid loading it (T169622)
-			return;
-		}
-		try {
-			title = decodeURIComponent( title );
-		} catch ( e ) {
-			// e.g. https://ro.m.wikipedia.org/wiki/Elisabeta_I_a_Angliei#/media/Fi%C8%18ier:Elizabeth_I_Rainbow_Portrait.jpg
-			return;
-		}
-
-		return ms.mediaViewer.overlay( {
-			api,
-			thumbnails: currentPageHTMLParser.getThumbnails(),
-			title
-		} );
-	}
-
-	// Routes
-	overlayManager.add( /^\/media\/(.+)$/, makeMediaViewerOverlayIfNeeded );
-	overlayManager.add( /^\/languages$/, () => ms.languages.languageOverlay() );
-	// Register a LanguageInfo overlay which has no built-in functionality;
-	// a hook is fired when a language is selected, and extensions can respond
-	// to that hook. See GrowthExperiments WelcomeSurvey feature (in gerrit
-	// Ib558dc7c46cc56ff667957f9126bbe0471d25b8e for example usage).
-	overlayManager.add( /^\/languages\/all$/, () => ms.languages.languageInfoOverlay( api, true ) );
-	overlayManager.add( /^\/languages\/all\/no-suggestions$/, () => ms.languages.languageInfoOverlay( api, false ) );
-
-	// Setup
-	$( () => {
-		initButton();
-	} );
 
 	/**
 	 * Initialisation function for last modified module.
@@ -300,6 +177,13 @@ module.exports = function () {
 
 				// Mark as read.
 				echoBtn.dataset.counterNum = 0;
+				// Assumption: Message provided by ext.echo.mobile
+				// If missing please update ext.echo.mobile
+				//
+				// The message is not registered in the Minerva resource loader
+				// module which, on CI, let us skip adding Echo as a dependency
+				//
+				// See https://phabricator.wikimedia.org/T429501
 				echoBtn.dataset.counterText = mw.msg( 'echo-badge-count',
 					mw.language.convertNumber( 0 )
 				);
@@ -344,6 +228,7 @@ module.exports = function () {
 		// Enhance timestamps on last-modified bar and watchlist
 		// to show relative time.
 		initModifiedInfo();
+		mw.hook( 'wikipage.diff' ).add( initModifiedInfo );
 		initRegistrationInfo();
 
 		if ( toolbarElement ) {
@@ -363,11 +248,17 @@ module.exports = function () {
 			navigationDrawerMask.removeAttribute( 'for' );
 		}
 		TabScroll.initTabsScrollPosition();
+
+		if ( mw.config.get( 'wgMinervaTruncateLeadSection' ) ) {
+			// Truncate the article page's lead section if it exceeds a threshold of text lines
+			truncateLeadSection.init();
+		}
+
 		// Setup the issues banner on the page
-		// Pages which dont exist (id 0) cannot have issues
+		// Pages which don't exist (id 0) cannot have issues
+		// Setup the issues banner on the page as long as it is not a talk page
 		if (
-			!currentPage.isMissing &&
-			!currentPage.titleObj.isTalkPage()
+			mw.config.get( 'wgNamespaceNumber' ) % 2 === 0
 		) {
 			issues.init( overlayManager, currentPageHTMLParser );
 		}
@@ -376,11 +267,6 @@ module.exports = function () {
 		// This should probably be done in the parser.
 		// setup toc icons
 		mw.hook( 'wikipage.content' ).add( ( $container ) => {
-			// If the MMV module is missing or disabled from the page, initialise our version
-			if ( desktopMMV === null || desktopMMV === 'registered' ) {
-				initMediaViewer( $container[ 0 ] );
-			}
-
 			// Mutate TOC.
 			const $toctitle = $container.find( '.toctitle' );
 			$( '<span>' ).addClass( 'toc-title-icon' ).prependTo( $toctitle );

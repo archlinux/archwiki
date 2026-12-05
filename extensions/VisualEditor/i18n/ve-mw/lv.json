@@ -324,6 +324,7 @@
 	"visualeditor-savedialog-title-save": "Saglabāt veiktās izmaiņas",
 	"visualeditor-section-body-placeholder": "Jauna sadaļa",
 	"visualeditor-section-title-placeholder": "Temats",
+	"visualeditor-sourceswitch-popup-dismiss": "Ne tagad",
 	"visualeditor-loaderror-revidconflict": "Servera atgrieztie versiju ID nesakrīt (dokuments: $1, metadati: $2).",
 	"visualeditor-loaderror-wrongmode": "Mēģināja ielādēt redaktoru nepareizajā režīmā (datu tips: \"$1\", redaktora režīms: \"$2\").",
 	"visualeditor-settings-tool": "Lapas iestatījumi",

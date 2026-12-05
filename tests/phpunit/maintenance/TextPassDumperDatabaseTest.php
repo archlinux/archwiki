@@ -13,7 +13,7 @@ use MediaWikiLangTestCase;
 /**
  * Tests for TextPassDumper that rely on the database
  *
- * Some of these tests use the old constuctor for TextPassDumper
+ * Some of these tests use the old constructor for TextPassDumper
  * and the dump() function, while others use the new loadWithArgv( $args )
  * function and execute(). This is to ensure both the old and new methods
  * work properly.
@@ -174,9 +174,7 @@ class TextPassDumperDatabaseTest extends DumpTestCase {
 		$nameOutputDir = $this->getNewTempDirectory();
 
 		$stderr = fopen( 'php://output', 'a' );
-		if ( $stderr === false ) {
-			$this->fail( "Could not open stream for stderr" );
-		}
+		$this->assertNotFalse( $stderr, "Could not open stream for stderr" );
 
 		$iterations = 32; // We'll start with that many iterations of revisions
 		// in stub. Make sure that the generated volume is above the buffer size

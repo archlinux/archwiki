@@ -3,8 +3,7 @@
 		"authors": [
 			"Chrumps",
 			"Jdx",
-			"Rail",
-			"Railfail536"
+			"Rail"
 		]
 	},
 	"apihelp-query+oath-summary": "Sprawdzenie, czy uwierzytelnianie dwuskładnikowe (OATH) dla użytkownika jest włączone.",

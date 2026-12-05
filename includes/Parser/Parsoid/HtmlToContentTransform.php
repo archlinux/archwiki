@@ -8,6 +8,7 @@ use LogicException;
 use MediaWiki\Content\Content;
 use MediaWiki\Content\ContentHandler;
 use MediaWiki\Content\IContentHandlerFactory;
+use MediaWiki\Language\LanguageFactory;
 use MediaWiki\Page\PageIdentity;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\Parsoid\Config\PageConfigFactory;
@@ -23,14 +24,13 @@ use Wikimedia\Parsoid\Config\PageConfig;
 use Wikimedia\Parsoid\Config\SiteConfig;
 use Wikimedia\Parsoid\Core\BasePageBundle;
 use Wikimedia\Parsoid\Core\ClientError;
+use Wikimedia\Parsoid\Core\DomPageBundle;
 use Wikimedia\Parsoid\Core\HtmlPageBundle;
 use Wikimedia\Parsoid\Core\ResourceLimitExceededException;
-use Wikimedia\Parsoid\Core\SelserData;
+use Wikimedia\Parsoid\Core\SelectiveUpdateData;
 use Wikimedia\Parsoid\DOM\Document;
 use Wikimedia\Parsoid\DOM\Element;
 use Wikimedia\Parsoid\Parsoid;
-use Wikimedia\Parsoid\Utils\ContentUtils;
-use Wikimedia\Parsoid\Utils\DOMCompat;
 use Wikimedia\Parsoid\Utils\DOMUtils;
 use Wikimedia\Stats\StatsFactory;
 
@@ -46,17 +46,16 @@ class HtmlToContentTransform {
 	private ?Bcp47Code $contentLanguage = null;
 	private ?Content $originalContent = null;
 	private ?RevisionRecord $originalRevision = null;
-	/**
-	 * Whether $this->doc has had any necessary processing applied,
-	 * such as injecting data-parsoid attributes from a HtmlPageBundle.
-	 */
-	private bool $docHasBeenProcessed = false;
-	private ?Document $doc = null;
+
 	private ?Element $originalBody = null;
-	protected ?StatsFactory $metrics = null;
-	private HtmlPageBundle $modifiedPageBundle;
-	private HtmlPageBundle $originalPageBundle;
+	private BasePageBundle $originalPageBundle;
+
+	private ?Document $modifiedDoc = null;
+	private BasePageBundle $modifiedPageBundle;
+	private int $modifiedHtmlSize;
+
 	private ?PageConfig $pageConfig = null;
+	protected ?StatsFactory $metrics = null;
 
 	public function __construct(
 		string $modifiedHTML,
@@ -66,9 +65,11 @@ class HtmlToContentTransform {
 		private readonly SiteConfig $siteConfig,
 		private readonly PageConfigFactory $pageConfigFactory,
 		private readonly IContentHandlerFactory $contentHandlerFactory,
+		private readonly LanguageFactory $languageFactory,
 	) {
 		$this->modifiedPageBundle = new HtmlPageBundle( $modifiedHTML );
 		$this->originalPageBundle = new HtmlPageBundle( '' );
+		$this->modifiedHtmlSize = mb_strlen( $modifiedHTML );
 	}
 
 	/**
@@ -145,7 +146,7 @@ class HtmlToContentTransform {
 
 	/** @throws ClientError */
 	private function validatePageBundle( BasePageBundle $pb ) {
-		$version = $pb->version;
+		$version = $pb->getContentVersion();
 		if ( !$version ) {
 			return;
 		}
@@ -173,11 +174,11 @@ class HtmlToContentTransform {
 	}
 
 	public function setOriginalSchemaVersion( string $originalSchemaVeraion ): void {
-		$this->originalPageBundle->version = $originalSchemaVeraion;
+		$this->originalPageBundle->setContentVersion( $originalSchemaVeraion );
 	}
 
 	public function setOriginalHtml( string $originalHtml ): void {
-		if ( $this->doc ) {
+		if ( $this->modifiedDoc ) {
 			throw new LogicException( __FUNCTION__ . ' cannot be called after' .
 				' getModifiedDocument()' );
 		}
@@ -186,7 +187,7 @@ class HtmlToContentTransform {
 	}
 
 	public function setOriginalDataMW( array $originalDataMW ): void {
-		if ( $this->doc ) {
+		if ( $this->modifiedDoc ) {
 			throw new LogicException( __FUNCTION__ . ' cannot be called after getModifiedDocument()' );
 		}
 
@@ -200,7 +201,7 @@ class HtmlToContentTransform {
 	}
 
 	public function setOriginalDataParsoid( array $originalDataParsoid ): void {
-		if ( $this->doc ) {
+		if ( $this->modifiedDoc ) {
 			throw new LogicException( __FUNCTION__ . ' cannot be called after getModifiedDocument()' );
 		}
 
@@ -232,12 +233,19 @@ class HtmlToContentTransform {
 				$revision = $this->originalRevision ?: $this->oldid;
 			}
 
+			$parserOptions = ParserOptions::newFromAnon();
+			$parserOptions->setUseParsoid();
+			if ( $this->contentLanguage ) {
+				$parserOptions->setTargetLanguage(
+					$this->languageFactory->getLanguage( $this->contentLanguage )
+				);
+			}
 			try {
 				$this->pageConfig = $this->pageConfigFactory->createFromParserOptions(
-					ParserOptions::newFromAnon(),
+					$parserOptions,
 					$this->page,
 					$revision,
-					$this->contentLanguage,
+					null,
 					false,
 					is_int( $revision )
 				);
@@ -255,29 +263,42 @@ class HtmlToContentTransform {
 	 * The size of the modified HTML in characters.
 	 */
 	public function getModifiedHtmlSize(): int {
-		return mb_strlen( $this->modifiedPageBundle->html );
+		return $this->modifiedHtmlSize;
 	}
 
-	private function getModifiedDocumentRaw(): Document {
-		if ( !$this->doc ) {
-			$this->doc = $this->parseHTML( $this->modifiedPageBundle->html, true );
-			$this->modifiedPageBundle->version = DOMUtils::extractInlinedContentVersion( $this->doc );
+	private function initModifiedDoc(): void {
+		if ( !$this->modifiedDoc ) {
+			$this->modifiedDoc = $this->parseHTML( $this->modifiedPageBundle->html, true );
+			$contentVersion = DOMUtils::extractInlinedContentVersion( $this->modifiedDoc );
+			if ( $contentVersion !== null ) {
+				$this->modifiedPageBundle->setContentVersion( $contentVersion );
+			}
 		}
+	}
 
-		return $this->doc;
+	private function processModifiedDoc(): void {
+		$this->initModifiedDoc();
+		if ( $this->modifiedPageBundle instanceof HtmlPageBundle ) {
+			$this->modifiedPageBundle = $this->applyPageBundle( $this->modifiedDoc, $this->modifiedPageBundle );
+		}
 	}
 
 	public function getModifiedDocument(): Document {
-		$doc = $this->getModifiedDocumentRaw();
+		$this->processModifiedDoc();
+		return $this->modifiedDoc;
+	}
 
-		if ( !$this->docHasBeenProcessed ) {
-			$doc = $this->applyPageBundle( $doc, $this->modifiedPageBundle );
-
-			$this->doc = $doc;
-			$this->docHasBeenProcessed = true;
-		}
-
-		return $doc;
+	/**
+	 * Get the original document, for inspection.
+	 *
+	 * This is the raw document of the original page bundle. It does not
+	 * have the data-parsoid and data-mw of the page bundle loaded into it.
+	 * Do not pass it to Parsoid. Parsoid gets a loaded copy from
+	 * getSelserData() instead.
+	 */
+	public function getOriginalDocument(): Document {
+		$this->processOriginalHtml();
+		return $this->originalPageBundle->doc;
 	}
 
 	/**
@@ -285,7 +306,8 @@ class HtmlToContentTransform {
 	 *    setOriginalData() having been called first.
 	 */
 	public function hasOriginalHtml(): bool {
-		return $this->originalPageBundle->html !== '';
+		return ( $this->originalPageBundle instanceof HtmlPageBundle && $this->originalPageBundle->html !== '' )
+			|| ( $this->originalPageBundle instanceof DomPageBundle );
 	}
 
 	/**
@@ -294,38 +316,6 @@ class HtmlToContentTransform {
 	 */
 	public function hasOriginalDataParsoid(): bool {
 		return $this->originalPageBundle->parsoid !== null;
-	}
-
-	/**
-	 * Returns the original HTML, with any necessary processing applied.
-	 *
-	 * @todo Make this method redundant, nothing should operate on HTML strings.
-	 *
-	 * @return string
-	 * @throws ClientError
-	 */
-	public function getOriginalHtml(): string {
-		// NOTE: Schema version should have been set explicitly,
-		//       so don't call getOriginalSchemaVersion,
-		//       which will silently fall back to the default.
-		if ( !$this->originalPageBundle->version ) {
-			throw new ClientError(
-				'Content-type of original html is missing.'
-			);
-		}
-
-		if ( !$this->originalBody ) {
-			// NOTE: Make sure we called getOriginalBody() at least once before we
-			//       return the original HTML, so downgrades can be applied,
-			//       data-parsoid can be injected, and $this->originalPageBundle->html
-			//       is updated accordingly.
-
-			if ( $this->hasOriginalDataParsoid() || $this->needsDowngrade( $this->originalPageBundle ) ) {
-				$this->getOriginalBody();
-			}
-		}
-
-		return $this->originalPageBundle->html ?: '';
 	}
 
 	/**
@@ -343,24 +333,24 @@ class HtmlToContentTransform {
 	 * NOTE: The return value of this method depends on
 	 *    setOriginalData() having been called first.
 	 *
-	 * @return Element
+	 * @return void
 	 * @throws ClientError
 	 */
-	public function getOriginalBody(): Element {
+	public function processOriginalHtml(): void {
+		if ( $this->originalPageBundle instanceof DomPageBundle ) {
+			return;
+		}
+
 		if ( !$this->hasOriginalHtml() ) {
 			throw new LogicException(
 				'No original data supplied, call hasOriginalHtml() first.'
 			);
 		}
 
-		if ( $this->originalBody ) {
-			return $this->originalBody;
-		}
-
 		// NOTE: Schema version should have been set explicitly,
 		//       so don't call getOriginalSchemaVersion,
 		//       which will silently fall back to the default.
-		if ( !$this->originalPageBundle->version ) {
+		if ( !$this->originalPageBundle->getContentVersion() ) {
 			throw new ClientError(
 				'Content-type of original html is missing.'
 			);
@@ -370,38 +360,30 @@ class HtmlToContentTransform {
 			$this->downgradeOriginalData( $this->originalPageBundle, $this->getSchemaVersion() );
 		}
 
-		$doc = $this->parseHTML( $this->originalPageBundle->html );
-
-		$doc = $this->applyPageBundle( $doc, $this->originalPageBundle );
-
-		$this->originalBody = DOMCompat::getBody( $doc );
-
-		// XXX: use a separate field??
-		$this->originalPageBundle->html = ContentUtils::toXML( $this->originalBody );
-
-		return $this->originalBody;
+		$this->originalPageBundle = $this->applyPageBundle(
+			$this->parseHTML( $this->originalPageBundle->html ),
+			$this->originalPageBundle
+		);
 	}
 
 	public function getOriginalSchemaVersion(): string {
-		return $this->originalPageBundle->version ?: $this->getSchemaVersion();
+		return $this->originalPageBundle->getContentVersion() ?: $this->getSchemaVersion();
 	}
 
 	/**
+	 * Get the content version of the modified doc, if available.
 	 * NOTE: The return value of this method depends on
-	 *    setOriginalData() having been called first.
+	 *    setOriginalSchemaVersion() having been called first.
 	 */
 	public function getSchemaVersion(): string {
-		// Get the content version of the edited doc, if available.
-		// Make sure $this->modifiedPageBundle->version is initialized.
-		$this->getModifiedDocumentRaw();
-		$inputContentVersion = $this->modifiedPageBundle->version;
-
+		$this->initModifiedDoc();
+		$inputContentVersion = $this->modifiedPageBundle->getContentVersion();
 		if ( !$inputContentVersion ) {
 			$this->incrementMetrics(
 				'html2wt_original_version_total',
 				[ 'input_content_version' => 'none' ]
 			);
-			$inputContentVersion = $this->originalPageBundle->version ?: Parsoid::defaultHTMLVersion();
+			$inputContentVersion = $this->originalPageBundle->getContentVersion() ?: Parsoid::defaultHTMLVersion();
 		}
 
 		return $inputContentVersion;
@@ -424,7 +406,7 @@ class HtmlToContentTransform {
 	}
 
 	private function needsDowngrade( HtmlPageBundle $pb ): bool {
-		$vOriginal = $pb->version;
+		$vOriginal = $pb->getContentVersion();
 		$vEdited = $this->getSchemaVersion();
 
 		// Downgrades are only expected to be between major version
@@ -442,11 +424,12 @@ class HtmlToContentTransform {
 
 	/** @throws ClientError */
 	private function downgradeOriginalData( HtmlPageBundle $pb, string $targetSchemaVersion ) {
-		if ( $pb->version === null ) {
+		$contentVersion = $pb->getContentVersion();
+		if ( $contentVersion === null ) {
 			throw new ClientError( 'Missing schema version' );
 		}
 
-		if ( $targetSchemaVersion === $pb->version ) {
+		if ( $targetSchemaVersion === $contentVersion ) {
 			// nothing to do.
 			return;
 		}
@@ -458,11 +441,11 @@ class HtmlToContentTransform {
 		}
 
 		// We need to downgrade the original to match the edited doc's version.
-		$downgrade = Parsoid::findDowngrade( $pb->version, $targetSchemaVersion );
+		$downgrade = Parsoid::findDowngrade( $contentVersion, $targetSchemaVersion );
 
 		if ( !$downgrade ) {
 			throw new ClientError(
-				"No downgrade possible from schema version {$pb->version} to {$targetSchemaVersion}."
+				"No downgrade possible from schema version {$contentVersion} to {$targetSchemaVersion}."
 			);
 		}
 
@@ -471,13 +454,10 @@ class HtmlToContentTransform {
 			[ 'from' => $downgrade['from'], 'to' => $downgrade['to'] ]
 		);
 
-		$downgradeTime = microtime( true );
+		$timer = $this->metrics?->getTiming( 'downgrade_time_ms' )
+			->start();
 		Parsoid::downgrade( $downgrade, $pb, $this->siteConfig );
-		if ( $this->metrics ) {
-			$this->metrics
-				->getTiming( 'downgrade_time_ms' )
-				->observe( ( microtime( true ) - $downgradeTime ) * 1000 );
-		}
+		$timer?->stop();
 		// NOTE: Set $this->originalBody to null so getOriginalBody() will re-generate it.
 		// XXX: Parsoid::downgrade operates on the parsed Document, would be nice
 		//      if we could get that instead of getting back HTML which we have to
@@ -488,14 +468,12 @@ class HtmlToContentTransform {
 	/**
 	 * @param Document $doc
 	 * @param BasePageBundle $pb
-	 * @return Document $doc The Document with page bundle information in
-	 *   inline-attribute form
-	 *
+	 * @return DomPageBundle
 	 * @throws ClientError
 	 */
-	private function applyPageBundle( Document $doc, BasePageBundle $pb ): Document {
+	private function applyPageBundle( Document $doc, BasePageBundle $pb ): DomPageBundle {
 		if ( $pb->parsoid === null && $pb->mw === null ) {
-			return $doc;
+			return $pb->withDocument( $doc );
 		}
 
 		// Verify that the top-level parsoid object either doesn't contain
@@ -512,36 +490,41 @@ class HtmlToContentTransform {
 		}
 
 		$this->validatePageBundle( $pb );
-		return $pb->withDocument( $doc )->toInlineAttributeDocument(
-			siteConfig: $this->siteConfig,
-		);
+		return $pb->withDocument( $doc );
 	}
 
 	/**
 	 * Get a selective serialization (selser) data object. This
 	 * can be null if selser is not enabled or oldid is not available.
 	 *
-	 * @return SelserData|null
+	 * Call this method at most once for each transform. It loads the
+	 * original page bundle with DomPageBundle::toDom(). That call marks the
+	 * bundle as used. Parsoid then takes ownership of the loaded document
+	 * and changes it. The modified page bundle is also single-use.
+	 *
+	 * @return SelectiveUpdateData|null
 	 * @throws HttpException
 	 */
-	private function getSelserData(): ?SelserData {
-		$oldhtml = $this->hasOriginalHtml() ? $this->getOriginalHtml() : null;
-
+	private function getSelserData(): ?SelectiveUpdateData {
 		// Selser requires knowledge of the original wikitext.
 		$knowsOriginal = $this->knowsOriginalContent();
 
+		$selserData = null;
 		if ( $knowsOriginal && !empty( $this->parsoidSettings['useSelser'] ) ) {
 			if ( !$this->getPageConfig()->getRevisionContent() ) {
 				throw new LocalizedHttpException( new MessageValue( "rest-previous-revision-unavailable" ),
 					409 );
 			}
 
-			// TODO: T234548/T234549 - $pageConfig->getPageMainContent() is deprecated:
-			//       should use $env->topFrame->getSrcText()
-			$selserData = new SelserData( $this->getPageConfig()->getPageMainContent(),
-				$oldhtml );
-		} else {
-			$selserData = null;
+			if ( $this->hasOriginalHtml() ) {
+				$this->processOriginalHtml();
+
+				// TODO: T234548/T234549 - $pageConfig->getPageMainContent() is deprecated:
+				//       should use $env->topFrame->getSrcText()
+				$selserData = new SelectiveUpdateData( $this->getPageConfig()->getPageMainContent() );
+				// Parsoid needs a revision DOM that is prepared and loaded.
+				$selserData->revDOM = $this->originalPageBundle->toDom( siteConfig: $this->siteConfig );
+			}
 		}
 
 		return $selserData;
@@ -572,17 +555,23 @@ class HtmlToContentTransform {
 	 * @return string
 	 */
 	private function htmlToText(): string {
-		$doc = $this->getModifiedDocument();
-		$htmlSize = $this->getModifiedHtmlSize();
+		$this->processModifiedDoc();
 		$inputContentVersion = $this->getSchemaVersion();
+
+		// Validate the original data even when selser is not used.
+		// Errors must reach the caller as a ClientError, so do not do this
+		// inside the try block.
+		if ( $this->hasOriginalHtml() ) {
+			$this->processOriginalHtml();
+		}
 		$selserData = $this->getSelserData();
 
 		try {
-			$text = $this->parsoid->dom2wikitext( $this->getPageConfig(), $doc, [
+			$text = $this->parsoid->dom2wikitext( $this->getPageConfig(), $this->modifiedPageBundle, [
 				'inputContentVersion' => $inputContentVersion,
 				'offsetType' => $this->getOffsetType(),
 				'contentmodel' => $this->getContentModel(),
-				'htmlSize' => $htmlSize, // used to trigger status 413 if the input is too big
+				'htmlSize' => $this->modifiedHtmlSize, // used to trigger status 413 if the input is too big
 			], $selserData );
 		} catch ( ClientError $e ) {
 			throw new LocalizedHttpException( new MessageValue( "rest-parsoid-error", [ $e->getMessage() ] ), 400 );

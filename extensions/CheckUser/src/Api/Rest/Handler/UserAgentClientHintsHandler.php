@@ -1,11 +1,16 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Api\Rest\Handler;
 
 use MediaWiki\Config\Config;
 use MediaWiki\Extension\CheckUser\ClientHints\ClientHintsData;
 use MediaWiki\Extension\CheckUser\Services\UserAgentClientHintsManager;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsSignalMatchService;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsTrigger;
 use MediaWiki\Rest\LocalizedHttpException;
+use MediaWiki\Rest\Response;
 use MediaWiki\Rest\SimpleHandler;
 use MediaWiki\Rest\TokenAwareHandlerTrait;
 use MediaWiki\Rest\Validator\Validator;
@@ -38,6 +43,7 @@ class UserAgentClientHintsHandler extends SimpleHandler {
 		private readonly UserAgentClientHintsManager $userAgentClientHintsManager,
 		private readonly IConnectionProvider $dbProvider,
 		private readonly ActorStore $actorStore,
+		private readonly SuggestedInvestigationsTrigger $suggestedInvestigationsTrigger,
 	) {
 	}
 
@@ -51,7 +57,7 @@ class UserAgentClientHintsHandler extends SimpleHandler {
 		$this->validateToken( true );
 	}
 
-	/** @inheritDoc */
+	/** @return Response */
 	public function run() {
 		if ( !$this->config->get( 'CheckUserClientHintsEnabled' ) ) {
 			// Pretend the route doesn't exist if the feature flag is off.
@@ -103,6 +109,24 @@ class UserAgentClientHintsHandler extends SimpleHandler {
 		$status = $this->userAgentClientHintsManager->insertClientHintValues( $clientHints, $identifier, $type );
 		if ( !$status->isGood() ) {
 			throw new LocalizedHttpException( MessageValue::newFromSpecifier( $status->getMessages()[0] ), 400 );
+		}
+
+		// Trigger SuggestedInvestigations if the user is registered
+		$user = $this->getAuthority()->getUser();
+		if ( $user->isRegistered() ) {
+			$data = [
+				'clientHints' => $clientHints->jsonSerialize(),
+			];
+			if ( $type === 'revision' ) {
+				$data['revId'] = $identifier;
+			} else {
+				$data['cuPrivateLogId'] = $identifier;
+			}
+			$this->suggestedInvestigationsTrigger->matchSignalsAgainstUserInJob(
+				$user,
+				SuggestedInvestigationsSignalMatchService::EVENT_CLIENT_HINTS_SAVED,
+				$data
+			);
 		}
 
 		return $this->getResponseFactory()->createJson( [
@@ -185,7 +209,7 @@ class UserAgentClientHintsHandler extends SimpleHandler {
 				IPUtils::formatHex( $privateEventRow->cupe_ip_hex )
 			);
 		} else {
-			$performingUser = $this->actorStore->getActorById( $privateEventRow->cupe_actor, $dbr );
+			$performingUser = $this->actorStore->getActorById( (int)$privateEventRow->cupe_actor, $dbr );
 		}
 		$user = $this->getAuthority()->getUser();
 		if ( !$performingUser->equals( $user ) ) {
@@ -243,49 +267,81 @@ class UserAgentClientHintsHandler extends SimpleHandler {
 				self::PARAM_SOURCE => 'path',
 				ParamValidator::PARAM_TYPE => UserAgentClientHintsManager::SUPPORTED_TYPES,
 				ParamValidator::PARAM_REQUIRED => true,
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-clienthints-type' ),
+				self::PARAM_EXAMPLE => 'revision',
 			],
 			'id' => [
 				self::PARAM_SOURCE => 'path',
 				ParamValidator::PARAM_TYPE => 'integer',
 				ParamValidator::PARAM_REQUIRED => true,
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-clienthints-id' ),
+				self::PARAM_EXAMPLE => 12345,
 			],
 		];
 	}
 
 	/** @inheritDoc */
 	public function getBodyParamSettings(): array {
+		$settings = $this->getTokenParamDefinition();
+		$settings['token'][self::PARAM_DESCRIPTION] = new MessageValue( 'checkuser-rest-request-property-desc-token' );
+		$settings['token'][self::PARAM_EXAMPLE] = '+\\';
+
 		return [
 			'brands' => [
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'array',
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-clienthints-brands' ),
+				self::PARAM_EXAMPLE => [
+					[ 'brand' => 'Not/A)Brand', 'version' => '99' ],
+					[ 'brand' => 'Chromium', 'version' => '100' ],
+					[ 'brand' => 'Google Chrome', 'version' => '100' ],
+				],
 			],
 			'mobile' => [
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'boolean',
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-clienthints-mobile' ),
+				self::PARAM_EXAMPLE => false,
 			],
 			'platform' => [
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'string',
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-clienthints-platform' ),
+				self::PARAM_EXAMPLE => 'Windows',
 			],
 			'architecture' => [
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'string',
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-clienthints-architecture' ),
+				self::PARAM_EXAMPLE => 'x86',
 			],
 			'bitness' => [
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'string',
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-clienthints-bitness' ),
+				self::PARAM_EXAMPLE => '64',
 			],
 			'fullVersionList' => [
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'array',
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-clienthints-fullversionlist' ),
+				self::PARAM_EXAMPLE => [
+					[ 'brand' => 'Not/A)Brand', 'version' => '99.0.0.0' ],
+					[ 'brand' => 'Chromium', 'version' => '100.0.4896.75' ],
+					[ 'brand' => 'Google Chrome', 'version' => '100.0.4896.75' ],
+				],
 			],
 			'model' => [
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'string',
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-clienthints-model' ),
+				self::PARAM_EXAMPLE => 'OnePlus 9',
 			],
 			'platformVersion' => [
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'string',
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-clienthints-platformversion' ),
+				self::PARAM_EXAMPLE => '10.0.0',
 			],
 			// While this is deprecated and not requested by the JS code, some clients still send this value so we
 			// need to define it as an acceptable parameter (T350316) to prevent the valid request from otherwise
@@ -293,8 +349,33 @@ class UserAgentClientHintsHandler extends SimpleHandler {
 			'uaFullVersion' => [
 				self::PARAM_SOURCE => 'body',
 				ParamValidator::PARAM_TYPE => 'string',
+				self::PARAM_DESCRIPTION => new MessageValue( 'checkuser-rest-param-desc-clienthints-uafullversion' ),
+				self::PARAM_EXAMPLE => '100.0.4896.75',
 			],
-		] + $this->getTokenParamDefinition();
+		] + $settings;
+	}
+
+	/** @inheritDoc */
+	public function getRequestBodyDescription(): MessageValue {
+		return new MessageValue( 'checkuser-rest-request-desc-clienthints' );
+	}
+
+	/** @inheritDoc */
+	protected function getResponseBodySchema( string $method ): ?array {
+		return [
+			'type' => 'object',
+			'x-i18n-description' => 'checkuser-rest-response-desc-clienthints',
+			'properties' => [
+				'value' => [
+					'type' => 'string',
+					'x-i18n-description' => 'checkuser-rest-property-desc-clienthints-value',
+				],
+			],
+			'required' => [ 'value' ],
+			'example' => [
+				'value' => 'stored',
+			],
+		];
 	}
 }
 

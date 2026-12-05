@@ -55,11 +55,14 @@
 	"minerva-page-actions-overflow": "Mehr",
 	"minerva-page-actions-language-switcher": "Sprachen",
 	"minerva-page-actions-history": "Versionsgeschichte",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 Sprache|$1 Sprachen}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|Eine Diskussion|$1 Diskussionen}}",
+	"minerva-page-tags-talkpage-generic": "Diskussion",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue Diskussion]",
 	"minerva-skin-desc": "Stellt eine responsive und für mobile Endgeräte geeignete Benutzeroberfläche bereit",
 	"skin-minerva-issue-learn-more": "Mehr erfahren",
 	"skin-minerva-mobile-option-MinervaShowCategories": "Kategorien",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Kategorien von Seiten ansehen",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Leider ist die Gruppierung der Ergebnisse nach Seiten in der mobilen Ansicht nicht möglich. Wenn {{#FORMAL:du|Sie}} die Funktion Gruppierung nach Seiten nutzen {{#FORMAL:möchtest|möchten}}, {{#FORMAL:besuche|besuchen Sie}} bitte die Desktop-Ansicht.",
-	"skin-minerva-night-mode-unavailable": "Seite nur im Farbschema „Hell“ verfügbar."
+	"minimal-minerva-lead-section-read-more": "Mehr lesen"
 }

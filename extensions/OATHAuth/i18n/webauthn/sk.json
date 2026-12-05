@@ -1,14 +1,15 @@
 {
 	"@metadata": {
 		"authors": [
-			"Luky001"
+			"Luky001",
+			"Wizzard"
 		]
 	},
 	"oathauth-webauthn-module-label": "Bezpečnostný kľúč",
 	"oathauth-webauthn-javascript-required": "Na použitie bezpečnostného kľúča musí byť vo vašom prehliadači povolený JavaScript.",
 	"oathauth-webauthn-ui-login-prompt": "Použite svoj bezpečnostný kľúč alebo postupujte podľa pokynov prehliadača.",
 	"oathauth-webauthn-ui-add-key": "Pridať kľúč",
-	"oathauth-webauthn-error-browser-unsupported": "Tento prehliadač nepodporuje autentifikáciu pomocou bezpečnostného kľúča alebo táto funkcia nie je pre túto stránku dostupná. Skúste to, prosím, v inom prehliadači. [https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support Viac informácií]",
+	"oathauth-webauthn-error-browser-unsupported": "Tento prehliadač nepodporuje autentifikáciu pomocou bezpečnostného kľúča alebo táto funkcia nie je pre túto stránku dostupná. Skúste to, prosím, v inom prehliadači. [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support Viac informácií]",
 	"oathauth-webauthn-error-browser-unsupported-console": "Tento prehliadač nepodporuje autentifikáciu pomocou bezpečnostného kľúča alebo táto funkcia nie je pre túto stránku dostupná.",
 	"oathauth-webauthn-error-auth-generic": "Overovací proces bol prerušený. Spustite ho, prosím, znovu.",
 	"oathauth-webauthn-error-reg-generic": "Váš kľúč sa nepodarilo overiť. Začnite tento proces znovu, prosím.",
@@ -33,5 +34,9 @@
 	"oathauth-webauthn-credential-label": "Osobné údaje používateľa",
 	"oathauth-webauthn-credential-help": "Prihlasovacie údaje na základe autentifikačných dát",
 	"oathauth-webauthn-add-security-key": "Pridať bezpečnostný kľúč (security key)",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "Použiť bezpečnostný kľúč alebo prístupový kľúč"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "Použiť bezpečnostný kľúč alebo prístupový kľúč",
+	"oathauth-webauthn-login-passkey-button": "Prihlásiť sa prístupovým kľúčom",
+	"oathauth-webauthn-reauth-passkey-button": "Pokračovať s prístupovým kľúčom",
+	"oathauth-webauthn-reauth-security-key-button": "Pokračovať s bezpečnostným kľúčom",
+	"oathauth-webauthn-deprecated-key": "Tento kľúč nie je bezpečný a nemal by sa používať. Skúste to, prosím, znova s iným kľúčom."
 }

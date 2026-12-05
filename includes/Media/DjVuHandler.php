@@ -36,9 +36,11 @@ class DjVuHandler extends ImageHandler {
 		$djvuRenderer = MediaWikiServices::getInstance()->getMainConfig()->get( MainConfigNames::DjvuRenderer );
 		$djvuDump = MediaWikiServices::getInstance()->getMainConfig()->get( MainConfigNames::DjvuDump );
 		if ( !$djvuRenderer || !$djvuDump ) {
+			// @codeCoverageIgnoreStart
 			wfDebug( "DjVu is disabled, please set \$wgDjvuRenderer and \$wgDjvuDump" );
 
 			return false;
+			// @codeCoverageIgnoreEnd
 		}
 		return true;
 	}
@@ -78,18 +80,16 @@ class DjVuHandler extends ImageHandler {
 		];
 	}
 
-	/**
-	 * @param string $name
-	 * @param mixed $value
-	 * @return bool
-	 */
+	/** @inheritDoc */
 	public function validateParam( $name, $value ) {
-		if ( $name === 'page' && trim( $value ) !== (string)intval( $value ) ) {
-			// Extra junk on the end of page, probably actually a caption
-			// e.g. [[File:Foo.djvu|thumb|Page 3 of the document shows foo]]
-			return false;
+		if ( $name === 'page' ) {
+			return is_int( $value ) ||
+				// Extra junk on the end of page, probably actually a caption
+				// e.g. [[File:Foo.djvu|thumb|Page 3 of the document shows foo]]
+				( is_string( $value ) && trim( $value ) === (string)intval( $value ) );
 		}
-		return in_array( $name, [ 'width', 'height', 'page', 'physicalWidth', 'physicalHeight' ] ) && $value > 0;
+		return in_array( $name, [ 'width', 'height', 'page', 'physicalWidth', 'physicalHeight' ] ) &&
+			(int)$value > 0;
 	}
 
 	/**
@@ -177,12 +177,14 @@ class DjVuHandler extends ImageHandler {
 		}
 
 		if ( !wfMkdirParents( dirname( $dstPath ), null, __METHOD__ ) ) {
+			// @codeCoverageIgnoreStart
 			return new MediaTransformError(
 				'thumbnail_error',
 				$width,
 				$height,
 				wfMessage( 'thumbnail_dest_directory' )
 			);
+			// @codeCoverageIgnoreEnd
 		}
 
 		// Get local copy source for shell scripts
@@ -201,7 +203,9 @@ class DjVuHandler extends ImageHandler {
 			$srcPath = $image->getLocalRefPath();
 		}
 
-		if ( $srcPath === false ) { // Failed to get local copy
+		if ( $srcPath === false ) {
+			// Failed to get local copy
+			// @codeCoverageIgnoreStart
 			wfDebugLog( 'thumbnail',
 				sprintf( 'Thumbnail failed on %s: could not get local copy of "%s"',
 					wfHostname(), $image->getName() ) );
@@ -210,10 +214,11 @@ class DjVuHandler extends ImageHandler {
 				$params['width'], $params['height'],
 				wfMessage( 'filemissing' )
 			);
+			// @codeCoverageIgnoreEnd
 		}
 
-		# Use a subshell (brackets) to aggregate stderr from both pipeline commands
-		# before redirecting it to the overall stdout. This works in both Linux and Windows XP.
+		// Use a subshell (brackets) to aggregate stderr from both pipeline commands
+		// before redirecting it to the overall stdout. This works in both Linux and Windows XP.
 		$cmd = '(' . Shell::escape(
 			$djvuRenderer,
 			"-format=ppm",
@@ -225,13 +230,16 @@ class DjVuHandler extends ImageHandler {
 		}
 		$cmd .= ' > ' . Shell::escape( $dstPath ) . ') 2>&1';
 		wfDebug( __METHOD__ . ": $cmd" );
-		$retval = 0;
-		$err = wfShellExec( $cmd, $retval );
+		$shell = Shell::command()->unsafeCommand( $cmd )->execute();
+		$retval = $shell->getExitCode();
+		$err = $shell->getStderr();
 
 		$removed = $this->removeBadFile( $dstPath, $retval );
-		if ( $retval !== 0 || $removed ) {
+		if ( ( $retval !== 0 || $removed ) && $retval !== null ) {
+			// @codeCoverageIgnoreStart
 			$this->logErrorForExternalProcess( $retval, $err, $cmd );
 			return new MediaTransformError( 'thumbnail_error', $width, $height, $err );
+			// @codeCoverageIgnoreEnd
 		}
 		$params = [
 			'width' => $width,
@@ -245,12 +253,8 @@ class DjVuHandler extends ImageHandler {
 	/**
 	 * Cache an instance of DjVuImage in a MediaHandlerState object, return
 	 * that instance
-	 *
-	 * @param MediaHandlerState $state
-	 * @param string $path
-	 * @return DjVuImage
 	 */
-	private function getDjVuImage( $state, $path ) {
+	private function getDjVuImage( MediaHandlerState $state, string $path ): DjVuImage {
 		$deja = $state->getHandlerState( self::STATE_DJVU_IMAGE );
 		if ( !$deja ) {
 			$deja = new DjVuImage( $path );
@@ -266,7 +270,7 @@ class DjVuHandler extends ImageHandler {
 	 * @param bool $gettext
 	 * @return string|false|array metadata
 	 */
-	private function getMetadataInternal( File $file, $gettext ) {
+	private function getMetadataInternal( File $file, bool $gettext ) {
 		$itemNames = [ 'error', '_error', 'data' ];
 		if ( $gettext ) {
 			$itemNames[] = 'text';
@@ -363,7 +367,7 @@ class DjVuHandler extends ImageHandler {
 		return false;
 	}
 
-	/** @inheritDoc */
+	/** @return array|false */
 	protected function getDimensionInfo( File $file ) {
 		$cache = MediaWikiServices::getInstance()->getMainWANObjectCache();
 		return $cache->getWithSetCallback(

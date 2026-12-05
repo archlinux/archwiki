@@ -8,6 +8,7 @@
 			"Gombang",
 			"Ilham151096",
 			"Iwan Novirion",
+			"Jdlrobson",
 			"Kenrick95",
 			"Naufal06",
 			"Penyuwangi",
@@ -16,8 +17,7 @@
 			"Stevannus rua",
 			"Uchup19",
 			"Veracious",
-			"William Surya Permana",
-			"Jdlrobson"
+			"William Surya Permana"
 		]
 	},
 	"minerva-last-modified-date": "Terakhir diubah pada $1, pukul $2",
@@ -65,5 +65,6 @@
 	"skin-minerva-issue-learn-more": "Pelajari selengkapnya",
 	"skin-minerva-mobile-option-MinervaShowCategories": "Kategori",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Lihat kategori halaman",
-	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Sayangnya, mengelompokkan hasil per halaman tidak tersedia pada tampilan seluler. Jika Anda ingin menggunakan fitur kelompokkan per halaman, mohon kunjungi situs desktopnya."
+	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Sayangnya, mengelompokkan hasil per halaman tidak tersedia pada tampilan seluler. Jika Anda ingin menggunakan fitur kelompokkan per halaman, mohon kunjungi situs desktopnya.",
+	"minimal-minerva-lead-section-read-more": "Baca selengkapnya"
 }

@@ -1,5 +1,5 @@
 const { MultimediaViewerBootstrap } = require( 'mmv.bootstrap' );
-const { asyncMethod, waitForAsync, getMultimediaViewer } = require( './mmv.testhelpers.js' );
+const { getMultimediaViewer } = require( './mmv.testhelpers.js' );
 
 QUnit.module( 'mmv.bootstrap', QUnit.newMwEnvironment( {
 	// mw.Title relies on these three config vars
@@ -65,7 +65,7 @@ QUnit.module( 'mmv.bootstrap', QUnit.newMwEnvironment( {
 	}
 } ) );
 
-function createGallery( imageSrc, caption ) {
+function createLegacyGallery( imageSrc, caption ) {
 	const $div = $( '<div>' ).addClass( 'gallery' ).appendTo( '#qunit-fixture' );
 	const $galleryBox = $( '<div>' ).addClass( 'gallerybox' ).appendTo( $div );
 	const $thumbwrap = $( '<div>' ).addClass( 'thumb' ).appendTo( $galleryBox );
@@ -77,7 +77,7 @@ function createGallery( imageSrc, caption ) {
 	return $div;
 }
 
-function createThumb( imageSrc, caption, alt ) {
+function createLegacyThumb( imageSrc, caption, alt ) {
 	const $div = $( '<div>' ).addClass( 'thumb' ).appendTo( '#qunit-fixture' );
 	const $link = $( '<a>' ).addClass( 'image' ).appendTo( $div );
 
@@ -87,13 +87,54 @@ function createThumb( imageSrc, caption, alt ) {
 	return $div;
 }
 
-function createNormal( imageSrc, caption ) {
+function createBlockImage( imageSrc, caption, alt, link ) {
+	const $figure = $( '<figure>' ).attr( 'typeof', 'mw:File/Thumb' ).appendTo( '#qunit-fixture' );
+
+	const $link = $( '<a>' ).appendTo( $figure );
+	if ( link ) {
+		$link.attr( 'href', link );
+		// Added by mediawiki.page.media.js
+		$( '<a>' ).addClass( 'mw-file-magnify' ).appendTo( $figure );
+	} else {
+		$link.addClass( 'mw-file-description' );
+	}
+
+	$( '<figcaption>' ).appendTo( $figure ).text( caption );
+	$( '<img>' ).attr( 'src', ( imageSrc || 'thumb.jpg' ) ).attr( 'alt', alt ).appendTo( $link );
+
+	return $figure;
+}
+
+function createInlineImage( imageSrc, caption, alt ) {
+	const $span = $( '<span>' ).attr( 'typeof', 'mw:File' ).appendTo( '#qunit-fixture' );
+	const $link = $( '<a>' ).attr( 'title', caption ).addClass( 'mw-file-description' ).appendTo( $span );
+
+	$( '<img>' ).attr( 'src', ( imageSrc || 'thumb.jpg' ) ).attr( 'alt', alt ).appendTo( $link );
+
+	return $span;
+}
+
+function createGallery( imageSrc, caption ) {
+	const $ol = $( '<ol>' ).addClass( 'gallery' ).appendTo( '#qunit-fixture' );
+	const $galleryBox = $( '<li>' ).addClass( 'gallerybox' ).appendTo( $ol );
+	const $thumbwrap = $( '<div>' ).addClass( 'thumb' ).appendTo( $galleryBox );
+
+	// The caption is deliberately omitted here to ensure
+	// we're getting from the gallerytext
+	createInlineImage( imageSrc ).appendTo( $thumbwrap );
+
+	$( '<div>' ).addClass( 'gallerytext' ).text( caption ).appendTo( $galleryBox );
+
+	return $ol;
+}
+
+function createLegacyNormal( imageSrc, caption ) {
 	const $link = $( '<a>' ).prop( 'title', caption ).addClass( 'image' ).appendTo( '#qunit-fixture' );
 	$( '<img>' ).prop( 'src', ( imageSrc || 'thumb.jpg' ) ).appendTo( $link );
 	return $link;
 }
 
-function createMultipleImage( images ) {
+function createLegacyMultipleImage( images ) {
 	const $contain = $( '<div>' ).addClass( 'thumb' );
 	const $thumbinner = $( '<div>' ).addClass( 'thumbinner' ).appendTo( $contain );
 	for ( let i = 0; i < images.length; ++i ) {
@@ -104,6 +145,77 @@ function createMultipleImage( images ) {
 		$( '<div>' ).addClass( 'thumbcaption' ).text( images[ i ][ 1 ] ).appendTo( $div );
 	}
 	return $contain;
+}
+
+// Simulates the post-transform markup produced by MobileFrontend's
+// lazy-load image transform in legacy parser output (T427542). When a
+// caption is given, the link is wrapped in the figure/figcaption
+// markup the transform operates on (T428648).
+function createLazyImagePlaceholder( title, src, caption ) {
+	let $parent = $( '#qunit-fixture' );
+	if ( caption !== undefined ) {
+		$parent = $( '<figure>' )
+			.attr( 'typeof', 'mw:File/Thumb' )
+			.appendTo( $parent );
+	}
+	const $link = $( '<a>' )
+		.addClass( 'mw-file-description' )
+		.attr( 'href', '/wiki/' + title )
+		.appendTo( $parent );
+	$( '<span>' )
+		.addClass( 'lazy-image-placeholder' )
+		.attr( 'data-mw-src', src )
+		.attr( 'data-alt', '' )
+		.attr( 'data-width', '220' )
+		.attr( 'data-height', '220' )
+		.appendTo( $link );
+	if ( caption !== undefined ) {
+		$( '<figcaption>' ).text( caption ).appendTo( $parent );
+	}
+	return $link;
+}
+
+// Simulates legacy multi-image template markup (e.g. {{Multiple image}})
+// around modern media DOM (T428648):
+// .thumb > .thumbinner > .tsingle > .thumbimage + .thumbcaption
+// A null caption omits the .thumbcaption for that block.
+function createTemplateThumb( images ) {
+	const $thumb = $( '<div>' ).addClass( 'thumb' ).appendTo( '#qunit-fixture' );
+	const $inner = $( '<div>' ).addClass( 'thumbinner' ).appendTo( $thumb );
+	const links = images.map( ( image ) => {
+		const $single = $( '<div>' ).addClass( 'tsingle' ).appendTo( $inner );
+		const $image = $( '<div>' ).addClass( 'thumbimage' ).appendTo( $single );
+		const $span = $( '<span>' ).attr( 'typeof', 'mw:File' ).appendTo( $image );
+		const $link = $( '<a>' ).addClass( 'mw-file-description' ).appendTo( $span );
+		$( '<img>' ).attr( 'src', image[ 0 ] ).addClass( 'mw-file-element' ).appendTo( $link );
+		if ( image[ 1 ] !== null ) {
+			$( '<div>' ).addClass( 'thumbcaption' ).text( image[ 1 ] ).appendTo( $single );
+		}
+		return $link;
+	} );
+	return { $thumb, links };
+}
+
+// Simulates a {{Infobox}} image cell: a .infobox-image <td> holding one or more
+// mw:File images and, optionally, a sibling .infobox-caption (T429839).
+function createInfoboxImage( imageSrc, caption ) {
+	const $table = $( '<table>' ).addClass( 'infobox' ).appendTo( '#qunit-fixture' );
+	const $cell = $( '<td>' ).addClass( 'infobox-image' )
+		.appendTo( $( '<tr>' ).appendTo( $( '<tbody>' ).appendTo( $table ) ) );
+
+	const addImage = ( src ) => {
+		const $span = $( '<span>' ).attr( 'typeof', 'mw:File/Frameless' ).appendTo( $cell );
+		const $link = $( '<a>' ).addClass( 'mw-file-description' ).appendTo( $span );
+		$( '<img>' ).attr( 'src', src ).appendTo( $link );
+		return $link;
+	};
+
+	const $link = addImage( imageSrc || 'thumb.jpg' );
+	if ( caption !== null && caption !== undefined ) {
+		$( '<div>' ).addClass( 'infobox-caption' ).text( caption ).appendTo( $cell );
+	}
+
+	return { $table, $cell, $link, addImage };
 }
 
 function createBootstrap( viewer ) {
@@ -123,37 +235,6 @@ function createBootstrap( viewer ) {
 	};
 
 	return bootstrap;
-}
-
-function hashTest( prefix, bootstrap, assert ) {
-	const hash = prefix + '/foo';
-	let callCount = 0;
-
-	bootstrap.loadViewer = function () {
-		callCount++;
-		return $.Deferred().reject();
-	};
-
-	// Hijack loadViewer, which will return a promise that we'll have to
-	// wait for if we want to see these tests through
-	asyncMethod( bootstrap, 'loadViewer' );
-
-	// invalid hash, should not trigger MMV load
-	location.hash = 'Foo';
-
-	// actual hash we want to test for, should trigger MMV load
-	// use setTimeout to add new hash change to end of the call stack,
-	// ensuring that event handlers for our previous change can execute
-	// without us interfering with another immediate change
-	setTimeout( () => {
-		location.hash = hash;
-	} );
-
-	return waitForAsync().then( () => {
-		assert.strictEqual( callCount, 1, 'Viewer should be loaded once' );
-		bootstrap.cleanupEventHandlers();
-		location.hash = '';
-	} );
 }
 
 QUnit.test( 'Promise does not hang on ResourceLoader errors', async function ( assert ) {
@@ -202,7 +283,7 @@ QUnit.skip( 'Check viewer invoked when clicking on valid image links', function 
 	const clock = this.sandbox.useFakeTimers();
 
 	// Create gallery with valid link image
-	const div = createGallery();
+	const div = createLegacyGallery();
 	const $link = div.find( 'a.image' );
 
 	// Valid isolated thumbnail
@@ -288,7 +369,7 @@ QUnit.test( 'Skip images with invalid extensions', function ( assert ) {
 	const clock = this.sandbox.useFakeTimers();
 
 	// Create gallery with image that has invalid name extension
-	const div = createGallery( 'thumb.badext' );
+	const div = createLegacyGallery( 'thumb.badext' );
 	const link = div.find( 'a.image' );
 
 	// Create a new bootstrap object to trigger the DOM scan, etc.
@@ -309,7 +390,7 @@ QUnit.skip( 'Accept only left clicks without modifier keys, skip the rest', func
 	const clock = this.sandbox.useFakeTimers();
 
 	// Create gallery with image that has valid name extension
-	const $div = createGallery();
+	const $div = createLegacyGallery();
 
 	// Create a new bootstrap object to trigger the DOM scan, etc.
 	const bootstrap = createBootstrap( viewer );
@@ -363,7 +444,7 @@ QUnit.test( 'Validate new LightboxImage object has sensible constructor paramete
 	const viewer = getMultimediaViewer();
 	const fname = 'valid.jpg';
 	const imgSrc = '/' + fname + '/300px-' + fname;
-	createThumb( imgSrc, 'Blah blah', 'meow' );
+	createLegacyThumb( imgSrc, 'Blah blah', 'meow' );
 
 	// Create a new bootstrap object to trigger the DOM scan, etc.
 	const bootstrap = createBootstrap( viewer );
@@ -384,12 +465,26 @@ QUnit.test( 'Validate new LightboxImage object has sensible constructor paramete
 	bootstrap.setupOverlay.reset();
 } );
 
-QUnit.test( 'Only load the viewer on a valid hash', ( assert ) => {
+QUnit.test( 'Only load the viewer on a valid hash', async function ( assert ) {
 	location.hash = '';
 
 	const bootstrap = createBootstrap();
+	this.sandbox.stub( bootstrap, 'setupOverlay' ).returns( $.Deferred().reject() );
 
-	return hashTest( '/media', bootstrap, assert );
+	location.hash = '#Foo';
+	await new Promise( ( resolve ) => {
+		setTimeout( resolve );
+	} );
+	assert.strictEqual( bootstrap.setupOverlay.callCount, 0, 'invalid hash should not trigger MMV load' );
+
+	location.hash = '#/media/foo';
+	await new Promise( ( resolve ) => {
+		setTimeout( resolve );
+	} );
+	assert.strictEqual( bootstrap.setupOverlay.callCount, 1, 'Viewer should be loaded once' );
+
+	bootstrap.cleanupEventHandlers();
+	location.hash = '';
 } );
 
 QUnit.test( 'Overlay is set up on hash change', function ( assert ) {
@@ -399,8 +494,10 @@ QUnit.test( 'Overlay is set up on hash change', function ( assert ) {
 	this.sandbox.stub( bootstrap, 'setupOverlay' );
 
 	bootstrap.hash();
+	assert.strictEqual( bootstrap.setupOverlay.callCount, 1, 'Overlay is set up' );
 
-	assert.true( bootstrap.setupOverlay.called, 'Overlay is set up' );
+	bootstrap.cleanupEventHandlers();
+	location.hash = '';
 } );
 
 QUnit.test( 'Overlay is not set up on an irrelevant hash change', function ( assert ) {
@@ -450,8 +547,8 @@ QUnit.test( 'Preload JS/CSS dependencies on thumb hover', function ( assert ) {
 	const clock = this.sandbox.useFakeTimers();
 	const viewer = { initWithThumbs: function () {} };
 
-	// Create gallery with image that has valid name extension
-	const $div = createThumb();
+	// Create thumb that has valid name extension
+	const $div = createLegacyThumb();
 
 	// Create a new bootstrap object to trigger the DOM scan, etc.
 	const bootstrap = createBootstrap( viewer );
@@ -493,19 +590,215 @@ QUnit.test( 'isAllowedThumb', ( assert ) => {
 	assert.strictEqual( bootstrap.isAllowedThumb( $thumb ), false, 'Image with a noviewer class is disallowed.' );
 } );
 
-QUnit.test( 'findCaption', ( assert ) => {
-	const gallery = createGallery( 'foo.jpg', 'Baz' );
-	const thumb = createThumb( 'foo.jpg', 'Quuuuux' );
-	const link = createNormal( 'foo.jpg', 'Foobar' );
-	const multiple = createMultipleImage( [
+QUnit.test( 'isOldFileVersionThumb', ( assert ) => {
+	const bootstrap = createBootstrap();
+
+	assert.strictEqual(
+		bootstrap.isOldFileVersionThumb( 'https://upload.wikimedia.org/wikipedia/commons/thumb/archive/f/f2/20240406194541%21Silk_loom.jpg/250px-Silk_loom.jpg' ),
+		true,
+		'An archived (old version) thumbnail is recognized.'
+	);
+	assert.strictEqual(
+		bootstrap.isOldFileVersionThumb( 'https://upload.wikimedia.org/wikipedia/commons/archive/f/f2/20240406194541%21Silk_loom.jpg' ),
+		true,
+		'An archived (old version) full-size image is recognized.'
+	);
+	assert.strictEqual(
+		bootstrap.isOldFileVersionThumb( 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/f2/Silk_loom.jpg/250px-Silk_loom.jpg' ),
+		false,
+		'A current thumbnail is not treated as an old version.'
+	);
+	assert.strictEqual(
+		bootstrap.isOldFileVersionThumb( 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Archive.jpg/250px-Archive.jpg' ),
+		false,
+		'A current file named "Archive" is not treated as an old version.'
+	);
+} );
+
+QUnit.test( 'Skip old file version thumbnails', ( assert ) => {
+	const viewer = getMultimediaViewer();
+	createLegacyThumb( 'https://upload.wikimedia.org/wikipedia/commons/thumb/archive/f/f2/20240406194541%21Silk_loom.jpg/250px-Silk_loom.jpg' );
+	createLegacyThumb( 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/f2/Silk_loom.jpg/250px-Silk_loom.jpg' );
+
+	const bootstrap = createBootstrap( viewer );
+
+	assert.strictEqual( bootstrap.thumbs.length, 1, 'Only the current version thumbnail is registered.' );
+	assert.strictEqual( bootstrap.thumbs[ 0 ].filePageTitle.getPrefixedText(), 'File:Silk loom.jpg', 'The registered thumbnail is the current version.' );
+} );
+
+QUnit.test( 'findLegacyCaption', ( assert ) => {
+	const gallery = createLegacyGallery( 'foo.jpg', 'Baz' );
+	const thumb = createLegacyThumb( 'foo.jpg', 'Quuuuux' );
+	const link = createLegacyNormal( 'foo.jpg', 'Foobar' );
+	const multiple = createLegacyMultipleImage( [
 		[ 'foo.jpg', 'Image #1' ],
 		[ 'bar.jpg', 'Image #2' ],
 		[ 'foobar.jpg', 'Image #3' ]
 	] );
 	const bootstrap = createBootstrap();
 
-	assert.strictEqual( bootstrap.findCaption( gallery.find( '.thumb' ), gallery.find( 'a.image' ) ), 'Baz', 'A gallery caption is found.' );
-	assert.strictEqual( bootstrap.findCaption( thumb, thumb.find( 'a.image' ) ), 'Quuuuux', 'A thumbnail caption is found.' );
-	assert.strictEqual( bootstrap.findCaption( $(), link ), 'Foobar', 'The caption is found even if the image is not a thumbnail.' );
-	assert.strictEqual( bootstrap.findCaption( multiple, multiple.find( 'img[src="bar.jpg"]' ).closest( 'a' ) ), 'Image #2', 'The caption is found in {{Multiple image}}.' );
+	assert.strictEqual( bootstrap.findLegacyCaption( gallery.find( '.thumb' ), gallery.find( 'a.image' ) ), 'Baz', 'A gallery caption is found.' );
+	assert.strictEqual( bootstrap.findLegacyCaption( thumb, thumb.find( 'a.image' ) ), 'Quuuuux', 'A thumbnail caption is found.' );
+	assert.strictEqual( bootstrap.findLegacyCaption( $(), link ), 'Foobar', 'The caption is found even if the image is not a thumbnail.' );
+	assert.strictEqual( bootstrap.findLegacyCaption( multiple, multiple.find( 'img[src="bar.jpg"]' ).closest( 'a' ) ), 'Image #2', 'The caption is found in {{Multiple image}}.' );
+
+	const infobox = createInfoboxImage( 'foo.jpg', 'Infobox' );
+	assert.strictEqual( bootstrap.findLegacyCaption( $(), infobox.$link ), 'Infobox', 'An infobox caption is found when the image is not a thumbnail.' );
+} );
+
+QUnit.test( 'findCaption', ( assert ) => {
+	const $inline = createInlineImage( 'foo.jpg', 'Inline' );
+	const $block = createBlockImage( 'foo.jpg', 'Block' );
+	const $gallery = createGallery( 'foo.jpg', 'Gallery' ).find( '[typeof*="mw:File"]' );
+	const bootstrap = createBootstrap();
+
+	assert.strictEqual( bootstrap.findCaption( $inline, $inline.children().first() ), 'Inline', 'Inline image caption is found.' );
+	assert.strictEqual( bootstrap.findCaption( $block, $block.children().first() ), 'Block', 'Block image caption is found.' );
+	assert.strictEqual( bootstrap.findCaption( $gallery, $gallery.children().first() ), 'Gallery', 'Gallery image caption is found.' );
+
+	const infobox = createInfoboxImage( 'foo.jpg', 'Infobox' );
+	assert.strictEqual( bootstrap.findCaption( infobox.$link.parent(), infobox.$link ), 'Infobox', 'Infobox image caption is found.' );
+
+	const template = createTemplateThumb( [ [ 'foo.jpg', 'Template' ] ] );
+	assert.strictEqual( bootstrap.findCaption( template.links[ 0 ].parent(), template.links[ 0 ] ), 'Template', 'Multi-image template caption is found.' );
+} );
+
+QUnit.test( 'findTemplateCaption (T428648)', ( assert ) => {
+	const bootstrap = createBootstrap();
+
+	const multi = createTemplateThumb( [
+		[ 'foo.jpg', 'First caption' ],
+		[ 'bar.jpg', 'Second caption' ]
+	] );
+	assert.strictEqual( bootstrap.findTemplateCaption( multi.links[ 0 ] ), 'First caption', 'The first image gets its own caption.' );
+	assert.strictEqual( bootstrap.findTemplateCaption( multi.links[ 1 ] ), 'Second caption', 'The second image gets its own caption.' );
+
+	const uncaptioned = createTemplateThumb( [ [ 'foo.jpg', null ] ] );
+	assert.strictEqual( bootstrap.findTemplateCaption( uncaptioned.links[ 0 ] ), undefined, 'A caption-less block returns nothing.' );
+
+	// Single-image guard: two images sharing a block with one caption is
+	// ambiguous, so no caption is attached.
+	const shared = createTemplateThumb( [ [ 'light.png', 'Shared caption' ] ] );
+	const $sharedSpan = $( '<span>' ).attr( 'typeof', 'mw:File' )
+		.appendTo( shared.links[ 0 ].closest( '.thumbimage' ) );
+	$( '<a>' ).addClass( 'mw-file-description' )
+		.append( $( '<img>' ).attr( 'src', 'dark.png' ) )
+		.appendTo( $sharedSpan );
+	assert.strictEqual( bootstrap.findTemplateCaption( shared.links[ 0 ] ), undefined, 'A block with multiple images does not share a caption.' );
+
+	const $inline = createInlineImage( 'foo.jpg', 'title' );
+	assert.strictEqual( bootstrap.findTemplateCaption( $inline.children().first() ), undefined, 'An image outside any .thumb wrapper returns nothing.' );
+} );
+
+QUnit.test( 'findInfoboxCaption (T429839)', ( assert ) => {
+	const bootstrap = createBootstrap();
+
+	// Standard {{Infobox}} image: caption lives in the image's own cell.
+	const withCaption = createInfoboxImage( 'foo.jpg', 'A caption' );
+	assert.strictEqual( bootstrap.findInfoboxCaption( withCaption.$link ), 'A caption', 'Caption in the image\'s own .infobox-image cell is found.' );
+
+	// Logo / flag with no caption in the cell: show nothing.
+	const noCaption = createInfoboxImage( 'foo.jpg', null );
+	assert.strictEqual( bootstrap.findInfoboxCaption( noCaption.$link ), undefined, 'A caption-less infobox image returns nothing.' );
+
+	// Single-image guard: a cell with two images and one caption is ambiguous,
+	// so no caption is attached (e.g. light/dark logo variants).
+	const shared = createInfoboxImage( 'light.png', 'Shared caption' );
+	shared.addImage( 'dark.png' );
+	assert.strictEqual( bootstrap.findInfoboxCaption( shared.$link ), undefined, 'A cell with multiple images does not share a caption.' );
+
+	// Wrong-association guard: a signature in a non-.infobox-image cell must not
+	// inherit the portrait's caption elsewhere in the same infobox.
+	const portrait = createInfoboxImage( 'portrait.jpg', 'Portrait caption' );
+	const $sigCell = $( '<td>' ).addClass( 'infobox-full-data' )
+		.appendTo( $( '<tr>' ).appendTo( portrait.$table.find( 'tbody' ) ) );
+	const $sigLink = $( '<a>' ).addClass( 'mw-file-description' )
+		.append( $( '<img>' ).attr( 'src', 'signature.svg' ) )
+		.appendTo( $( '<span>' ).attr( 'typeof', 'mw:File' ).appendTo( $sigCell ) );
+	assert.strictEqual( bootstrap.findInfoboxCaption( portrait.$link ), 'Portrait caption', 'The portrait keeps its own caption.' );
+	assert.strictEqual( bootstrap.findInfoboxCaption( $sigLink ), undefined, 'A signature outside the .infobox-image cell inherits no caption.' );
+
+	// An image outside any infobox is unaffected.
+	const $inline = createInlineImage( 'foo.jpg', 'title' );
+	assert.strictEqual( bootstrap.findInfoboxCaption( $inline.children().first() ), undefined, 'A non-infobox image returns nothing.' );
+} );
+
+QUnit.test( 'Infobox captions flow through to thumbs (T429839)', ( assert ) => {
+	createInfoboxImage( 'foo.jpg', 'Infobox caption' );
+
+	const bootstrap = createBootstrap();
+
+	assert.strictEqual( bootstrap.thumbs.length, 1, 'Infobox image registered as a thumb' );
+	assert.strictEqual( bootstrap.thumbs[ 0 ].caption, 'Infobox caption', 'The infobox caption is attached to the thumb' );
+} );
+
+QUnit.test( 'Recognize thumbs with mw-file-magnify links', function ( assert ) {
+	const cases = [
+		[ 'foo.jpg', 'Foo' ],
+		[ 'bar.jpg', 'Bar', null, 'http://example.com' ]
+	];
+	cases.forEach( ( arr ) => createBlockImage( ...arr ) );
+
+	const bootstrap = createBootstrap();
+	this.sandbox.stub( bootstrap, 'setupOverlay' );
+	const done = assert.async();
+	bootstrap.loadViewer().then( () => {
+		assert.strictEqual( bootstrap.thumbs.length, cases.length, `${ cases.length } thumbnails` );
+		bootstrap.thumbs.forEach( ( thumb, i ) => {
+			assert.strictEqual( thumb.caption, cases[ i ][ 1 ], 'The caption passed in is correct' );
+		} );
+		done();
+	} );
+	bootstrap.setupOverlay.reset();
+} );
+
+QUnit.test( 'Lazy-load placeholders are mapped to thumbs', ( assert ) => {
+	createLazyImagePlaceholder( 'File:Lazy.jpg', '/Lazy.jpg/300px-Lazy.jpg' );
+
+	const bootstrap = createBootstrap();
+
+	assert.strictEqual( bootstrap.thumbs.length, 1, 'Placeholder registered a thumb' );
+	assert.strictEqual(
+		bootstrap.thumbs[ 0 ].filePageTitle.getPrefixedText(),
+		'File:Lazy.jpg',
+		'Title derived from the placeholder data-mw-src'
+	);
+} );
+
+QUnit.test( 'Lazy-load placeholders in figures get their figcaption', ( assert ) => {
+	createLazyImagePlaceholder( 'File:Lazy.jpg', '/Lazy.jpg/300px-Lazy.jpg', 'Lazy caption' );
+	createLazyImagePlaceholder( 'File:Bare.jpg', '/Bare.jpg/300px-Bare.jpg' );
+
+	const bootstrap = createBootstrap();
+
+	assert.strictEqual( bootstrap.thumbs.length, 2, 'Both placeholders registered thumbs' );
+	assert.strictEqual(
+		bootstrap.thumbs[ 0 ].caption,
+		'Lazy caption',
+		'Caption taken from the surrounding figure\'s figcaption (T428648)'
+	);
+	assert.strictEqual(
+		bootstrap.thumbs[ 1 ].caption,
+		undefined,
+		'Placeholder without figure/figcaption still has no caption'
+	);
+} );
+
+QUnit.test( 'Thumbs are registered in document order regardless of type', ( assert ) => {
+	// Interleave non-legacy (mw:File) thumbs with a legacy lazy-load
+	// placeholder, as MobileFrontend produces when the lead section is left
+	// un-lazied while later sections are transformed. Legacy and non-legacy
+	// thumbs are processed by different code paths; this.thumbs must still
+	// reflect the order the images appear on the page (T427542).
+	createBlockImage( '/Alpha.jpg/300px-Alpha.jpg', 'Alpha' );
+	createLazyImagePlaceholder( 'File:Beta.jpg', '/Beta.jpg/300px-Beta.jpg' );
+	createBlockImage( '/Gamma.jpg/300px-Gamma.jpg', 'Gamma' );
+
+	const bootstrap = createBootstrap();
+
+	assert.deepEqual(
+		bootstrap.thumbs.map( ( t ) => t.filePageTitle.getPrefixedText() ),
+		[ 'File:Alpha.jpg', 'File:Beta.jpg', 'File:Gamma.jpg' ],
+		'thumbs follow document order, not legacy-then-non-legacy grouping'
+	);
 } );

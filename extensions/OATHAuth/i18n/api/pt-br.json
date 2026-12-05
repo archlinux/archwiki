@@ -1,11 +1,8 @@
 {
 	"@metadata": {
 		"authors": [
-			"Eduardo Addad de Oliveira",
 			"Eduardoaddad",
-			"Felipe L. Ewald",
-			"Fúlvio",
-			"Reedy"
+			"Felipe L. Ewald"
 		]
 	},
 	"apihelp-query+oath-summary": "Verifique se a autenticação de dois fatores (OATH) está habilitada para um usuário.",

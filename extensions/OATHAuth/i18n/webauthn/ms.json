@@ -8,6 +8,7 @@
 	"oathauth-webauthn-javascript-required": "JavaScript mesti didayakan dalam pelayar anda untuk menggunakan kunci keselamatan.",
 	"oathauth-webauthn-ui-login-prompt": "Gunakan kunci keselamatan anda atau ikut arahan pelayar anda.",
 	"oathauth-webauthn-ui-add-key": "Tambah kunci",
+	"oathauth-webauthn-error-browser-unsupported": "Pelayar ini tidak menyokong pengesahihan kunci keselamatan atau ia tidak tersedia untuk laman web ini. Sila cuba dengan pelayar yang berbeza. [https://www.mediawiki.org/wiki/Extension:OATHPauth#WebAuthn_browser_support Baca lebih lanjut]",
 	"oathauth-webauthn-error-browser-unsupported-console": "Pelayar ini tidak menyokong pengesahihan kunci keselamatan atau ia tidak tersedia untuk laman web ini.",
 	"oathauth-webauthn-error-auth-generic": "Proses pengesahihan telah terganggu. Sila mulakan proses pengesahihan sekali lagi.",
 	"oathauth-webauthn-error-reg-generic": "Tidak dapat mengesahkan kunci anda. Sila mulakan proses pendaftaran sekali lagi.",
@@ -32,5 +33,9 @@
 	"oathauth-webauthn-credential-label": "Bukti kelayakan pengguna",
 	"oathauth-webauthn-credential-help": "Bukti kelayakan pengguna berdasarkan data pengesahihan",
 	"oathauth-webauthn-add-security-key": "Tambah kunci keselamatan",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "Gunakan kunci keselamatan atau kunci laluan"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "Gunakan kunci keselamatan atau kunci laluan",
+	"oathauth-webauthn-login-passkey-button": "Log masuk dengan kunci laluan",
+	"oathauth-webauthn-reauth-passkey-button": "Teruskan dengan kunci laluan",
+	"oathauth-webauthn-reauth-security-key-button": "Teruskan dengan kunci keselamatan",
+	"oathauth-webauthn-deprecated-key": "Kunci ini tidak selamat dan tidak boleh digunakan. Sila cuba lagi dengan kunci yang berbeza."
 }

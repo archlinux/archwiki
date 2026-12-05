@@ -35,13 +35,19 @@ class ChangeTagsLogList extends ChangeTagsList {
 			->where( [ 'log_id' => $ids ] )
 			->orderBy( [ 'log_timestamp', 'log_id' ], SelectQueryBuilder::SORT_DESC );
 
-		MediaWikiServices::getInstance()->getChangeTagsStore()->modifyDisplayQueryBuilder( $queryBuilder, 'logging' );
+		MediaWikiServices::getInstance()->getChangeTagsStore()
+			->addTagsToDisplayQuery( $queryBuilder, 'logging', $this->getAuthority() );
 		return $queryBuilder->caller( __METHOD__ )->fetchResultSet();
 	}
 
 	/** @inheritDoc */
 	public function newItem( $row ) {
-		return new ChangeTagsLogItem( $this, $row );
+		$services = MediaWikiServices::getInstance();
+		return new ChangeTagsLogItem(
+			$this,
+			$row,
+			$services->getChangeTagsFormatter()
+		);
 	}
 
 	/**

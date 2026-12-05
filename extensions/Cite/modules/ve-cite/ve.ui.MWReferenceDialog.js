@@ -195,11 +195,11 @@ ve.ui.MWReferenceDialog.prototype.openReusePanel = function () {
  */
 ve.ui.MWReferenceDialog.prototype.getActionProcess = function ( action ) {
 	if ( action === 'insert' || action === 'done' ) {
-		return new OO.ui.Process( () => {
+		return new OO.ui.Process( async () => {
 			let ref = this.editPanel.getReferenceFromEditing();
-			const newListGroup = 'mwReference/' + ref.group;
-			const nodeGroup = this.getFragment().getDocument()
-				.getInternalList().getNodeGroup( newListGroup );
+			const newListGroup = ve.dm.MWReferenceModel.static.makeListGroup( ref.group );
+			const doc = this.getFragment().getDocument();
+			const nodeGroup = doc.getInternalList().getNodeGroup( newListGroup );
 			const changeAll = this.editPanel.getChangeAllCheckboxState();
 
 			if ( !this.editReferenceMode && !this.createSubRefMode ) {
@@ -207,21 +207,10 @@ ve.ui.MWReferenceDialog.prototype.getActionProcess = function ( action ) {
 				this.fragment = this.getFragment().collapseToEnd();
 				ref.insertIntoFragment( this.getFragment() );
 			} else if ( this.createSubRefMode ) {
-				// We're creating a new sub-ref by replacing a main ref
-				// make sure there's a list defined or synthetic main ref to save the main body
-				const mainNodes = nodeGroup.getAllReuses( ref.mainListKey ) || [];
-				const foundExistingListDefinedRef = mainNodes.some(
-					( node ) => ve.getProp( node.getAttribute( 'mw' ), 'isSyntheticMainRef' ) ||
-						node.findParent( ve.dm.MWReferencesListNode ) );
-				if ( !foundExistingListDefinedRef && mainNodes.length ) {
-					const mainNodeToCopy = mainNodes
-						.find( ( node ) => node.getAttribute( 'refListItemId' ) ) || mainNodes[ 0 ];
-					mainNodeToCopy.copySyntheticRefIntoReferencesList( this.getFragment().getSurface() );
-				}
-
 				let nodesToConvert = [ this.selectedNode ];
 				if ( changeAll ) {
 					// filter out main nodes that are list defined
+					const mainNodes = nodeGroup.getAllReuses( ref.mainListKey ) || [];
 					nodesToConvert = mainNodes.filter( ( node ) => !node.findParent( ve.dm.MWReferencesListNode ) );
 				}
 
@@ -253,6 +242,37 @@ ve.ui.MWReferenceDialog.prototype.getActionProcess = function ( action ) {
 				ref.updateGroup( this.getFragment().getSurface() );
 				ref.updateInternalItem( this.getFragment().getSurface() );
 			}
+
+			// Update the autoname prefix only after changes and if it does not exist
+			if ( action === 'done' &&
+				// Sub-ref content does not influence the name
+				!ref.isSubRef() &&
+				ve.dm.MWReferenceKeyGenerator.isPrefixNameNeeded(
+					ref.getListKey(),
+					ref.getListIndex(),
+					nodeGroup
+				)
+			) {
+				// Look for a transclusion with a template
+				const transclusion = ve.ui.MWCitationDialog.static.findFirstTemplateTransclusionNode(
+					doc.getInternalList().getItemNode( ref.getListIndex() )
+				);
+				const template = transclusion && transclusion.getSingleTemplateName();
+
+				if ( template ) {
+					const autonamePrefix = await ve.dm.MWReferenceKeyGenerator.getAutonamePrefixFromTemplate(
+						transclusion,
+						doc,
+						ve.dm.MWReferenceKeyGenerator.getCitationAutonameTemplate( template )
+					);
+					ve.dm.MWReferenceKeyGenerator.setStoredAutonamePrefix(
+						autonamePrefix,
+						doc,
+						ref.getListIndex()
+					);
+				}
+			}
+
 			this.close( { action } );
 		} );
 	}

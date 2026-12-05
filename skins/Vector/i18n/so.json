@@ -2,8 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"Abdullahi",
-			"Maax",
-			"AhmedG612"
+			"AhmedG612",
+			"Maax"
 		]
 	},
 	"vector-skin-desc": "Waxay bixisaa 2 muuqaal oo Vector ah:\n* 2011 - Nooca casriga ah ee MonoBook oo leh muuqaal cusub iyo hagaajinno badan oo isticmaal fududayn ah.\n* 2022 - Vector-ka lagu sameeyay mashruuca WMF ee [https://www.mediawiki.org/wiki/Desktop_Improvements Hagaajinta shaashada].",
@@ -79,5 +79,7 @@
 	"vector-night-mode-issue-reporting-link-notification": "Warbixinta waa la helay!",
 	"vector-night-mode-issue-reporting-preload-title": "$1 qalad hab mugdi",
 	"vector-night-mode-issue-reporting-preload-content": "<!--\nTilmaamo\nFadlan sharax sida midabada habka mugdigu uga dhigayaan Wikipedia mid adag in la akhriyo.\nFadlan ku dar qaybta maqaalka aad ka heshay dhibaatada.\n-->\n'''Sharaxaadda Dhibaatada'''",
-	"vector-night-mode-beta-tag": "(beta)"
+	"vector-night-mode-beta-tag": "(beta)",
+	"vector-pin-element-aria-label": "U wareeji $1 dhinaca liiska",
+	"vector-unpin-element-aria-label": "Qari $1"
 }

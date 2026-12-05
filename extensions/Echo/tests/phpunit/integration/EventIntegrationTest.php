@@ -25,12 +25,11 @@ class EventIntegrationTest extends MediaWikiIntegrationTestCase {
 		$eventId = $event->getId();
 		$this->assertNotFalse( $eventId );
 		$this->assertSame( $eventId, $event->acquireId() );
-		$this->assertSelect(
-			'echo_event',
-			[ 'count' => 'COUNT(*)' ],
-			[ 'event_type' => 'welcome' ],
-			[ [ '1' ] ]
-		);
+		$this->newSelectQueryBuilder()
+			->select( 'COUNT(*)' )
+			->from( 'echo_event' )
+			->where( [ 'event_type' => 'welcome' ] )
+			->assertFieldValue( '1' );
 	}
 
 	public function testEventNotInserted() {
@@ -44,12 +43,11 @@ class EventIntegrationTest extends MediaWikiIntegrationTestCase {
 			'extra' => [ 'key' => 'value' ],
 		] );
 		$this->assertFalse( $event->getId() );
-		$this->assertSelect(
-			'echo_event',
-			[ 'count' => 'COUNT(*)' ],
-			[ 'event_type' => 'welcome' ],
-			[ [ '0' ] ]
-		);
+		$this->newSelectQueryBuilder()
+			->select( 'COUNT(*)' )
+			->from( 'echo_event' )
+			->where( [ 'event_type' => 'welcome' ] )
+			->assertFieldValue( '0' );
 	}
 
 	public function testEventNotCreatedForUnknownUser() {
@@ -63,36 +61,40 @@ class EventIntegrationTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public function testEventInsertionDeferred() {
-		$this->markTestSkipped( 'T386364' );
 		$this->clearHook( 'BeforeEchoEventInsert' );
-		$this->clearHook( 'PageSaveComplete' );
 		$this->overrideConfigValue( 'EchoUseJobQueue', true );
 
+		$testPage = $this->getNonexistingTestPage();
 		$user = $this->getTestUser()->getUser();
-		$title = $this->getExistingTestPage()->getTitle();
-		$this->runJobs();
 
-		$event = Event::create( [
-			'type' => 'welcome',
-			'agent' => $user,
-			'title' => $title,
-			'extra' => [ 'key' => 'value' ],
-		] );
-		$this->assertFalse( $event->getId() );
-		unset( $event );
+		// Do first edit for the user to emit "thank-you-edit" event
+		$status = $this->editPage( $testPage, 'Hello World!', 'Hello World!', NS_MAIN, $user );
+		$this->assertStatusGood( $status );
 
-		$jobQueueGroup = $this->getServiceContainer()->getJobQueueGroup();
-		$queues = $jobQueueGroup->getQueuesWithJobs();
-		$this->assertSame( [ 'EchoNotificationJob' ], $queues );
-		$job = $jobQueueGroup->pop( 'EchoNotificationJob' );
-		$job->run();
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'EchoNotificationJob' ] );
 
 		$eventMapper = new EventMapper();
-		$events = $eventMapper->fetchByPage( $title->getArticleID() );
+		$events = $eventMapper->fetchByPage( $testPage->getId() );
 		$this->assertCount( 1, $events );
 		[ $event ] = $events;
-		$this->assertSame( 'welcome', $event->getType() );
+		$this->assertSame( 'thank-you-edit', $event->getType() );
 		$this->assertTrue( $user->equals( $event->getAgent() ) );
+	}
+
+	public function testIsDeletedReflectsModerationAfterDbRoundTrip(): void {
+		$this->clearHook( 'BeforeEchoEventInsert' );
+		$this->overrideConfigValue( 'EchoUseJobQueue', false );
+
+		$eventId = Event::create( [
+			'type' => 'welcome',
+			'agent' => $this->getTestUser()->getUser(),
+		] )->getId();
+		$eventMapper = new EventMapper();
+
+		$this->assertFalse( $eventMapper->fetchById( $eventId, true )->isDeleted() );
+
+		$eventMapper->toggleDeleted( [ $eventId ], true );
+		$this->assertTrue( $eventMapper->fetchById( $eventId, true )->isDeleted() );
 	}
 
 }

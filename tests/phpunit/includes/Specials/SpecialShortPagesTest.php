@@ -36,6 +36,33 @@ class SpecialShortPagesTest extends MediaWikiIntegrationTestCase {
 		$this->assertEquals( $expectedNS, $queryInfo[ 'conds' ][ 'page_namespace' ] );
 	}
 
+	public function testGetQueryInfoExcludesExpectedShortPages() {
+		$this->setTemporaryHook( 'ShortPagesQuery', static function () {
+			// empty hook handler
+		} );
+		$services = $this->getServiceContainer();
+		$page = new SpecialShortPages(
+			$services->getNamespaceInfo(),
+			$services->getConnectionProvider(),
+			$services->getLinkBatchFactory()
+		);
+		$queryInfo = $page->getQueryInfo();
+
+		$this->assertContains( 'page_props', $queryInfo[ 'tables' ] );
+		$this->assertArrayHasKey( 'exclude.pp_page', $queryInfo[ 'conds' ] );
+		$this->assertNull( $queryInfo[ 'conds' ][ 'exclude.pp_page' ] );
+		$this->assertSame(
+			[
+				'LEFT JOIN',
+				[
+					'page_id = exclude.pp_page',
+					'exclude.pp_propname' => 'expectshortpage',
+				],
+			],
+			$queryInfo[ 'join_conds' ][ 'exclude' ]
+		);
+	}
+
 	public static function provideGetQueryInfoRespectsContentNs() {
 		return [
 			[ [ NS_MAIN, NS_FILE ], [], [ NS_MAIN, NS_FILE ] ],

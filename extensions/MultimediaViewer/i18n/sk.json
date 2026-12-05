@@ -7,7 +7,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Zobrazí náhľady obrázkov na celú obrazovku.",
-	"multimediaviewer-optin-pref": "Zapnúť <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Prehliadač médií]</span>",
 	"multimediaviewer-repository-local": "Viac informácií",
 	"multimediaviewer-datetime-created": "Vytvorené: $1",
 	"multimediaviewer-datetime-uploaded": "Nahrané: $1",
@@ -16,7 +15,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 a $2",
 	"multimediaviewer-metadata-error": "Nedajú sa načítať podrobnosti obrázka (chyba: $1)",
 	"multimediaviewer-thumbnail-error": "Prepáčte, súbor nie je možné zobraziť",
-	"multimediaviewer-thumbnail-error-retry": "znova",
 	"multimediaviewer-license-cc-pd": "Voľné dielo",
 	"multimediaviewer-license-pd": "Voľné dielo",
 	"multimediaviewer-license-default": "Zobraziť licenciu",
@@ -60,7 +58,5 @@
 	"multimediaviewer-download-attribution-cta-header": "Musíte uviesť autora",
 	"multimediaviewer-download-optional-attribution-cta-header": "Môžete uviesť autora",
 	"multimediaviewer-download-attribution-cta": "Ukážte mi ako",
-	"multimediaviewer-enable-text-header": "Nastaviť prehliadač médií ako predvolený pre všetky súbory.",
-	"multimediaviewer-enable-submit-button": "Zapnúť Prehliadač médií",
-	"multimediaviewer-enable-alert": "Prehliadač médií je teraz vypnutý"
+	"multimediaviewer-optin-pref": "Zapnúť <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Prehliadač médií]</span>"
 }

@@ -12,6 +12,8 @@ namespace MediaWiki\Tests\Api;
 use MediaWiki\Api\ApiUsageException;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\MainConfigNames;
+use MediaWiki\MediaWikiServices;
+use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Skin\SkinFactory;
 use MediaWiki\Skin\SkinFallback;
@@ -63,6 +65,13 @@ class ApiParseTest extends ApiTestCase {
 				RevisionRecord::DELETED_RESTRICTED => 1
 			]
 		);
+	}
+
+	protected function setUp(): void {
+		parent::setUp();
+		// Most expected values in this test are the output of the legacy
+		// parser. The tests that examine Parsoid select it explicitly.
+		$this->overrideConfigValue( MainConfigNames::UseParsoidParser, false );
 	}
 
 	/**
@@ -290,7 +299,7 @@ class ApiParseTest extends ApiTestCase {
 		$name = ucfirst( __FUNCTION__ );
 
 		$this->editPage( $name,
-			"Intro\n\n== Section 1 ==\n\nContent 1\n\n== Section 2 ==\n\nContent 2" );
+			"Intro\n\n== Section 1 ==\nContent 1\n\n== Section 2 ==\nContent 2" );
 
 		$res = $this->doApiRequest( [
 			'action' => 'parse',
@@ -314,7 +323,7 @@ class ApiParseTest extends ApiTestCase {
 		$name = ucfirst( __FUNCTION__ );
 
 		$status = $this->editPage( $name,
-			"Intro\n\n== Section 1 ==\n\nContent 1\n\n== Section 2 ==\n\nContent 2" );
+			"Intro\n\n== Section 1 ==\nContent 1\n\n== Section 2 ==\nContent 2" );
 
 		$this->expectApiErrorCode( 'missingcontent-pageid' );
 
@@ -532,7 +541,7 @@ class ApiParseTest extends ApiTestCase {
 			'action' => 'parse',
 			'title' => __CLASS__,
 			'section' => 1,
-			'text' => "Intro\n\n== Section 1 ==\n\nContent\n\n== Section 2 ==\n\nMore content",
+			'text' => "Intro\n\n== Section 1 ==\nContent\n\n== Section 2 ==\nMore content",
 		] );
 
 		$this->assertParsedToRegExp( '!<h2[^>]*>.*Section 1.*</h2>.*\n<p>Content\n</p>!', $res );
@@ -628,6 +637,31 @@ class ApiParseTest extends ApiTestCase {
 		] );
 
 		$this->assertParsedToRegexp( $expected, $res );
+	}
+
+	/** @dataProvider provideDefaultParser */
+	public function testDefaultParser( $useParsoidParser, $expected ) {
+		$this->overrideConfigValue( MainConfigNames::UseParsoidParser, $useParsoidParser );
+		# For simplicity, ensure that [[Foo]] isn't a redlink.
+		$this->editPage( "Foo", __FUNCTION__ );
+		$res = $this->doApiRequest( [
+			'title' => 'Bar',
+			'action' => 'parse',
+			'text' => "[[Foo]]",
+			'contentmodel' => 'wikitext',
+			'disablelimitreport' => true,
+		] );
+
+		$this->assertParsedToRegexp( $expected, $res );
+	}
+
+	public static function provideDefaultParser() {
+		// If the request has no 'parser' parameter, $wgUseParsoidParser selects the parser.
+		foreach ( self::providerTestParsoid() as [ $parsoid, $existing, $expected ] ) {
+			if ( !$existing ) {
+				yield $parsoid ? 'Parsoid' : 'legacy' => [ $parsoid, $expected ];
+			}
+		}
 	}
 
 	public static function providerTestParsoid() {
@@ -856,6 +890,114 @@ class ApiParseTest extends ApiTestCase {
 		);
 	}
 
+	public function testModulesFromApiParseMakeOutputPageHook() {
+		$this->setTemporaryHook( 'ApiParseMakeOutputPage',
+			static function ( $module, $outputPage ) {
+				$outputPage->addModules( [ 'hook.foo', 'hook.bar' ] );
+				$outputPage->addModuleStyles( [ 'hook.foo.styles' ] );
+			}
+		);
+
+		$res = $this->doApiRequest( [
+			'action' => 'parse',
+			'title' => __CLASS__,
+			'text' => 'Content',
+			'prop' => 'headhtml|modules|jsconfigvars',
+		] );
+
+		$this->assertArrayContains(
+			[ 'hook.foo', 'hook.bar' ],
+			$res[0]['parse']['modules'],
+			'resp.parse.modules'
+		);
+		$this->assertArrayContains(
+			[ 'hook.foo.styles' ],
+			$res[0]['parse']['modulestyles'],
+			'resp.parse.modulestyles'
+		);
+		$this->assertArrayNotHasKey( 'warnings', $res[0] );
+	}
+
+	public function testPipelineMetadataWithSkin() {
+		// T384151: Metadata added by the output transform pipeline must reach the response
+		$this->setupSkin();
+		$this->setTemporaryHook( 'ParserOutputPostCacheTransform',
+			static function ( $parserOutput, &$text, &$options ) {
+				$parserOutput->setJsConfigVar( 'apiParseTestPipeline', 'x' );
+			}
+		);
+
+		$res = $this->doApiRequest( [
+			'action' => 'parse',
+			'title' => __CLASS__,
+			'text' => 'Content',
+			'prop' => 'text|jsconfigvars',
+			'useskin' => 'testing',
+		] );
+
+		$this->assertSame( 'x', $res[0]['parse']['jsconfigvars']['apiParseTestPipeline'] ?? null );
+	}
+
+	public function testMetadataInApiParseMakeOutputPageHook() {
+		$this->setupSkin();
+		$this->setTemporaryHook( 'ParserAfterParse',
+			static function ( $parser ) {
+				$parser->getOutput()->setJsConfigVar( 'apiParseTestParser', 'y' );
+			}
+		);
+		$seen = null;
+		$this->setTemporaryHook( 'ApiParseMakeOutputPage',
+			static function ( $module, $outputPage ) use ( &$seen ) {
+				$seen = $outputPage->getJsConfigVars()['apiParseTestParser'] ?? null;
+			}
+		);
+
+		$this->doApiRequest( [
+			'action' => 'parse',
+			'title' => __CLASS__,
+			'text' => 'Content',
+			'prop' => 'text|jsconfigvars',
+			'useskin' => 'testing',
+		] );
+
+		$this->assertSame( 'y', $seen );
+	}
+
+	public function testOutputPageParserOutputDataInBeforeHTMLHook() {
+		// Extensions pass data from OutputPageParserOutput to OutputPageBeforeHTML,
+		// as on a page view (OutputPage::addParserOutput())
+		$this->setupSkin();
+		$calls = [];
+		$this->setTemporaryHook( 'ParserAfterParse',
+			static function ( $parser ) {
+				$parser->getOutput()->setExtensionData( 'apiParseTestData', 'hook-added' );
+			}
+		);
+		$this->setTemporaryHook( 'OutputPageParserOutput',
+			static function ( $out, $pout ) use ( &$calls ) {
+				$calls[] = 'OutputPageParserOutput';
+				$out->setProperty( 'apiParseTestData', $pout->getExtensionData( 'apiParseTestData' ) );
+			}
+		);
+		$this->setTemporaryHook( 'OutputPageBeforeHTML',
+			static function ( $out, &$text ) use ( &$calls ) {
+				$calls[] = 'OutputPageBeforeHTML';
+				$text .= '<p>' . $out->getProperty( 'apiParseTestData' ) . '</p>';
+			}
+		);
+
+		$res = $this->doApiRequest( [
+			'action' => 'parse',
+			'title' => __CLASS__,
+			'text' => 'Content',
+			'prop' => 'text',
+			'useskin' => 'testing',
+		] );
+
+		$this->assertSame( [ 'OutputPageParserOutput', 'OutputPageBeforeHTML' ], $calls );
+		$this->assertStringContainsString( '<p>hook-added</p>', $res[0]['parse']['text'] );
+	}
+
 	public function testIndicators() {
 		$res = $this->doApiRequest( [
 			'action' => 'parse',
@@ -1077,5 +1219,27 @@ class ApiParseTest extends ApiTestCase {
 			'text' => '[[File:1]]',
 		] );
 		$this->assertSame( [ '1' ], $res[0]['parse']['images'] );
+	}
+
+	public function testParseroutputProp() {
+		// The parseroutput property is internal and unstable, so we don't
+		// want to assert any particular shape of the output.  Just check
+		// that the result can be deserialized as a ParserOutput.
+		$res = $this->doApiRequest( [
+			'action' => 'parse',
+			'title' => __CLASS__,
+			'text' => '[[Category:Foo]] [[bar]] [[en:Link]]',
+			'prop' => 'parseroutput',
+		] );
+
+		$this->assertArrayNotHasKey( 'warnings', $res[0] );
+
+		$this->assertArrayHasKey( 'parseroutput', $res[0]['parse'] );
+		$codec = MediaWikiServices::getInstance()->getJsonCodec();
+		$po = $codec->newFromJsonArray(
+			$res[0]['parse']['parseroutput'],
+			ParserOutput::class
+		);
+		$this->assertInstanceOf( ParserOutput::class, $po );
 	}
 }

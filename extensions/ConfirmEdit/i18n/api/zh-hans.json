@@ -1,8 +1,8 @@
 {
 	"@metadata": {
 		"authors": [
-			"Liuxinyu970226",
-			"GuoPC"
+			"GuoPC",
+			"Liuxinyu970226"
 		]
 	},
 	"captcha-apihelp-param-captchaword": "回答验证码",

@@ -1,15 +1,12 @@
 <div class="vector-column-end no-font-mode-scale">
 	<div class="vector-sticky-pinned-container">
-		{{! temporarily add WP25 easter egg container (.wp25eastereggs-vector-sitenotice-landmark) to unblock T414960.
-			In future we will need a hook for modifying this area. }}
-		<div class="wp25eastereggs-vector-sitenotice-landmark"></div>
 		<nav class="vector-page-tools-landmark" aria-label="{{msg-vector-page-tools-nav-label}}">
-			{{#data-page-tools}}
+			{{#data-page-toolbar.data-page-tools}}
 			{{>PinnableContainer/Pinned/Open}}
 				{{! Use `#vector-page-tools-pinned-container .vector-page-tools` to target styles at this element}}
 				{{#is-pinned}}{{>PageTools}}{{/is-pinned}}
 			{{>PinnableContainer/Close}}
-			{{/data-page-tools}}
+			{{/data-page-toolbar.data-page-tools}}
 		</nav>
 		<nav class="vector-appearance-landmark" aria-label="{{msg-vector-appearance-label}}">
 			{{#data-appearance}}

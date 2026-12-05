@@ -11,10 +11,11 @@ use MediaWiki\JobQueue\JobSpecification;
 use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Page\PageIdentity;
+use MediaWiki\Page\ParserOutputAccess;
 use MediaWiki\Page\WikiPage;
 use MediaWiki\Revision\RevisionRecord;
-use MediaWiki\Revision\RevisionStoreRecord;
 use MediaWiki\Title\Title;
+use Wikimedia\Assert\Assert;
 use Wikimedia\Rdbms\IDBAccessObject;
 use Wikimedia\Rdbms\LBFactory;
 use Wikimedia\Rdbms\RawSQLExpression;
@@ -91,7 +92,7 @@ class CategoryMembershipChangeJob extends Job {
 		$services = MediaWikiServices::getInstance();
 		$lbFactory = $services->getDBLoadBalancerFactory();
 		$lb = $lbFactory->getMainLB();
-		$dbw = $lb->getConnection( DB_PRIMARY );
+		$dbw = $lbFactory->getPrimaryDatabase();
 
 		$this->ticket = $lbFactory->getEmptyTransactionTicket( __METHOD__ );
 
@@ -109,8 +110,8 @@ class CategoryMembershipChangeJob extends Job {
 		}
 
 		// Use a named lock so that jobs for this page see each others' changes
-		$lockKey = "{$dbw->getDomainID()}:CategoryMembershipChange:{$page->getId()}"; // per-wiki
-		$scopedLock = $dbw->getScopedLockAndFlush( $lockKey, __METHOD__, 1 );
+		$lockKey = "CategoryMembershipChange:{$page->getId()}"; // per-wiki
+		$scopedLock = $services->getLockManager()->scopedLock( $lockKey, 1 );
 		if ( !$scopedLock ) {
 			$this->setLastError( "Could not acquire lock '$lockKey'" );
 			return false;
@@ -234,7 +235,7 @@ class CategoryMembershipChangeJob extends Job {
 		foreach ( $categoryDeletes as $categoryName ) {
 			$categoryTitle = Title::makeTitle( NS_CATEGORY, $categoryName );
 			$catMembChange->triggerCategoryRemovedNotification( $categoryTitle );
-			if ( $insertCount++ && ( $insertCount++ % $batchSize ) == 0 ) {
+			if ( $insertCount++ && ( $insertCount % $batchSize ) == 0 ) {
 				$lbFactory->commitAndWaitForReplication( __METHOD__, $this->ticket );
 			}
 		}
@@ -272,17 +273,17 @@ class CategoryMembershipChangeJob extends Job {
 	private function getCategoriesAtRev( WikiPage $page, RevisionRecord $rev, $parseTimestamp ) {
 		$services = MediaWikiServices::getInstance();
 		$options = $page->makeParserOptions( 'canonical' );
+		$options->setUseParsoidForLinksUpdate();
 		$options->setTimestamp( $parseTimestamp );
 		$options->setRenderReason( 'CategoryMembershipChangeJob' );
 
-		$output = $rev instanceof RevisionStoreRecord && $rev->isCurrent()
-			? $services->getParserCache()->get( $page, $options )
-			: null;
-
-		if ( !$output || $output->getCacheRevisionId() !== $rev->getId() ) {
-			$output = $services->getRevisionRenderer()->getRenderedRevision( $rev, $options )
-				->getRevisionParserOutput();
-		}
+		$status = $services->getParserOutputAccess()->getParserOutput(
+			$page, $options, $rev, [ ParserOutputAccess::OPT_NO_UPDATE_CACHE => true ]
+		);
+		Assert::invariant(
+			$status->isOK(), 'Did not return rendered output for the given page.'
+		);
+		$output = $status->getValue();
 
 		// array keys will cast numeric category names to ints;
 		// ::getCategoryNames() is careful to cast them back to strings

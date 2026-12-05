@@ -4,10 +4,11 @@ namespace MediaWiki\Extension\Notifications\Special;
 
 use LogicException;
 use MediaWiki\Context\IContextSource;
-use MediaWiki\Extension\Notifications\DbFactory;
+use MediaWiki\Extension\Notifications\DbDomains;
 use MediaWiki\Extension\Notifications\Model\Notification;
 use MediaWiki\Extension\Notifications\Services;
 use MediaWiki\Pager\ReverseChronologicalPager;
+use Wikimedia\Rdbms\IConnectionProvider;
 
 /**
  * This pager is used by Special:Notifications (NO-JS).
@@ -16,9 +17,11 @@ use MediaWiki\Pager\ReverseChronologicalPager;
  */
 class NotificationPager extends ReverseChronologicalPager {
 
-	public function __construct( IContextSource $context ) {
-		$dbFactory = DbFactory::newFromDefault();
-		$this->mDb = $dbFactory->getEchoDb( DB_REPLICA );
+	public function __construct(
+		IContextSource $context,
+		IConnectionProvider $dbProvider,
+	) {
+		$this->mDb = $dbProvider->getReplicaDatabase( DbDomains::VIRTUAL_DOMAIN );
 
 		parent::__construct( $context );
 	}

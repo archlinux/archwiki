@@ -1,55 +1,63 @@
 <?php
+declare( strict_types=1 );
 
 namespace MediaWiki\Extension\OATHAuth\Hook;
 
-use BadMethodCallException;
 use MediaWiki\Auth\AuthenticationRequest;
+use MediaWiki\Auth\ElevatedSecurityAuthenticationRequest;
+use MediaWiki\Auth\Hook\LocalUserCreatedHook;
 use MediaWiki\Config\Config;
-use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\OATHAuth\Auth\SecondaryAuthenticationProvider;
 use MediaWiki\Extension\OATHAuth\Auth\WebAuthnAuthenticationRequest;
+use MediaWiki\Extension\OATHAuth\ExpiringRecoveryCodeGenerator;
 use MediaWiki\Extension\OATHAuth\HTMLField\NoJsInfoField;
 use MediaWiki\Extension\OATHAuth\Key\AuthKey;
+use MediaWiki\Extension\OATHAuth\Key\RecoveryCode;
+use MediaWiki\Extension\OATHAuth\Key\RecoveryCodeKeys;
+use MediaWiki\Extension\OATHAuth\Module\RecoveryCodes;
 use MediaWiki\Extension\OATHAuth\OATHAuthLogger;
 use MediaWiki\Extension\OATHAuth\OATHAuthModuleRegistry;
 use MediaWiki\Extension\OATHAuth\OATHUserRepository;
+use MediaWiki\Html\Html;
+use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\Message\Message;
 use MediaWiki\Output\Hook\BeforePageDisplayHook;
-use MediaWiki\Permissions\Hook\UserGetRightsHook;
 use MediaWiki\Permissions\PermissionManager;
 use MediaWiki\Preferences\Hook\GetPreferencesHook;
 use MediaWiki\ResourceLoader\Context;
+use MediaWiki\Skin\Hook\SiteNoticeAfterHook;
 use MediaWiki\SpecialPage\Hook\AuthChangeFormFieldsHook;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\User\Hook\ReadPrivateUserRequirementsConditionHook;
-use MediaWiki\User\Hook\UserEffectiveGroupsHook;
+use MediaWiki\User\Hook\UserModifyCreateAccountEmailHook;
 use MediaWiki\User\Hook\UserRequirementsConditionHook;
 use MediaWiki\User\User;
-use MediaWiki\User\UserGroupManager;
-use MediaWiki\User\UserGroupMembership;
 use MediaWiki\User\UserIdentity;
 use OOUI\ButtonWidget;
 use OOUI\HorizontalLayout;
 use OOUI\LabelWidget;
 use Wikimedia\Message\ListParam;
 use Wikimedia\Message\ListType;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
+use Wikimedia\Timestamp\TimestampFormat as TS;
 
 class HookHandler implements
 	AuthChangeFormFieldsHook,
 	BeforePageDisplayHook,
 	GetPreferencesHook,
+	LocalUserCreatedHook,
 	ReadPrivateUserRequirementsConditionHook,
-	UserEffectiveGroupsHook,
-	UserGetRightsHook,
+	SiteNoticeAfterHook,
+	UserModifyCreateAccountEmailHook,
 	UserRequirementsConditionHook
 {
 	public function __construct(
 		private readonly OATHUserRepository $userRepo,
 		private readonly OATHAuthModuleRegistry $moduleRegistry,
 		private readonly OATHAuthLogger $oathLogger,
+		private readonly ExpiringRecoveryCodeGenerator $recoveryCodeGenerator,
 		private readonly PermissionManager $permissionManager,
 		private readonly Config $config,
-		private readonly UserGroupManager $userGroupManager,
 	) {
 	}
 
@@ -65,6 +73,7 @@ class HookHandler implements
 				'persistent' => false,
 				'autocomplete' => 'one-time-code',
 				'spellcheck' => false,
+				'inputmode' => 'numeric',
 				'help-message' => 'oathauth-auth-token-help-ui',
 			];
 		}
@@ -76,8 +85,16 @@ class HookHandler implements
 				'persistent' => false,
 				'autocomplete' => 'off',
 				'spellcheck' => false,
-				'help-message' => 'oathauth-auth-recovery-code-help',
+				'help-message' => $fieldInfo['RecoveryCode']['help']
 			];
+		}
+
+		if ( isset( $fieldInfo['info-temporary-recovery-code'] ) ) {
+			// Transform the info-temporary-recovery-code field into a notice box
+			$formDescriptor['info-temporary-recovery-code']['default'] = Html::noticeBox(
+				wfMessage( 'oathauth-auth-initial-recovery-code-info' )->parseAsBlock()
+			);
+			$formDescriptor['info-temporary-recovery-code']['raw'] = true;
 		}
 
 		if ( isset( $fieldInfo['newModule'] ) ) {
@@ -90,6 +107,10 @@ class HookHandler implements
 				// Don't make the TOTP token field required. Otherwise, the "Switch to XYZ" submit
 				// buttons can't be used without filling in this field
 				$formDescriptor['OATHToken']['required'] = false;
+			}
+			if ( isset( $formDescriptor['RecoveryCode'] ) ) {
+				// Ditto for the recovery code field (T436012)
+				$formDescriptor['RecoveryCode']['required'] = false;
 			}
 			// Check the weight of the form submit button to make sure other authentication
 			// options are placed below it
@@ -142,13 +163,55 @@ class HookHandler implements
 			];
 		}
 
-		if ( $this->config->get( 'OATHPasswordlessLogin' ) && isset( $fieldInfo['username'] ) ) {
-			$formDescriptor['username']['autocomplete'] = 'username webauthn';
+		$reauthReq = AuthenticationRequest::getRequestByClass( $requests,
+			ElevatedSecurityAuthenticationRequest::class );
+		if ( $reauthReq ) {
+			// If this is a reauth and we're offering a 2FA method directly, remove the password field
+			if ( $webauthnReq || isset( $fieldInfo['OATHToken'] ) ) {
+				unset( $formDescriptor['password'] );
+			}
+			// Also remove the "Log in" button if there is a WebAuthn request: in that case the
+			// passkey or security key button will be primary
+			if ( $webauthnReq ) {
+				unset( $formDescriptor['loginattempt'] );
+			}
+		}
 
-			// HACK autofocus the username even when it's prepopulated
-			$formDescriptor['username']['autofocus'] = true;
-			if ( isset( $formDescriptor['password']['autofocus'] ) ) {
-				unset( $formDescriptor['password']['autofocus'] );
+		if (
+			$this->config->get( 'OATHAuth2FAForAllWarnings' ) &&
+			!$this->config->get( 'OATHAuthEnforce2FAForAll' ) &&
+			isset( $fieldInfo['username'] ) &&
+			!$reauthReq
+		) {
+			// 2FA is going to be required for all users, but is not yet. Show a message at the top
+			// of the first stage of the login form.
+			$formDescriptor['info-2fa-required-soon'] = [
+				'type' => 'info',
+				'default' => Html::noticeBox(
+					wfMessage( 'oathauth-2fa-required-soon' )->parseAsBlock()
+				),
+				'raw' => true,
+				'weight' => -100,
+			];
+		}
+
+		if ( $this->config->get( 'OATHPasswordlessLogin' ) ) {
+			if ( isset( $fieldInfo['username'] ) && isset( $fieldInfo['credential'] ) ) {
+				$formDescriptor['username']['autocomplete'] = 'username webauthn';
+
+				// HACK autofocus the username even when it's prepopulated
+				$formDescriptor['username']['autofocus'] = true;
+				if ( isset( $formDescriptor['password']['autofocus'] ) ) {
+					unset( $formDescriptor['password']['autofocus'] );
+				}
+			}
+
+			if ( isset( $fieldInfo['passwordlessButton'] ) && !$reauthReq ) {
+				// Make the "Log in with passkey" button a non-primary, non-submit button, make it
+				// progressive, and put it below the login button
+				$formDescriptor['passwordlessButton']['type'] = 'button';
+				$formDescriptor['passwordlessButton']['flags'] = [ 'progressive' ];
+				$formDescriptor['passwordlessButton']['weight'] = 110;
 			}
 		}
 
@@ -209,110 +272,19 @@ class HookHandler implements
 			'raw' => true,
 			'default' => (string)$control,
 			'label-message' => 'oathauth-prefs-label',
-			'section' => 'personal/info',
+			'section' => 'personal/accountsecurity',
 		];
 
-		$disabledGroups = $this->getDisabledGroups( $user, $this->userGroupManager->getUserGroups( $user ) );
-		if ( $disabledGroups && !$oathUser->isTwoFactorAuthEnabled() ) {
-			$context = RequestContext::getMain();
-			$list = [];
-			foreach ( $disabledGroups as $disabledGroup ) {
-				$list[] = UserGroupMembership::getLinkHTML( $disabledGroup, $context );
-			}
-			$info = $context->getLanguage()->commaList( $list );
-			$disabledInfo = [ 'oathauth-disabledgroups' => [
-				'type' => 'info',
-				'label-message' => [ 'oathauth-prefs-disabledgroups',
-					Message::numParam( count( $disabledGroups ) ) ],
-				'help-message' => [ 'oathauth-prefs-disabledgroups-help',
-					Message::numParam( count( $disabledGroups ) ), $user->getName() ],
-				'default' => $info,
-				'raw' => true,
-				'section' => 'personal/info',
-			] ];
-			// Insert right after "Member of groups"
-			$preferences = wfArrayInsertAfter( $preferences, $disabledInfo, 'usergroups' );
-		}
-
 		return true;
-	}
-
-	/**
-	 * Return the groups that this user is supposed to be in, but are disabled
-	 * because 2FA isn't enabled
-	 *
-	 * @param User $user
-	 * @param string[] $groups All groups the user is supposed to be in
-	 * @return string[] Groups the user should be disabled in
-	 */
-	private function getDisabledGroups( User $user, array $groups ): array {
-		$requiredGroups = $this->config->get( 'OATHRequiredForGroups' );
-		// Bail early if:
-		// * No configured restricted groups
-		// * The user is not in any of the restricted groups
-		$intersect = array_intersect( $groups, $requiredGroups );
-		if ( !$requiredGroups || !$intersect ) {
-			return [];
-		}
-
-		$oathUser = $this->userRepo->findByUser( $user );
-		if ( !$oathUser->isTwoFactorAuthEnabled() ) {
-			// Not enabled, strip the groups
-			return $intersect;
-		}
-
-		return [];
-	}
-
-	/**
-	 * Remove groups if 2FA is required for them and it's not enabled
-	 *
-	 * @inheritDoc
-	 */
-	public function onUserEffectiveGroups( $user, &$groups ) {
-		// If the user has 2FA disabled, don't leak that information to other users (T412061)
-		try {
-			if ( !$user->equals( RequestContext::getMain()->getUser() ) ) {
-				return;
-			}
-		} catch ( BadMethodCallException ) {
-			// If we got this exception, it means we are in a session-less entry point.
-			// Treat this as if the current user is not the same as $user, and don't expose
-			// $user's potential lack of 2FA
-			return;
-		}
-
-		$disabledGroups = $this->getDisabledGroups( $user, $groups );
-		if ( $disabledGroups ) {
-			$groups = array_diff( $groups, $disabledGroups );
-		}
-	}
-
-	/**
-	 * If a user has groups disabled for not having 2FA enabled, make sure they
-	 * have "oathauth-enable" so they can turn it on
-	 *
-	 * @inheritDoc
-	 */
-	public function onUserGetRights( $user, &$rights ) {
-		if ( in_array( 'oathauth-enable', $rights ) ) {
-			return;
-		}
-
-		$dbGroups = $this->userGroupManager->getUserGroups( $user );
-		if ( $this->getDisabledGroups( $user, $dbGroups ) ) {
-			// User has some disabled groups, add oathauth-enable
-			$rights[] = 'oathauth-enable';
-		}
 	}
 
 	/**
 	 * Callback that generates the contents of the virtual data.json file in the ext.oath.manage
 	 * ResourceLoader module.
 	 */
-	public static function getOathManageModuleData( Context $context ): array {
+	public static function getOathManageModuleData( Context $context, Config $config ): array {
 		return [
-			'passkeyDialogTextHtml' => $context->msg( 'oathauth-passkey-dialog-text' )->parseAsBlock()
+			'passkeyDialogTextHtml' => $context->msg( 'oathauth-passkey-dialog-text' )->parseAsBlock(),
 		];
 	}
 
@@ -348,6 +320,127 @@ class HookHandler implements
 			$out->getTitle()->isSpecial( 'Userlogin' )
 		) {
 			$out->addModules( 'ext.webauthn.passwordlessLogin' );
+			$out->addModuleStyles( 'ext.webauthn.passwordlessLogin.styles' );
 		}
+	}
+
+	public function onUserModifyCreateAccountEmail(
+		User $user,
+		User $performer,
+		Message &$subject,
+		Message &$body
+	): void {
+		if ( !$this->config->get( 'OATHAuthEnforce2FAForAll' ) && !$this->userRepo->userHas2FAEnabled( $user ) ) {
+			return;
+		}
+
+		$status = $this->recoveryCodeGenerator->attemptToCreateInitial2FACodes(
+			performer: $performer,
+			username: $user->getName(),
+			email: $user->getEmail(),
+			sendEmail: false,
+		);
+
+		if ( !$status->isGood() ) {
+			LoggerFactory::getInstance( 'authentication' )->error(
+				'Failed to create initial 2FA codes for user {user} with error message {msg}',
+				[
+					'user' => $user->getName(),
+					'msg' => $status->getWikiText( false, false, 'en' )
+				]
+			);
+			return;
+		}
+
+		$recoveryCodes = $status->getValue();
+		$expiryTimestamp = ConvertibleTimestamp::convert(
+			TS::MW,
+			(int)ConvertibleTimestamp::now( TS::UNIX ) +
+				$this->config->get( 'OATHInitialRecoveryCodesValidityDays' ) * 86_400
+		);
+		$newBody = wfMessage( 'oathauth-createaccount-text-with-2fa' )
+			->params(
+				$body,
+				count( $recoveryCodes ),
+				implode( "\n", $recoveryCodes ),
+				Message::dateParam( $expiryTimestamp )
+			);
+		$body = $newBody;
+	}
+
+	/** @inheritDoc */
+	public function onSiteNoticeAfter( &$siteNotice, $skin ): void {
+		$user = $skin->getUser();
+
+		// Only display the banner to fully logged-in (non-temporary) users
+		if ( !$user->isNamed() ) {
+			return;
+		}
+
+		$twoFAForAll = $this->config->get( 'OATHAuthEnforce2FAForAll' );
+		$twoFAForAllWarnings = $this->config->get( 'OATHAuth2FAForAllWarnings' );
+
+		// Neither relevant setting is true, so we're not displaying anything in any case
+		if ( !$twoFAForAll && !$twoFAForAllWarnings ) {
+			return;
+		}
+
+		$oathUser = $this->userRepo->findByUser( $user );
+		// If the user already has proper 2FA enabled, nothing to do either
+		if ( $oathUser->userHasNonSpecialEnabledKeys() ) {
+			return;
+		}
+
+		if ( !$twoFAForAll && $twoFAForAllWarnings ) {
+			// Display a "coming soon" warning on all pages
+			$siteNotice .= Html::warningBox(
+				$skin->msg( 'oathauth-2fa-required-soon-banner' )->parseAsBlock(),
+				'mw-oathauth-sitenotice'
+			);
+			return;
+		}
+
+		// Only display the remaining banner if both settings are true
+		if ( !$twoFAForAll || !$twoFAForAllWarnings ) {
+			return;
+		}
+
+		// The user only has recovery codes. Display a message urging them to set up other 2FA.
+		$recoveryCodes = $oathUser->getKeysForModule( RecoveryCodes::MODULE_NAME )[ 0 ] ?? null;
+		if ( !$recoveryCodes instanceof RecoveryCodeKeys ) {
+			return;
+		}
+		// Get the expiry date of the user's recovery codes
+		$expiries = array_map(
+			static fn ( RecoveryCode $code ) => $code->getExpiryTimestamp(),
+			$recoveryCodes->getRecoveryCodes()
+		);
+		$expiryTimestamp = $expiries ? max( $expiries ) : null;
+
+		// Protect against $expiryTimestamp somehow being null, which causes ->dateParams() to
+		// die with an error
+		if ( $expiryTimestamp !== null ) {
+			$siteNotice .= Html::warningBox(
+				$skin->msg( 'oathauth-recovery-code-only-sitenotice' )
+					->dateParams( $expiryTimestamp )
+					->parseAsBlock(),
+				'mw-oathauth-sitenotice'
+			);
+		}
+	}
+
+	/** @inheritDoc */
+	public function onLocalUserCreated( $user, $autocreated ) {
+		// Only create initial 2FA codes if enforcing for all, and the user hasn't got 2FA enabled by something else..
+		if ( !$this->config->get( 'OATHAuthEnforce2FAForAll' ) || $this->userRepo->userHas2FAEnabled( $user ) ) {
+			return;
+		}
+
+		$this->recoveryCodeGenerator->attemptToCreateInitial2FACodes(
+			performer: $user,
+			username: $user->getName(),
+			email: $user->getEmail(),
+			sendEmail: true,
+		);
 	}
 }

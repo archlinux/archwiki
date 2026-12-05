@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Services;
 
 use MediaWiki\Config\ServiceOptions;
@@ -106,6 +108,17 @@ class UserAgentClientHintsFormatter {
 									$brandAsString
 								);
 							}
+						}
+					}
+				} elseif ( $clientHintName === 'formFactor' ) {
+					// The form factor can also have more than one value (T438844), but unlike
+					// 'brands' the values are plain strings that need no further parsing.
+					if ( $dataAsArray[$clientHintName] !== null ) {
+						foreach ( $dataAsArray[$clientHintName] as $key => $formFactor ) {
+							$dataAsStringArray[$clientHintName . '-' . $key] = $this->generateClientHintsListItem(
+								$clientHintName,
+								$formFactor
+							);
 						}
 					}
 				} else {

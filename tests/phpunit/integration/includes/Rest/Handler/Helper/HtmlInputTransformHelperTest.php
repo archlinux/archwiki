@@ -18,6 +18,7 @@ use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Parser\Parsoid\HtmlToContentTransform;
 use MediaWiki\Parser\Parsoid\HtmlTransformFactory;
 use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
+use MediaWiki\Rest\ErrorFormatterV1;
 use MediaWiki\Rest\Handler\Helper\HtmlInputTransformHelper;
 use MediaWiki\Rest\Handler\Helper\ParsoidFormatHelper;
 use MediaWiki\Rest\HttpException;
@@ -33,6 +34,7 @@ use Wikimedia\Message\MessageValue;
 use Wikimedia\Parsoid\Core\ClientError;
 use Wikimedia\Parsoid\Core\HtmlPageBundle;
 use Wikimedia\Parsoid\Core\ResourceLimitExceededException;
+use Wikimedia\Parsoid\Mocks\MockSiteConfig;
 use Wikimedia\Parsoid\Parsoid;
 use Wikimedia\Parsoid\Utils\ContentUtils;
 use Wikimedia\Stats\StatsFactory;
@@ -99,6 +101,7 @@ class HtmlInputTransformHelperTest extends MediaWikiIntegrationTestCase {
 			$this->getServiceContainer()->getParserOutputAccess(),
 			$this->getServiceContainer()->getPageStore(),
 			$this->getServiceContainer()->getRevisionLookup(),
+			$this->getServiceContainer()->getPageBundleParserOutputConverter(),
 			[], /* envOptions */
 			$page,
 			$body,
@@ -114,7 +117,7 @@ class HtmlInputTransformHelperTest extends MediaWikiIntegrationTestCase {
 
 	private static function getJsonFromFile( string $name ): array {
 		$text = self::getTextFromFile( $name );
-		return json_decode( $text, JSON_OBJECT_AS_ARRAY );
+		return json_decode( $text, true );
 	}
 
 	public static function provideRequests() {
@@ -678,7 +681,8 @@ class HtmlInputTransformHelperTest extends MediaWikiIntegrationTestCase {
 	}
 
 	private function createResponse() {
-		$responseFactory = new ResponseFactory( [ new TextFormatter( 'qqx' ) ] );
+		$textFormatters = [ new TextFormatter( 'qqx' ) ];
+		$responseFactory = new ResponseFactory( $textFormatters, new ErrorFormatterV1( $textFormatters, false ) );
 		$response = $responseFactory->create();
 		return $response;
 	}
@@ -751,7 +755,16 @@ class HtmlInputTransformHelperTest extends MediaWikiIntegrationTestCase {
 		$originalContent = new WikitextContent( 'Goats are great!' );
 		$selserContext = new SelserContext( $unchangedPB, 0, $originalContent );
 
-		$unchangedPO = PageBundleParserOutputConverter::parserOutputFromPageBundle( $unchangedPB );
+		// Without a RevisionLookup or a LanguageFactory we might be
+		// missing some content in the <head> for full-document form,
+		// but most functionality will be present.
+		$pageBundleParserOutputConverter = new PageBundleParserOutputConverter(
+			new MockSiteConfig( [] ),
+			null,
+			null,
+		);
+		$unchangedPO = $pageBundleParserOutputConverter
+			->parserOutputFromPageBundle( $unchangedPB, isParsoidContent: true );
 
 		$renderID = new ParsoidRenderID( 0, 'testing' );
 
@@ -1085,7 +1098,7 @@ class HtmlInputTransformHelperTest extends MediaWikiIntegrationTestCase {
 		$pout = $access->getParserOutput( $pageLookup->getPageByReference( $page ), $popt )->getValue();
 
 		$key = ParsoidRenderID::newFromParserOutput( $pout )->getKey();
-		$html = $pout->getRawText();
+		$html = $pout->getContentHolderText();
 
 		// Load the original data based on the ETag
 		$body = [ 'html' => $html, 'original' => [ 'renderid' => $key ] ];
@@ -1113,7 +1126,7 @@ class HtmlInputTransformHelperTest extends MediaWikiIntegrationTestCase {
 		$popt = ParserOptions::newFromAnon();
 		$popt->setUseParsoid();
 		$pout = $access->getParserOutput( $pageLookup->getPageByReference( $page ), $popt )->getValue();
-		$html = $pout->getRawText();
+		$html = $pout->getContentHolderText();
 
 		// Load the original data based on the ETag
 		$body = [ 'html' => $html, 'original' => [ 'revid' => $rev->getId() ] ];
@@ -1201,7 +1214,8 @@ class HtmlInputTransformHelperTest extends MediaWikiIntegrationTestCase {
 				MainConfigSchema::getDefaultValue( MainConfigNames::ParsoidSettings ),
 				$this->getServiceContainer()->getParsoidSiteConfig(),
 				$this->getServiceContainer()->getParsoidPageConfigFactory(),
-				$this->getServiceContainer()->getContentHandlerFactory()
+				$this->getServiceContainer()->getContentHandlerFactory(),
+				$this->getServiceContainer()->getLanguageFactory()
 			] )
 			->getMock();
 

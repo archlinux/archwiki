@@ -328,7 +328,7 @@ ve.dm.Change.static.rebaseTransactions = function ( transactionA, transactionB )
  * as a whole would not conflict (e.g. if b1 modifies only parts of the document distant from a1
  * and a2).
  *
- * So observe that by transaction commutivity we can rewrite a2' as:
+ * So observe that by transaction commutativity we can rewrite a2' as:
  *
  * a2' := a2|(inv(a1) * a1 * b1|a1)
  *      = a2|(b1|a1)
@@ -548,9 +548,7 @@ ve.dm.Change.static.getTransactionInfo = function ( tx ) {
 		};
 	}
 
-	const op0 = tx.operations[ 0 ];
-	const op1 = tx.operations[ 1 ];
-	const op2 = tx.operations[ 2 ];
+	const [ op0, op1, op2 ] = tx.operations;
 	let replaceOp, start, end, docLength;
 	if (
 		op0 &&

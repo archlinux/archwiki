@@ -344,7 +344,7 @@ ve.dm.Document.prototype.buildNodeTree = function () {
 	}
 
 	// State variable that allows nodes to know that they are being
-	// appended in order. Used by ve.dm.InternalList.
+	// appended in order. Used by ve.dm.InternalList#addNode.
 	doc.buildingNodeTree = true;
 
 	// The end state is nodeStack = [ [this.documentNode], [ array, of, its, children ] ]
@@ -722,7 +722,7 @@ ve.dm.Document.prototype.shallowCloneFromRange = function ( range ) {
  * Clone a sub-document from a range in this document. The new document's elements, store and internal list
  * will be clones of the ones in this document.
  *
- * @param {ve.Range} [range] Range of data to clone, clones the whole document if ommitted.
+ * @param {ve.Range} [range] Range of data to clone, clones the whole document if omitted.
  * @param {boolean} [detachedCopy] The copy is not intended to be merged into the original
  * @param {string} [mode] Mode for getting data, see #getFullData
  * @return {ve.dm.Document} New document
@@ -963,7 +963,7 @@ ve.dm.Document.prototype.getRelativeOffset = function ( offset, direction, unit 
  * @param {ve.Range} range Input range
  * @param {number} direction Direction to look in, +1 or -1
  * @param {string} unit Unit [word|character]
- * @param {boolean} expand Expanding range
+ * @param {boolean} [expand=false] Expanding range
  * @param {ve.Range} [limit] Optional limiting range. If the relative range is not in this range
  *                           the input range is returned instead.
  * @return {ve.Range} Relative range
@@ -1179,21 +1179,25 @@ ve.dm.Document.prototype.rebuildTree = function () {
 	// so that we never rebuild above the attachedRoot node as that
 	// would destroy that node, and invalidate all references to it (T293254).
 	// When it is the full document it spans all nodes in the document,
-	// excluding the interna list.
+	// excluding the internal list.
 	const attachedRoot = this.getAttachedRoot();
 	this.rebuildTreeNode( attachedRoot );
 };
 
 /**
- * Rebuild the node tree from linear model data from a specicifc range.
+ * Rebuild the node tree from linear model data from a specific range.
  *
  * @param {ve.dm.BranchNode} rootNode Node to rebuild
+ * @param {ve.Range} [range] Linear range to rebuild from; defaults to `rootNode`'s range.
+ *  Pass explicitly when the tree is temporarily out of sync with the linear data.
  */
-ve.dm.Document.prototype.rebuildTreeNode = function ( rootNode ) {
+ve.dm.Document.prototype.rebuildTreeNode = function ( rootNode, range ) {
 	if ( !rootNode.length ) {
 		this.buildNodeTree();
 	}
-	const range = rootNode.getRange();
+	if ( !range ) {
+		range = rootNode.getRange();
+	}
 	const data = this.data.sliceObject( range.start, range.end );
 	// Build document fragment from data
 	// Use plain ve.dm.Document, instead of whatever this.constructor is.
@@ -1255,7 +1259,7 @@ ve.dm.Document.prototype.updateNodesByType = function ( addedNodes, removedNodes
  * String type matching will be faster than class matching.
  *
  * @param {string|Function} type Node type name or node constructor
- * @param {boolean} sort Sort nodes by document order
+ * @param {boolean} [sort=false] Sort nodes by document order
  * @return {ve.dm.Node[]} Nodes of a specific type
  */
 ve.dm.Document.prototype.getNodesByType = function ( type, sort ) {
@@ -1344,7 +1348,7 @@ ve.dm.Document.prototype.fixupInsertion = function ( data, offset ) {
 	function writeElement( element, index ) {
 		if ( element.type !== undefined ) {
 			// Content, do nothing
-			if ( element.type.charAt( 0 ) !== '/' ) {
+			if ( !element.type.startsWith( '/' ) ) {
 				// Opening
 				// Check if this opening balances an earlier closing of a node that was already in
 				// the document. This is only the case if openingStack is empty (otherwise we still
@@ -1453,7 +1457,7 @@ ve.dm.Document.prototype.fixupInsertion = function ( data, offset ) {
 			parentType = openingStack.length > 0 ?
 				openingStack[ openingStack.length - 1 ].type : parentNode.getType();
 		}
-		if ( data[ i ].type === undefined || data[ i ].type.charAt( 0 ) !== '/' ) {
+		if ( data[ i ].type === undefined || !data[ i ].type.startsWith( '/' ) ) {
 			// The type of the node we're currently inserting. When the to-be-inserted node
 			// is wrapped, this is set to the type of the outer wrapper.
 			let childType = data[ i ].type || 'text';
@@ -1662,7 +1666,6 @@ ve.dm.Document.prototype.newFromHtml = function ( html, importRules ) {
 ve.dm.Document.prototype.findText = function ( query, options = {} ) {
 	const data = this.data,
 		searchRange = options.searchRange || this.getAttachedRootRange();
-	let ranges = [];
 
 	if ( query instanceof Set ) {
 		query = new ve.dm.SetTextFinder( query, ve.extendObject( { lang: this.lang }, options ) );
@@ -1673,24 +1676,79 @@ ve.dm.Document.prototype.findText = function ( query, options = {} ) {
 	}
 	// Else query is already a ve.dm.TextFinder
 
-	data.forEachRunOfContent( searchRange, ( off, line ) => {
-		ranges.push( ...query.find( line ).map(
-			( [ start, end ] ) => new ve.Range( off + start, off + end )
-		) );
+	const nodeRanges = [];
+	this.getContentRuns( searchRange ).forEach( ( run ) => {
+		const node = run.range.node;
+		const offset = run.range.relativeRange.start;
+		const runRanges = query.find( run.text ).map(
+			( [ start, end ] ) => new ve.dm.NodeRange( node, new ve.Range( offset + start, offset + end ) )
+		);
+		ve.batchPush( nodeRanges, runRanges );
 	} );
 
-	ranges = ranges.filter(
+	const ranges = nodeRanges.map( ( relativeRange ) => {
+		const range = relativeRange.getAbsoluteRange();
 		// Remove matches that start on a close tag
-		( range ) => !data.isCloseElementData( range.start )
-	).map( ( range ) => {
+		if ( data.isCloseElementData( range.start ) ) {
+			return null;
+		}
 		// Extend matches that end on an open tag, if a close tag follows immediately
 		if ( data.isOpenElementData( range.end - 1 ) && data.isCloseElementData( range.end ) ) {
 			return new ve.Range( range.start, range.end + 1 );
 		}
 		return range;
-	} );
-
+	} ).filter( Boolean );
 	return ranges;
+};
+
+/**
+ * Get runs of consecutive content data (text or content element).
+ *
+ * @param {ve.Range} range Range in which to search
+ * @return {ve.dm.LinearData.ContentRun[]} Runs of content
+ */
+ve.dm.Document.prototype.getContentRuns = function ( range ) {
+	// Collect contentRuns one subroot at a time (caching per subroot)
+	const root = this.getDocumentNode();
+	const subRootOffsets = root.getSubrootOffsets();
+	const contentRuns = [];
+	subRootOffsets.forEach( ( offset, subRoot ) => {
+		if ( !( subRoot instanceof ve.dm.BranchNode ) ) {
+			return;
+		}
+		const subRootRange = new ve.Range( offset, offset + subRoot.getLength() );
+		if ( !range.overlapsRange( subRootRange ) ) {
+			return;
+		}
+		const interior = range.containsRange( subRootRange );
+		const nodeRuns = this.getOrInsertCachedData(
+			subRoot,
+			() => subRoot.getContentRuns(),
+			'getContentRuns'
+		);
+		if ( interior ) {
+			// All runs lie entirely within the range
+			ve.batchPush( contentRuns, nodeRuns );
+		} else {
+			// Some run may not lie entirely inside the range
+			nodeRuns.forEach( ( run ) => {
+				const runRange = run.range.getAbsoluteRange();
+				const start = Math.max( range.start, runRange.start );
+				const end = Math.min( range.end, runRange.end );
+				if ( end <= start ) {
+					return;
+				}
+				const relativeRange = new ve.Range( start - offset, end - offset );
+				const text = run.text.slice(
+					start - runRange.start,
+					end - runRange.start
+				);
+				const nodeRange = new ve.dm.NodeRange( subRoot, relativeRange );
+				contentRuns.push( { range: nodeRange, text } );
+			} );
+		}
+	} );
+	return contentRuns;
 };
 
 /**

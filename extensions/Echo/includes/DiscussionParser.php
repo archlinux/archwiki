@@ -18,6 +18,7 @@ use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
+use MediaWiki\User\UserIdentityValue;
 use MediaWiki\User\UserNameUtils;
 use RuntimeException;
 use Wikimedia\Rdbms\IDBAccessObject;
@@ -72,49 +73,53 @@ abstract class DiscussionParser {
 		$interpretation = self::getChangeInterpretationForRevision( $revision );
 		$user = $userFactory->newFromUserIdentity( $revision->getUser() );
 
-		foreach ( $interpretation as $action ) {
-			if ( $action['type'] === 'add-comment' ) {
-				$fullSection = $action['full-section'];
-				$header = self::extractHeader( $fullSection );
-				$userLinks = self::getUserLinks( $action['content'], $title );
-				$events = array_merge(
-					$events,
-					self::collectMentionEvents( $header, $userLinks, $action['content'], $revision, $user )
-				);
-			} elseif ( $action['type'] === 'new-section-with-comment' ) {
-				$content = $action['content'];
-				$header = self::extractHeader( $content );
-				$userLinks = self::getUserLinks( $content, $title );
-				$events = array_merge(
-					$events,
-					self::collectMentionEvents( $header, $userLinks, $content, $revision, $user )
-				);
-			} elseif ( $action['type'] === 'add-section-multiple' && $wgEchoMentionsOnMultipleSectionEdits ) {
-				$content = self::stripHeader( $action['content'] );
-				$content = self::stripSignature( $content );
-				$userLinks = self::getUserLinks( $content, $title );
-				$events = array_merge(
-					$events,
-					self::collectMentionEvents( $action['header'], $userLinks, $content, $revision, $user )
-				);
-			} elseif ( $action['type'] === 'unknown-signed-change' ) {
-				$userLinks = array_diff_key(
-					self::getUserLinks( $action['new_content'], $title ),
-					self::getUserLinks( $action['old_content'], $title )
-				);
-				$header = self::extractHeader( $action['full-section'] );
-
-				if ( $wgEchoMentionOnChanges ) {
+		// Don't notify users mentioned in content restored by a revert, they were
+		// already notified when it was first added
+		if ( !$isRevert ) {
+			foreach ( $interpretation as $action ) {
+				if ( $action['type'] === 'add-comment' ) {
+					$fullSection = $action['full-section'];
+					$header = self::extractHeader( $fullSection );
+					$userLinks = self::getUserLinks( $action['content'], $title );
 					$events = array_merge(
 						$events,
-						self::collectMentionEvents( $header, $userLinks, $action['new_content'], $revision, $user )
+						self::collectMentionEvents( $header, $userLinks, $action['content'], $revision, $user )
 					);
+				} elseif ( $action['type'] === 'new-section-with-comment' ) {
+					$content = $action['content'];
+					$header = self::extractHeader( $content );
+					$userLinks = self::getUserLinks( $content, $title );
+					$events = array_merge(
+						$events,
+						self::collectMentionEvents( $header, $userLinks, $content, $revision, $user )
+					);
+				} elseif ( $action['type'] === 'add-section-multiple' && $wgEchoMentionsOnMultipleSectionEdits ) {
+					$content = self::stripHeader( $action['content'] );
+					$content = self::stripSignature( $content );
+					$userLinks = self::getUserLinks( $content, $title );
+					$events = array_merge(
+						$events,
+						self::collectMentionEvents( $action['header'], $userLinks, $content, $revision, $user )
+					);
+				} elseif ( $action['type'] === 'unknown-signed-change' ) {
+					$userLinks = array_diff_key(
+						self::getUserLinks( $action['new_content'], $title ),
+						self::getUserLinks( $action['old_content'], $title )
+					);
+					$header = self::extractHeader( $action['full-section'] );
+
+					if ( $wgEchoMentionOnChanges ) {
+						$events = array_merge(
+							$events,
+							self::collectMentionEvents( $header, $userLinks, $action['new_content'], $revision, $user )
+						);
+					}
 				}
 			}
 		}
 
 		if ( $title->getNamespace() === NS_USER_TALK ) {
-			$notifyUser = User::newFromName( $title->getText() );
+			$notifyUser = $userFactory->newFromName( $title->getText() );
 			// If the recipient is a valid non-anonymous user generate a talk page post notification.
 			if ( $notifyUser && $notifyUser->getId() ) {
 				$permManager = $services->getPermissionManager();
@@ -143,7 +148,7 @@ abstract class DiscussionParser {
 				}
 			}
 		} elseif ( $title->inNamespace( NS_USER ) ) {
-			$notifyUser = User::newFromName( $title->getText() );
+			$notifyUser = $userFactory->newFromName( $title->getText() );
 			// If the recipient is a valid non-anonymous user and hasn't turned
 			// off their notifications, generate a talk page post Echo notification.
 			if ( $notifyUser && $notifyUser->getId() ) {
@@ -257,28 +262,6 @@ abstract class DiscussionParser {
 	}
 
 	/**
-	 * For an action taken on a talk page, notify users whose user pages
-	 * are linked.
-	 * @param string $header The subject line for the discussion.
-	 * @param int[] $userLinks
-	 * @param string $content The content of the post, as a wikitext string.
-	 * @param RevisionRecord $revision
-	 * @param User $agent The user who made the comment.
-	 */
-	public static function generateMentionEvents(
-		$header,
-		array $userLinks,
-		$content,
-		RevisionRecord $revision,
-		User $agent
-	) {
-		$events = self::collectMentionEvents( $header, $userLinks, $content, $revision, $agent );
-		foreach ( $events as $event ) {
-			Event::create( $event );
-		}
-	}
-
-	/**
 	 * Generate mention event data for a talk page action
 	 * @param string $header The subject line for the discussion.
 	 * @param int[] $userLinks
@@ -344,13 +327,14 @@ abstract class DiscussionParser {
 		}
 
 		if ( $wgEchoMentionStatusNotifications ) {
+			$userFactory = MediaWikiServices::getInstance()->getUserFactory();
 			// TODO batch?
 			foreach ( $userMentions['validMentions'] as $mentionedUserId ) {
 				$events[] = [
 					'type' => 'mention-success',
 					'title' => $title,
 					'extra' => [
-						'subject-name' => User::newFromId( $mentionedUserId )->getName(),
+						'subject-name' => $userFactory->newFromId( $mentionedUserId )->getName(),
 						'section-title' => $header,
 						'revid' => $revision->getId(),
 					],
@@ -417,6 +401,7 @@ abstract class DiscussionParser {
 
 		$count = 0;
 		$userNameUtils = MediaWikiServices::getInstance()->getUserNameUtils();
+		$userFactory = MediaWikiServices::getInstance()->getUserFactory();
 
 		foreach ( $userLinks as $dbk => $page_id ) {
 			// If more users are being pinged this is likely a spam/attack vector
@@ -438,7 +423,7 @@ abstract class DiscussionParser {
 				continue;
 			}
 
-			$user = User::newFromName( $dbk );
+			$user = $userFactory->newFromName( $dbk );
 			// 3. the user name is not valid
 			if ( !$user ) {
 				$userMentions['unknownUsers'][] = str_replace( '_', ' ', $dbk );
@@ -1201,13 +1186,13 @@ abstract class DiscussionParser {
 	 * @return string regular expression fragment.
 	 */
 	public static function getTimestampRegex() {
-		if ( self::$timestampRegex !== null ) {
+		if ( !defined( 'MW_PHPUNIT_TEST' ) && self::$timestampRegex !== null ) {
 			return self::$timestampRegex;
 		}
 
 		// Step 1: Get an exemplar timestamp
 		$title = Title::newMainPage();
-		$user = User::newFromName( 'Test' );
+		$user = UserIdentityValue::newAnonymous( 'Test' );
 		$options = new ParserOptions( $user );
 
 		$parser = MediaWikiServices::getInstance()->getParser();

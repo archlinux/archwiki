@@ -1,16 +1,12 @@
 <template>
 	<cdx-dialog
 		v-model:open="open"
-		:title="$i18n( 'checkuser-suggestedinvestigations-filter-dialog-title' ).text()"
+		:title="filterDialogTitle"
 		:close-button-label="$i18n(
 			'checkuser-suggestedinvestigations-filter-dialog-close-button'
 		).text()"
 		:use-close-button="true"
 		class="ext-checkuser-suggestedinvestigations-filter-dialog"
-		:primary-action="primaryAction"
-		:default-action="defaultAction"
-		@primary="onShowResultsButtonClick"
-		@default="onCloseButtonClick"
 	>
 		<cdx-field
 			class="ext-checkuser-suggestedinvestigations-filter-dialog-signal-filter"
@@ -49,6 +45,42 @@
 			</cdx-checkbox>
 		</cdx-field>
 		<cdx-field
+			class="ext-checkuser-suggestedinvestigations-filter-dialog-distinct-filters"
+		>
+			<template #label>
+				{{ $i18n( 'checkuser-suggestedinvestigations-filter-dialog-edits-and-blocks-filter-header' ).text() }}
+			</template>
+			<cdx-radio
+				v-for="option in editAndBlockFilterOptions"
+				:key="option.value"
+				v-model="editAndBlockFilter"
+				:input-value="option.value"
+				name="filter-edit-block"
+			>
+				<!-- eslint-disable-next-line vue/no-v-html-->
+				<span v-html="option.label"></span>
+			</cdx-radio>
+		</cdx-field>
+		<cdx-field
+			class="ext-checkuser-suggestedinvestigations-filter-dialog-account-activity-filter"
+		>
+			<template #label>
+				{{ $i18n(
+					'checkuser-suggestedinvestigations-filter-dialog-account-activity-header'
+				).text() }}
+			</template>
+			<cdx-checkbox
+				v-model="showCasesWithEditsOnSharedPagesCheckboxValue"
+				name="filter-show-cases-with-edits-shared-pages"
+			>
+				{{ $i18n(
+					'checkuser-suggestedinvestigations-filter-dialog-show-cases-with-edits-shared-pages'
+				).text() }}
+			</cdx-checkbox>
+		</cdx-field>
+		<filter-dialog-username-filter v-model:selected-usernames="selectedUsernames">
+		</filter-dialog-username-filter>
+		<cdx-field
 			class="ext-checkuser-suggestedinvestigations-filter-dialog-last-updated-filter"
 		>
 			<template #label>
@@ -64,37 +96,54 @@
 				{{ option.label }}
 			</cdx-radio>
 		</cdx-field>
-		<cdx-field
-			class="ext-checkuser-suggestedinvestigations-filter-dialog-account-activity-filter"
-		>
-			<template #label>
-				{{ $i18n(
-					'checkuser-suggestedinvestigations-filter-dialog-account-activity-header'
-				).text() }}
-			</template>
-			<cdx-checkbox
-				v-model="showCasesWithNoUserEditsCheckboxValue"
-				name="filter-show-cases-with-no-user-edits"
-			>
-				{{ showCasesWithNoUserEditsCheckboxLabel }}
-			</cdx-checkbox>
-			<cdx-checkbox
-				v-model="hideCasesWithNoBlockedUsersCheckboxValue"
-				name="filter-hide-cases-with-no-blocked-users"
+		<template #footer>
+			<cdx-button
+				weight="normal"
+				action="default"
+				class="mw-checkuser-suggestedinvestigations-filter-dialog__button--close"
+				:aria-label="$i18n(
+					'checkuser-suggestedinvestigations-filter-dialog-close-button'
+				).text()"
+				@click="onCloseButtonClick"
 			>
 				{{ $i18n(
-					'checkuser-suggestedinvestigations-filter-dialog-hide-cases-with-no-blocked-users'
+					'checkuser-suggestedinvestigations-filter-dialog-close-button'
 				).text() }}
-			</cdx-checkbox>
-		</cdx-field>
-		<filter-dialog-username-filter v-model:selected-usernames="selectedUsernames">
-		</filter-dialog-username-filter>
+			</cdx-button>
+			<cdx-button
+				weight="normal"
+				action="default"
+				class="mw-checkuser-suggestedinvestigations-filter-dialog__button--revert"
+				:aria-label="$i18n(
+					'checkuser-suggestedinvestigations-filter-dialog-revert-button'
+				).text()"
+				@click="onRevertButtonClick"
+			>
+				<span class="mw-checkuser-suggestedinvestigations-icon--undo cdx-button__icon"></span>
+				{{ $i18n(
+					'checkuser-suggestedinvestigations-filter-dialog-revert-button'
+				).text() }}
+			</cdx-button>
+			<cdx-button
+				weight="primary"
+				action="progressive"
+				class="mw-checkuser-suggestedinvestigations-filter-dialog__button--show-results"
+				:aria-label="$i18n(
+					'checkuser-suggestedinvestigations-filter-dialog-show-results-button'
+				).text()"
+				@click="onShowResultsButtonClick"
+			>
+				{{ $i18n(
+					'checkuser-suggestedinvestigations-filter-dialog-show-results-button'
+				).text() }}
+			</cdx-button>
+		</template>
 	</cdx-dialog>
 </template>
 
 <script>
 const { ref } = require( 'vue' ),
-	{ CdxDialog, CdxField, CdxCheckbox, CdxInfoChip, CdxRadio } = require( '@wikimedia/codex' ),
+	{ CdxButton, CdxDialog, CdxField, CdxCheckbox, CdxInfoChip, CdxRadio } = require( '@wikimedia/codex' ),
 	Constants = require( '../Constants.js' ),
 	{ caseStatusToChipStatus, updateFiltersOnPage } = require( '../utils.js' ),
 	FilterDialogUsernameFilter = require( './FilterDialogUsernameFilter.vue' );
@@ -103,6 +152,7 @@ const { ref } = require( 'vue' ),
 module.exports = exports = {
 	name: 'FilterDialog',
 	components: {
+		CdxButton,
 		CdxDialog,
 		CdxField,
 		CdxCheckbox,
@@ -119,13 +169,12 @@ module.exports = exports = {
 		 * Requires the following keys:
 		 *  - status: An array of statuses that are being filtered for on the page
 		 *  - username: An array of usernames that are being filtered for
-		 *  - hideCasesWithNoUserEdits: Boolean. If true (server default), cases where no account
-		 *      has made an edit are hidden. The checkbox inverts this: checked means the user
-		 *      opts in to seeing those cases (i.e. hideCasesWithNoUserEdits=false on the server).
-		 *  - hideCasesWithNoBlockedUsers: Boolean. If true, only show cases where at least one
-		 *      of the accounts has been blocked
+		 *  - showCasesWithEditsOnSharedPages: Boolean. If true, only show cases where accounts have
+		 *      edited on the same page(s)
 		 *  - signal: An array of signals that are being filtered for on the page
 		 *  - lastUpdated: number|null. A positive integer (number of days), or null/undefined for all time.
+		 *  - editAndBlockFilter: string|null. A string denoting the active filter or null for no active filter.
+		 *      See Constants.editAndBlockFilterOptions for valid options. The server default is 'edits-only'.
 		 */
 		initialFilters: {
 			type: Object,
@@ -134,6 +183,14 @@ module.exports = exports = {
 	},
 	setup( props ) {
 		const open = ref( true );
+
+		const queueViewData = mw.config.get( 'wgCheckUserSuggestedInvestigationsQueueViewData' );
+		const currentQueueViewName = mw.config.get( 'wgCheckUserSuggestedInvestigationsQueueView' );
+		const currentQueueView = queueViewData[ currentQueueViewName ];
+
+		// * checkuser-suggestedinvestigations-queue-view-all-filter-dialog-title
+		// * TODO: eslint complains with only one message. Implement second queue with message.
+		const filterDialogTitle = mw.msg( currentQueueView.msgKeys.filterDialogTitle );
 
 		const signals = mw.config.get( 'wgCheckUserSuggestedInvestigationsSignals' );
 		const signalCheckboxes = ref( signals.map( ( signal ) => {
@@ -186,24 +243,10 @@ module.exports = exports = {
 
 		const selectedUsernames = ref( props.initialFilters.username );
 
-		let noUserEditsCheckboxLabelMsgKey =
-			'checkuser-suggestedinvestigations-filter-dialog-show-cases-with-no-user-edits';
-		if ( mw.config.get( 'wgCheckUserSuggestedInvestigationsGlobalEditCountsUsed' ) ) {
-			noUserEditsCheckboxLabelMsgKey += '-globally';
-		}
-
-		// Uses:
-		// * checkuser-suggestedinvestigations-filter-dialog-show-cases-with-no-user-edits
-		// * checkuser-suggestedinvestigations-filter-dialog-show-cases-with-no-user-edits-globally
-		const showCasesWithNoUserEditsCheckboxLabel = mw.msg( noUserEditsCheckboxLabelMsgKey );
-
-		const showCasesWithNoUserEditsCheckboxValue = ref(
-			!props.initialFilters.hideCasesWithNoUserEdits
+		const showCasesWithEditsOnSharedPagesCheckboxValue = ref(
+			props.initialFilters.showCasesWithEditsOnSharedPages
 		);
 
-		const hideCasesWithNoBlockedUsersCheckboxValue = ref(
-			props.initialFilters.hideCasesWithNoBlockedUsers
-		);
 		const lastUpdated = ref( props.initialFilters.lastUpdated || '' );
 		// For grepping, the currently known i18n messages are:
 		// * checkuser-suggestedinvestigations-filter-dialog-last-updated-today
@@ -216,8 +259,48 @@ module.exports = exports = {
 			label: mw.msg( option.labelMsg )
 		} ) );
 
+		const editAndBlockFilter = ref( '' );
+		if (
+			props.initialFilters.editAndBlockFilter &&
+			Constants.editAndBlockFilterOptions.some( ( opt ) => opt.value === props.initialFilters.editAndBlockFilter )
+		) {
+			editAndBlockFilter.value = props.initialFilters.editAndBlockFilter;
+		}
+
+		const editAndBlockFilterOptions = Constants.editAndBlockFilterOptions.map( ( option ) => {
+			// Filter messages:
+			// * checkuser-suggestedinvestigations-filter-dialog-edits-and-blocks-filter
+			// * checkuser-suggestedinvestigations-filter-dialog-global-edits-and-blocks-filter
+			// * checkuser-suggestedinvestigations-filter-dialog-edits-or-blocks-filter
+			// * checkuser-suggestedinvestigations-filter-dialog-global-edits-or-blocks-filter
+			// * checkuser-suggestedinvestigations-filter-dialog-edits-only-filter
+			// * checkuser-suggestedinvestigations-filter-dialog-global-edits-only-filter
+			// * checkuser-suggestedinvestigations-filter-dialog-blocks-only-filter
+			// * checkuser-suggestedinvestigations-filter-dialog-no-edit-block-filter
+			const msgKey = mw.config.get( 'wgCheckUserSuggestedInvestigationsGlobalEditCountsUsed' ) ?
+				option.useGlobalEditsLabelMsg || option.labelMsg : option.labelMsg;
+			return {
+				value: option.value,
+				label: mw.message( msgKey ).parse()
+			};
+		} );
+
 		function onCloseButtonClick() {
 			open.value = false;
+		}
+
+		function onRevertButtonClick() {
+			const currentQueueFilters = currentQueueView.filters;
+
+			signalCheckboxes.value.forEach( ( signalCheckbox ) => {
+				signalCheckbox.isChecked = currentQueueFilters.signal.includes( signalCheckbox.urlName );
+			} );
+			statusCheckboxes.value.forEach( ( statusCheckbox ) => {
+				statusCheckbox.isChecked = currentQueueFilters.status.includes( statusCheckbox.value );
+			} );
+			lastUpdated.value = currentQueueFilters.lastUpdated || '';
+			editAndBlockFilter.value = currentQueueFilters.editAndBlockFilter;
+			showCasesWithEditsOnSharedPagesCheckboxValue.value = currentQueueFilters.showCasesWithEditsOnSharedPages;
 		}
 
 		/**
@@ -236,49 +319,39 @@ module.exports = exports = {
 			const filters = {
 				status: selectedStatuses.map( ( statusData ) => statusData.value ),
 				username: selectedUsernames.value,
-				signal: selectedSignals.map( ( signalData ) => signalData.urlName )
+				signal: selectedSignals.map( ( signalData ) => signalData.urlName ),
+				editAndBlockFilter: editAndBlockFilter.value
 			};
 
-			// When the "show cases with no user edits" checkbox is checked, explicitly
-			// set hideCasesWithNoUserEdits=0. When unchecked, we omit the param entirely
-			// and let the server apply its default (hideCasesWithNoUserEdits=true).
-			if ( showCasesWithNoUserEditsCheckboxValue.value ) {
-				filters.hideCasesWithNoUserEdits = 0;
-			}
+			// Set signal to 0 to explicitly clear all signals. This is needed to
+			// distinguish it from the unset default a queue view would provide.
+			filters.status = filters.status.length ? filters.status : 0;
+			filters.signal = filters.signal.length ? filters.signal : 0;
 
-			if ( hideCasesWithNoBlockedUsersCheckboxValue.value ) {
-				filters.hideCasesWithNoBlockedUsers = 1;
-			}
+			// 0 is used to distinguish it from a null default that would be overriden by a queue view
+			filters.lastUpdated = lastUpdated.value !== '' ? lastUpdated.value : 0;
+			filters.showCasesWithEditsOnSharedPages = showCasesWithEditsOnSharedPagesCheckboxValue.value ?
+				1 : 0;
 
-			if ( lastUpdated.value !== '' ) {
-				filters.lastUpdated = lastUpdated.value;
-			}
+			// Preserve the current queue view, which is set by default and can be set elsewhere independently.
+			filters.queueView = mw.config.get( 'wgCheckUserSuggestedInvestigationsQueueView' );
 
 			updateFiltersOnPage( filters, window );
 		}
 
-		const primaryAction = {
-			label: mw.msg( 'checkuser-suggestedinvestigations-filter-dialog-show-results-button' ),
-			actionType: 'progressive'
-		};
-
-		const defaultAction = {
-			label: mw.msg( 'checkuser-suggestedinvestigations-filter-dialog-close-button' )
-		};
-
 		return {
 			open,
-			primaryAction,
-			defaultAction,
+			filterDialogTitle,
 			selectedUsernames,
 			statusCheckboxes,
 			signalCheckboxes,
-			showCasesWithNoUserEditsCheckboxLabel,
-			showCasesWithNoUserEditsCheckboxValue,
-			hideCasesWithNoBlockedUsersCheckboxValue,
+			showCasesWithEditsOnSharedPagesCheckboxValue,
 			lastUpdated,
 			lastUpdatedOptions,
+			editAndBlockFilter,
+			editAndBlockFilterOptions,
 			onCloseButtonClick,
+			onRevertButtonClick,
 			onShowResultsButtonClick
 		};
 	}

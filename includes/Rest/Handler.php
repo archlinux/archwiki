@@ -39,49 +39,40 @@ abstract class Handler {
 	 */
 	public const PARAM_DESCRIPTION = Validator::PARAM_DESCRIPTION;
 
+	/**
+	 * @see Validator::PARAM_EXAMPLE
+	 * @since 1.47
+	 */
+	public const PARAM_EXAMPLE = Validator::PARAM_EXAMPLE;
+
 	public const OPENAPI_DESCRIPTION_KEY = 'description';
 
-	/** @var Module */
-	private $module;
+	/**
+	 * Placeholder used as the example value of a body parameter that declares
+	 * no PARAM_EXAMPLE. Emitting a recognizable sentinel (rather than guessing a
+	 * type-appropriate value that may not satisfy the parameter's schema) makes
+	 * the missing example visible in the generated OpenAPI spec and prompts
+	 * developers to supply a real one.
+	 *
+	 * @see getRequestBodyExample()
+	 */
+	private const MISSING_BODY_EXAMPLE = 'missing_example';
 
-	/** @var RequestInterface */
-	private $request;
-
-	/** @var Authority */
-	private $authority;
-
-	/** @var string */
-	private $path;
-
-	/** @var array */
-	private $config;
-
-	/** @var array */
-	private $openApiSpec;
-
-	/** @var ResponseFactory */
-	private $responseFactory;
-
-	/** @var array|null */
-	private $validatedParams;
+	private ?Module $module = null;
+	private ?RequestInterface $request = null;
+	private ?Authority $authority = null;
+	private string $path;
+	private array $config;
+	private array $openApiSpec;
+	private ?ResponseFactory $responseFactory = null;
+	private ?array $validatedParams = null;
 
 	/** @var mixed|null */
 	private $validatedBody;
-
-	/** @var ConditionalHeaderUtil */
-	private $conditionalHeaderUtil;
-
-	/** @var JsonLocalizer */
-	private $jsonLocalizer;
-
-	/** @var HookContainer */
-	private $hookContainer;
-
-	/** @var Session */
-	private $session;
-
-	/** @var HookRunner */
-	private $hookRunner;
+	private ?ConditionalHeaderUtil $conditionalHeaderUtil = null;
+	private HookContainer $hookContainer;
+	private ?Session $session = null;
+	private HookRunner $hookRunner;
 
 	/**
 	 * Injects information about the handler's context in the Module.
@@ -121,13 +112,12 @@ abstract class Handler {
 	 * initContext() and before initSession().
 	 *
 	 * @param Authority $authority
-	 * @param ResponseFactory $responseFactory
 	 * @param HookContainer $hookContainer
 	 *
 	 * @internal
 	 */
 	final public function initServices(
-		Authority $authority, ResponseFactory $responseFactory, HookContainer $hookContainer
+		Authority $authority, HookContainer $hookContainer
 	) {
 		// Warn if a subclass overrides getBodyValidator()
 		MWDebug::detectDeprecatedOverride(
@@ -147,7 +137,6 @@ abstract class Handler {
 		);
 
 		$this->authority = $authority;
-		$this->responseFactory = $responseFactory;
 		$this->hookContainer = $hookContainer;
 		$this->hookRunner = new HookRunner( $hookContainer );
 	}
@@ -188,12 +177,13 @@ abstract class Handler {
 	 *
 	 * @internal
 	 *
-	 * @param RequestInterface $request
-	 *
 	 * @throws HttpException if the handler does not accept the request for
 	 *         some reason.
 	 */
-	final public function initForExecute( RequestInterface $request ) {
+	final public function initForExecute(
+		RequestInterface $request,
+		ResponseFactory $responseFactory
+	) {
 		Assert::precondition(
 			$this->session !== null,
 			'initForExecute() must not be called before initSession()'
@@ -204,6 +194,7 @@ abstract class Handler {
 		}
 
 		$this->request = $request;
+		$this->responseFactory = $responseFactory;
 
 		$this->postInitSetup();
 	}
@@ -238,7 +229,7 @@ abstract class Handler {
 						"rest-request-body-expected",
 						[ $requestMethod ]
 					),
-					411
+					400
 				);
 			}
 		}
@@ -286,9 +277,7 @@ abstract class Handler {
 	 * @return string[]
 	 */
 	public function getSupportedPathParams(): array {
-		$path = $this->getPath();
-
-		preg_match_all( '/\{(.*?)\}/', $path, $matches, PREG_PATTERN_ORDER );
+		preg_match_all( '/\{(.*?)\}/', $this->path, $matches, PREG_PATTERN_ORDER );
 
 		return $matches[1] ?? [];
 	}
@@ -311,6 +300,11 @@ abstract class Handler {
 	 * @todo Replace this with methods exposing narrower interfaces (T411521)
 	 */
 	protected function getModule(): Module {
+		Assert::precondition(
+			$this->module !== null,
+			'initContext() must be called before getModule()'
+		);
+
 		return $this->module;
 	}
 
@@ -370,21 +364,28 @@ abstract class Handler {
 	}
 
 	/**
-	 * Get the current request. The return type declaration causes it to raise
-	 * a fatal error if initForExecute() has not yet been called.
+	 * Get the current request.
+	 *
+	 * @throws \RuntimeException If initForExecute() has not yet been called
 	 */
 	public function getRequest(): RequestInterface {
+		if ( !$this->request ) {
+			throw new \RuntimeException( 'initForExecute() must be called before getRequest()' );
+		}
 		return $this->request;
 	}
 
 	/**
-	 * Get the current acting authority. The return type declaration causes it to raise
-	 * a fatal error if initServices() has not yet been called.
+	 * Get the current acting authority.
 	 *
 	 * @since 1.36
 	 * @return Authority
+	 * @throws \RuntimeException If initServices() has not yet been called
 	 */
 	public function getAuthority(): Authority {
+		if ( !$this->authority ) {
+			throw new \RuntimeException( 'initServices() must be called before getAuthority()' );
+		}
 		return $this->authority;
 	}
 
@@ -398,11 +399,31 @@ abstract class Handler {
 	}
 
 	/**
+	 * Returns the http method for which this module was registered.
+	 * Useful for inspection of handlers in a context other than request
+	 * handling, e.g. while generating an OpenAPI spec.
+	 *
+	 * While handling a request, this would typically be the same
+	 * as $this->getRequest()->getMethod(). The notable exception is a handler
+	 * that was registered for GET being used to handle a HEAD request.
+	 *
+	 * @return string the HTTP method (lower case), or the empty string if
+	 *         initContext() has not been called on the handler.
+	 */
+	public function getHttpMethod(): string {
+		return strtolower( $this->config['method'] ?? '' );
+	}
+
+	/**
 	 * Get the ResponseFactory which can be used to generate Response objects.
 	 * This will raise a fatal error if initServices() has not been
 	 * called.
 	 */
 	public function getResponseFactory(): ResponseFactory {
+		Assert::precondition(
+			$this->responseFactory !== null,
+			'getResponseFactory() must not be called before initForExecute()'
+		);
 		return $this->responseFactory;
 	}
 
@@ -443,7 +464,7 @@ abstract class Handler {
 	 * @return ?int deprecation date, as a unix timestamp, or null if none
 	 */
 	protected function getDeprecatedDate(): ?int {
-		return $this->getModule()->getModuleDescription()['info']['deprecationSettings']['since']
+		return $this->getModule()->getDeprecatedDate()
 			?? $this->openApiSpec['deprecationSettings']['since']
 			?? null;
 	}
@@ -466,7 +487,7 @@ abstract class Handler {
 			: $this->getBodyValidator( $bodyType );
 
 		if ( $legacyBodyValidator && !$legacyBodyValidator instanceof NullBodyValidator ) {
-			$this->validatedBody = $restValidator->validateBody( $this->request, $this );
+			$this->validatedBody = $restValidator->validateBody( $this->getRequest(), $this );
 		} else {
 			// Allow type coercion if the request body is form data.
 			// For JSON requests, insist on proper types.
@@ -556,15 +577,11 @@ abstract class Handler {
 	 */
 	protected function getJsonLocalizer(): JsonLocalizer {
 		Assert::precondition(
-			$this->responseFactory !== null,
-			'getJsonLocalizer() must not be called before initServices()'
+			$this->module !== null,
+			'getJsonLocalizer() must not be called before initContext()'
 		);
 
-		if ( $this->jsonLocalizer === null ) {
-			$this->jsonLocalizer = new JsonLocalizer( $this->responseFactory );
-		}
-
-		return $this->jsonLocalizer;
+		return $this->module->getJsonLocalizer();
 	}
 
 	/**
@@ -736,6 +753,9 @@ abstract class Handler {
 	 *
 	 * Subclasses may override this to provide additional information.
 	 *
+	 * The return value may contain localization placeholders that need to be
+	 * resolved using JsonLocalizer to produce human-readable values.
+	 *
 	 * @since 1.42
 	 * @stable to override
 	 *
@@ -762,13 +782,7 @@ abstract class Handler {
 				continue;
 			}
 
-			$setting[ Validator::PARAM_DESCRIPTION ] = $this->getJsonLocalizer()->localizeValue(
-				$setting, Validator::PARAM_DESCRIPTION,
-			);
-
-			$param = Validator::getParameterSpec( $name, $setting );
-
-			$parameters[] = $param;
+			$parameters[] = Validator::getParameterSpec( $name, $setting );
 		}
 
 		foreach ( $this->getHeaderParamSettings() as $name => $setting ) {
@@ -778,13 +792,7 @@ abstract class Handler {
 				continue;
 			}
 
-			$setting[ Validator::PARAM_DESCRIPTION ] = $this->getJsonLocalizer()->localizeValue(
-				$setting, Validator::PARAM_DESCRIPTION,
-			);
-
-			$param = Validator::getParameterSpec( $name, $setting );
-
-			$parameters[] = $param;
+			$parameters[] = Validator::getParameterSpec( $name, $setting );
 		}
 
 		$spec = [
@@ -836,6 +844,10 @@ abstract class Handler {
 
 			if ( $schema ) {
 				$mediaTypes[$type] = [ 'schema' => $schema ];
+				$example = $this->getRequestBodyExample( $type );
+				if ( $example ) {
+					$mediaTypes[$type]['example'] = $example;
+				}
 			}
 		}
 
@@ -843,12 +855,111 @@ abstract class Handler {
 			return null;
 		}
 
-		return [
+		$spec = [
 			// TODO: some DELETE handlers may require a body that contains a token
 			// FIXME: check if there are required body params!
 			'required' => in_array( $method, RequestInterface::BODY_METHODS ),
-			'content' => $mediaTypes
+			'content' => $mediaTypes,
 		];
+
+		$description = $this->getRequestBodyDescription();
+		if ( $description ) {
+			$spec['description'] = $description;
+		}
+
+		return $spec;
+	}
+
+	/**
+	 * Returns a description for the OpenAPI Request Body Object, or null if no
+	 * description should be included. Return a MessageValue to have the description
+	 * automatically localized by the framework.
+	 *
+	 * @see https://swagger.io/specification/#request-body-object
+	 *
+	 * @since 1.47
+	 * @stable to override
+	 * @return MessageValue|string|null
+	 */
+	public function getRequestBodyDescription(): MessageValue|string|null {
+		return null;
+	}
+
+	/**
+	 * Returns an example value for the OpenAPI Media Type Object, or null if no
+	 * example should be included. When non-null, the value is included as the
+	 * 'example' field under each media type in the requestBody.content object
+	 * generated by getRequestSpec().
+	 *
+	 * A composite example is produced only for application/json. For non-JSON
+	 * media types (such as application/x-www-form-urlencoded and
+	 * multipart/form-data) null is returned: Swagger UI builds those request
+	 * bodies from the schema properties — each prefilled from its own
+	 * PARAM_EXAMPLE via getRequestBodySchema() — and mis-encodes a
+	 * media-type-level example, so none is emitted. Form / url-encoded examples
+	 * can be revisited later.
+	 *
+	 * For application/json the composite example is assembled from the 'body'
+	 * parameters returned by getBodyParamSettings(): each parameter contributes
+	 * its PARAM_EXAMPLE (a MessageValue example is localized), and any parameter
+	 * that declares no example contributes the MISSING_BODY_EXAMPLE sentinel so
+	 * the gap is visible in the generated spec. Null is returned when there are
+	 * no such parameters.
+	 *
+	 * Override this in a subclass to supply a hand-crafted payload, or call the
+	 * parent implementation and adjust the result for trickier cases.
+	 *
+	 * @see https://swagger.io/specification/#media-type-object
+	 *
+	 * @since 1.47
+	 * @stable to override
+	 * @param string $mediaType
+	 * @return array|null
+	 */
+	public function getRequestBodyExample( string $mediaType ): ?array {
+		if ( $mediaType !== RequestInterface::JSON_CONTENT_TYPE ) {
+			return null;
+		}
+
+		$allowedSources = $this->getParamSourcesForRequestType( $mediaType );
+		$example = [];
+
+		foreach ( $this->getBodyParamSettings() as $name => $settings ) {
+			$source = $settings[ Validator::PARAM_SOURCE ] ?? '';
+			if ( !in_array( $source, $allowedSources, true ) ) {
+				continue;
+			}
+
+			if ( !array_key_exists( Validator::PARAM_EXAMPLE, $settings ) ) {
+				$example[$name] = self::MISSING_BODY_EXAMPLE;
+			} else {
+				$example[$name] = $settings[ Validator::PARAM_EXAMPLE ];
+			}
+		}
+
+		return $example ?: null;
+	}
+
+	/**
+	 * Returns the parameter sources (as used by PARAM_SOURCE) that are valid for
+	 * a request body of the given media type.
+	 *
+	 * Form-style media types (application/x-www-form-urlencoded and
+	 * multipart/form-data) accept both 'body' and 'post' parameters, while other
+	 * media types (such as application/json) accept only 'body' parameters.
+	 *
+	 * @param string $mediaType
+	 * @return string[]
+	 */
+	private function getParamSourcesForRequestType( string $mediaType ): array {
+		if (
+			$mediaType === RequestInterface::FORM_URLENCODED_CONTENT_TYPE ||
+			$mediaType === RequestInterface::MULTIPART_FORM_DATA_CONTENT_TYPE
+		) {
+			return [ 'body', 'post' ];
+		}
+
+		return [ 'body' ];
 	}
 
 	/**
@@ -865,13 +976,7 @@ abstract class Handler {
 	 * @return array
 	 */
 	protected function getRequestBodySchema( string $mediaType ): array {
-		if ( $mediaType === RequestInterface::FORM_URLENCODED_CONTENT_TYPE ) {
-			$allowedSources = [ 'body', 'post' ];
-		} elseif ( $mediaType === RequestInterface::MULTIPART_FORM_DATA_CONTENT_TYPE ) {
-			$allowedSources = [ 'body', 'post' ];
-		} else {
-			$allowedSources = [ 'body' ];
-		}
+		$allowedSources = $this->getParamSourcesForRequestType( $mediaType );
 
 		$paramSettings = $this->getBodyParamSettings();
 
@@ -889,8 +994,7 @@ abstract class Handler {
 
 			$properties[$name] = Validator::getParameterSchema( $settings );
 			$properties[$name][self::OPENAPI_DESCRIPTION_KEY] =
-				$this->getJsonLocalizer()->localizeValue( $settings, Validator::PARAM_DESCRIPTION )
-				?? "$name parameter";
+				$settings[Validator::PARAM_DESCRIPTION] ?? "$name parameter";
 
 			if ( $isRequired ) {
 				$required[] = $name;
@@ -947,9 +1051,7 @@ abstract class Handler {
 			$settings[ self::OPENAPI_DESCRIPTION_KEY  ] = new MessageValue( $settings[ 'messageKey' ] );
 			// 'messageKey' field no longer required
 			unset( $settings[ 'messageKey' ] );
-			$settings[ self::OPENAPI_DESCRIPTION_KEY ] = $this->getJsonLocalizer()->localizeValue(
-				$settings, self::OPENAPI_DESCRIPTION_KEY,
-			);
+
 			$responseHeaderSettings[ $headerName ] = [
 				self::OPENAPI_DESCRIPTION_KEY => $settings[ self::OPENAPI_DESCRIPTION_KEY ],
 				'schema' => $settings[ 'schema' ]
@@ -1008,6 +1110,45 @@ abstract class Handler {
 	}
 
 	/**
+	 * Returns the absolute path of a JSON file containing an example response body.
+	 *
+	 * Returns null by default. Subclasses that return a JSON response should
+	 * override this method to return a file path.
+	 *
+	 * The returned path must be absolute. Use `__DIR__` to construct the
+	 * path relative to the handler file, e.g.
+	 * `__DIR__ . '/Example/Foo.json'`.
+	 *
+	 * @param string $method The HTTP method to produce a spec for ("get", "post", etc).
+	 *
+	 * @since 1.47
+	 * @stable to override
+	 * @return ?string
+	 */
+	protected function getResponseBodyExampleFileName( string $method ): ?string {
+		return null;
+	}
+
+	/**
+	 * Returns an example response body for use in the OpenAPI description.
+	 *
+	 * Loads and decodes the JSON file returned by getResponseBodyExampleFileName().
+	 * Returns null if getResponseBodyExampleFileName() returns null.
+	 *
+	 * @see https://swagger.io/specification/#media-type-object
+	 *
+	 * @param string $method The HTTP method to produce a spec for ("get", "post", etc).
+	 *
+	 * @since 1.47
+	 * @stable to override
+	 * @return ?array
+	 */
+	protected function getResponseBodyExample( string $method ): ?array {
+		$file = $this->getResponseBodyExampleFileName( $method );
+		return $file ? Module::loadJsonFile( $file ) : null;
+	}
+
+	/**
 	 * Returns an OpenAPI Responses Object specification structure as an associative array.
 	 *
 	 * @see https://swagger.io/specification/#responses-object
@@ -1028,16 +1169,16 @@ abstract class Handler {
 		$bodySchema = $this->getResponseBodySchema( $method );
 
 		if ( $bodySchema ) {
-			$bodySchema = $this->getJsonLocalizer()->localizeJson( $bodySchema );
 			$ok['content']['application/json']['schema'] = $bodySchema;
 		}
 
-		// TODO: For Sitemap index and base tests the responsefactory is null.
-		// Follow up task to investigate this
-		if ( $this->responseFactory !== null ) {
-			$headersSpec = $this->getResponseHeaderSchemas();
-			$ok['headers'] = $headersSpec;
+		$bodyExample = $this->getResponseBodyExample( $method );
+		if ( $bodyExample !== null ) {
+			$ok['content']['application/json']['example'] = $bodyExample;
 		}
+
+		$headersSpec = $this->getResponseHeaderSchemas();
+		$ok['headers'] = $headersSpec;
 
 		// XXX: we should add info about redirects
 		return [
@@ -1085,6 +1226,15 @@ abstract class Handler {
 	 *  not called yet, validation failed, there was no body, or the body was form data.
 	 */
 	public function getValidatedBody() {
+		return $this->validatedBody;
+	}
+
+	/**
+	 * Fetch the validated body, asserting that it is an array. This is safe to
+	 * call from execute() if the body validator is defined such that it only
+	 * permits arrays.
+	 */
+	public function getValidatedBodyArray(): array {
 		return $this->validatedBody;
 	}
 

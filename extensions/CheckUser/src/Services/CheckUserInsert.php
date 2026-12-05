@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Services;
 
 use MediaWiki\CommentStore\CommentStore;
@@ -9,8 +11,8 @@ use MediaWiki\Deferred\DeferredUpdates;
 use MediaWiki\Extension\CheckUser\CheckUserQueryInterface;
 use MediaWiki\Extension\CheckUser\ClientHints\UserAgentClientHintsManagerHelperTrait;
 use MediaWiki\Extension\CheckUser\Hook\HookRunner;
-use MediaWiki\Extension\CheckUser\Jobs\SuggestedInvestigationsMatchSignalsAgainstUserJob;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsSignalMatchService;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsTrigger;
 use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\JobQueue\JobQueueGroup;
 use MediaWiki\Language\Language;
@@ -78,6 +80,7 @@ class CheckUserInsert {
 		private readonly JobQueueGroup $jobQueueGroup,
 		private readonly RecentChangeLookup $recentChangeLookup,
 		private readonly SuggestedInvestigationsSignalMatchService $suggestedInvestigationsSignalMatchService,
+		private readonly SuggestedInvestigationsTrigger $suggestedInvestigationsTrigger,
 		private readonly LoggerInterface $logger,
 	) {
 		$this->options->assertRequiredOptions( self::CONSTRUCTOR_OPTIONS );
@@ -111,6 +114,13 @@ class CheckUserInsert {
 		}
 
 		$attribs = $rc->getAttributes();
+		$transactionProfiler = Profiler::instance()->getTransactionProfiler();
+		$transactionProfilerScope = null;
+		if ( $silenceReplicaWarnings ) {
+			$transactionProfilerScope = $transactionProfiler->silenceForScope(
+				TransactionProfiler::EXPECTATION_REPLICAS_ONLY
+			);
+		}
 		$dbw = $this->connectionProvider->getPrimaryDatabase();
 
 		if ( $rc->getAttribute( 'rc_source' ) === RecentChange::SRC_LOG ) {
@@ -155,6 +165,7 @@ class CheckUserInsert {
 				if ( isset( $attribs['rc_cur_id'] ) ) {
 					$rcRow['cupe_page'] = $attribs['rc_cur_id'];
 				}
+				ScopedCallback::consume( $transactionProfilerScope );
 
 				$this->insertIntoCuPrivateEventTable(
 					$rcRow,
@@ -164,6 +175,8 @@ class CheckUserInsert {
 					$silenceReplicaWarnings
 				);
 			} else {
+				ScopedCallback::consume( $transactionProfilerScope );
+
 				$this->insertIntoCuLogEventTable(
 					$logEntry,
 					__METHOD__,
@@ -192,6 +205,7 @@ class CheckUserInsert {
 				'cuc_type'       => self::getTypeFromRCSource( $attribs['rc_source'] ),
 				'cuc_timestamp'  => $dbw->timestamp( $attribs['rc_timestamp'] ),
 			];
+			ScopedCallback::consume( $transactionProfilerScope );
 
 			// On PG, MW unsets cur_id due to schema incompatibilities. So it may not be set!
 			if ( isset( $attribs['rc_cur_id'] ) ) {
@@ -421,11 +435,11 @@ class CheckUserInsert {
 		// Allow SI to match signals when private CheckUser events are inserted
 		DeferredUpdates::addCallableUpdate(
 			function () use ( $user, $row, $insertedId ) {
-				$this->jobQueueGroup->push( SuggestedInvestigationsMatchSignalsAgainstUserJob::newSpec(
+				$this->suggestedInvestigationsTrigger->matchSignalsAgainstUserInJob(
 					$user,
 					SuggestedInvestigationsSignalMatchService::EVENT_CHECKUSER_PRIVATE_EVENT,
 					[ 'row' => $row, 'id' => $insertedId ]
-				) );
+				);
 			},
 			DeferredUpdates::POSTSEND,
 			// Cancel the signal matching if the main transaction round is rolled back
@@ -583,7 +597,7 @@ class CheckUserInsert {
 			$id = $dbw->insertId();
 		}
 
-		return $id;
+		return (int)$id;
 	}
 
 	/**

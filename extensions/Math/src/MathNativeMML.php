@@ -9,61 +9,69 @@
 namespace MediaWiki\Extension\Math;
 
 use DOMDocument;
-use DOMElement;
-use DOMNode;
 use DOMXPath;
 use MediaWiki\Config\Config;
 use MediaWiki\Extension\Math\InputCheck\LocalChecker;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmath;
 use MediaWiki\HookContainer\HookContainer;
+use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MediaWikiServices;
+use Psr\Log\LoggerInterface;
 use StatusValue;
-use Wikimedia\ObjectCache\WANObjectCache;
+use Throwable;
 
 /**
  * Converts LaTeX to MathML using PHP
  */
-class MathNativeMML extends MathMathML {
+class MathNativeMML extends MathRenderer {
 	private LocalChecker $checker;
 	private Config $mainConfig;
 	private HookContainer $hookContainer;
+	private LoggerInterface $logger;
 
 	/** @inheritDoc */
 	public function __construct( $tex = '', $params = [], $cache = null, $mathConfig = null ) {
 		parent::__construct( $tex, $params, $cache, $mathConfig );
+		if ( ( $params['type'] ?? '' ) === 'chem' ) {
+			$this->inputType = 'chem';
+		}
+		if ( !isset( $params['display'] ) && $this->getMathStyle() == 'inlineDisplaystyle' ) {
+			// default preserve the (broken) layout as it was
+			$this->tex = '{\\displaystyle ' . $tex . '}';
+		}
 		$this->setMode( MathConfig::MODE_NATIVE_MML );
+		$this->logger = LoggerFactory::getInstance( 'Math' );
 	}
 
-	public static function renderReferenceEntry(
-		array &$entry,
-		?MathConfig $mathConfig = null,
-		?HookContainer $hookContainer = null,
-		?Config $config = null,
-		?string $rngFile = null ): bool {
-		$mathConfig ??= Math::getMathConfig();
-		$hookContainer ??= MediaWikiServices::getInstance()->getHookContainer();
-		$config ??= MediaWikiServices::getInstance()->getMainConfig();
-		$renderer = new MathNativeMML(
-			$entry['input'], $entry['params'] ?? [], WANObjectCache::newEmpty(), $mathConfig );
-		$renderer->setRawError( true );
-		$renderer->setHookContainer( $hookContainer );
-		$renderer->setMainConfig( $config );
-		$renderer->setChecker( new LocalChecker( WANObjectCache::newEmpty(), $renderer->getTex(), 'tex' ) );
-		$result = $renderer->render();
-		$entry['output'] = $renderer->getMathml();
-		if ( !$result ) {
-			$entry['skipped'] = true;
-			$entry['error'] = $renderer->getLastError();
+	/** @inheritDoc */
+	public function render() {
+		try {
+			return $this->doRender()->isGood();
+		} catch ( Throwable $e ) {
+			// TODO: Avoid generic Throwable, narrow at least to Exception or remove after T432511.
+			$this->logger->error( $e->getMessage(), [ $e, $this ] );
+			return false;
 		}
-		if ( $rngFile !== null ) {
-			$validation = $renderer->validateSchema( $rngFile );
-			if ( $validation ) {
-				$entry['core-validation'] = $validation;
-			} else {
-				unset( $entry['core-validation'] );
+	}
+
+	/**
+	 * @inheritDoc
+	 */
+	public function addTrackingCategories( $parser ) {
+		parent::addTrackingCategories( $parser );
+		if ( $this->hasWarnings() ) {
+			foreach ( $this->warnings as $warning ) {
+				if ( isset( $warning->type ) ) {
+					switch ( $warning->type ) {
+						case 'mhchem-deprecation':
+							$parser->addTrackingCategory( 'math-tracking-category-mhchem-deprecation' );
+							break;
+						case 'texvc-deprecation':
+							$parser->addTrackingCategory( 'math-tracking-category-texvc-deprecation' );
+					}
+				}
 			}
 		}
-		return $result;
 	}
 
 	/**
@@ -124,10 +132,13 @@ class MathNativeMML extends MathMathML {
 		} else {
 			$attributes['class'] .= ' mwe-math-element-inline';
 		}
-		if ( ( $this->params['class'] ?? '' ) === 'mathjax_ignore' ) {
+		if (
+			$this->mode === MathConfig::MODE_NATIVE_MML &&
+			$this->mathConfig->isValidRenderingMode( MathConfig::MODE_NATIVE_JAX )
+		) {
 			$attributes['class'] .= ' mathjax_ignore';
 		}
-		$mathElement = (string)new MMLmath( "", $attributes, $presentation ?? '' );
+		$mathElement = ( new MMLmath( "", $attributes ) )->wrapRawFragment( $presentation ?? '' );
 		if ( isset( $this->params['qid'] ) &&
 			preg_match( '/^Q\d+$/', $this->params['qid'] ) &&
 			$config->get( "MathEnableFormulaLinks" ) ) {
@@ -149,7 +160,7 @@ class MathNativeMML extends MathMathML {
 	/**
 	 * @inheritDoc
 	 */
-	public function getHtmlOutput( bool $svg = true ): string {
+	public function getHtmlOutput(): string {
 		return $this->getMathml();
 	}
 
@@ -162,48 +173,14 @@ class MathNativeMML extends MathMathML {
 		return true;
 	}
 
-	private function setHookContainer( HookContainer $hookContainer ) {
-		$this->hookContainer = $hookContainer;
-	}
-
-	private function setMainConfig( Config $config ) {
-		$this->mainConfig = $config;
-	}
-
-	private function setChecker( LocalChecker $checker ) {
-		$this->checker = $checker;
-	}
-
 	/**
-	 * Validates the schema of the current MathML document against a Relax NG schema file.
-	 *
-	 * @param string $relaxNGFile The path to the Relax NG (.rng) file used for validation.
-	 * @return array An array containing the validation errors.
+	 * Overrides the services used while generating regression references.
 	 */
-	private function validateSchema( string $relaxNGFile ): array {
-		$doc = new DOMDocument();
-		$doc->loadXML( $this->mathml );
-		$this->removeHtmlAttributes( $doc );
-
-		libxml_use_internal_errors( true );
-		libxml_clear_errors();
-
-		$doc->relaxNGValidate( $relaxNGFile );
-
-		return array_count_values( array_map( static fn ( $error ) => $error->message, libxml_get_errors() ) );
-	}
-
-	private function removeHtmlAttributes( DOMNode $n ): void {
-		$htmlAttributes = [ 'style', 'class' ];
-		if ( $n instanceof DOMElement && $n->hasAttributes() ) {
-			foreach ( $n->attributes as $attr ) {
-				if ( str_starts_with( $attr->name, 'data' ) || in_array( $attr->name, $htmlAttributes ) ) {
-					$n->removeAttribute( $attr->name );
-				}
-			}
-		}
-		foreach ( $n->childNodes as $child ) {
-			$this->removeHtmlAttributes( $child );
-		}
+	public function setReferenceServices(
+		HookContainer $hookContainer, Config $config, LocalChecker $checker
+	): void {
+		$this->hookContainer = $hookContainer;
+		$this->mainConfig = $config;
+		$this->checker = $checker;
 	}
 }

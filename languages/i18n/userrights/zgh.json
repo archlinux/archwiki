@@ -68,6 +68,7 @@
 	"right-suppressionlog": "ⵙⴽⵏ ⵜⵉⵎⵙⴽⵜⵉⵜⵉⵏ ⵜⵓⵙⵍⵉⴳⵉⵏ",
 	"right-block": "ⴳⴷⵍ ⵏⵖ ⴽⴽⵙ ⴰⴳⴷⴷⵓⵍ ⵅⴼ ⵓⵙⵏⴼⵍ ⵉ ⵉⵏⵙⵙⵎⵔⵙⵏ ⵢⴰⴹⵏⵉⵏ",
 	"right-blockemail": "ⴳⴷⵍ ⵏⵖ ⴽⴽⵙ ⴰⴳⴷⴷⵓⵍ ⵏ ⵡⴰⵣⴰⵏ ⵏ ⵉⵎⴰⵢⵍ ⵅⴼ ⴽⵔⴰ ⵏ ⵓⵏⵙⵙⵎⵔⵙ",
+	"right-editalluserpages": "ⵙⴽⵏ ⴰⴽⴽⵯ ⵜⴰⵙⵏⵉⵡⵉⵏ ⵏ ⵉⵏⵙⵙⵎⵔⴰⵙ",
 	"right-editprotected": "ⵙⴽⵏ ⵜⴰⵙⵏⵉⵡⵉⵏ ⵉⵜⵜⵓⵢⴰⴳⴰⵥⵏ ({{int:restriction-level-sysop}})",
 	"right-editsemiprotected": "ⵙⴽⵏ ⵜⴰⵙⵏⵉⵡⵉⵏ ⵉⵜⵜⵓⵢⴰⴳⴰⵥⵏ ({{int:restriction-level-autoconfirmed}})",
 	"right-editusercss": "ⵙⴽⵏ ⵉⴼⴰⵍⴽⵓⵜⵏ ⵏ CSS ⵏ ⵉⵏⵙⵙⵎⵔⴰⵙ ⵢⴰⴹⵏ",

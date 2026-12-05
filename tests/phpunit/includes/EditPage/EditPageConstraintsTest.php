@@ -1,5 +1,7 @@
 <?php
 
+namespace MediaWiki\Tests\EditPage;
+
 use MediaWiki\Content\ContentHandler;
 use MediaWiki\Content\TextContent;
 use MediaWiki\Context\RequestContext;
@@ -16,6 +18,7 @@ use MediaWiki\Tests\Unit\MockBlockTrait;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
+use MediaWikiLangTestCase;
 use Wikimedia\Rdbms\ReadOnlyMode;
 
 /**
@@ -145,7 +148,7 @@ class EditPageConstraintsTest extends MediaWikiLangTestCase {
 		$article->setContext( $context );
 		$ep = new EditPage( $article );
 		$ep->setContextTitle( $title );
-		$ep->importFormData( $req );
+		$ep->importFormData();
 
 		// this is where the edit happens!
 		$status = $ep->attemptSave( $result );
@@ -614,25 +617,6 @@ class EditPageConstraintsTest extends MediaWikiLangTestCase {
 			$edit,
 			EditPage::AS_SELF_REDIRECT,
 			'expected AS_SELF_REDIRECT update'
-		);
-	}
-
-	/**
-	 * @covers \MediaWiki\EditPage\Constraint\SimpleAntiSpamConstraint
-	 */
-	public function testSimpleAntiSpamConstraint() {
-		$edit = [
-			'wpTextbox1' => 'one',
-			'wpSummary' => 'first update',
-			'wpAntispam' => 'tatata'
-		];
-		$this->assertEdit(
-			'EditPageTest_testUpdatePageSpamError',
-			'zero',
-			null,
-			$edit,
-			EditPage::AS_SPAM_ERROR,
-			'expected AS_SPAM_ERROR update'
 		);
 	}
 

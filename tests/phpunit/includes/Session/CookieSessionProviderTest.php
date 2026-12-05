@@ -26,6 +26,7 @@ use Psr\Log\NullLogger;
 use TestLogger;
 use Wikimedia\ArrayUtils\ArrayUtils;
 use Wikimedia\LightweightObjectStore\ExpirationAwareness;
+use Wikimedia\Message\MessageValue;
 use Wikimedia\TestingAccessWrapper;
 use Wikimedia\Timestamp\ConvertibleTimestamp;
 
@@ -678,6 +679,57 @@ class CookieSessionProviderTest extends MediaWikiIntegrationTestCase {
 		$this->assertArrayEquals( $expectedCookies, $provider->getVaryCookies() );
 	}
 
+	public function testGetOpenApiSecuritySchemes() {
+		$provider = new CookieSessionProvider(
+			$this->createNoOpMock( JwtCodec::class ),
+			$this->createNoOpMock( UrlUtils::class ),
+			[
+				'priority' => 1,
+				'cookieOptions' => [ 'prefix' => 'wiki' ],
+			]
+		);
+		$config = $this->getConfig();
+		$config->set( MainConfigNames::CookiePrefix, 'wiki' );
+		$config->set( MainConfigNames::SessionName, false );
+		$this->initProvider( $provider, null, $config );
+
+		$schemes = $provider->getOpenApiSecuritySchemes();
+
+		$this->assertArrayHasKey( 'Session', $schemes );
+		$this->assertArrayHasKey( 'UserID', $schemes );
+		$this->assertArrayHasKey( 'Token', $schemes );
+		$this->assertCount( 3, $schemes );
+
+		// Session ID cookie: name is derived from the configured session name
+		$this->assertSame( 'apiKey', $schemes['Session']['type'] );
+		$this->assertSame( 'cookie', $schemes['Session']['in'] );
+		$this->assertSame( 'wiki_session', $schemes['Session']['name'] );
+
+		// UserID and Token cookies: names use the cookie prefix
+		$this->assertSame( 'apiKey', $schemes['UserID']['type'] );
+		$this->assertSame( 'cookie', $schemes['UserID']['in'] );
+		$this->assertSame( 'wikiUserID', $schemes['UserID']['name'] );
+
+		$this->assertSame( 'apiKey', $schemes['Token']['type'] );
+		$this->assertSame( 'cookie', $schemes['Token']['in'] );
+		$this->assertSame( 'wikiToken', $schemes['Token']['name'] );
+
+		// Descriptions are localizable MessageValues, resolved by the OpenAPI spec generator.
+		$this->assertInstanceOf( MessageValue::class, $schemes['Session']['description'] );
+		$this->assertSame(
+			'sessionprovider-cookie-openapi-description-session',
+			$schemes['Session']['description']->getKey()
+		);
+		$this->assertSame(
+			'sessionprovider-cookie-openapi-description-userid',
+			$schemes['UserID']['description']->getKey()
+		);
+		$this->assertSame(
+			'sessionprovider-cookie-openapi-description-token',
+			$schemes['Token']['description']->getKey()
+		);
+	}
+
 	public function testSuggestLoginUsername() {
 		$provider = new CookieSessionProvider(
 			$this->createNoOpMock( JwtCodec::class ),
@@ -721,7 +773,7 @@ class CookieSessionProviderTest extends MediaWikiIntegrationTestCase {
 		$config->set( MainConfigNames::ForceHTTPS, $forceHTTPS );
 		$config->set( MainConfigNames::UseSessionCookieJwt, $useSessionCookieJwt );
 		$config->set( MainConfigNames::JwtSessionCookieIssuer, 'http://example.org' );
-		$this->initProvider( $provider, new TestLogger(), $config, SessionManager::singleton(), $hookContainer );
+		$this->initProvider( $provider, new TestLogger(), $config, $this->getServiceContainer()->getSessionManager(), $hookContainer );
 
 		$jwtDefaults = [
 			'iss' => 'http://example.org',
@@ -731,7 +783,6 @@ class CookieSessionProviderTest extends MediaWikiIntegrationTestCase {
 		];
 
 		$sessionId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-		$store = new TestBagOStuff();
 
 		// For User::requiresHTTPS
 		$this->overrideConfigValue( MainConfigNames::ForceHTTPS, $forceHTTPS );
@@ -752,7 +803,6 @@ class CookieSessionProviderTest extends MediaWikiIntegrationTestCase {
 			$hookContainer,
 			10
 		);
-		TestingAccessWrapper::newFromObject( $backend )->usePhpSessionHandling = false;
 
 		// Anonymous user
 		$backend->setUser( $anon );
@@ -876,7 +926,7 @@ class CookieSessionProviderTest extends MediaWikiIntegrationTestCase {
 			MainConfigNames::SecureLogin => false,
 			MainConfigNames::ForceHTTPS => $forceHTTPS,
 		] );
-		// match WebRespose::clearCookie()
+		// match WebResponse::clearCookie()
 		$deletedTime = $startTime - ExpirationAwareness::TTL_YEAR;
 		$centralIdMap = &$this->mockCentralIdLookup();
 
@@ -895,7 +945,7 @@ class CookieSessionProviderTest extends MediaWikiIntegrationTestCase {
 		$config->set( MainConfigNames::UseSessionCookieJwt, $useSessionCookieJwt );
 		$config->set( MainConfigNames::JwtSessionCookieIssuer, 'http://example.org' );
 		$hookContainer = $this->createHookContainer();
-		$this->initProvider( $provider, new TestLogger(), $config, SessionManager::singleton(), $hookContainer );
+		$this->initProvider( $provider, new TestLogger(), $config, $this->getServiceContainer()->getSessionManager(), $hookContainer );
 
 		$sessionId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 		$user = static::getTestSysop()->getUser();
@@ -915,7 +965,6 @@ class CookieSessionProviderTest extends MediaWikiIntegrationTestCase {
 			$hookContainer,
 			$sessionStoreExpiry
 		);
-		TestingAccessWrapper::newFromObject( $backend )->usePhpSessionHandling = false;
 		$backend->setUser( $user );
 		$backend->setRememberUser( $remember );
 		$backend->setForceHTTPS( $secure );
@@ -1012,7 +1061,7 @@ class CookieSessionProviderTest extends MediaWikiIntegrationTestCase {
 		$config = $this->getConfig();
 		$config->set( MainConfigNames::UseSessionCookieJwt, $useSessionCookieJwt );
 		$this->initProvider(
-			$provider, null, $config, SessionManager::singleton(), $this->createHookContainer()
+			$provider, null, $config, $this->getServiceContainer()->getSessionManager(), $this->createHookContainer()
 		);
 
 		$request = new FauxRequest();
@@ -1041,7 +1090,7 @@ class CookieSessionProviderTest extends MediaWikiIntegrationTestCase {
 			]
 		);
 		$this->initProvider(
-			$provider, null, $this->getConfig(), SessionManager::singleton(), $this->createHookContainer()
+			$provider, null, $this->getConfig(), $this->getServiceContainer()->getSessionManager(), $this->createHookContainer()
 		);
 		$provider = TestingAccessWrapper::newFromObject( $provider );
 
@@ -1062,7 +1111,7 @@ class CookieSessionProviderTest extends MediaWikiIntegrationTestCase {
 			$this->createNoOpMock( UrlUtils::class ),
 			[ 'priority' => 10 ]
 		);
-		$this->initProvider( $provider, null, $config, SessionManager::singleton(), $this->createHookContainer() );
+		$this->initProvider( $provider, null, $config, $this->getServiceContainer()->getSessionManager(), $this->createHookContainer() );
 
 		$this->assertSame( 200, $provider->getRememberUserDuration() );
 
@@ -1083,7 +1132,7 @@ class CookieSessionProviderTest extends MediaWikiIntegrationTestCase {
 			[ 'priority' => 10 ]
 		);
 		$providerPriv = TestingAccessWrapper::newFromObject( $provider );
-		$this->initProvider( $provider, null, $config, SessionManager::singleton(), $this->createHookContainer() );
+		$this->initProvider( $provider, null, $config, $this->getServiceContainer()->getSessionManager(), $this->createHookContainer() );
 
 		// First cookie is an extended cookie, remember me true
 		$this->assertSame( 200, $providerPriv->getLoginCookieExpiration( 'Token', true ) );

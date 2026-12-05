@@ -1,11 +1,9 @@
 /** PEGjs lexer/parser */
 {{
+use MediaWiki\Extension\Math\WikiTexVC\Mhchem\MhchemParser;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\Box;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\Big;
-use MediaWiki\Extension\Math\WikiTexVC\Nodes\ChemFun2u;
-use MediaWiki\Extension\Math\WikiTexVC\Nodes\ChemWord;
-use MediaWiki\Extension\Math\WikiTexVC\Nodes\Declh;
-use MediaWiki\Extension\Math\WikiTexVC\Nodes\Dollar;
+use MediaWiki\Extension\Math\WikiTexVC\Nodes\Declaration;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\DQ;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\FQ;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\Fun1;
@@ -20,16 +18,42 @@ use MediaWiki\Extension\Math\WikiTexVC\Nodes\Lr;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\LengthSpec;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\Matrix;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\Mhchem;
+use MediaWiki\Extension\Math\WikiTexVC\Nodes\TexNode;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\UQ;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\TexArray;
 }}
 {
 private TexUtil $tu;
+/** @var array[] e.g. mhchem-deprecation */
+public array $warnings = [];
 private function initialize(): void
 {
   $this->tu = TexUtil::getInstance();
   # get reference of the options for usage in functions.
   $this->options = ParserUtil::createOptions($this->options);
+  $this->warnings = [];
+}
+
+/**
+ * Converts the argument of \ce or \pu with mhchem and parses the result, so nested \ce recurse.
+ * Unbraced arguments and input that only parses unconverted are the deprecated format.
+ */
+private function mhchem( string $name, string $arg, bool $unbraced = false ): TexNode
+{
+  if ( $unbraced ) {
+    $this->warnings[] = [ 'type' => 'mhchem-deprecation', 'details' => "$name without braces" ];
+  }
+  $parser = new Parser();
+  try {
+    $tree = $parser->parse( ( new MhchemParser() )->toTex( $arg, substr( $name, 1 ), true ), $this->options );
+    array_push( $this->warnings, ...$parser->warnings );
+    return new Mhchem( $name, $tree );
+  } catch ( SyntaxError | \RuntimeException $e ) {
+    $this->warnings[] = [ 'type' => 'mhchem-deprecation', 'details' => $e->getMessage() ];
+    $tree = $parser->parse( $arg, $this->options );
+    array_push( $this->warnings, ...$parser->warnings );
+    return new Fun1( $name, $tree->setCurly() );
+  }
 }
 }
 // first rule is the start production.
@@ -68,8 +92,8 @@ ne_expr
     { return $t->unshift($h); }
   / h:litsq_aq t:expr
     { return $t->unshift($h); }
-  / d:DECLh e:expr
-    { return new TexArray(new Declh($d->getFname(), $e)); }
+  / d:DECLARATION e:expr
+    { return new TexArray(new Declaration($d->getFname(), $e)); }
 litsq_aq
   = litsq_fq
   / litsq_dq
@@ -92,6 +116,8 @@ litsq_zq
 expr_nosqc
   = l:lit_aq e:expr_nosqc
     { return $e ->unshift( $l ); }
+  / d:DECLARATION e:expr_nosqc
+    { return new TexArray(new Declaration($d->getFname(), $e)); }
   / "" /* */
     { return new TexArray(); }
 lit_aq
@@ -109,6 +135,8 @@ lit_fq
     { return new FQ ($l1->getBase(), $l2, $l1->getUp()); }
   / l1:lit_dqn SUP l2:lit
     { return new FQ(new TexArray(), $l1->getDown(), $l2); }
+  / l1:lit_uqn SUB l2:lit
+    { return new FQ(new TexArray(), $l2, $l1->getUp()); }
 
 lit_uq
   = base:lit SUP upi:lit
@@ -137,8 +165,8 @@ right
 lit
   = r:LITERAL                   { return new Literal($r); }
   / f:generic_func &{ return $this->tu->latex_function_names($f); } _
-   c:( "(" / "[" / "\\{" / "" { return " ";}) _
-   { return new TexArray( new Literal( $f ) , new Literal( $c ) ) ; }
+   c:( &( "(" / "[" / "\\{" ) { return ""; } / "" { return " "; } )
+   { return new Literal( $f . $c ); }
   // quasi-literal; this is from Texutil.find(...) but the result is not
   // guaranteed to be Tex.LITERAL(...)
   / f:generic_func &{ return $this->tu->nullary_macro_aliase($f); } _ // from Texutil.find(...)
@@ -178,9 +206,10 @@ lit
     { return new Fun2sq($name, $e->setCurly(), $l); }
   / name:FUN_AR1 l:lit          { return new Fun1($name, $l); }
   / name:FUN_AR1nb l:lit        { return new Fun1nb($name, $l); }
-  / name:FUN_MHCHEM l:chem_lit  { return new Mhchem($name, $l); }
+  / name:FUN_MHCHEM arg:RAW_GROUP { return $this->mhchem($name, $arg); }
+  / name:FUN_MHCHEM arg:RAW_TOKEN { return $this->mhchem($name, $arg, true); }
   / name:FUN_AR2 l1:lit l2:lit  { return new Fun2($name, $l1, $l2); }
-  / name:FUN_AR4_MHCHEM_TEXIFIED l1:lit l2:lit l3:lit l4:lit  { return new Fun4($name, $l1, $l2, $l3, $l4); }
+  / name:FUN_AR4 l1:lit l2:lit l3:lit l4:lit  { return new Fun4($name, $l1, $l2, $l3, $l4); }
   / name:FUN_AR2nb l1:lit l2:lit { return new Fun2nb($name, $l1, $l2); }
   / BOX
   / CURLY_OPEN e:expr CURLY_CLOSE
@@ -272,62 +301,6 @@ alignat_spec
 opt_pos
   = "[" _ [tcb] _ "]" _
   / "" /* empty */
-
-/////////////////////////////////////////////////////////////
-// MHCHEM grammar rules
-//----------------------------------------------------------
-
-
-chem_lit
-  = CURLY_OPEN e:chem_sentence CURLY_CLOSE               { return $e->setCurly(); }
-
-chem_sentence =
-    _ p:chem_phrase " " s:chem_sentence                  { return new TexArray($p,new TexArray(new Literal(" "),$s)); } /
-    _ p:chem_phrase _                                    { return new TexArray($p,new TexArray()); }
-
-chem_phrase =
-    m:"(^)"                                              { return new Literal($m); } /
-    m:chem_word n:CHEM_SINGLE_MACRO                      { return new ChemWord($m, new Literal($n)); }/
-    m:chem_word                                          { return $m; } /
-    m:CHEM_SINGLE_MACRO                                  { return new Literal($m); } /
-    m:"^"                                                { return new Literal($m); }
-
-chem_word =
-    m:chem_char n:chem_word_nt                           { return new ChemWord($m, $n); } /
-    m:CHEM_SINGLE_MACRO n:chem_char_nl o:chem_word_nt    { return new ChemWord(new ChemWord(new Literal($m), $n), $o); }
-
-chem_word_nt = m:chem_word                               { return $m; } /
-    ""                                                   { return new Literal(""); }
-
-chem_char =
-    m:chem_char_nl                                       { return $m;} /
-    c:CHEM_LETTER                                        { return new Literal($c); }
-
-chem_char_nl =
-    m:chem_script                                        { return $m;} /
-    CURLY_OPEN c:chem_text CURLY_CLOSE                   { return TexArray::newCurly($c); } /
-    BEGIN_MATH c:expr END_MATH                           { return new Dollar($c); }/
-    name:CHEM_BONDI l:chem_bond                           { return new Fun1($name, $l); } /
-    m:chem_macro                                         { return $m; } /
-    c:CHEM_NONLETTER                                     { return new Literal($c); }
-
-chem_bond
- = CURLY_OPEN e:CHEM_BOND_TYPE CURLY_CLOSE               { return TexArray::newCurly(new Literal($e)); }
-
-chem_script =
-    a:CHEM_SUPERSUB b:CHEM_SCRIPT_FOLLOW                 { return new ChemWord(new Literal($a), new Literal($b)); } /
-    a:CHEM_SUPERSUB b:chem_lit                           { return new ChemWord(new Literal($a), $b); } /
-    a:CHEM_SUPERSUB BEGIN_MATH b:expr END_MATH           { return new ChemWord(new Literal($a), new Dollar($b)); }
-
-// TODO \color is a not documented feature of mhchem for MathJax, at the moment named colors are accepted
-chem_macro =
-    name:CHEM_MACRO_2PU l1:chem_lit "_" l2:chem_lit      { return new ChemFun2u($name, $l1, $l2); }/ //return new Fun1nb($name, $l);
-    name:CHEM_MACRO_2PC l1:CHEM_COLOR l2:chem_lit        { return new Fun2($name, $l1, $l2); } /
-    name:CHEM_MACRO_2P l1:chem_lit l2:chem_lit           { return new Fun2($name, $l1, $l2); } /
-    name:CHEM_MACRO_1P l:chem_lit                        { return new Fun1($name, $l); }
-
-chem_text = cs:boxchars+                                 { return new Literal(join('',$cs)); }
-CHEM_COLOR = "{" _ name:alpha+ _ "}" _                   { return new Literal(join('',$name)); }
 
 /////////////////////////////////////////////////////////////
 // LEXER
@@ -437,6 +410,9 @@ LATEX_UNIT
   / "nd"
   / "nc"
 
+  // not a real LaTeX unit, but common in user input and valid CSS as-is (T438415)
+  / "px"
+
 NEXT_ROW
  = ("\\\\" s:("[" l:LATEX_LENGTH "]" { return $l; })?  _  {return $s; })
 
@@ -520,8 +496,6 @@ BIG
 FUN_AR1
  = f:generic_func &{ return $this->tu->fun_ar1($f); } _
    { return $f; }
- / f:generic_func &{ return $this->options['oldmhchem'] && $this->tu->fun_mhchem($f);} _
-   { return $f; }
  / f:generic_func &{ return $this->tu->other_fun_ar1($f); } _
    { if ($this->options['oldtexvc']) {
         return $this->tu->other_fun_ar1($f);
@@ -535,21 +509,32 @@ FUN_MHCHEM
  = f:generic_func &{ return $this->tu->fun_mhchem($f); } _
    { return $f; }
 
+// The argument of \ce or \pu as written, with balanced braces
+RAW_GROUP
+ = "{" arg:$RAW_CONTENT "}" _ { return $arg; }
+
+// A single-token argument without braces, e.g. \ce A
+RAW_TOKEN
+ = arg:$( "\\" alpha+ / [^ \t\n\r{}\\] ) _ { return $arg; }
+
+RAW_CONTENT
+ = ( [^{}\\] / "\\" . / "{" RAW_CONTENT "}" )*
+
 FUN_AR2
  = f:generic_func &{ return $this->tu->fun_ar2($f); } _
    { return $f; }
 
-FUN_AR4_MHCHEM_TEXIFIED
- = f:generic_func &{ return $this->tu->fun_ar4($f) && $this->tu->mhchemtexified_required($f); } _
+FUN_AR4
+ = f:generic_func &{ return $this->tu->fun_ar4($f); } _
    { return $f; }
 
 FUN_INFIX
  = f:generic_func &{ return $this->tu->fun_infix($f); } _
    { return $f; }
 
-DECLh
- = f:generic_func &{ return $this->tu->declh_function($f); } _
-   { return new Declh($f, new TexArray()); }
+DECLARATION
+ = f:generic_func &{ return $this->tu->declaration($f); } _
+   { return new Declaration($f, new TexArray()); }
 
 FUN_AR2nb
  = f:generic_func &{ return $this->tu->fun_ar2nb($f); } _
@@ -623,45 +608,6 @@ CNUM
    { return $n; }
  / n:$( [01] "."? ) _
    { return $n; }
-
-
-// MHCHEM LEXER RULES
-CHEM_SINGLE_MACRO
- = f:generic_func &{ return $this->tu->mhchem_single_macro($f); } { return $f; }
- / "\\" c:[, ;!_#%$&] { return "\\" . $c; }
-
-CHEM_BONDI = f:generic_func &{ return $this->tu->mhchem_bond($f); } _ { return $f; }
-
-CHEM_MACRO_1P = f:generic_func &{ return $this->tu->mhchem_macro_1p($f); } _   { return $f; }
-
-CHEM_MACRO_2P = f:generic_func &{ return $this->tu->mhchem_macro_2p($f); } _   { return $f; }
-
-CHEM_MACRO_2PU = f:generic_func &{ return $this->tu->mhchem_macro_2pu($f); } _ { return $f; }
-
-CHEM_MACRO_2PC = f:generic_func &{ return $this->tu->mhchem_macro_2pc($f); } _ { return $f; }
-
-CHEM_SCRIPT_FOLLOW = literal_mn / literal_id / [+-.*']
-
-CHEM_SUPERSUB = "_" / "^"
-
-CHEM_BOND_TYPE = "=" / "#" / "~--" / "~-"  / "~=" / "~" / "-~-" / "...." / "..." / "<-" / "->" / "-" / "1" / "2" / "3"
-
-
-// As '$' cannot be used (dangerous char in math mode) to switch from chem mode to math mode
-// \begin{math} and \end{math} are introduced to do so
-BEGIN_MATH = BEGIN "{math}" _
-
-END_MATH = END "{math}" _
-
-CHEM_LETTER = [a-zA-Z]
-
-CHEM_NONLETTER =
-    c: "\\{" { return $c; } /
-    c: "\\}" { return $c; } /
-    c: "\\\\" { return $c; } /
-    c:[+-=#().,;/*<>|@&\'\[\]] { return $c; } /
-    c:literal_mn { return $c; } /
-    CURLY_OPEN CURLY_CLOSE { return "{}"; }
 
 // Missing lexer tokens!
 FUN_INFIXh = impossible

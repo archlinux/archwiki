@@ -3,11 +3,14 @@
 namespace MediaWiki\Minerva;
 
 use MediaWiki\Context\RequestContext;
+use MediaWiki\Language\ILanguageConverter;
+use MediaWiki\Language\LanguageConverterFactory;
 use MediaWiki\Minerva\Skins\SkinMinerva;
 use MediaWiki\Output\OutputPage;
 use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Title\Title;
 use MediaWikiIntegrationTestCase;
+use Wikimedia\HtmlArmor\HtmlArmor;
 use Wikimedia\TestingAccessWrapper;
 
 /**
@@ -98,6 +101,17 @@ class SkinMinervaTest extends MediaWikiIntegrationTestCase {
 		'value' => "Your alerts",
 	];
 
+	private function setLanguagesHelperMock( bool $hasVariants = false, array $variants = [] ): void {
+		$langConv = $this->createMock( ILanguageConverter::class );
+		$langConv->method( 'hasVariants' )->willReturn( $hasVariants );
+		$langConv->method( 'getVariants' )->willReturn( $variants );
+		$langConvFactory = $this->createMock( LanguageConverterFactory::class );
+		$langConvFactory->method( 'getLanguageConverter' )->willReturn( $langConv );
+
+		$helper = new LanguagesHelper( $langConvFactory );
+		$this->setService( 'Minerva.LanguagesHelper', $helper );
+	}
+
 	/**
 	 * @param RequestContext|null $context
 	 * @return SkinMinerva
@@ -105,10 +119,6 @@ class SkinMinervaTest extends MediaWikiIntegrationTestCase {
 	private function newSkinMinerva( $context = null ): SkinMinerva {
 		$services = $this->getServiceContainer();
 		$permissions = $services->getService( 'Minerva.Permissions' );
-		if ( $context ) {
-			$permissions->setContext( $context );
-		}
-		$this->markTestSkippedIfExtensionNotLoaded( 'TestKitchen' );
 
 		$skin = new SkinMinerva(
 			$services->getGenderCache(),
@@ -123,9 +133,7 @@ class SkinMinervaTest extends MediaWikiIntegrationTestCase {
 			$services->getRevisionLookup(),
 			$services->getUserIdentityUtils(),
 			$services->getUserOptionsManager(),
-			$services->getExtensionRegistry(),
-			$services->getService( 'Vector.ConfigHelper' ),
-			$services->getService( 'TestKitchen.ExperimentManager' ),
+			$services->getWikiPageFactory(),
 			[
 				'name' => 'minerva',
 				'menus' => [
@@ -137,6 +145,7 @@ class SkinMinervaTest extends MediaWikiIntegrationTestCase {
 		if ( $context ) {
 			$skin->setContext( $context );
 			$context->setSkin( $skin );
+			$permissions->setContext( $context );
 		}
 		return $skin;
 	}
@@ -363,21 +372,9 @@ class SkinMinervaTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
-	 * @covers ::getHtmlElementAttributes when night mode is not enabled via feature flag or query params
+	 * @covers ::getHtmlElementAttributes night mode theme class is always present
 	 */
-	public function testGetHtmlElementAttributesNoNightMode() {
-		$skin = $this->newSkinMinerva();
-
-		$classes = $skin->getHtmlElementAttributes()['class'];
-		$this->assertStringNotContainsString( 'skin-theme-clientpref-', $classes );
-	}
-
-	/**
-	 * @covers ::getHtmlElementAttributes when night mode is enabled via feature flag
-	 */
-	public function testGetHtmlElementAttributesNightMode() {
-		$this->overrideSkinOptions( [ SkinOptions::NIGHT_MODE => true ] );
-
+	public function testGetHtmlElementAttributesThemeClass() {
 		$skin = $this->newSkinMinerva();
 
 		$classes = $skin->getHtmlElementAttributes()['class'];
@@ -385,65 +382,17 @@ class SkinMinervaTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
-	 * @covers ::getHtmlElementAttributes when night mode is set via query params
+	 * @covers ::getHtmlElementAttributes night mode query param override
 	 */
 	public function testGetHtmlElementAttributesNightModeQueryParam() {
 		$context = new RequestContext();
-		$request = $context->getRequest();
-		$request->setVal( 'minervanightmode', '1' );
+		$context->setTitle( Title::makeTitle( NS_MAIN, 'Test' ) );
+		$context->getRequest()->setVal( 'minervanightmode', '1' );
 
 		$skin = $this->newSkinMinerva( $context );
 
 		$classes = $skin->getHtmlElementAttributes()['class'];
 		$this->assertStringContainsString( 'skin-theme-clientpref-night', $classes );
-	}
-
-	/**
-	 * @covers ::getHtmlElementAttributes when night mode is set via query params to an invalid option
-	 */
-	public function testGetHtmlElementAttributesNightModeQueryParamInvalid() {
-		$context = new RequestContext();
-		$request = $context->getRequest();
-		$request->setVal( 'minervanightmode', '3' );
-
-		$skin = $this->newSkinMinerva( $context );
-
-		$classes = $skin->getHtmlElementAttributes()['class'];
-		$this->assertStringContainsString( 'skin-theme-clientpref-day', $classes );
-	}
-
-	/**
-	 * @covers ::getHtmlElementAttributes when night mode is enabled and the value is not default
-	 */
-	public function testGetHtmlElementAttributesNightModeUserOption() {
-		$this->overrideSkinOptions( [ SkinOptions::NIGHT_MODE => true ] );
-
-		$skin = $this->newSkinMinerva();
-
-		$user = $skin->getUser();
-		$this->getServiceContainer()->getUserOptionsManager()->setOption( $user, 'minerva-theme', 'day' );
-
-		$classes = $skin->getHtmlElementAttributes()['class'];
-		$this->assertStringContainsString( 'skin-theme-clientpref-day', $classes );
-	}
-
-	/**
-	 * @covers ::getHtmlElementAttributes when night mode is enabled with non-default, and query param is invalid
-	 */
-	public function testGetHtmlElementAttributesNightModeUserOptionQueryParamInvalid() {
-		$this->overrideSkinOptions( [ SkinOptions::NIGHT_MODE => true ] );
-
-		$context = new RequestContext();
-		$request = $context->getRequest();
-		$request->setVal( 'minervanightmode', '3' );
-
-		$skin = $this->newSkinMinerva( $context );
-
-		$user = $skin->getUser();
-		$this->getServiceContainer()->getUserOptionsManager()->setOption( $user, 'minerva-theme', 'day' );
-
-		$classes = $skin->getHtmlElementAttributes()['class'];
-		$this->assertStringContainsString( 'skin-theme-clientpref-day', $classes );
 	}
 
 	/**
@@ -663,6 +612,7 @@ class SkinMinervaTest extends MediaWikiIntegrationTestCase {
 
 		// Unset items which can vary depending on what extensions are installed
 		// and what hooks run
+		$data['data-minerva-page-actions']['toolbar'] = [];
 		unset( $data['data-minerva-page-actions']['overflowMenu']['items'] );
 
 		$this->assertTrue( $data['has-minerva-languages'] );
@@ -782,6 +732,35 @@ class SkinMinervaTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
+	 * @covers ::getUserPageHeadingHtml
+	 */
+	public function testUserPageHeadingShowsUserName() {
+		$user = $this->getTestUser()->getUser();
+		$context = new RequestContext();
+		$context->setTitle( $user->getUserPage() );
+		$skin = TestingAccessWrapper::newFromObject( $this->newSkinMinerva( $context ) );
+
+		$html = $skin->getUserPageHeadingHtml();
+		$this->assertStringContainsString( 'mw-minerva-user-heading', $html );
+		$this->assertStringContainsString( '>' . htmlspecialchars( $user->getName() ) . '</h1>', $html );
+	}
+
+	/**
+	 * @covers ::getUserPageHeadingHtml
+	 */
+	public function testUserPageHeadingUsesDisplayTitle() {
+		$user = $this->getTestUser()->getUser();
+		$context = new RequestContext();
+		$context->setTitle( $user->getUserPage() );
+		$context->getOutput()->setDisplayTitleParts( 'User', ':', new HtmlArmor( '<i>Display title</i>' ) );
+		$skin = TestingAccessWrapper::newFromObject( $this->newSkinMinerva( $context ) );
+
+		$html = $skin->getUserPageHeadingHtml();
+		$this->assertStringContainsString( '><i>Display title</i></h1>', $html );
+		$this->assertStringNotContainsString( 'User:', $html );
+	}
+
+	/**
 	 * @covers ::getSecondaryActions
 	 */
 	public function testMainPageTalkButton() {
@@ -812,5 +791,69 @@ class SkinMinervaTest extends MediaWikiIntegrationTestCase {
 		$context->setAuthority( $this->mockAnonUltimateAuthority() );
 		$actions = $skin->getSecondaryActions( $contentNavigationUrls );
 		$this->assertArrayNotHasKey( 'talk', $actions );
+	}
+
+	/**
+	 * @covers ::getPageTags
+	 */
+	public function testGetPageTagsDisabledWhenTalkNotAllowed() {
+		$this->setLanguagesHelperMock();
+		$this->overrideSkinOptions( [ SkinOptions::MINIMAL => true, SkinOptions::TALK_AT_TOP => false ] );
+		$this->overrideConfigValue( 'MinervaAlwaysShowLanguageButton', false );
+		$context = new RequestContext();
+		$title = Title::makeTitle( NS_MAIN, 'Test Page' );
+		$context->setTitle( $title );
+
+		$skin = $this->newSkinMinerva( $context );
+		$wrapper = TestingAccessWrapper::newFromObject( $skin );
+
+		$tags = $wrapper->getPageTags();
+		$this->assertNull( $tags );
+	}
+
+	/**
+	 * @covers ::getPageTags
+	 */
+	public function testGetPageTagsWithLanguages() {
+		$this->setLanguagesHelperMock();
+		$this->overrideSkinOptions( [ SkinOptions::MINIMAL => true, SkinOptions::TALK_AT_TOP => false ] );
+		$this->overrideConfigValue( 'MinervaAlwaysShowLanguageButton', true );
+		$context = new RequestContext();
+		$title = Title::makeTitle( NS_MAIN, 'Test Page' );
+		$context->setTitle( $title );
+		$context->getOutput()->addLanguageLinks( [ 'fr:Test Page', 'de:Test Page' ] );
+
+		$skin = $this->newSkinMinerva( $context );
+		$wrapper = TestingAccessWrapper::newFromObject( $skin );
+
+		$tags = $wrapper->getPageTags();
+		$this->assertNotNull( $tags );
+		$this->assertCount( 1, $tags['items'] );
+		$this->assertSame( '#p-lang', $tags['items'][0]['link']['href'] );
+		$this->assertSame( 'minerva-page-tags-language-switcher', $tags['items'][0]['label']->getKey() );
+		$params = $tags['items'][0]['label']->getParams();
+		$this->assertSame( 2, is_object( $params[0] ) ? $params[0]->getValue() : $params[0] );
+	}
+
+	/**
+	 * @covers ::getPageTags
+	 */
+	public function testGetPageTagsWithoutLanguages() {
+		$this->setLanguagesHelperMock();
+		$this->overrideSkinOptions( [ SkinOptions::MINIMAL => true, SkinOptions::TALK_AT_TOP => false ] );
+		$this->overrideConfigValue( 'MinervaAlwaysShowLanguageButton', true );
+		$context = new RequestContext();
+		$title = Title::makeTitle( NS_MAIN, 'Test Page' );
+		$context->setTitle( $title );
+
+		$skin = $this->newSkinMinerva( $context );
+		$wrapper = TestingAccessWrapper::newFromObject( $skin );
+
+		$tags = $wrapper->getPageTags();
+		$this->assertNotNull( $tags );
+		$this->assertCount( 1, $tags['items'] );
+		$this->assertFalse( $tags['items'][0]['link']['href'] );
+		$this->assertStringContainsString( 'disabled', $tags['items'][0]['classes'] );
+		$this->assertSame( 'mobile-frontend-language-article-heading', $tags['items'][0]['label']->getKey() );
 	}
 }

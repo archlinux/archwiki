@@ -3,7 +3,7 @@
 namespace MediaWiki\Tests\Parser;
 
 use MediaWiki\Debug\MWDebug;
-use MediaWiki\Json\JsonCodec;
+use MediaWiki\MediaWikiServices;
 use MediaWiki\Parser\CacheTime;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Parser\ParserOutputFlags;
@@ -36,7 +36,7 @@ use Wikimedia\Timestamp\TimestampFormat as TS;
  * failure of a deserialization test most likely indicates an error in the code.
  * However, since the serialization format may change, thus if proper compatibility
  * logic was added but a serialization test is still failing, you might want to
- * update stored serialized data using validateParserCacheSerializationTestData.php
+ * update stored serialized data using the validateSerializationTestData.php
  * script. The same script should be run when more acceptance tests are added
  * to generate and save serialized object, which would be used for acceptance
  * deserialization tests.
@@ -46,7 +46,7 @@ use Wikimedia\Timestamp\TimestampFormat as TS;
  *
  * @see SerializationTestTrait
  * @see SerializationTestUtils
- * @see ValidateParserCacheSerializationTestData
+ * @see ValidateSerializationTestData
  */
 abstract class ParserCacheSerializationTestCases {
 
@@ -349,12 +349,16 @@ abstract class ParserCacheSerializationTestCases {
 		$parserOutputWithEmptyToC = new ParserOutput( '' );
 		$parserOutputWithEmptyToC->setSections( [] );
 
-		$parserOutputPageBundleOnly = PageBundleParserOutputConverter::parserOutputFromPageBundle(
-			new HtmlPageBundle( 'hello', null, null, null, "1.2.3" )
-		);
+		$parserOutputPageBundleOnly = self::getStubPageBundleParserOutputConverter()
+			->parserOutputFromPageBundle(
+				new HtmlPageBundle( html: 'hello', contentVersion: "1.2.3" ),
+				isParsoidContent: true,
+			);
 		$parserOutputPageBundleOnly->setContentHolderText( null );
 
 		MWDebug::clearDeprecationFilters();
+
+		$siteConfig = new MockSiteConfig( [] );
 
 		$testCases = [
 			'empty' => [
@@ -366,7 +370,7 @@ abstract class ParserCacheSerializationTestCases {
 					// Empty string text is counted as having text.
 					$testCase->assertTrue( $object->hasText() );
 
-					$testCase->assertSame( '', $object->getRawText() );
+					$testCase->assertSame( '', $object->getContentHolderText() );
 					$testCase->assertSame( '', $object->getWrapperDivClass() );
 					$testCase->assertNull( $object->getSpeculativeRevIdUsed() );
 					$testCase->assertNull( $object->getSpeculativePageIdUsed() );
@@ -424,7 +428,7 @@ abstract class ParserCacheSerializationTestCases {
 				'instance' => new ParserOutput( 'Lorem Ipsum' ),
 				'assertions' => static function ( MediaWikiIntegrationTestCase $testCase, ParserOutput $object ) {
 					$testCase->assertTrue( $object->hasText() );
-					$testCase->assertSame( 'Lorem Ipsum', $object->getRawText() );
+					$testCase->assertSame( 'Lorem Ipsum', $object->getContentHolderText() );
 				}
 			],
 			'usedOptions' => [
@@ -730,7 +734,8 @@ abstract class ParserCacheSerializationTestCases {
 				},
 			],
 			'parsoidEmpty' => [
-				'instance' => PageBundleParserOutputConverter::parserOutputFromPageBundle( new HtmlPageBundle( '' ) ),
+				'instance' => self::getStubPageBundleParserOutputConverter()
+					->parserOutputFromPageBundle( new HtmlPageBundle( '' ), isParsoidContent: true ),
 				'assertions' => static function ( MediaWikiIntegrationTestCase $testCase, ParserOutput $object ) {
 					$testCase->assertTrue( $object->getContentHolder()->isParsoidContent() );
 					$testCase->assertEqualsCanonicalizing( $object->getContentHolder()->getBasePageBundle(), new BasePageBundle() );
@@ -745,10 +750,19 @@ abstract class ParserCacheSerializationTestCases {
 				}
 			],
 			'parsoidContent' => [
-				'instance' => PageBundleParserOutputConverter::parserOutputFromPageBundle(
+				'instance' => self::getStubPageBundleParserOutputConverter()
+					->parserOutputFromPageBundle(
 					HtmlPageBundle::fromDomPageBundle(
-						DomPageBundle::fromLoadedDocument( ContentUtils::createAndLoadDocument( "<p data-parsoid='{\"dsr\":[0,5,0,0]}'>hello</p>" ), new MockSiteConfig( [] ) )
-					) ),
+						DomPageBundle::fromLoadedDocument(
+							ContentUtils::createAndLoadDocument(
+								"<p data-parsoid='{\"dsr\":[0,5,0,0]}'>hello</p>",
+								siteConfig: $siteConfig,
+							),
+							$siteConfig
+						)
+					),
+					isParsoidContent: true,
+				),
 				'assertions' => static function ( MediaWikiIntegrationTestCase $testCase, ParserOutput $object ) {
 					$testCase->assertTrue( $object->getContentHolder()->isParsoidContent() );
 					$testCase->assertEqualsCanonicalizing(
@@ -759,14 +773,14 @@ abstract class ParserCacheSerializationTestCases {
 							counters: [ 'nodedata' => 0, 'annotation' => 0, 'transclusion' => 1 ],
 						)
 					);
-					$testCase->assertEquals( "<!DOCTYPE html>\n<html><head></head><body><p id=\"mwAA\">hello</p></body></html>", $object->getContentHolder()->getAsHtmlString() );
+					$testCase->assertEquals( "<p id=\"mwAA\">hello</p>", $object->getContentHolderText() );
 				}
 			],
 			'parsoidBundleOnly' => [
 				'instance' => $parserOutputPageBundleOnly,
 				'assertions' => static function ( MediaWikiIntegrationTestCase $testCase, ParserOutput $object ) {
 					$testCase->assertNull( $object->getContentHolder()->getAsHtmlString() );
-					$testCase->assertEquals( '1.2.3', $object->getContentHolder()->getBasePageBundle()->version );
+					$testCase->assertEquals( '1.2.3', $object->getContentHolder()->getBasePageBundle()->getContentVersion() );
 				}
 			]
 		];
@@ -788,17 +802,31 @@ abstract class ParserCacheSerializationTestCases {
 	 *  'deserializer' => callable to deserialize objects
 	 */
 	public static function getSupportedSerializationFormats( string $class ): array {
-		$jsonCodec = new JsonCodec();
 		return [
 			[
 				'ext' => 'json',
-				'serializer' => $jsonCodec->serialize( ... ),
-				'deserializer' => static function ( $data ) use ( $jsonCodec ) {
+				'serializer' => static function ( $object, MediaWikiServices $services ) {
+					return $services->getJsonCodec()->serialize( $object );
+				},
+				'deserializer' => static function ( $data, MediaWikiServices $services ) {
 					MWDebug::filterDeprecationForTest( '/::setOutputFlag with non-standard flag/' );
 					MWDebug::filterDeprecationForTest( '/::initFromJson of flag/' );
-					return $jsonCodec->deserialize( $data );
+					return $services->getJsonCodec()->deserialize( $data );
 				},
 			],
 		];
+	}
+
+	// Return a stub PageBundleParserOutputConverter suitable for use within
+	// data providers and other static contexts
+	protected static function getStubPageBundleParserOutputConverter(): PageBundleParserOutputConverter {
+		// Without a RevisionLookup or a LanguageFactory we might be
+		// missing some content in the <head> for full-document form,
+		// but most functionality will be present.
+		return new PageBundleParserOutputConverter(
+			new MockSiteConfig( [] ),
+			null,
+			null,
+		);
 	}
 }

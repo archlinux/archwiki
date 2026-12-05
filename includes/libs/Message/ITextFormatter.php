@@ -12,8 +12,6 @@ namespace Wikimedia\Message;
  * Implementations of TextFormatter are not required to perfectly format
  * any message in any language. Implementations should make a best effort to
  * produce human-readable text.
- *
- * @package MediaWiki\MessageFormatter
  */
 interface ITextFormatter {
 	/**
@@ -25,7 +23,10 @@ interface ITextFormatter {
 	/**
 	 * Convert a MessageSpecifier to text.
 	 *
-	 * The result is not safe for use as raw HTML.
+	 * The result is generally not safe for use as raw HTML.
+	 * It could be wikitext, a plain string, raw HTML, or something else,
+	 * depending on the semantics associated with the given message spec
+	 * and the concrete implementation of this method.
 	 *
 	 * @param MessageSpecifier $message
 	 * @return string

@@ -5,18 +5,34 @@ namespace MediaWiki\Tests\Rest;
 use ArrayIterator;
 use Exception;
 use InvalidArgumentException;
+use JsonSchemaAssertionTrait;
+use MediaWiki\Rest\ErrorFormatterV1;
+use MediaWiki\Rest\ErrorFormatterV2;
 use MediaWiki\Rest\HttpException;
 use MediaWiki\Rest\LocalizedHttpException;
 use MediaWiki\Rest\RedirectException;
 use MediaWiki\Rest\ResponseException;
 use MediaWiki\Rest\ResponseFactory;
+use MediaWiki\Rest\Router;
 use MediaWiki\Tests\Unit\DummyServicesTrait;
 use MediaWikiUnitTestCase;
+use RuntimeException;
 use Wikimedia\Message\MessageValue;
+use Wikimedia\TestingAccessWrapper;
 
 /** @covers \MediaWiki\Rest\ResponseFactory */
 class ResponseFactoryTest extends MediaWikiUnitTestCase {
 	use DummyServicesTrait;
+	use JsonSchemaAssertionTrait;
+
+	/** Data a handler attaches to its exception, as the parameter validator does */
+	private const ERROR_DATA = [
+		'error' => 'parameter-validation-failed',
+		'name' => 'title',
+		'value' => '',
+		'failureCode' => 'missingparam',
+		'failureData' => null,
+	];
 
 	public static function provideEncodeJson() {
 		return [
@@ -29,7 +45,13 @@ class ResponseFactoryTest extends MediaWikiUnitTestCase {
 	}
 
 	private function createResponseFactory() {
-		return new ResponseFactory( [ $this->getDummyTextFormatter() ] );
+		$textFormatters = [ $this->getDummyTextFormatter() ];
+		// Supply tracing data so that 5xx errors carry a reqId, mirroring
+		// production where Router::getTracingData() provides the request id.
+		return new ResponseFactory(
+			$textFormatters,
+			new ErrorFormatterV1( $textFormatters, false, [ 'request_id' => 'test-request-id' ] )
+		);
 	}
 
 	/** @dataProvider provideEncodeJson */
@@ -264,5 +286,95 @@ class ResponseFactoryTest extends MediaWikiUnitTestCase {
 		$ret = $rf->getFormattedMessage( $mv, 'doesnotexist' );
 		$this->assertIsString( $ret );
 		$this->assertSame( 'rftest', $ret );
+	}
+
+	public function testGetResponseComponentsDescribesTheFormatterInUse() {
+		$errorFormatter = new ErrorFormatterV2( [], false, [] );
+		$components = ( new ResponseFactory( [], $errorFormatter ) )->getResponseComponents();
+
+		$this->assertSame(
+			[ '$ref' => '#/components/schemas/GenericErrorResponseModel' ],
+			$components['responses']['GenericErrorResponse']['content']['application/json']['schema']
+		);
+		$this->assertSame(
+			[ 'GenericErrorResponseModel' => $errorFormatter->getOpenApiSchema() ],
+			$components['schemas']
+		);
+	}
+
+	public static function provideErrorResponses(): iterable {
+		$entryPoints = [
+			// "error" is supplied by the caller, as in Module::executeHandler()
+			'createHttpError' => static fn ( ResponseFactory $rf ) =>
+				$rf->createHttpError( 403, [ 'error' => 'rest-read-denied' ] ),
+			'createFromException, Throwable' => static fn ( ResponseFactory $rf ) =>
+				$rf->createFromException( new RuntimeException( 'boom' ) ),
+			'createFromException, HttpException' => static fn ( ResponseFactory $rf ) =>
+				$rf->createFromException( new HttpException( 'denied', 403, self::ERROR_DATA ) ),
+			'createFromException, LocalizedHttpException' => static fn ( ResponseFactory $rf ) =>
+				$rf->createFromException(
+					new LocalizedHttpException( new MessageValue( 'rest-test-key' ), 400, self::ERROR_DATA )
+				),
+			'createLocalizedHttpError' => static fn ( ResponseFactory $rf ) =>
+				$rf->createLocalizedHttpError( 404, new MessageValue( 'rest-test-key' ) ),
+		];
+		// Every error format the Router can select
+		foreach ( TestingAccessWrapper::constant( Router::class, 'ERROR_FORMATTERS' ) as $version => $spec ) {
+			foreach ( $entryPoints as $entryPoint => $createResponse ) {
+				yield "$version, $entryPoint" => [ $spec['class'], $createResponse ];
+			}
+		}
+	}
+
+	/**
+	 * Error responses, including the data handlers attach to exceptions, must match
+	 * the published schema of the error format (local copy).
+	 *
+	 * @dataProvider provideErrorResponses
+	 * @covers \MediaWiki\Rest\ErrorFormatterV1
+	 * @covers \MediaWiki\Rest\ErrorFormatterV2
+	 * @covers \MediaWiki\Rest\RestbaseCompatErrorFormatter
+	 */
+	public function testErrorResponseMatchesSchema( string $formatterClass, callable $createResponse ) {
+		$tracingData = [
+			'module' => 'mediawiki',
+			'method' => 'get',
+			'uri' => '/w/rest.php/v1/page/Foo',
+			'request_id' => '123455',
+			'url' => 'https://wiki.example.com/w/rest.php/v1/page/Foo',
+		];
+		$variants = [
+			'no text formatters' => new $formatterClass( [], false, $tracingData ),
+			'text formatter, exception details' =>
+				new $formatterClass( [ $this->getDummyTextFormatter() ], true, $tracingData ),
+		];
+
+		foreach ( $variants as $variant => $ef ) {
+			$localCopy = str_replace( 'https://', MW_INSTALL_PATH . '/maintenance/external-schemas/', $ef->getOpenApiSchema()['$ref'] );
+			$schema = json_decode( file_get_contents( $localCopy ), true );
+			$json = (string)$createResponse( new ResponseFactory( [], $ef ) )->getBody();
+			$this->assertMatchesJsonSchema( $schema, $json, [], $variant );
+			$body = json_decode( $json, true );
+
+			// The schemas keep additionalProperties open for handler-supplied data, so
+			// validation alone would not notice a formatter renaming or leaking a field.
+			$this->assertSame(
+				[],
+				array_values( array_diff(
+					array_keys( $body ), array_keys( $schema['properties'] ), array_keys( self::ERROR_DATA )
+				) ),
+				"$variant: keys not declared in the schema"
+			);
+			if ( isset( $body['tracing'] ) ) {
+				$this->assertSame(
+					[],
+					array_values( array_diff(
+						array_keys( $body['tracing'] ),
+						array_keys( $schema['properties']['tracing']['properties'] )
+					) ),
+					"$variant: tracing keys not declared in the schema"
+				);
+			}
+		}
 	}
 }

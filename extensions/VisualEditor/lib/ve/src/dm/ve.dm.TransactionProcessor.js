@@ -51,6 +51,51 @@ ve.dm.TransactionProcessor.modifiers = {};
 /* See ve.dm.TransactionProcessor.processors */
 ve.dm.TransactionProcessor.processors = {};
 
+/**
+ * Fraction of the attached root that a single replace must remove or insert to use the fast
+ * rebuild path instead of the incremental per-node TreeModifier path (T189557).
+ *
+ * @type {number}
+ */
+ve.dm.TransactionProcessor.largeReplaceFraction = 0.5;
+
+/**
+ * Minimum number of linear-model offsets a single replace must remove or insert to use the fast
+ * rebuild path. This limit applies together with
+ * {@link ve.dm.TransactionProcessor.largeReplaceFraction}.
+ *
+ * The fraction becomes small when the document is small. In a nearly empty
+ * document, a few characters are more than half of it. The rebuild replaces
+ * the ContentEditable node that holds the cursor. This stops an IME
+ * composition, because the composition belongs to that text node (T435688).
+ *
+ * @type {number}
+ */
+ve.dm.TransactionProcessor.largeReplaceMinimum = 1000;
+
+/**
+ * Check if linear data spans more than one paragraph.
+ *
+ * A source-mode document is flat, so each open element starts a paragraph. Data that does not
+ * start with an open element continues the paragraph before it.
+ *
+ * @private
+ * @param {Array} data Linear data from a replace operation
+ * @return {boolean} The data spans more than one paragraph
+ */
+ve.dm.TransactionProcessor.spansMultipleParagraphs = function ( data ) {
+	let count = ve.dm.LinearData.static.isOpenElementData( data[ 0 ] ) ? 0 : 1;
+	for ( const item of data ) {
+		if ( ve.dm.LinearData.static.isOpenElementData( item ) ) {
+			count++;
+			if ( count > 1 ) {
+				return true;
+			}
+		}
+	}
+	return false;
+};
+
 /* Methods */
 
 /**
@@ -103,11 +148,18 @@ ve.dm.TransactionProcessor.prototype.process = function () {
 	}
 
 	let completed;
+	// TreeModifier applies a replace one node at a time (O(nodes) linear splices => O(N^2)).
+	// A large replace is far cheaper as one splice plus a single tree rebuild (T189557).
+	const largeReplace = this.getLargeReplaceOp();
 	// Apply the queued modifications
 	try {
 		completed = false;
 		this.applyModifications();
-		ve.dm.treeModifier.process( this.document, this.transaction );
+		if ( largeReplace ) {
+			this.applyLargeReplace( largeReplace );
+		} else {
+			ve.dm.treeModifier.process( this.document, this.transaction );
+		}
 		completed = true;
 	} finally {
 		// Don't catch and re-throw errors so that they are reported properly
@@ -126,6 +178,93 @@ ve.dm.TransactionProcessor.prototype.process = function () {
 	this.transaction.markAsApplied();
 	// Emit events in the queue
 	this.emitQueuedEvents();
+};
+
+/**
+ * Detect a single large replace that can take the fast rebuild path. The transaction must hold
+ * retains plus exactly one replace, and no attribute ops. The replace must remove or insert at
+ * least {@link ve.dm.TransactionProcessor.largeReplaceFraction} of the attached root, and at
+ * least {@link ve.dm.TransactionProcessor.largeReplaceMinimum} offsets. It must also span more
+ * than one paragraph.
+ *
+ * @private
+ * @return {Object|null} `{ op, offset }` for the qualifying replace (offset is its
+ *   linear-model offset), else null to use the incremental TreeModifier path
+ */
+ve.dm.TransactionProcessor.prototype.getLargeReplaceOp = function () {
+	// Source mode only: its flat one-paragraph-per-line documents rebuild exactly. Visual-mode
+	// documents need per-node bookkeeping (slugs, changesSinceLoad) the rebuild would drop.
+	if ( !this.document.sourceMode ) {
+		return null;
+	}
+	let offset = 0;
+	let found = null;
+	for ( const op of this.operations ) {
+		if ( op.type === 'retain' ) {
+			offset += op.length;
+		} else if ( op.type === 'replace' ) {
+			if ( found ) {
+				// More than one replace: use the incremental path
+				return null;
+			}
+			found = { op, offset };
+			offset += op.remove.length;
+		} else {
+			// Attribute (or other) ops need per-node handling
+			return null;
+		}
+	}
+	if ( !found ) {
+		return null;
+	}
+	// Larger of removed / inserted, so undoing a large delete (a large insert) also qualifies.
+	const rootLength = this.document.getAttachedRootRange().getLength();
+	const size = Math.max( found.op.remove.length, found.op.insert.length );
+	// These size tests are quick, so they come before the paragraph test.
+	if (
+		size < ve.dm.TransactionProcessor.largeReplaceMinimum ||
+		size < ve.dm.TransactionProcessor.largeReplaceFraction * rootLength
+	) {
+		return null;
+	}
+	// The rebuild saves time because it replaces many paragraphs in one pass. A change inside one
+	// paragraph gains nothing. An IME composition always makes such a change, so this test also
+	// keeps a composition off the fast path (T435688).
+	if (
+		!ve.dm.TransactionProcessor.spansMultipleParagraphs( found.op.remove ) &&
+		!ve.dm.TransactionProcessor.spansMultipleParagraphs( found.op.insert )
+	) {
+		return null;
+	}
+	return found;
+};
+
+/**
+ * Apply a large replace as a single linear splice plus a one-pass tree rebuild, instead of
+ * TreeModifier's per-node application. See {@link #getLargeReplaceOp}.
+ *
+ * @private
+ * @param {Object} largeReplace `{ op, offset }` from {@link #getLargeReplaceOp}
+ */
+ve.dm.TransactionProcessor.prototype.applyLargeReplace = function ( largeReplace ) {
+	const doc = this.document;
+	const data = doc.data;
+	const { op, offset } = largeReplace;
+	// Freeze inserted data as TreeModifier's spliceLinear does
+	const insert = ve.deepFreeze( op.insert, true );
+	// Capture the range while the tree still matches the data (rootNode.getRange() goes stale
+	// after the splice below, so we adjust and pass it to rebuildTreeNode explicitly).
+	const rootNode = doc.getAttachedRoot();
+	const oldRange = rootNode.getRange();
+	const removed = data.batchSplice( offset, op.remove.length, insert );
+	// Queue the inverse so an error during the rebuild rolls the linear data back
+	this.queueUndoFunction( () => {
+		data.batchSplice( offset, insert.length, removed );
+	} );
+	// The splice shifts everything after it (incl. the internal list) by delta; rebuild the
+	// subtree over the adjusted range in one pass (one 'splice' => one CE onSplice).
+	const delta = insert.length - op.remove.length;
+	doc.rebuildTreeNode( rootNode, new ve.Range( oldRange.start, oldRange.end + delta ) );
 };
 
 /**
@@ -338,7 +477,7 @@ ve.dm.TransactionProcessor.processors.retain = function ( op ) {
 		retainedData.forEach( ( item ) => {
 			const type = item.type;
 			if ( type !== undefined ) {
-				this.retainDepth += type.charAt( 0 ) === '/' ? -1 : 1;
+				this.retainDepth += type.startsWith( '/' ) ? -1 : 1;
 			}
 		} );
 	}
@@ -387,7 +526,7 @@ ve.dm.TransactionProcessor.processors.replace = function ( op ) {
 	op.remove.forEach( ( item ) => {
 		const type = item.type;
 		if ( type !== undefined ) {
-			if ( type.charAt( 0 ) === '/' ) {
+			if ( type.startsWith( '/' ) ) {
 				// Closing element
 				this.replaceRemoveLevel--;
 			} else {
@@ -399,7 +538,7 @@ ve.dm.TransactionProcessor.processors.replace = function ( op ) {
 	op.insert.forEach( ( item ) => {
 		const type = item.type;
 		if ( type !== undefined ) {
-			if ( type.charAt( 0 ) === '/' ) {
+			if ( type.startsWith( '/' ) ) {
 				// Closing element
 				this.replaceInsertLevel--;
 			} else {

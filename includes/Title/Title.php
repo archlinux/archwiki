@@ -676,28 +676,25 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 	public static function newMainPage( ?MessageLocalizer $localizer = null ) {
 		static $recursionGuard = false;
 
-		$title = null;
-
-		if ( !$recursionGuard ) {
-			$msg = $localizer ? $localizer->msg( 'mainpage' ) : wfMessage( 'mainpage' );
-
-			$recursionGuard = true;
-			$title = self::newFromText( $msg->inContentLanguage()->text() );
-			$recursionGuard = false;
+		if ( $recursionGuard ) {
+			// Every page renders at least one link to the Main Page (e.g. sidebar).
+			// Don't produce fatal errors that would make the wiki inaccessible, and hard to fix the
+			// invalid message.
+			//
+			// Fallback scenarios:
+			// * Recursion guard
+			//   If the message contains a bare local interwiki (T297571), then
+			//   Title::newFromText via TitleParser::splitTitleString can get back here.
+			// * Invalid title
+			//   If the 'mainpage' message contains something that is invalid,  Title::newFromText
+			//   will return null.
+			return self::makeTitle( NS_MAIN, 'Main Page' );
 		}
 
-		// Every page renders at least one link to the Main Page (e.g. sidebar).
-		// Don't produce fatal errors that would make the wiki inaccessible, and hard to fix the
-		// invalid message.
-		//
-		// Fallback scenarios:
-		// * Recursion guard
-		//   If the message contains a bare local interwiki (T297571), then
-		//   Title::newFromText via TitleParser::splitTitleString can get back here.
-		// * Invalid title
-		//   If the 'mainpage' message contains something that is invalid,  Title::newFromText
-		//   will return null.
-
+		$msg = $localizer ? $localizer->msg( 'mainpage' ) : wfMessage( 'mainpage' );
+		$recursionGuard = true;
+		$title = self::newFromText( $msg->inContentLanguage()->text() );
+		$recursionGuard = false;
 		return $title ?? self::makeTitle( NS_MAIN, 'Main Page' );
 	}
 
@@ -1278,7 +1275,7 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 			if ( $canonicalName ) {
 				$localName = $spFactory->getLocalNameFor( $canonicalName, $par );
 				if ( $localName != $this->mDbkeyform ) {
-					return self::makeTitle( NS_SPECIAL, $localName );
+					return self::makeTitle( NS_SPECIAL, $localName, $this->mFragment );
 				}
 			}
 		}
@@ -1305,17 +1302,11 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 	 * @since 1.19
 	 */
 	public function inNamespaces( ...$namespaces ) {
-		if ( count( $namespaces ) > 0 && is_array( $namespaces[0] ) ) {
+		if ( count( $namespaces ) === 1 && is_array( $namespaces[0] ) ) {
 			$namespaces = $namespaces[0];
 		}
 
-		foreach ( $namespaces as $ns ) {
-			if ( $this->inNamespace( $ns ) ) {
-				return true;
-			}
-		}
-
-		return false;
+		return array_any( $namespaces, $this->inNamespace( ... ) );
 	}
 
 	/**
@@ -1693,7 +1684,7 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 			return true;
 		}
 
-		if ( $this->getInterwiki() !== '' ) {
+		if ( $this->isExternal() ) {
 			wfLogWarning(
 				$method . ': called on interwiki title ' . $this->getFullText() . ', returning '
 				. $title->getFullText()
@@ -1709,14 +1700,16 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 	 * Get the other title for this page, if this is a subject page
 	 * get the talk page, if it is a subject page get the talk page
 	 *
-	 * @deprecated since 1.34, use NamespaceInfo::getAssociatedPage
+	 * @deprecated since 1.34, use NamespaceInfo::getAssociatedPage. Emits deprecation warnings since 1.47.
 	 * @since 1.25
 	 * @throws MWException If the page doesn't have an other page
 	 * @return Title
 	 */
 	public function getOtherPage() {
+		wfDeprecated( __METHOD__, '1.34' );
+
 		// NOTE: Depend on the methods in this class instead of their equivalent in NamespaceInfo,
-		//       until their semantics has become exactly the same.
+		//       as their semantics are not exactly the same.
 		//       See the discussion on T227817.
 		if ( $this->isSpecialPage() ) {
 			throw new MWException( 'Special pages cannot have other pages' );
@@ -1729,9 +1722,6 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 			}
 			return $this->getTalkPage();
 		}
-		// TODO: replace the above with the code below:
-		// return self::castFromLinkTarget(
-		// MediaWikiServices::getInstance()->getNamespaceInfo()->getAssociatedPage( $this ) );
 	}
 
 	/**
@@ -2130,11 +2120,15 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 	/**
 	 * Get a URL-encoded title (not an actual URL) including interwiki
 	 *
+	 * @param string $query An optional query string (since 1.47)
 	 * @return string The URL-encoded form
 	 */
-	public function getPrefixedURL() {
+	public function getPrefixedURL( string $query = '' ) {
 		$s = $this->prefix( $this->mDbkeyform );
 		$s = wfUrlencode( strtr( $s, ' ', '_' ) );
+		if ( $query !== '' ) {
+			$s = wfAppendQuery( $s, $query );
+		}
 		return $s;
 	}
 
@@ -2673,6 +2667,8 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 		if ( MediaWikiServices::hasInstance() ) {
 			$linkCache = MediaWikiServices::getInstance()->getLinkCache();
 			$linkCache->clear();
+			$pageProps = MediaWikiServices::getInstance()->getPageProps();
+			$pageProps->clear();
 		}
 
 		// Reset cached main page instance (T395214).
@@ -3056,9 +3052,13 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 	/**
 	 * Get the approximate revision count of this page.
 	 *
+	 * @deprecated since 1.47
+	 *
 	 * @return int
 	 */
 	public function estimateRevisionCount() {
+		wfDeprecated( __METHOD__, '1.47' );
+
 		if ( !$this->exists() ) {
 			return 0;
 		}
@@ -3144,48 +3144,19 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 	 * "bluelinks"), even if there's no record by this title in the page
 	 * table?
 	 *
-	 * This function is semi-deprecated for public use, as well as somewhat
-	 * misleadingly named.  You probably just want to call isKnown(), which
-	 * calls this function internally.
-	 *
 	 * (ISSUE: Most of these checks are cheap, but the file existence check
 	 * can potentially be quite expensive.  Including it here fixes a lot of
 	 * existing code, but we might want to add an optional parameter to skip
 	 * it and any other expensive checks.)
 	 *
+	 * @deprecated since 1.47, use LinkAlwaysKnownLookup
 	 * @return bool
 	 */
 	public function isAlwaysKnown() {
-		$isKnown = null;
+		wfDeprecated( __METHOD__, '1.47' );
 
 		$services = MediaWikiServices::getInstance();
-		( new HookRunner( $services->getHookContainer() ) )->onTitleIsAlwaysKnown( $this, $isKnown );
-
-		if ( $isKnown !== null ) {
-			return $isKnown;
-		}
-
-		if ( $this->isExternal() ) {
-			return true; // any interwiki link might be viewable, for all we know
-		}
-
-		switch ( $this->mNamespace ) {
-			case NS_MEDIA:
-			case NS_FILE:
-				// file exists, possibly in a foreign repo
-				return (bool)$services->getRepoGroup()->findFile( $this );
-			case NS_SPECIAL:
-				// valid special page
-				return $services->getSpecialPageFactory()->exists( $this->mDbkeyform );
-			case NS_MAIN:
-				// selflink, possibly with fragment
-				return $this->mDbkeyform == '';
-			case NS_MEDIAWIKI:
-				// known system message
-				return $this->hasSourceText() !== false;
-			default:
-				return false;
-		}
+		return $services->getLinkAlwaysKnownLookup()->isAlwaysKnown( $this );
 	}
 
 	/**
@@ -3194,21 +3165,24 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 	 * links to the title should be rendered as "bluelinks" (as opposed to
 	 * "redlinks" to non-existent pages).
 	 * Adding something else to this function will cause inconsistency
-	 * since LinkHolderArray calls isAlwaysKnown() and does its own
-	 * page existence check.
+	 * since LinkHolderArray calls LinkAlwaysKnownLookup::isAlwaysKnown() and
+	 * does its own page existence check.
 	 *
 	 * @return bool
 	 */
 	public function isKnown() {
-		return $this->isAlwaysKnown() || $this->exists();
+		$services = MediaWikiServices::getInstance();
+		return $services->getLinkAlwaysKnownLookup()->isAlwaysKnown( $this ) || $this->exists();
 	}
 
 	/**
 	 * Does this page have source text?
 	 *
+	 * @deprecated since 1.47 use ShadowPageLoader
 	 * @return bool
 	 */
 	public function hasSourceText() {
+		wfDeprecated( __METHOD__, '1.47' );
 		if ( $this->exists() ) {
 			return true;
 		}
@@ -3234,40 +3208,11 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 	 * Get the default (plain) message contents for a page that overrides an
 	 * interface message key.
 	 *
-	 * Primary use cases:
-	 *
-	 * - Article:
-	 *    - Show default when viewing the page. The Article::getSubstituteContent
-	 *      method displays the default message content, instead of the
-	 *      'noarticletext' placeholder message normally used.
-	 *
-	 * - EditPage:
-	 *    - Title of edit page. When creating an interface message override,
-	 *      the editor is told they are "Editing the page", instead of
-	 *      "Creating the page". (EditPage::setHeaders)
-	 *    - Edit notice. The 'translateinterface' edit notice is shown when creating
-	 *      or editing an interface message override. (EditPage::showIntro)
-	 *    - Opening the editor. The contents of the localisation message are used
-	 *      as contents of the editor when creating a new page in the MediaWiki
-	 *      namespace. This simplifies the process for editors when "changing"
-	 *      an interface message by creating an override. (EditPage::getContentObject)
-	 *    - Showing a diff. The left-hand side of a diff when an editor is
-	 *      previewing their changes before saving the creation of a page in the
-	 *      MediaWiki namespace. (EditPage::showDiff)
-	 *    - Disallowing a save. When attempting to create a MediaWiki-namespace
-	 *      page with the proposed content matching the interface message default,
-	 *      the save is rejected, the same way we disallow blank pages from being
-	 *      created. (EditPage using DefaultTextConstraint)
-	 *
-	 * - ApiEditPage:
-	 *    - Default content, when using the 'prepend' or 'append' feature.
-	 *
-	 * - SkinTemplate:
-	 *    - Label the create action as "Edit", if the page can be an override.
-	 *
+	 * @deprecated since 1.47 use ShadowPageLoader
 	 * @return string|false
 	 */
 	public function getDefaultMessageText() {
+		wfDeprecated( __METHOD__, '1.47' );
 		$message = $this->getDefaultSystemMessage();
 
 		return $message ? $message->plain() : false;
@@ -3277,10 +3222,12 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 	 * Same as getDefaultMessageText, but returns a Message object.
 	 *
 	 * @see ::getDefaultMessageText
+	 * @deprecated since 1.47 use ShadowPageLoader
 	 *
 	 * @return ?Message
 	 */
 	public function getDefaultSystemMessage(): ?Message {
+		wfDeprecated( __METHOD__, '1.47' );
 		if ( $this->mNamespace !== NS_MEDIAWIKI ) { // Just in case
 			return null;
 		}
@@ -3472,14 +3419,13 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 	 * Whether the magic words __INDEX__ and __NOINDEX__ function for this page.
 	 *
 	 * @return bool
+	 * @deprecated since 1.47; use NamespaceInfo::canUseNoindex() instead.
 	 */
 	public function canUseNoindex() {
-		global $wgExemptFromUserRobotsControl;
-
-		$bannedNamespaces = $wgExemptFromUserRobotsControl ??
-			MediaWikiServices::getInstance()->getNamespaceInfo()->getContentNamespaces();
-
-		return !in_array( $this->mNamespace, $bannedNamespaces );
+		wfDeprecated( __METHOD__, '1.47' );
+		return MediaWikiServices::getInstance()->getNamespaceInfo()->canUseNoindex(
+			$this->mNamespace
+		);
 	}
 
 	/**
@@ -3591,54 +3537,6 @@ class Title implements Stringable, LinkTarget, PageIdentity {
 		}
 
 		return $langObj;
-	}
-
-	/**
-	 * Get the language in which the content of this page is written when
-	 * viewed by user. Defaults to content language, but in certain cases it can be
-	 * e.g. the user language (such as special pages).
-	 *
-	 * @deprecated since 1.42 Use ParserOutput::getLanguage instead. See also OutputPage::getContLangForJS.
-	 *   Hard-deprecated since 1.43.
-	 * @since 1.20
-	 * @return Language
-	 */
-	public function getPageViewLanguage() {
-		wfDeprecated( __METHOD__, '1.42' );
-		$services = MediaWikiServices::getInstance();
-
-		if ( $this->isSpecialPage() ) {
-			// If the user chooses a variant, the content is actually
-			// in a language whose code is the variant code.
-			$userLang = RequestContext::getMain()->getLanguage();
-			$variant = $this->getLanguageConverter( $userLang )->getPreferredVariant();
-			if ( $userLang->getCode() !== $variant ) {
-				return $services->getLanguageFactory()
-					->getLanguage( $variant );
-			}
-
-			return $userLang;
-		}
-
-		// Checking if DB language is set
-		$pageLang = $this->getDbPageLanguage();
-		if ( $pageLang ) {
-			$variant = $this->getLanguageConverter( $pageLang )->getPreferredVariant();
-			if ( $pageLang->getCode() !== $variant ) {
-				return $services->getLanguageFactory()
-					->getLanguage( $variant );
-			}
-
-			return $pageLang;
-		}
-
-		// @note Can't be cached persistently, depends on user settings.
-		// @note ContentHandler::getPageViewLanguage() may need to load the
-		//   content to determine the page language!
-		$contentHandler = $services->getContentHandlerFactory()
-			->getContentHandler( $this->getContentModel() );
-		$pageLang = $contentHandler->getPageViewLanguage( $this );
-		return $pageLang;
 	}
 
 	/**

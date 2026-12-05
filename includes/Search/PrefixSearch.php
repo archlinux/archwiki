@@ -17,12 +17,17 @@ use Wikimedia\Rdbms\LikeValue;
 /**
  * Handles searching prefixes of titles and finding any page
  * names that match. Used largely by the OpenSearch implementation.
- * @deprecated Since 1.27, Use SearchEngine::defaultPrefixSearch or SearchEngine::completionSearch
  *
- * @stable to extend
+ * @deprecated Since 1.27, Use SearchEngine::defaultPrefixSearch or SearchEngine::completionSearch
+ * @stable to extend, but deprecated since 1.27, emitting warnings since 1.47
  * @ingroup Search
  */
 abstract class PrefixSearch {
+	/**
+	 * @var SpecialPageSuggester|null (lazy loaded)
+	 */
+	private ?SpecialPageSuggester $specialPageSuggester = null;
+
 	/**
 	 * Do a prefix search of titles and return a list of matching page names.
 	 *
@@ -31,8 +36,10 @@ abstract class PrefixSearch {
 	 * @param array $namespaces Used if query is not explicitly prefixed
 	 * @param int $offset How many results to offset from the beginning
 	 * @return (Title|string)[]
+	 * @deprecated This class is deprecated. Use SearchEngine::completionSearch() instead.
 	 */
 	public function search( $search, $limit, $namespaces = [], $offset = 0 ) {
+		wfDeprecated( __METHOD__, '1.47' );
 		$search = trim( $search );
 		if ( $search == '' ) {
 			return []; // Return empty result
@@ -48,14 +55,16 @@ abstract class PrefixSearch {
 
 	/**
 	 * Do a prefix search for all possible variants of the prefix
+	 *
 	 * @param string $search
 	 * @param int $limit
 	 * @param array $namespaces
 	 * @param int $offset How many results to offset from the beginning
-	 *
 	 * @return (Title|string)[]
+	 * @deprecated This class is deprecated. Use SearchEngine::completionSearch() instead.
 	 */
 	public function searchWithVariants( $search, $limit, array $namespaces, $offset = 0 ) {
+		wfDeprecated( __METHOD__, '1.47' );
 		$searches = $this->search( $search, $limit, $namespaces, $offset );
 
 		// if the content language has variants, try to retrieve fallback results
@@ -118,6 +127,16 @@ abstract class PrefixSearch {
 		return $this->titles( $this->defaultSearchBackend( $namespaces, $search, $limit, $offset ) );
 	}
 
+	private function getSpecialPageSuggester(): SpecialPageSuggester {
+		if ( $this->specialPageSuggester === null ) {
+			$this->specialPageSuggester = new SpecialPageSuggester(
+				MediaWikiServices::getInstance()->getSpecialPageFactory(),
+				MediaWikiServices::getInstance()->getContentLanguage(),
+			);
+		}
+		return $this->specialPageSuggester;
+	}
+
 	/**
 	 * Prefix search special-case for Special: namespace.
 	 *
@@ -127,80 +146,7 @@ abstract class PrefixSearch {
 	 * @return array
 	 */
 	protected function specialSearch( $search, $limit, $offset ) {
-		$searchParts = explode( '/', $search, 2 );
-		$searchKey = $searchParts[0];
-		$subpageSearch = $searchParts[1] ?? null;
-
-		// Handle subpage search separately.
-		$spFactory = MediaWikiServices::getInstance()->getSpecialPageFactory();
-		if ( $subpageSearch !== null ) {
-			// Try matching the full search string as a page name
-			$specialTitle = Title::makeTitleSafe( NS_SPECIAL, $searchKey );
-			if ( !$specialTitle ) {
-				return [];
-			}
-			$special = $spFactory->getPage( $specialTitle->getText() );
-			if ( $special ) {
-				$subpages = $special->prefixSearchSubpages( $subpageSearch, $limit, $offset );
-				return array_map( $specialTitle->getSubpage( ... ), $subpages );
-			} else {
-				return [];
-			}
-		}
-
-		# normalize searchKey, so aliases with spaces can be found - T27675
-		$contLang = MediaWikiServices::getInstance()->getContentLanguage();
-		$searchKey = str_replace( ' ', '_', $searchKey );
-		$searchKey = $contLang->caseFold( $searchKey );
-
-		// Unlike SpecialPage itself, we want the canonical forms of both
-		// canonical and alias title forms...
-		$keys = [];
-		$listedPages = $spFactory->getListedPages();
-		foreach ( $listedPages as $page => $_obj ) {
-			$keys[$contLang->caseFold( $page )] = [ 'page' => $page, 'rank' => 0 ];
-		}
-
-		foreach ( $contLang->getSpecialPageAliases() as $page => $aliases ) {
-			// Exclude localisation aliases for pages that are not defined (T22885),
-			// e.g. if an extension registers a page based on site configuration.
-			if ( !in_array( $page, $spFactory->getNames() ) ) {
-				continue;
-			}
-			// Exclude aliases for unlisted pages
-			if ( !isset( $listedPages[$page] ) ) {
-				continue;
-			}
-
-			foreach ( $aliases as $key => $alias ) {
-				$keys[$contLang->caseFold( $alias )] = [ 'page' => $alias, 'rank' => $key ];
-			}
-		}
-		ksort( $keys );
-
-		$matches = [];
-		foreach ( $keys as $pageKey => $page ) {
-			if ( $searchKey === '' || str_starts_with( $pageKey, $searchKey ) ) {
-				// T29671: Don't use SpecialPage::getTitleFor() here because it
-				// localizes its input leading to searches for e.g. Special:All
-				// returning Spezial:MediaWiki-Systemnachrichten and returning
-				// Spezial:Alle_Seiten twice when $wgLanguageCode == 'de'
-				$matches[$page['rank']][] = Title::makeTitleSafe( NS_SPECIAL, $page['page'] );
-
-				if ( isset( $matches[0] ) && count( $matches[0] ) >= $limit + $offset ) {
-					// We have enough items in primary rank, no use to continue
-					break;
-				}
-			}
-
-		}
-
-		// Ensure keys are in order
-		ksort( $matches );
-		// Flatten the array
-		$matches = array_reduce( $matches, 'array_merge', [] );
-
-		return array_slice( $matches, $offset, $limit );
+		return $this->getSpecialPageSuggester()->suggest( $search, $limit, $offset );
 	}
 
 	/**
@@ -213,8 +159,10 @@ abstract class PrefixSearch {
 	 * @param int $limit Max number of items to return
 	 * @param int $offset Number of items to skip
 	 * @return Title[]
+	 * @deprecated This class is deprecated. Use SearchEngine::completionSearch() instead.
 	 */
 	public function defaultSearchBackend( $namespaces, $search, $limit, $offset ) {
+		wfDeprecated( __METHOD__, '1.47' );
 		if ( !$namespaces ) {
 			$namespaces = [ NS_MAIN ];
 		}

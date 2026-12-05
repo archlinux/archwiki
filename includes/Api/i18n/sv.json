@@ -4,6 +4,7 @@
 			"Albinomamba",
 			"André Costa (WMSE)",
 			"Bengtsson96",
+			"Boivie",
 			"Boom",
 			"Jenniesarina",
 			"Jopparn",
@@ -21,8 +22,7 @@
 			"VickyC",
 			"Victorsa",
 			"WikiPhoenix",
-			"Yupik",
-			"Boivie"
+			"Yupik"
 		]
 	},
 	"apihelp-main-param-action": "Vilken åtgärd som ska utföras. Denna parameter bör skickas som en del av request-URL:en (inte POST-bodyn) för enkel användning vid felsökning, analys och request routning eller filtrering.",
@@ -91,6 +91,7 @@
 	"apihelp-clearhasmsg-summary": "Rensa <code>hasmsg</code>-flaggan för den aktuella användaren.",
 	"apihelp-clearhasmsg-example-1": "Rensa <code>hasmsg</code>-flaggan för den aktuella användaren",
 	"apihelp-clientlogin-summary": "Logga till på wikin med det interaktiva flödet.",
+	"apihelp-clientlogin-param-reauthenticate": "Istället för att logga in, autentisera på nytt för att få tillfällig åtkomst till en säkerhetskänslig operation. Detta måste göras när du redan är inloggad, med hjälp av fälten som tillhandahålls av <kbd>action=query&meta=authmanagerinfo</kbd> när den anropas med parametern <var>amireauthenticate</var>. Parameterns värde ska vara detsamma som för <var>amireauthenticate</var>.",
 	"apihelp-clientlogin-example-login": "Börja att logga in wikin som användaren <kbd>Example</kbd> med lösenordet <kbd>ExamplePassword</kbd>.",
 	"apihelp-clientlogin-example-login2": "Fortsätt logga in efter ett svar av typen <samp>UI</samp> för en tvåstegsverifiering, som uppger en <var>OATHToken</var> med värdet <kbd>987654</kbd>.",
 	"apihelp-compare-summary": "Hämta skillnaden mellan två sidor.",

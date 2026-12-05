@@ -15,17 +15,17 @@
 			"Liuxinyu970226",
 			"LuciferianThomas",
 			"Mark85296341",
+			"Peterxy",
 			"Peterxy12",
 			"SCP-2000",
+			"Srapoj",
 			"Sunny00217",
 			"Tar Lócesilion",
 			"Tranve",
 			"Winston Sung",
 			"Xiplus",
 			"捍粵者",
-			"魔琴",
-			"Peterxy",
-			"Srapoj"
+			"魔琴"
 		]
 	},
 	"skinname-vector": "舊版Vector（2010）",
@@ -105,5 +105,7 @@
 	"vector-night-mode-issue-reporting-link-notification": "已收到回報！",
 	"vector-night-mode-issue-reporting-preload-title": "「$1」深色模式錯誤",
 	"vector-night-mode-issue-reporting-preload-content": "<!--\n說明\n請描述深色模式的顏色如何使維基百科難以閱讀。\n請附上您發現問題的條目部分。\n-->\n'''問題描述'''",
-	"vector-night-mode-beta-tag": "（測試）"
+	"vector-night-mode-beta-tag": "（測試）",
+	"vector-pin-element-aria-label": "將$1移至側邊欄",
+	"vector-unpin-element-aria-label": "隱藏$1"
 }

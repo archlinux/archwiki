@@ -2,11 +2,14 @@
 
 namespace MediaWiki\EditPage;
 
+use MediaWiki\Config\ServiceOptions;
 use MediaWiki\Content\Content;
 use MediaWiki\Content\IContentHandlerFactory;
 use MediaWiki\Content\UnknownContentModelException;
 use MediaWiki\Content\UnsupportedContentFormatException;
-use MediaWiki\Page\Article;
+use MediaWiki\MainConfigNames;
+use MediaWiki\Page\PageIdentity;
+use MediaWiki\Page\PageReference;
 use MediaWiki\Page\WikiPage;
 use MediaWiki\Parser\ParserFactory;
 use MediaWiki\Permissions\Authority;
@@ -22,17 +25,28 @@ use Wikimedia\Rdbms\IDBAccessObject;
  */
 class PageEditingHelper {
 
+	public const CONSTRUCTOR_OPTIONS = [
+		MainConfigNames::EditSubmitButtonLabelPublish,
+	];
+
 	public function __construct(
+		private readonly ServiceOptions $options,
 		private readonly IContentHandlerFactory $contentHandlerFactory,
 		private readonly ParserFactory $parserFactory,
 		private readonly RevisionStore $revisionStore,
 	) {
+		$this->options->assertRequiredOptions( self::CONSTRUCTOR_OPTIONS );
 	}
 
 	/**
 	 * Turns section name wikitext into anchors for use in HTTP redirects.
+	 *
+	 * @return string An empty string if $text is empty; otherwise the section name as an anchor starting with '#'.
 	 */
 	public function guessSectionName( string $text ): string {
+		if ( $text === '' ) {
+			return '';
+		}
 		$parser = $this->parserFactory->getMainInstance();
 		$name = $parser->guessSectionNameFromWikiText( $text );
 		// Per T216029, fragments in HTTP redirects need to be urlencoded,
@@ -152,26 +166,27 @@ class PageEditingHelper {
 	 * 'missing-revision' message.
 	 *
 	 * @param Authority $performer to get the revision for
-	 * @param Article $article
+	 * @param WikiPage $page
+	 * @param RevisionRecord|null $revisionRecord
 	 * @param string $contentModel
 	 * @param string $section
 	 */
 	public function getOriginalContent(
 		Authority $performer,
-		Article $article,
+		$page,
+		?RevisionRecord $revisionRecord,
 		string $contentModel,
 		string $section,
 	): ?Content {
 		if ( $section === 'new' ) {
-			return $this->getCurrentContent( $contentModel, $article->getPage() );
+			return $this->getCurrentContent( $contentModel, $page );
 		}
-		$revRecord = $article->fetchRevisionRecord();
-		if ( $revRecord === null ) {
+		if ( $revisionRecord === null ) {
 			return $this->contentHandlerFactory
 				->getContentHandler( $contentModel )
 				->makeEmptyContent();
 		}
-		return $revRecord->getContent( SlotRecord::MAIN, RevisionRecord::FOR_THIS_USER, $performer );
+		return $revisionRecord->getContent( SlotRecord::MAIN, RevisionRecord::FOR_THIS_USER, $performer );
 	}
 
 	/**
@@ -204,7 +219,7 @@ class PageEditingHelper {
 	public function getExpectedParentRevision(
 		?int $editRevId,
 		?string $editTime,
-		WikiPage $page,
+		PageReference $page,
 	): ?RevisionRecord {
 		if ( $editRevId ) {
 			return $this->revisionStore->getRevisionById(
@@ -219,6 +234,23 @@ class PageEditingHelper {
 			);
 		}
 		return null;
+	}
+
+	/**
+	 * Get the message key of the label for the button to save the page
+	 *
+	 * @param PageIdentity $page The page that's being edited.
+	 */
+	public function getSubmitButtonLabel( PageIdentity $page ): string {
+		$newPage = !$page->exists();
+
+		if ( $this->options->get( MainConfigNames::EditSubmitButtonLabelPublish ) ) {
+			$buttonLabelKey = $newPage ? 'publishpage' : 'publishchanges';
+		} else {
+			$buttonLabelKey = $newPage ? 'savearticle' : 'savechanges';
+		}
+
+		return $buttonLabelKey;
 	}
 
 }

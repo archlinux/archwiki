@@ -507,7 +507,7 @@ abstract class Installer {
 	 * @return MediaWikiServices
 	 */
 	public static function disableStorage( Config $config, string $lang ) {
-		global $wgObjectCaches, $wgLang;
+		global $wgObjectCaches;
 
 		// Reset all services and inject config overrides.
 		// Reload to re-enable Rdbms, in case of any prior MediaWikiServices::disableStorage()
@@ -527,10 +527,9 @@ abstract class Installer {
 
 		// Don't attempt to load user language options (T126177)
 		// This will be overridden in the web installer with the user-specified language
-		// Ensure $wgLang does not have a reference to a stale LocalisationCache instance
+		// No more $wgLang, no longer read in MediaWiki core
 		// (T241638, T261081)
 		RequestContext::getMain()->setLanguage( $lang );
-		$wgLang = RequestContext::getMain()->getLanguage();
 
 		// Disable object cache (otherwise CACHE_ANYTHING will try CACHE_DB and
 		// SqlBagOStuff will then throw since we just disabled database connections)
@@ -1362,17 +1361,11 @@ abstract class Installer {
 		// The order of credits will be the order of $load,
 		// so the first extension is the one we want to load,
 		// everything else is a dependency
-		$i = 0;
+		$credits = array_shift( $info['credits'] ) ?? [];
 		foreach ( $info['credits'] as $credit ) {
-			$i++;
-			if ( $i == 1 ) {
-				// Extension we want to load
-				continue;
-			}
 			$type = basename( $credit['path'] ) === 'skin.json' ? 'skins' : 'extensions';
 			$ret['requires'][$type][] = $credit['name'];
 		}
-		$credits = array_values( $info['credits'] )[0];
 		if ( isset( $credits['url'] ) ) {
 			$ret['url'] = $credits['url'];
 		}
@@ -1476,12 +1469,6 @@ abstract class Installer {
 	 * Override the necessary bits of the config to run an installation.
 	 */
 	public static function overrideConfig( SettingsBuilder $settings ) {
-		// Use PHP's built-in session handling, since MediaWiki's
-		// SessionHandler can't work before we have an object cache set up.
-		if ( !defined( 'MW_NO_SESSION_HANDLER' ) ) {
-			define( 'MW_NO_SESSION_HANDLER', 1 );
-		}
-
 		$settings->overrideConfigValues( [
 
 			// Don't access the database

@@ -7,7 +7,6 @@
  * @license MIT
  */
 
-const MWDocumentReferences = require( './ve.dm.MWDocumentReferences.js' );
 const MWReferenceGroupInputWidget = require( './ve.ui.MWReferenceGroupInputWidget.js' );
 
 /**
@@ -105,7 +104,7 @@ ve.ui.MWReferencesListDialog.prototype.isModified = function () {
 	}
 
 	const refGroup = this.groupInput.getValue();
-	const listGroup = 'mwReference/' + refGroup;
+	const listGroup = ve.dm.MWReferenceModel.static.makeListGroup( refGroup );
 	const isResponsive = this.responsiveCheckbox.isSelected();
 
 	const oldListGroup = this.selectedNode.getAttribute( 'listGroup' );
@@ -123,7 +122,7 @@ ve.ui.MWReferencesListDialog.prototype.getActionProcess = function ( action ) {
 
 			// Save changes
 			const refGroup = this.groupInput.getValue();
-			const listGroup = 'mwReference/' + refGroup;
+			const listGroup = ve.dm.MWReferenceModel.static.makeListGroup( refGroup );
 			const isResponsive = this.responsiveCheckbox.isSelected();
 
 			if ( this.selectedNode ) {
@@ -171,8 +170,9 @@ ve.ui.MWReferencesListDialog.prototype.getSetupProcess = function ( data ) {
 			}
 
 			this.groupInput.setValue( this.selectedNode.getAttribute( 'refGroup' ) );
-			const docRefs = MWDocumentReferences.static.refsForDoc( this.getFragment().getDocument() );
-			this.groupInput.populateMenu( docRefs.getListGroupNames() );
+			const document = this.getFragment().getDocument();
+			const listGroups = document.getInternalList().getListGroupNames();
+			this.groupInput.populateMenu( listGroups );
 
 			this.responsiveCheckbox.setSelected( this.selectedNode.getAttribute( 'isResponsive' ) );
 

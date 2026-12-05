@@ -36,6 +36,7 @@
 	"discussiontools-pageframe-latestcomment": "Soñki tefsir: $2 tarafından $1 $3 bölüginde",
 	"discussiontools-pageframe-latestcomment-notopic": "Soñki tefsir: $2 tarafından $1",
 	"discussiontools-pagetitle-newtopic": "$1 saifesinde yañı bir mevzu başlatıla",
+	"discussiontools-permalink-button": "Bağlantını kopiyala",
 	"discussiontools-postedit-confirmation-topicadded": "Mevzuñız qoşuldı.",
 	"discussiontools-preference-autotopicsub": "Mevzularğa avtomatik olaraq abune ol",
 	"discussiontools-preference-autotopicsub-help": "Yañı bir muzakere başlatqanıñızda ya da bar olğan bir muzakerege tefsir yazğanıñızda, sizden soñ birisi yañı bir tefsir yazsa siz avtomatik olaraq bildirme {{GENDER:|alacaqsıñız}}.",

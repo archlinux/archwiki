@@ -1,10 +1,16 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\hCaptcha;
 
 use MediaWiki\Config\ServiceOptions;
+use MediaWiki\Extension\ConfirmEdit\Auth\LoginAttemptCounterFactory;
+use MediaWiki\Extension\ConfirmEdit\hCaptcha\Services\HCaptchaBlocksLookup;
 use MediaWiki\Extension\ConfirmEdit\hCaptcha\Services\HCaptchaEnterpriseHealthChecker;
 use MediaWiki\Extension\ConfirmEdit\hCaptcha\Services\HCaptchaOutput;
+use MediaWiki\Extension\ConfirmEdit\hCaptcha\Services\RiskScoreCrawlerFilter;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Extension\ConfirmEdit\Services\LoadedCaptchasProvider;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MediaWikiServices;
@@ -22,7 +28,10 @@ return [
 			new ServiceOptions(
 				HCaptchaOutput::CONSTRUCTOR_OPTIONS,
 				$services->getMainConfig()
-			)
+			),
+			$services->getResourceLoader(),
+			$services->getLanguageFallback(),
+			$services->get( 'ConfirmEditCaptchaFactory' )
 		);
 	},
 	'HCaptchaEnterpriseHealthChecker' => static function (
@@ -36,10 +45,7 @@ return [
 			LoggerFactory::getInstance( 'captcha' ),
 			$services->getObjectCacheFactory()->getLocalClusterInstance(),
 			$services->getMainWANObjectCache(),
-			$services->getHttpRequestFactory(),
-			$services->getFormatterFactory(),
-			$services->getStatsFactory(),
-			$services->getLocalServerObjectCache()
+			$services->getStatsFactory()
 		);
 	},
 	'ConfirmEditLoadedCaptchasProvider' => static function ( MediaWikiServices $services ) {
@@ -50,5 +56,22 @@ return [
 			)
 		);
 	},
+	'ConfirmEditCaptchaFactory' => static fn ( MediaWikiServices $services ) => new CaptchaFactory(
+		new ServiceOptions(
+			CaptchaFactory::CONSTRUCTOR_OPTIONS,
+			$services->getMainConfig()
+		),
+		$services->getHookContainer(),
+		$services->get( 'ConfirmEditLoginAttemptCounterFactory' )
+	),
+	'ConfirmEditLoginAttemptCounterFactory' => static fn () => new LoginAttemptCounterFactory(),
+	'ConfirmEditHCaptchaBlocksLookup' => static fn () => new HCaptchaBlocksLookup(),
+	'ConfirmEditHCaptchaRiskScoreCrawlerFilter' => static fn ( MediaWikiServices $services ) =>
+		new RiskScoreCrawlerFilter(
+			new ServiceOptions(
+				RiskScoreCrawlerFilter::CONSTRUCTOR_OPTIONS,
+				$services->getMainConfig()
+			)
+		),
 ];
 // @codeCoverageIgnoreEnd

@@ -62,8 +62,9 @@
 	"checkuser-all": "সমস্ত",
 	"checkuser-filter-hide-temporary-accounts": "অস্থায়ী অ্যাকাউন্ট লুকান",
 	"checkuser-cidr-label": "আইপি ঠিকানার একটি তালিকার জন্য সাধারণ পরিসীমা এবং প্রভাবিত আইপি ঠিকানাগুলি খুঁজুন",
-	"checkuser-cidr-res": "সাধারণ সিআইডিআর:",
+	"checkuser-cidr-res": "সাধারণ পরিসর:",
 	"checkuser-cidr-affected-ips": "প্রভাবিত আইপি ঠিকানা:",
+	"checkuser-cidr-mixed-address-families": "কোনো সাধারণ পরিসর গণনা করা সম্ভব নয়: তালিকাটিতে IPv4 এবং IPv6 উভয় ধরনের আইপি ঠিকানা রয়েছে।",
 	"checkuser-cidr-too-small": "পরিসীমা অনেক বড়",
 	"checkuser-cidr-tool-links-checkuser": "এই পরিসীমাটি পরীক্ষা করুন",
 	"checkuser-cidr-tool-links-checkuserlog": "এই পরিসীমায় পূর্ববর্তী পরীক্ষা",
@@ -341,7 +342,6 @@
 	"checkuser-userinfocard-ip-revealed-never": "আইপি প্রকাশ: $1 বার",
 	"checkuser-suggestedinvestigations-subpage-not-found": "{{int:checkuser-suggestedinvestigations}}: উপপাতা পাওয়া যায়নি",
 	"checkuser-suggestedinvestigations-filter-button": "ছাঁকনি",
-	"checkuser-suggestedinvestigations-filter-dialog-title": "ছাঁকনি",
 	"checkuser-suggestedinvestigations-filter-dialog-close-button": "বন্ধ করুন",
 	"checkuser-suggestedinvestigations-filter-dialog-show-results-button": "ফলাফল দেখাও",
 	"checkuser-suggestedinvestigations-filter-dialog-status-filter-header": "স্থিতি",
@@ -358,6 +358,7 @@
 	"checkuser-suggestedinvestigations-header-status": "স্থিতি",
 	"checkuser-suggestedinvestigations-header-notes": "টীকা",
 	"checkuser-suggestedinvestigations-header-actions": "কার্য",
+	"checkuser-suggestedinvestigations-action-multilock": "অ্যাকাউন্ট তালাবদ্ধ করুন",
 	"checkuser-suggestedinvestigations-change-status-dialog-close-label": "বন্ধ করুন",
 	"checkuser-suggestedinvestigations-change-status-dialog-cancel-btn": "বাতিল",
 	"checkuser-suggestedinvestigations-change-status-dialog-submit-btn": "জমা দিন",
@@ -369,5 +370,8 @@
 	"checkuser-userinfocard-temporary-account-bucketcount-tooltip": "এই অ্যাকাউন্টের সঙ্গে যুক্ত সমস্ত আইপি থেকে সমস্ত অস্থায়ী অ্যাকাউন্টের সমষ্টিগত গণনা",
 	"checkuser-contributions-temporary-account-bucketcount": "সমস্ত সংযুক্ত আইপি থেকে অস্থায়ী অ্যাকাউন্ট: $1টি।",
 	"checkuser-contributions-temporary-accounts-related-list-toggle-show": "সমস্ত অ্যাকাউন্ট দেখান",
-	"checkuser-related-tas-specialblock-contribs-link": "[{{fullurl:Special:Contributions/ $1 |showRelatedTemporaryAccounts=1}} এই অ্যাকাউন্টগুলো থেকে করা সকল অবদান দেখুন]"
+	"checkuser-related-tas-specialblock-contribs-link": "[{{fullurl:Special:Contributions/ $1 |showRelatedTemporaryAccounts=1}} এই অ্যাকাউন্টগুলো থেকে করা সকল অবদান দেখুন]",
+	"rangecalculator": "আইপি পরিসর গণনাকারী",
+	"rangecalculator-summary": "এই সরঞ্জামটি আপনাকে একাধিক আইপি ঠিকানার একটি তালিকা থেকে সাধারণ পরিসর নির্ণয় করতে সাহায্য করবে। বর্তমানে এই সরঞ্জামটি শুধু একটি সাধারণ পরিসর গণনা করতে পারে এবং আপনি একসঙ্গে IPv4 ও IPv6 ঠিকানা ব্যবহার করতে পারবেন না।",
+	"checkuser-suggestedinvestigations-queue-view-all-filter-dialog-title": "ছাঁকনি"
 }

@@ -1,5 +1,69 @@
 # OOUI Release History
 
+## v0.54.2 / 2026-09-14
+### Features
+* ListToolGroup: emit an `expand` event when the more/less toggle is used (David Lynch)
+
+### Icons
+* icons: A few more micro-optimizations to various SVG icons (Thiemo Kreuz)
+* icons: add `lightbulbDashed` icon (Caro Medelius)
+* icons: Add `suggestedInvestigations` icon (Marcin Szwarc)
+* icons: Update `ellipsis` and `verticalEllipsis` (Derek Torsani)
+* icons: Update Arabic-language 'info' icon to new lightbulbOutline.svg (Bartosz Dziewoński)
+* Micro-optimize some more selected SVG icons (part 2) (Thiemo Kreuz)
+
+### Code
+* build: Updating dependencies ([BOT] libraryupgrader)
+* build: Updating eslint-config-wikimedia to 0.32.6 ([BOT] libraryupgrader)
+* build: Updating npm dependencies ([BOT] libraryupgrader)
+* build: Updating npm dependencies ([BOT] libraryupgrader)
+* build: Updating npm dependencies ([BOT] libraryupgrader)
+* build: Updating npm dependencies ([BOT] libraryupgrader)
+* build: Updating npm dependencies ([BOT] libraryupgrader)
+
+## v0.54.1 / 2026-07-21
+### Icons
+* icon: Add `helpNoticeFilled` (Derek Torsani)
+* icons: Amend various icons round 2 (Derek Torsani)
+* icons: Fix helpNoticeFilled icon for RTL semantic structure (Volker E.)
+* icons: Manually optimize draggable icons (Thiemo Kreuz)
+* icons: Micro-optimizations to various high-traffic icons (Thiemo Kreuz)
+* icons: Micro-optimize some more selected SVG icons (Thiemo Kreuz)
+* icons: Rename 'draggable' to 'draggableVertical' (Ed Sanders)
+* Minor code optimizations to the new SVG icon set (Thiemo Kreuz)
+
+### Code
+* OOUI: exclude teleport target from WindowManager isolation (Neriah)
+* Optimize logo-MetaWiki.svg icon file (Thiemo Kreuz)
+* WindowManager: Always return `this` from #updateWindowSize (Ed Sanders)
+* WindowManager: Return promise from #destroy (Ed Sanders)
+* build: More robust regex replacement in colorize-svg.js (Thiemo Kreuz)
+* build: Updating npm dependencies ([BOT] libraryupgrader)
+* build: Updating stylelint-config-wikimedia to 0.19.3 ([BOT] libraryupgrader)
+* code: Use built-in PHP str_starts_with / JS String#startsWith (Bartosz Dziewoński)
+* demo: Improve styling of deprecated icons (Ed Sanders)
+
+## v0.54.0 / 2026-06-11
+
+### Icons
+* Icons: refine icon library (Derek Torsani)
+* icons: Amend various icons (Derek Torsani)
+* icons: Simplify paths for a few non-relative entries (Ed Sanders)
+
+### Code
+* build: Updating dependencies ([BOT] libraryupgrader)
+* build: Updating fast-uri to 3.1.2 ([BOT] libraryupgrader)
+* build: Updating jsdoc-wmf-theme to 1.3.0 ([BOT] libraryupgrader)
+* build: Updating npm dependencies ([BOT] libraryupgrader)
+* build: Updating npm dependencies ([BOT] libraryupgrader)
+* build: Updating postcss to 8.5.12 ([BOT] libraryupgrader)
+* build: Updating tmp to 0.2.7 ([BOT] libraryupgrader)
+* composer: Indicate that we now require PHP 8.3+ (James D. Forrester)
+* Fix typos in documentation (Ed Sanders)
+* tests: Use ::class for class name resolution (Umherirrender)
+* Update name and address for bvibber (Brooke Vibber)
+
+
 ## v0.53.2 / 2026-04-20
 
 ### Features
@@ -9,13 +73,16 @@
 * Make menuToolGroup handle fixed width (Ed Sanders)
 * OO.ui.TagMultiselectWidget: Skip parts of onChange handler when disabled (Umherirrender)
 * SelectWidget: Use native event binding for focusin/out (Ed Sanders)
+
 ### Styles
 * Add missing userContributions to Apex theme (Ed Sanders)
 * MessageWidget: Add border radius (Ed Sanders)
 * Update background colors of flagged normal buttons (Ed Sanders)
+
 ### Icons
 * Add destructive variant for stop icon (Sebastian Berlin)
 * icons: Add 'userBlocked' icon (Kosta Harlan)
+
 ### Code
 * Add script to check files/icons exist in wikimediaui and apex (Ed Sanders)
 * AUTHORS.txt: Update for the past three years (James D. Forrester)
@@ -3024,7 +3091,7 @@ built in the previous release.
 * WindowManager: Add `WindowInstance` - a Promise-based lifecycle object (Timo Tijhof)
 * WindowManager: Handle errors better in `#closeWindow` (Bartosz Dziewoński)
 
-* Allow *even more* widgets to be focussed programatically (Bartosz Dziewoński)
+* Allow *even more* widgets to be focussed programmatically (Bartosz Dziewoński)
 * Only cancel mouse down event if tool in toolgroup clicked on (Ed Sanders)
 * Re-introduce `.simulateLabelClick()` as a separate method from .focus() (Bartosz Dziewoński)
 
@@ -3061,7 +3128,7 @@ built in the previous release.
 
 ## v0.21.4 / 2017-05-16
 ### Features
-* Allow more widgets to be focussed programatically (Bartosz Dziewoński)
+* Allow more widgets to be focussed programmatically (Bartosz Dziewoński)
 * Generalize `.getInputId()` for all widgets (Bartosz Dziewoński)
 * Use `.focus()` method when possible instead of looking inside widgets (Bartosz Dziewoński)
 * TagMultiselectWidget: Fix Control+Backspace keys to delete last item (Bartosz Dziewoński)

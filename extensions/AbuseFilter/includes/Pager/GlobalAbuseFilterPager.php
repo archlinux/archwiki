@@ -25,11 +25,8 @@ class GlobalAbuseFilterPager extends AbuseFilterPager {
 		array $conds
 	) {
 		// Set database before parent constructor to avoid setting it there
-		$this->mDb = $centralDBManager->getConnection( DB_REPLICA );
-		parent::__construct(
-			$page, $linkRenderer, null, $afPermManager, $specsFormatter,
-			$filterLookup, $conds, null, null
-		);
+		$this->mDb = $centralDBManager->getReplicaDatabase();
+		parent::__construct( $page, $linkRenderer, null, $afPermManager, $specsFormatter, $filterLookup, $conds );
 	}
 
 	/**

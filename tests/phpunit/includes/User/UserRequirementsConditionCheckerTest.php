@@ -22,7 +22,6 @@ use Wikimedia\Timestamp\TimestampFormat as TS;
 
 /**
  * @covers \MediaWiki\User\UserRequirementsConditionChecker
- * @group Database
  */
 class UserRequirementsConditionCheckerTest extends MediaWikiIntegrationTestCase {
 
@@ -279,7 +278,7 @@ class UserRequirementsConditionCheckerTest extends MediaWikiIntegrationTestCase 
 				'checkedCondition' => [ '&', 'publ1', 'priv1', [ '|', 'publ2', [ 'priv2', 'priv3' ] ] ],
 				'expectedResult' => [ 'priv1', 'priv2' ],
 			],
-			'The same condition occuring multiple times' => [
+			'The same condition occurring multiple times' => [
 				'privateConditions' => [ 'priv1' ],
 				'checkedCondition' => [ '&', 'priv1', 'priv1' ],
 				'expectedResult' => [ 'priv1' ],
@@ -308,7 +307,7 @@ class UserRequirementsConditionCheckerTest extends MediaWikiIntegrationTestCase 
 				'checkedCondition' => [ '&', 'cond1', [ 'cond2', 'arg' ] ],
 				'expectedResult' => [ 'cond1', 'cond2' ],
 			],
-			'The same condition occuring multiple times' => [
+			'The same condition occurring multiple times' => [
 				'checkedCondition' => [ '&', 'cond1', 'cond1' ],
 				'expectedResult' => [ 'cond1' ],
 			],
@@ -317,5 +316,26 @@ class UserRequirementsConditionCheckerTest extends MediaWikiIntegrationTestCase 
 				'expectedResult' => [],
 			],
 		];
+	}
+
+	public function testCheckConditionDoesntLoadUserNotSafeToLoad(): void {
+		$request = new FauxRequest();
+		$request->setIP( '127.0.0.1' );
+		$this->setRequest( $request );
+
+		$mockUser = $this->createNoOpMock( User::class, [ 'isSafeToLoad', 'getWikiId' ] );
+		$mockUser->method( 'isSafeToLoad' )
+			->willReturn( false );
+		$mockUser->method( 'getWikiId' )
+			->willReturn( User::LOCAL );
+		RequestContext::getMain()->setUser( $mockUser );
+
+		$checker = $this->getServiceContainer()->getUserRequirementsConditionChecker();
+		$result = $checker->recursivelyCheckCondition( [ APCOND_ISIP, '127.0.0.1' ], $mockUser );
+		$this->assertSame(
+			false,
+			$result,
+			'Condition that should not match as would only match if user was safe to load'
+		);
 	}
 }

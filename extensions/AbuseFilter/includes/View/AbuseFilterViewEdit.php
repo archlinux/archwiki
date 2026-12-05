@@ -35,6 +35,12 @@ use Wikimedia\Rdbms\SelectQueryBuilder;
 
 class AbuseFilterViewEdit extends AbuseFilterView {
 	/**
+	 * Session key used to store edit success information between the POST
+	 * request and the redirected GET request.
+	 */
+	public const EDIT_SUCCESS_SESSION_KEY = 'abuseFilterEditSuccess';
+
+	/**
 	 * @var int|null The history ID of the current filter
 	 */
 	private $historyID;
@@ -182,15 +188,14 @@ class AbuseFilterViewEdit extends AbuseFilterView {
 		} else {
 			// Everything went fine!
 			[ $new_id, $history_id ] = $status->getValue();
-			$out->redirect(
-				$this->getTitle()->getLocalURL(
-					[
-						'result' => 'success',
-						'changedfilter' => $new_id,
-						'changeid' => $history_id,
-					]
-				)
-			);
+
+			// Set session data for the success message
+			$this->getContext()->getRequest()->setSessionData( self::EDIT_SUCCESS_SESSION_KEY, [
+				'changedFilter' => $new_id,
+				'changeId' => $history_id,
+			] );
+
+			$out->redirect( $this->getTitle()->getLocalURL() );
 		}
 	}
 
@@ -472,24 +477,24 @@ class AbuseFilterViewEdit extends AbuseFilterView {
 				$this->consequencesRegistry->getDangerousActionNames()
 			);
 
-			if ( $throttledActionNames ) {
+			if ( $throttledActionNames !== [] ) {
 				$throttledActionsLocalized = [];
 				foreach ( $throttledActionNames as $actionName ) {
 					$throttledActionsLocalized[] = $this->specsFormatter->getActionMessage( $actionName )->text();
 				}
 
-				$throttledMsg = $this->msg( 'abusefilter-edit-throttled-warning' )
+				$throttledMsg = $this->msg( 'abusefilter-edit-throttled-warning-actions' )
 					->plaintextParams( $lang->commaList( $throttledActionsLocalized ) )
-					->params( count( $throttledActionsLocalized ) )
-					->parseAsBlock();
+					->params( count( $throttledActionsLocalized ) );
+				$msgType = 'error';
 			} else {
-				$throttledMsg = $this->msg( 'abusefilter-edit-throttled-warning-no-actions' )
-					->parseAsBlock();
+				$throttledMsg = $this->msg( 'abusefilter-edit-throttled-warning-no-actions' );
+				$msgType = 'warning';
 			}
 			$fields[] = new OOUI\FieldLayout(
 				new OOUI\MessageWidget( [
-					'type' => 'warning',
-					'label' => new OOUI\HtmlSnippet( $throttledMsg ),
+					'type' => $msgType,
+					'label' => new OOUI\HtmlSnippet( $throttledMsg->parse() ),
 				] ),
 				[
 					'label' => ' ',
@@ -601,9 +606,10 @@ class AbuseFilterViewEdit extends AbuseFilterView {
 
 			// Last modification details
 			$user = $this->getUser();
+			$userIdentity = $filterObj->getUserIdentity();
 			$userLink =
-				Linker::userLink( $filterObj->getUserID(), $filterObj->getUserName() ) .
-				Linker::userToolLinks( $filterObj->getUserID(), $filterObj->getUserName() );
+				Linker::userLink( $userIdentity->getId(), $userIdentity->getName() ) .
+				Linker::userToolLinks( $userIdentity->getId(), $userIdentity->getName() );
 			$fields[] = new OOUI\FieldLayout(
 				new OOUI\LabelWidget( [
 					'label' => new OOUI\HtmlSnippet( $this->msg( 'abusefilter-edit-lastmod-text' )
@@ -622,7 +628,7 @@ class AbuseFilterViewEdit extends AbuseFilterView {
 								$lang->userTime( $filterObj->getTimestamp(), $user )
 							)
 						)->params(
-							wfEscapeWikiText( $filterObj->getUserName() )
+							wfEscapeWikiText( $userIdentity->getName() )
 						)->parse() ),
 				] ),
 				[

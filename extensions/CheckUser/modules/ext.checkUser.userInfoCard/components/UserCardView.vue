@@ -32,6 +32,7 @@
 				:joined-relative="userCard.joinedRelativeTime"
 				:is-registered-with-unknown-time="userCard.isRegisteredWithUnknownTime"
 				:active-blocks="userCard.activeBlocksCount"
+				:active-blocks-on-local-wiki="userCard.activeBlocksOnLocalWiki"
 				:past-blocks="userCard.pastBlocksCount"
 				:global-edits="userCard.globalEditCount"
 				:groups="userCard.groups"
@@ -57,6 +58,8 @@
 				:global-restrictions-date="userCard.globalRestrictionsDate"
 				:temp-accounts-on-ip-count="userCard.tempAccountsOnIPCount"
 				:suggested-investigations-case-count="userCard.suggestedInvestigationsCaseCount"
+				:abuse-filter-hits="userCard.abuseFilterHits"
+				:has-check-user-data="userCard.hasCheckUserData"
 			></user-card-body>
 			<!--eslint-enable-->
 		</div>
@@ -86,6 +89,10 @@ module.exports = exports = {
 			type: [ String ],
 			required: true
 		},
+		openedFrom: {
+			type: [ String ],
+			default: ''
+		},
 		headerContainer: {
 			type: [ Object, HTMLElement ],
 			default: null
@@ -114,6 +121,7 @@ module.exports = exports = {
 			thanksReceivedCount: null,
 			thanksGivenCount: null,
 			activeBlocksCount: 0,
+			activeBlocksOnLocalWiki: 0,
 			pastBlocksCount: 0,
 			localEditCount: 0,
 			localEditRevertedCount: null,
@@ -134,7 +142,9 @@ module.exports = exports = {
 			globalRestrictionsTimestamp: null,
 			tempAccountsOnIPCount: [],
 			suggestedInvestigationsCaseCount: 0,
-			hasLocalBlockGlobalBlockOrLock: false
+			abuseFilterHits: 0,
+			hasLocalBlockGlobalBlockOrLock: false,
+			hasCheckUserData: false
 		} );
 
 		// Methods
@@ -146,7 +156,7 @@ module.exports = exports = {
 			loading.value = true;
 			error.value = null;
 
-			getUserInfo( props.username )
+			getUserInfo( props.username, props.openedFrom )
 				.then( ( userInfo ) => {
 					if ( !userInfo ) {
 						throw new Error( mw.msg( 'checkuser-userinfocard-error-no-data' ) );
@@ -165,6 +175,7 @@ module.exports = exports = {
 						newArticlesCount,
 						totalEditCount,
 						activeLocalBlocksAllWikis,
+						activeBlocksOnLocalWiki,
 						pastBlocksOnLocalWiki,
 						revertedEditCount,
 						userPageWatched,
@@ -181,7 +192,9 @@ module.exports = exports = {
 						globalRestrictionsTimestamp,
 						tempAccountsOnIPCount,
 						suggestedInvestigationsCaseCount,
-						hasLocalBlockGlobalBlockOrLock
+						abuseFilterHitCount,
+						hasLocalBlockGlobalBlockOrLock,
+						hasCheckUserData
 					} = userInfo;
 					const userTitleObj = mw.Title.makeTitle( 2, name );
 					const userPageUrl = userTitleObj.getUrl();
@@ -226,6 +239,7 @@ module.exports = exports = {
 					userCard.localEditRevertedCount = revertedEditCount;
 					userCard.userPageWatched = !!userPageWatched;
 					userCard.activeBlocksCount = activeLocalBlocksAllWikis;
+					userCard.activeBlocksOnLocalWiki = activeBlocksOnLocalWiki;
 					userCard.pastBlocksCount = pastBlocksOnLocalWiki;
 					userCard.checkUserChecks = checkUserChecks;
 					userCard.specialCentralAuthUrl = specialCentralAuthUrl;
@@ -234,6 +248,7 @@ module.exports = exports = {
 					userCard.tempAccountsOnIPCount = tempAccountsOnIPCount;
 					userCard.suggestedInvestigationsCaseCount =
 						suggestedInvestigationsCaseCount || 0;
+					userCard.abuseFilterHits = abuseFilterHitCount || 0;
 
 					// Parse and format checkUserLastCheck date
 					const lastCheckDate = parseMediaWikiTimestamp( checkUserLastCheck );
@@ -267,6 +282,7 @@ module.exports = exports = {
 					userCard.globalGroups = globalGroups;
 					userCard.globalRestrictions = globalRestrictions;
 					userCard.hasLocalBlockGlobalBlockOrLock = !!hasLocalBlockGlobalBlockOrLock;
+					userCard.hasCheckUserData = !!hasCheckUserData;
 
 					const globalRestrictionsDate =
 						parseMediaWikiTimestamp( globalRestrictionsTimestamp );

@@ -1,23 +1,6 @@
 [
 	{
-		"resourceModule": "mmv",
-		"maxSize": "25.3 kB"
-	},
-	{
-		"resourceModule": "mmv.ui.restriction",
-		"maxSize": "0.5 kB"
-	},
-	{
-		"resourceModule": "mmv.codex",
-		"@maxSize": "Don't enforce here. This is composed of upstream files from Codex in MediaWiki core.",
-		"maxSize": null
-	},
-	{
-		"resourceModule": "mmv.ui.reuse",
-		"maxSize": "5.7 kB"
-	},
-	{
 		"resourceModule": "mmv.bootstrap",
-		"maxSize": "5.5 kB"
+		"maxSize": "6.4 kB"
 	}
 ]

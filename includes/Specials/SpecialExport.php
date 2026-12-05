@@ -20,6 +20,7 @@ use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Page\PageIdentity;
 use MediaWiki\Request\ContentSecurityPolicy;
+use MediaWiki\Search\SearchEngineFactory;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\Title;
 use MediaWiki\Title\TitleFormatter;
@@ -44,6 +45,7 @@ class SpecialExport extends SpecialPage {
 		private readonly WikiExporterFactory $wikiExporterFactory,
 		private readonly TitleFormatter $titleFormatter,
 		private readonly LinksMigration $linksMigration,
+		private readonly SearchEngineFactory $searchEngineFactory,
 	) {
 		parent::__construct( 'Export' );
 	}
@@ -594,10 +596,17 @@ class SpecialExport extends SpecialPage {
 	}
 
 	/** @inheritDoc */
+	public function prefixSearchSubpages( $search, $limit, $offset ) {
+		return $this->prefixSearchString( $search, $limit, $offset, $this->searchEngineFactory );
+	}
+
+	/** @inheritDoc */
 	protected function getGroupName() {
 		return 'pagetools';
 	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( SpecialExport::class, 'SpecialExport' );
+// @codeCoverageIgnoreEnd

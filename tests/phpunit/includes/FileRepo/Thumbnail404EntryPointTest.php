@@ -72,6 +72,8 @@ class Thumbnail404EntryPointTest extends MediaWikiIntegrationTestCase {
 			$request = $req;
 		}
 
+		$this->setTestRepoHeaderFunc( $request->response()->header( ... ) );
+
 		return new MockEnvironment( $request );
 	}
 
@@ -138,6 +140,7 @@ class Thumbnail404EntryPointTest extends MediaWikiIntegrationTestCase {
 			'text/html; charset=utf-8',
 			'Content-Type'
 		);
+		$env->assertHeaderValue( null, 'Status' );
 
 		$this->assertStringContainsString(
 			'<title>Error generating thumbnail</title>',
@@ -157,6 +160,7 @@ class Thumbnail404EntryPointTest extends MediaWikiIntegrationTestCase {
 		$output = $entryPoint->getCapturedOutput();
 
 		$env->assertStatusCode( 200 );
+		$env->assertHeaderValue( '200 OK', 'Status' );
 
 		$this->assertThumbnail(
 			[ 'magic' => self::PNG_MAGIC, 'width' => 13, ],
@@ -179,6 +183,7 @@ class Thumbnail404EntryPointTest extends MediaWikiIntegrationTestCase {
 		$output = $entryPoint->getCapturedOutput();
 
 		$env->assertStatusCode( 200 );
+		$env->assertHeaderValue( '200 OK', 'Status' );
 
 		$this->assertThumbnail(
 			[ 'magic' => self::PNG_MAGIC, 'width' => 13, ],
@@ -189,7 +194,7 @@ class Thumbnail404EntryPointTest extends MediaWikiIntegrationTestCase {
 	public function testStreamFileWithLongName() {
 		$this->overrideConfigValue( MainConfigNames::VaryOnXFP, true );
 
-		// Note that abbrvThreshold is 16 per MockRepTrait
+		// Note that abbrvThreshold is 16 per TestRepoTrait
 		$file = $this->getTestRepo()->newFile( 'Animated_PNG_example_bouncing_beach_ball.png' );
 		$rel = $file->getRel();
 		$name = $file->getName();
@@ -202,6 +207,7 @@ class Thumbnail404EntryPointTest extends MediaWikiIntegrationTestCase {
 		$output = $entryPoint->getCapturedOutput();
 
 		$env->assertStatusCode( 200, $output );
+		$env->assertHeaderValue( '200 OK', 'Status' );
 		$env->assertHeaderValue( null, 'Vary' );
 
 		// use long name
@@ -270,7 +276,18 @@ class Thumbnail404EntryPointTest extends MediaWikiIntegrationTestCase {
 		);
 	}
 
-	public function testStreamTempFile() {
+	public static function provideStreamTempFile() {
+		return [
+			'without key' => [ false ],
+			'with key' => [ true ]
+		];
+	}
+
+	/** @dataProvider provideStreamTempFile */
+	public function testStreamTempFile( bool $withKey ) {
+		if ( $withKey ) {
+			$this->installTestRepoGroup( [ 'thumbProxySecret' => 'snowball' ] );
+		}
 		$user = $this->getTestUser()->getUser();
 		$stash = new UploadStash( $this->getTestRepo(), $user );
 		$file = $stash->stashFile( self::IMAGES_DIR . '/adobergb.jpg' );
@@ -279,16 +296,24 @@ class Thumbnail404EntryPointTest extends MediaWikiIntegrationTestCase {
 			. '/13px-' . $file->getName();
 
 		$env = $this->makeEnvironment( $uri );
+		if ( $withKey ) {
+			$env->getFauxRequest()->setHeader( 'X-Swift-Secret', 'snowball' );
+		}
 		$entryPoint = $this->getEntryPoint( $env );
 
 		$entryPoint->run();
 		$output = $entryPoint->getCapturedOutput();
 
-		$env->assertStatusCode( 200 );
-		$this->assertThumbnail(
-			[ 'magic' => self::JPEG_MAGIC, 'width' => 13, ],
-			$output
-		);
+		if ( $withKey ) {
+			$env->assertStatusCode( 200 );
+			$env->assertHeaderValue( '200 OK', 'Status' );
+			$this->assertThumbnail(
+				[ 'magic' => self::JPEG_MAGIC, 'width' => 13, ],
+				$output
+			);
+		} else {
+			$env->assertStatusCode( 403 );
+		}
 	}
 
 	public function testBadPath() {

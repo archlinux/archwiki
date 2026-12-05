@@ -16,7 +16,7 @@ use Wikimedia\RequestTimeout\TimeoutException;
 /**
  * Utility for importing site entries from XML.
  *
- * For the expected format of the input, see docs/sitelist.md and docs/sitelist-1.0.xsd.
+ * For the expected format of the input, see docs/sitelist.md and docs/sitelist-1.1.xsd.
  *
  * @since 1.25
  * @ingroup Site
@@ -25,17 +25,11 @@ use Wikimedia\RequestTimeout\TimeoutException;
 class SiteImporter {
 
 	/**
-	 * @var SiteStore
-	 */
-	private $store;
-
-	/**
 	 * @var callable|null
 	 */
 	private $exceptionCallback;
 
-	public function __construct( SiteStore $store ) {
-		$this->store = $store;
+	public function __construct( private SiteStore $store, private SiteSanitizer $siteSanitizer ) {
 	}
 
 	/**
@@ -148,12 +142,11 @@ class SiteImporter {
 		}
 
 		$type = $this->getAttributeValue( $siteElement, 'type', Site::TYPE_UNKNOWN );
-		$site = Site::newForType( $type );
+		$site = $this->siteSanitizer->newSiteForType( $type );
 
-		$site->setForward( $this->hasChild( $siteElement, 'forward' ) );
 		$site->setGlobalId( $this->getChildText( $siteElement, 'globalid' ) );
 		$site->setGroup( $this->getChildText( $siteElement, 'group', Site::GROUP_NONE ) );
-		$site->setSource( $this->getChildText( $siteElement, 'source', Site::SOURCE_LOCAL ) );
+		$site->setLanguageCode( $this->getChildText( $siteElement, 'language', null ) );
 
 		$pathTags = $siteElement->getElementsByTagName( 'path' );
 		for ( $i = 0; $i < $pathTags->length; $i++ ) {
@@ -178,6 +171,7 @@ class SiteImporter {
 		// @todo: import <data>
 		// @todo: import <config>
 
+		$this->siteSanitizer->sanitizeSite( $site );
 		return $site;
 	}
 

@@ -88,7 +88,7 @@
 	"apihelp-query+users-param-users": "Senarai pengguna untuk memperoleh maklumat untuk.",
 	"apihelp-query+watchlist-paramvalue-type-new": "Penciptaan laman.",
 	"apihelp-unblock-summary": "Nyahsekat pengguna.",
-	"apihelp-upload-param-file": "Kandungan fail.",
+	"apihelp-upload-param-file": "Kandungan fail dan butiran lain. Anda mesti memberikan sama ada yang ini atau <var>$1filekey</var> atau <var>$1url</var>.",
 	"apihelp-userrights-param-user": "Pengguna.",
 	"apihelp-userrights-param-userid": "Sebaliknya tentukan <kbd>$1user=#<var>ID</var></kbd>.",
 	"apihelp-json-summary": "Data output dalam format JSON.",
