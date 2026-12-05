@@ -81,6 +81,12 @@ $specialPageAliases['sr-el'] = [
 	'LintErrors' => [ 'Prečišćavanje_grešaka' ],
 ];
 
+/** Ukrainian (Українська) */
+$specialPageAliases['uk'] = [
+	'LintErrors' => [ 'Lint-помилки' ],
+	'LintTemplateErrors' => [ 'Lint-помилки_у_шаблонах' ],
+];
+
 /** Urdu (اردو) */
 $specialPageAliases['ur'] = [
 	'LintErrors' => [ 'نحوی_نقائص' ],

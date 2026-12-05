@@ -7,10 +7,14 @@
 namespace MediaWiki\Specials;
 
 use MediaWiki\Auth\AuthManager;
+use MediaWiki\Block\Block;
 use MediaWiki\Exception\ErrorPageError;
+use MediaWiki\Html\Html;
 use MediaWiki\Language\FormatterFactory;
 use MediaWiki\Logger\LoggerFactory;
+use MediaWiki\Permissions\PermissionStatus;
 use MediaWiki\SpecialPage\LoginSignupSpecialPage;
+use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\Title;
 use MediaWiki\User\UserIdentity;
 use MediaWiki\User\UserIdentityUtils;
@@ -56,7 +60,43 @@ class SpecialCreateAccount extends LoginSignupSpecialPage {
 		return true;
 	}
 
+	/** @inheritDoc */
 	public function checkPermissions() {
+		$status = $this->authorizeAccountCreation();
+		if ( !$status->isGood() ) {
+			$formatter = $this->formatterFactory->getStatusFormatter( $this->getContext() );
+			throw new ErrorPageError(
+				'createacct-error',
+				$formatter->getMessage( $status )
+			);
+		}
+	}
+
+	/** @inheritDoc */
+	protected function checkPermissionsOrShowError(): bool {
+		$status = $this->authorizeAccountCreation();
+		if (
+			$status instanceof PermissionStatus &&
+			$this->isBlockedOnlyByIp( $status ) &&
+			!$this->getRequest()->getBool( 'blockdetails' )
+		) {
+			$this->showIpBlockedPage();
+			return false;
+		}
+		if ( !$status->isGood() ) {
+			$this->showPermissionErrorPage( $status );
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Check if the user can create an account, and log the failure if they cannot.
+	 *
+	 * Depending on whether the form was posted or not, uses {@see AuthManager::authorizeCreateAccount()}
+	 * or {@see AuthManager::definitelyCanCreateAccount()}.
+	 */
+	private function authorizeAccountCreation(): StatusValue {
 		parent::checkPermissions();
 
 		$performer = $this->getAuthority();
@@ -64,10 +104,9 @@ class SpecialCreateAccount extends LoginSignupSpecialPage {
 
 		$status = $this->mPosted ?
 			$authManager->authorizeCreateAccount( $performer ) :
-			$authManager->probablyCanCreateAccount( $performer );
+			$authManager->definitelyCanCreateAccount( $performer );
 
-		if ( !$status->isGood() ) {
-			$formatter = $this->formatterFactory->getStatusFormatter( $this->getContext() );
+		if ( $this->mPosted && !$status->isGood() ) {
 			$messages = [];
 			foreach ( $status->getMessages() as $message ) {
 				$messages[] = $message->getKey();
@@ -76,11 +115,8 @@ class SpecialCreateAccount extends LoginSignupSpecialPage {
 				false, $performer->getUser(),
 				implode( '|', $messages )
 			);
-			throw new ErrorPageError(
-				'createacct-error',
-				$formatter->getMessage( $status )
-			);
 		}
+		return $status;
 	}
 
 	/** @inheritDoc */
@@ -101,6 +137,64 @@ class SpecialCreateAccount extends LoginSignupSpecialPage {
 	/** @inheritDoc */
 	protected function isSignup() {
 		return true;
+	}
+
+	/**
+	 * Whether the create account form should display a link to the login form
+	 * (in addition to whatever the skin provides).
+	 *
+	 * Hidden by default; revealed by passing the showlogin=1 query parameter.
+	 *
+	 * @return bool
+	 */
+	private function showLoginLink() {
+		return $this->getRequest()->getBool( 'showlogin' );
+	}
+
+	/** @inheritDoc */
+	protected function getFieldDefinitions( array $fieldInfo, array $requests ) {
+		$fieldDefinitions = parent::getFieldDefinitions( $fieldInfo, $requests );
+
+		// Mirror the login form's "create account" link with a link back to the
+		// login form. Gated on showExtraInformation() like the reverse link, so it
+		// is suppressed during continue/redirect steps.
+		if ( $this->showExtraInformation() && $this->showLoginLink() ) {
+			$linkq = wfArrayToCgi( $this->getPreservedParams( [ 'reset' => true ] ) );
+			$fieldDefinitions['login'] = [
+				'type' => 'info',
+				'raw' => true,
+				'cssclass' => 'mw-form-related-link-container',
+				'linkQuery' => $linkq,
+				'default' => function ( $params ) {
+					// Progressive Codex button (normal weight) rendered as a link.
+					$buttonClasses = 'cdx-button cdx-button--weight-normal '
+						. 'cdx-button--action-progressive '
+						. 'cdx-button--fake-button cdx-button--fake-button--enabled';
+					return Html::rawElement( 'div',
+						[ 'id' => 'mw-createaccount-login' ],
+						Html::element( 'h3',
+							[ 'id' => 'mw-createaccount-login-heading' ],
+							$this->msg( 'userlogin-haveaccount' )->text()
+						)
+						. Html::element( 'a',
+							[
+								'id' => 'mw-createaccount-login-join',
+								'href' => SpecialPage::getTitleFor( 'Userlogin' )
+									->getLocalURL( $params['linkQuery'] ),
+								'class' => 'mw-authentication-popup-link ' . $buttonClasses,
+								'target' => '_self',
+								'tabindex' => 100,
+							],
+							$this->msg( 'pt-login-button' )->text()
+						)
+					);
+				},
+				// Should appear at end.
+				'weight' => 1000,
+			];
+		}
+
+		return $fieldDefinitions;
 	}
 
 	/**
@@ -185,7 +279,102 @@ class SpecialCreateAccount extends LoginSignupSpecialPage {
 			'status' => strval( $status )
 		] + $this->getRequest()->getSecurityLogContext( $performer ) );
 	}
+
+	/**
+	 * Check if all blocks that prevent account creation target an IP address or an IP range,
+	 * including autoblocks (which also target IPs).
+	 */
+	private function isBlockedOnlyByIp( PermissionStatus $status ): bool {
+		$block = $status->getBlock();
+		if ( !$block ) {
+			return false;
+		}
+		foreach ( $block->toArray() as $originalBlock ) {
+			if ( !in_array(
+				$originalBlock->getType(),
+				[ Block::TYPE_IP, Block::TYPE_RANGE, Block::TYPE_AUTO ],
+				true
+			) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Show the full error message. This is the same as the page for {@see ErrorPageError},
+	 * but it has buttons instead of the "Return to" link.
+	 */
+	private function showPermissionErrorPage( StatusValue $status ): void {
+		$message = $this->formatterFactory->getStatusFormatter( $this->getContext() )
+			->getMessage( $status );
+
+		$out = $this->getOutput();
+		$out->prepareErrorPage();
+		$out->setPageTitleMsg( $this->msg( 'createacct-error' ) );
+		$out->addJsConfigVars( 'wgErrorPageMessageKey', $message->getKey() );
+		$out->addHTML( $message->parseAsBlock() . $this->getPermissionErrorActionButtonsHtml() );
+	}
+
+	/**
+	 * Show a short explanation instead of the form when the user cannot create an
+	 * account because of an IP block. A link opens the page with the full block message.
+	 */
+	private function showIpBlockedPage(): void {
+		$detailsUrl = $this->getPageTitle()->getFullURL(
+			[ 'blockdetails' => 1 ] + $this->getPreservedParams()
+		);
+
+		$out = $this->getOutput();
+		$out->prepareErrorPage();
+		$out->setPageTitleMsg( $this->msg( 'createaccount' ) );
+		$out->addHTML( Html::rawElement( 'div', [ 'class' => 'mw-createaccount-ipblocked' ],
+			$this->msg( 'createacct-ipblocked-text' )->parseAsBlock() .
+			$this->getPermissionErrorActionButtonsHtml() .
+			Html::rawElement( 'div', [ 'id' => 'mw-createaccount-ipblocked-details' ],
+				$this->msg( 'createacct-ipblocked-details' )->params( $detailsUrl )->parseAsBlock()
+			)
+		) );
+	}
+
+	/**
+	 * Get the buttons to log in or to go back to the previous page. They are shown
+	 * when the user cannot create an account.
+	 */
+	private function getPermissionErrorActionButtonsHtml(): string {
+		$this->getOutput()->addModuleStyles( [
+			'mediawiki.htmlform.codex.styles',
+			'mediawiki.special.userlogin.signup.styles',
+		] );
+		$buttonClasses = 'cdx-button cdx-button--fake-button cdx-button--fake-button--enabled '
+			. 'mw-authentication-popup-link';
+
+		$loginButton = Html::element( 'a',
+			[
+				'id' => 'mw-createaccount-permerror-login',
+				'class' => $buttonClasses . ' cdx-button--action-progressive cdx-button--weight-primary',
+				'href' => SpecialPage::getTitleFor( 'Userlogin' )
+					->getLocalURL( $this->getPreservedParams( [ 'reset' => true ] ) ),
+			],
+			$this->msg( 'createacct-permerror-login' )->text()
+		);
+		$returnButton = Html::element( 'a',
+			[
+				'id' => 'mw-createaccount-permerror-return',
+				'class' => $buttonClasses,
+				'href' => ( Title::newFromText( $this->mReturnTo ) ?: Title::newMainPage() )
+					->createFragmentTarget( $this->mReturnToAnchor )->getLinkURL( $this->mReturnToQuery ),
+			],
+			$this->msg( 'createacct-permerror-return' )->text()
+		);
+
+		return Html::rawElement( 'div', [ 'class' => 'mw-createaccount-permissionerror-actions' ],
+			$loginButton . $returnButton
+		);
+	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( SpecialCreateAccount::class, 'SpecialCreateAccount' );
+// @codeCoverageIgnoreEnd

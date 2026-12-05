@@ -3,11 +3,11 @@
 		"authors": [
 			"FunPL",
 			"Nux",
+			"PanWor",
 			"Pietrasagh",
 			"Rail",
 			"Rainbow P",
-			"Woytecr",
-			"PanWor"
+			"Woytecr"
 		]
 	},
 	"rest-prefix-mismatch": "Żądana ścieżka ($1) nie była wewnątrz ścieżki bazowej REST API ($2)",

@@ -5,8 +5,10 @@ namespace MediaWiki\Tests\Rest\Handler;
 use GuzzleHttp\Psr7\Uri;
 use MediaWiki\ParamValidator\TypeDef\ArrayDef;
 use MediaWiki\Rest\ConditionalHeaderUtil;
+use MediaWiki\Rest\ErrorFormatterV1;
 use MediaWiki\Rest\Handler;
 use MediaWiki\Rest\HttpException;
+use MediaWiki\Rest\JsonLocalizer;
 use MediaWiki\Rest\LocalizedHttpException;
 use MediaWiki\Rest\Module\Module;
 use MediaWiki\Rest\RequestData;
@@ -15,7 +17,6 @@ use MediaWiki\Rest\Response;
 use MediaWiki\Rest\ResponseFactory;
 use MediaWiki\Rest\ResponseHeaders;
 use MediaWiki\Rest\ResponseInterface;
-use MediaWiki\Rest\Router;
 use MediaWiki\Rest\Validator\BodyValidator;
 use MediaWiki\Session\Session;
 use MediaWikiUnitTestCase;
@@ -34,6 +35,13 @@ class HandlerTest extends MediaWikiUnitTestCase {
 
 	use HandlerTestTrait;
 
+	private JsonLocalizer $jsonLocalizer;
+
+	protected function setUp(): void {
+		parent::setUp();
+		$this->jsonLocalizer = new JsonLocalizer( $this->getDummyTextFormatter( true ) );
+	}
+
 	/**
 	 * @param string[] $methods
 	 *
@@ -51,9 +59,6 @@ class HandlerTest extends MediaWikiUnitTestCase {
 	}
 
 	private function initHandlerPartially( Handler $handler ) {
-		$formatter = $this->getDummyTextFormatter( true );
-		$responseFactory = new ResponseFactory( [ 'qqx' => $formatter ] );
-
 		$router = $this->newRouter();
 		$module = $this->newModule( [ 'router' => $router ] );
 
@@ -62,18 +67,33 @@ class HandlerTest extends MediaWikiUnitTestCase {
 
 		$session = $this->getSession( true );
 		$handler->initContext( $module, 'test', [] );
-		$handler->initServices( $authority, $responseFactory, $hookContainer );
+		$handler->initServices( $authority, $hookContainer );
 		$handler->initSession( $session );
 
 		return $handler;
 	}
 
+	/**
+	 * Wire mock services into a handler for the OpenAPI-spec tests.
+	 *
+	 * Uses a dummy text formatter that dumps MessageValue objects, so translated
+	 * message keys in the resulting spec will contain HTML — a testing artifact,
+	 * not what users see at runtime.
+	 */
+	private function initHandlerServices( Handler $handler ): void {
+		$handler->initServices(
+			$this->mockAnonUltimateAuthority(),
+			$this->createHookContainer()
+		);
+	}
+
 	public function testGetRouter() {
 		$handler = $this->newHandler();
-		$this->initHandler( $handler, new RequestData() );
+		$router = $this->newRouter();
+		$this->initHandler( $handler, new RequestData(), [], [], null, null, $router );
 
 		$handler = TestingAccessWrapper::newFromObject( $handler );
-		$this->assertInstanceOf( Router::class, $handler->getRouter() );
+		$this->assertSame( $router, $handler->getRouter() );
 	}
 
 	public static function provideGetRouteUrl() {
@@ -563,28 +583,7 @@ class HandlerTest extends MediaWikiUnitTestCase {
 		$this->assertSame( $expected, $params );
 	}
 
-	public function testGetBodyParamSettings() {
-		$bodyParamSettings = [
-			'bodyfoo' => [
-				ParamValidator::PARAM_TYPE => 'string',
-				Handler::PARAM_SOURCE => 'body',
-			]
-		];
-		$handler = $this->newHandler( [ 'getBodyParamSettings' ] );
-		$handler->method( 'getBodyParamSettings' )->willReturn( $bodyParamSettings );
-
-		$bodyParams = $handler->getBodyParamSettings();
-
-		$expected = [
-			'bodyfoo' => $bodyParamSettings['bodyfoo']
-		];
-
-		$this->assertSame( $expected, $bodyParamSettings );
-	}
-
 	public function testOverrideGetBodyParamSettings() {
-		$paramSettings =
-
 		$handler = new class() extends Handler {
 
 			public function execute() {
@@ -653,7 +652,7 @@ class HandlerTest extends MediaWikiUnitTestCase {
 	}
 
 	public static function provideValidateBodyParams_invalid() {
-		$paramDefintions = [
+		$paramDefinitions = [
 			'foo' => [
 				ParamValidator::PARAM_TYPE => 'timestamp',
 				ParamValidator::PARAM_REQUIRED => true,
@@ -662,13 +661,13 @@ class HandlerTest extends MediaWikiUnitTestCase {
 		];
 
 		yield 'missing param' => [
-			$paramDefintions,
+			$paramDefinitions,
 			new RequestData( [ 'parsedBody' => [], ] ),
 			'missingparam'
 		];
 
 		yield 'extra param' => [
-			$paramDefintions,
+			$paramDefinitions,
 			new RequestData(
 				[
 					'parsedBody' => [
@@ -681,7 +680,7 @@ class HandlerTest extends MediaWikiUnitTestCase {
 		];
 
 		yield 'bad param' => [
-			$paramDefintions,
+			$paramDefinitions,
 			new RequestData(
 				[
 					'parsedBody' => [
@@ -798,9 +797,19 @@ class HandlerTest extends MediaWikiUnitTestCase {
 	public function testGetConfig() {
 		$handler = $this->newHandler();
 		$config = [ 'foo' => 'bar' ];
-		$this->initHandler( $handler, new RequestData(), $config );
+		$this->initHandler( $handler, null, $config );
 
 		$this->assertSame( $config, $handler->getConfig() );
+	}
+
+	public function testGetHttpMethod() {
+		$handler = $this->newHandler();
+		$config = [ 'method' => 'POST' ];
+		$this->initHandler( $handler, null, $config );
+
+		// NOTE: We use lower case to be consistent with the OpenApi spec
+		// and module definion files.
+		$this->assertSame( 'post', $handler->getHttpMethod() );
 	}
 
 	public function testGetBodyValidator() {
@@ -918,7 +927,7 @@ class HandlerTest extends MediaWikiUnitTestCase {
 	public function testCsrfUnsafeSessionProviderRejection() {
 		$handler = $this->newHandler( [ 'requireSafeAgainstCsrf' ] );
 		$handler->method( 'requireSafeAgainstCsrf' )->willReturn( true );
-		$this->initHandler( $handler, new RequestData(), [], [], null, $this->getSession( false ) );
+		$this->initHandler( $handler, null, [], [], null, $this->getSession( false ) );
 
 		try {
 			$handler->checkSession();
@@ -1201,10 +1210,9 @@ class HandlerTest extends MediaWikiUnitTestCase {
 			'headers' => [ "content-type" => 'application/json' ]
 		] );
 		$handler = new EchoHandler();
-		$this->initHandlerPartially( $handler );
 
 		$this->expectExceptionCode( 400 );
-		$handler->initForExecute( $request );
+		$this->initHandler( $handler, $request );
 	}
 
 	public function testGetRequestIgnoresEmptyBody() {
@@ -1218,8 +1226,7 @@ class HandlerTest extends MediaWikiUnitTestCase {
 			]
 		] );
 		$handler = new EchoHandler();
-		$this->initHandlerPartially( $handler );
-		$handler->initForExecute( $request );
+		$this->initHandler( $handler, $request );
 		$this->addToAssertionCount( 1 );
 	}
 
@@ -1231,8 +1238,15 @@ class HandlerTest extends MediaWikiUnitTestCase {
 		$handler = new EchoHandler();
 		$this->initHandlerPartially( $handler );
 
-		$this->expectExceptionCode( 411 );
-		$handler->initForExecute( $request );
+		$this->expectExceptionCode( 400 );
+
+		$textFormatters = [ 'qqx' => $this->getDummyTextFormatter() ];
+		$responseFactory = new ResponseFactory(
+			$textFormatters,
+			new ErrorFormatterV1( $textFormatters, false )
+		);
+
+		$handler->initForExecute( $request, $responseFactory );
 	}
 
 	public function testEmptyBodyWithoutContentTypePasses() {
@@ -1245,8 +1259,7 @@ class HandlerTest extends MediaWikiUnitTestCase {
 		] );
 
 		$handler = new EchoHandler();
-		$this->initHandlerPartially( $handler );
-		$handler->initForExecute( $request );
+		$this->initHandler( $handler, $request );
 		$this->addToAssertionCount( 1 );
 	}
 
@@ -1257,10 +1270,9 @@ class HandlerTest extends MediaWikiUnitTestCase {
 			'bodyContents' => '{"foo":"bar"}', // Request body without content-type
 		] );
 		$handler = new EchoHandler();
-		$this->initHandlerPartially( $handler );
 
 		$this->expectExceptionCode( 415 );
-		$handler->initForExecute( $request );
+		$this->initHandler( $handler, $request );
 	}
 
 	public function testDeleteRequestWithoutBody() {
@@ -1270,8 +1282,7 @@ class HandlerTest extends MediaWikiUnitTestCase {
 			'method' => 'DELETE',
 		] );
 		$handler = new EchoHandler();
-		$this->initHandlerPartially( $handler );
-		$handler->initForExecute( $request );
+		$this->initHandler( $handler, $request );
 		$this->addToAssertionCount( 1 );
 	}
 
@@ -1284,8 +1295,7 @@ class HandlerTest extends MediaWikiUnitTestCase {
 			'headers' => [ "content-type" => 'application/json' ]
 		] );
 		$handler = new EchoHandler();
-		$this->initHandlerPartially( $handler );
-		$handler->initForExecute( $request );
+		$this->initHandler( $handler, $request );
 		$this->addToAssertionCount( 1 );
 	}
 
@@ -1297,10 +1307,9 @@ class HandlerTest extends MediaWikiUnitTestCase {
 			'headers' => [ "content-type" => 'text/plain' ] // Unsupported content type
 		] );
 		$handler = new EchoHandler();
-		$this->initHandlerPartially( $handler );
 
 		$this->expectExceptionCode( 415 );
-		$handler->initForExecute( $request );
+		$this->initHandler( $handler, $request );
 	}
 
 	public function testHandlerCanAccessParsedBodyForJsonRequest() {
@@ -1402,7 +1411,7 @@ class HandlerTest extends MediaWikiUnitTestCase {
 		$this->validateHandler( $handler );
 
 		$this->assertArrayHasKey( 'test', $handler->getValidatedParams() );
-		$this->assertArrayNotHasKey( 'test', $handler->getValidatedBody() );
+		$this->assertArrayNotHasKey( 'test', $handler->getValidatedBodyArray() );
 	}
 
 	/**
@@ -1435,7 +1444,7 @@ class HandlerTest extends MediaWikiUnitTestCase {
 		$this->initHandler( $handler, $request );
 		$this->validateHandler( $handler );
 
-		$this->assertArrayHasKey( 'test', $handler->getValidatedBody() );
+		$this->assertArrayHasKey( 'test', $handler->getValidatedBodyArray() );
 		$this->assertArrayNotHasKey( 'test', $handler->getValidatedParams() );
 	}
 
@@ -1944,6 +1953,129 @@ class HandlerTest extends MediaWikiUnitTestCase {
 				},
 		];
 
+		yield 'OAS PARAM_EXAMPLE' => [
+			'paramSettings' => [
+				// Test standard string example
+				'p' => [
+					Handler::PARAM_SOURCE => 'path',
+					Handler::PARAM_EXAMPLE => 'Earth',
+				],
+				// Ensure PHP integer serializes to JSON integer (not string)
+				'q' => [
+					Handler::PARAM_SOURCE => 'query',
+					Handler::PARAM_EXAMPLE => 12345,
+				],
+				// Ensure the 'example' field is omitted when no example is provided
+				'r' => [
+					Handler::PARAM_SOURCE => 'query',
+				],
+				// Ensure PHP boolean serializes to JSON boolean (not string, not dropped)
+				's' => [
+					Handler::PARAM_SOURCE => 'query',
+					Handler::PARAM_EXAMPLE => false,
+				],
+				// Ensure PHP null serializes to JSON null (not dropped)
+				't' => [
+					Handler::PARAM_SOURCE => 'query',
+					Handler::PARAM_EXAMPLE => null,
+				],
+				// Ensure defensive fallback that converts MessageValue objects to strings
+				'u' => [
+					Handler::PARAM_SOURCE => 'query',
+					Handler::PARAM_EXAMPLE => new MessageValue( 'rest-param-desc-mock-desc' ),
+				],
+			],
+			'headerParamSettings' => [
+				// Test header parameter example
+				'h1' => [
+					Handler::PARAM_SOURCE => 'header',
+					Handler::PARAM_EXAMPLE => 'es, en-US',
+				],
+				// Ensure defensive fallback that converts MessageValue objects to strings
+				'h2' => [
+					Handler::PARAM_SOURCE => 'header',
+					Handler::PARAM_EXAMPLE => new MessageValue( 'rest-param-desc-mock-desc' ),
+				],
+			],
+			'bodySettings' => [
+				// Ensure that when request body property has a PHP array, PHP array serializes to JSON array
+				'b1' => [
+					Handler::PARAM_SOURCE => 'body',
+					Handler::PARAM_EXAMPLE => [ 'History' ],
+				],
+				// Ensure example merges cleanly into ArrayDef overrides
+				'b2' => [
+					Handler::PARAM_SOURCE => 'body',
+					ArrayDef::PARAM_SCHEMA => [
+						'type' => 'object',
+						'required' => [ 'x' ]
+					],
+					Handler::PARAM_EXAMPLE => [ 'x' => 'test' ],
+				],
+				// Ensure defensive fallback that converts MessageValue objects to strings
+				'b3' => [
+					Handler::PARAM_SOURCE => 'body',
+					Handler::PARAM_EXAMPLE => new MessageValue( 'rest-param-desc-mock-desc' ),
+				],
+			],
+			'requestTypes' => [ 'application/json' ],
+			'responseBodySchema' => null,
+			'responseHeaderSettings' => [],
+			'routeConfig' => [
+				'path' => 'test/{p}',
+			],
+			'openApiSpec' => [],
+			'method' => 'POST',
+			'assertions' =>
+				static function ( array $spec ) {
+					self::assertWellFormedOAS( $spec, [ 'parameters', 'requestBody' ] );
+
+					$params = self::makeMap( $spec['parameters'], 'name' );
+
+					// Path / Query / Header parameters should have the example lifted out of the schema
+					Assert::assertArrayHasKey( 'p', $params );
+					Assert::assertSame( 'Earth', $params['p']['example'] );
+					Assert::assertArrayNotHasKey( 'example', $params['p']['schema'] );
+
+					Assert::assertArrayHasKey( 'q', $params );
+					Assert::assertSame( 12345, $params['q']['example'] );
+
+					// Negative emission check: r has no example
+					Assert::assertArrayHasKey( 'r', $params );
+					Assert::assertArrayNotHasKey( 'example', $params['r'] );
+					Assert::assertArrayNotHasKey( 'example', $params['r']['schema'] );
+
+					// Boolean
+					Assert::assertArrayHasKey( 's', $params );
+					Assert::assertFalse( $params['s']['example'] );
+
+					// Null
+					Assert::assertArrayHasKey( 't', $params );
+					Assert::assertNull( $params['t']['example'] );
+
+					// MessageValue fallback to string
+					Assert::assertArrayHasKey( 'u', $params );
+					Assert::assertSame( '<message key="rest-param-desc-mock-desc"></message>', $params['u']['example'] );
+
+					Assert::assertArrayHasKey( 'h1', $params );
+					Assert::assertSame( 'es, en-US', $params['h1']['example'] );
+					Assert::assertArrayNotHasKey( 'example', $params['h1']['schema'] );
+
+					Assert::assertArrayHasKey( 'h2', $params );
+					Assert::assertSame( '<message key="rest-param-desc-mock-desc"></message>', $params['h2']['example'] );
+					Assert::assertArrayNotHasKey( 'example', $params['h2']['schema'] );
+
+					// Body parameters should have the example inside the schema properties
+					$bodySchema = $spec['requestBody']['content']['application/json']['schema'];
+					Assert::assertSame( [ 'History' ], $bodySchema['properties']['b1']['example'] );
+
+					// ArrayDef::PARAM_SCHEMA merging
+					Assert::assertSame( [ 'x' => 'test' ], $bodySchema['properties']['b2']['example'] );
+
+					Assert::assertSame( '<message key="rest-param-desc-mock-desc"></message>', $bodySchema['properties']['b3']['example'] );
+				},
+		];
+
 		yield 'OAS info' => [
 			'paramSettings' => [
 				'p' => [
@@ -2006,8 +2138,7 @@ class HandlerTest extends MediaWikiUnitTestCase {
 		$handler->method( 'getResponseHeaderSettings' )->willReturn( $responseHeaderSettings );
 
 		// The "body" parameter should be processed as "body", not as "parameter".
-		$module = $this->createNoOpMock( Module::class, [ 'getModuleDescription' ] );
-		$module->method( 'getModuleDescription' )->willReturn( [] );
+		$module = $this->newModuleForSpec();
 		$handler->initContext(
 			$module,
 			$routeConfig['path'],
@@ -2015,19 +2146,396 @@ class HandlerTest extends MediaWikiUnitTestCase {
 			$openApiSpec
 		);
 
-		// Because the dummy text formatter uses MessageValue::dump(), translated message keys
-		// will contain html. This html is a testing artifact and not representative of the spec
-		// presented to users at runtime.
-		$formatter = $this->getDummyTextFormatter( true );
-
-		$responseFactory = new ResponseFactory( [ 'qqx' => $formatter ] );
-		$authority = $this->mockAnonUltimateAuthority();
-		$hookContainer = $this->createHookContainer();
-		$handler->initServices( $authority, $responseFactory, $hookContainer );
+		$this->initHandlerServices( $handler );
 
 		$spec = $handler->getOpenApiSpec( $method );
+		// Localization happens when the whole OAD is rendered, see ModuleSpecHandler.
+		$spec = $module->getJsonLocalizer()->localizeJson( $spec );
 
 		$assertions( $spec );
+	}
+
+	public function testGetOpenApiSpecIncludesBodyExample() {
+		$expectedExample = [ 'title' => 'Example Page', 'id' => 1 ];
+
+		$handler = $this->newHandler( [
+			'getParamSettings',
+			'getHeaderParamSettings',
+			'getBodyParamSettings',
+			'getSupportedRequestTypes',
+			'getResponseBodySchema',
+			'getResponseBodyExample',
+			'getResponseHeaderSettings'
+		] );
+		$handler->method( 'getParamSettings' )->willReturn( [] );
+		$handler->method( 'getHeaderParamSettings' )->willReturn( [] );
+		$handler->method( 'getBodyParamSettings' )->willReturn( [] );
+		$handler->method( 'getSupportedRequestTypes' )->willReturn( [ 'application/json' ] );
+		$handler->method( 'getResponseBodySchema' )->willReturn( null );
+		$handler->method( 'getResponseBodyExample' )->willReturn( $expectedExample );
+		$handler->method( 'getResponseHeaderSettings' )->willReturn( [] );
+
+		$module = $this->newModuleForSpec();
+		$handler->initContext( $module, '/test', [ 'path' => '/test' ], [] );
+
+		$this->initHandlerServices( $handler );
+
+		$spec = $handler->getOpenApiSpec( 'GET' );
+
+		$this->assertSame(
+			$expectedExample,
+			$spec['responses'][200]['content']['application/json']['example']
+		);
+	}
+
+	public function testGetOpenApiSpecRequestBodyDescriptionPresent(): void {
+		$handler = $this->newHandler( [
+			'getParamSettings',
+			'getHeaderParamSettings',
+			'getBodyParamSettings',
+			'getSupportedRequestTypes',
+			'getResponseBodySchema',
+			'getResponseHeaderSettings',
+			'getRequestBodyDescription',
+		] );
+		$handler->method( 'getParamSettings' )->willReturn( [] );
+		$handler->method( 'getHeaderParamSettings' )->willReturn( [] );
+		$handler->method( 'getBodyParamSettings' )->willReturn( [
+			'content' => [
+				Handler::PARAM_SOURCE => 'body',
+			],
+		] );
+		$handler->method( 'getSupportedRequestTypes' )->willReturn( [ 'application/json' ] );
+		$handler->method( 'getResponseBodySchema' )->willReturn( null );
+		$handler->method( 'getResponseHeaderSettings' )->willReturn( [] );
+		$handler->method( 'getRequestBodyDescription' )->willReturn( 'The page content to create or update.' );
+
+		$module = $this->newModuleForSpec();
+		$handler->initContext( $module, '/test', [ 'path' => '/test' ], [] );
+
+		$this->initHandlerServices( $handler );
+
+		$spec = $handler->getOpenApiSpec( 'PUT' );
+
+		$this->assertArrayHasKey( 'requestBody', $spec );
+		$this->assertSame(
+			'The page content to create or update.',
+			$spec['requestBody']['description']
+		);
+	}
+
+	public function testGetOpenApiSpecRequestBodyDescriptionAbsentByDefault(): void {
+		$handler = $this->newHandler( [
+			'getParamSettings',
+			'getHeaderParamSettings',
+			'getBodyParamSettings',
+			'getSupportedRequestTypes',
+			'getResponseBodySchema',
+			'getResponseHeaderSettings',
+		] );
+		$handler->method( 'getParamSettings' )->willReturn( [] );
+		$handler->method( 'getHeaderParamSettings' )->willReturn( [] );
+		$handler->method( 'getBodyParamSettings' )->willReturn( [
+			'content' => [
+				Handler::PARAM_SOURCE => 'body',
+			],
+		] );
+		$handler->method( 'getSupportedRequestTypes' )->willReturn( [ 'application/json' ] );
+		$handler->method( 'getResponseBodySchema' )->willReturn( null );
+		$handler->method( 'getResponseHeaderSettings' )->willReturn( [] );
+
+		$module = $this->newModuleForSpec();
+		$handler->initContext( $module, '/test', [ 'path' => '/test' ], [] );
+
+		$this->initHandlerServices( $handler );
+
+		$spec = $handler->getOpenApiSpec( 'PUT' );
+
+		$this->assertArrayHasKey( 'requestBody', $spec );
+		$this->assertArrayNotHasKey( 'description', $spec['requestBody'] );
+	}
+
+	public function testGetOpenApiSpecRequestBodySchemaLocalized(): void {
+		$handler = $this->newHandler( [
+			'getParamSettings',
+			'getHeaderParamSettings',
+			'getBodyParamSettings',
+			'getSupportedRequestTypes',
+			'getRequestBodySchema',
+			'getResponseBodySchema',
+			'getResponseHeaderSettings',
+		] );
+		$handler->method( 'getParamSettings' )->willReturn( [] );
+		$handler->method( 'getHeaderParamSettings' )->willReturn( [] );
+		$handler->method( 'getBodyParamSettings' )->willReturn( [] );
+		$handler->method( 'getSupportedRequestTypes' )->willReturn( [ 'application/json' ] );
+		$handler->method( 'getRequestBodySchema' )->willReturn( [
+			'type' => 'object',
+			'properties' => [
+				'plain' => [
+					'type' => 'string',
+				],
+				'localized' => [
+					'type' => 'string',
+					'x-i18n-description' => 'rest-property-desc-mock-desc',
+				],
+				'nested' => [
+					'type' => 'object',
+					'properties' => [
+						'inner' => [
+							'type' => 'string',
+							'x-i18n-description' => 'rest-property-desc-mock-desc',
+						],
+					],
+				],
+			],
+		] );
+		$handler->method( 'getResponseBodySchema' )->willReturn( null );
+		$handler->method( 'getResponseHeaderSettings' )->willReturn( [] );
+
+		$module = $this->newModuleForSpec();
+		$handler->initContext( $module, '/test', [ 'path' => '/test' ], [] );
+
+		$this->initHandlerServices( $handler );
+
+		$spec = $handler->getOpenApiSpec( 'POST' );
+		$spec = $module->getJsonLocalizer()->localizeJson( $spec );
+
+		$schema = $spec['requestBody']['content']['application/json']['schema'];
+		// Properties without an x-i18n-description are left untouched.
+		$this->assertArrayNotHasKey( 'description', $schema['properties']['plain'] );
+		// x-i18n-description is replaced with a localized description.
+		$this->assertArrayNotHasKey( 'x-i18n-description', $schema['properties']['localized'] );
+		$this->assertSame(
+			'<message key="rest-property-desc-mock-desc"></message>',
+			$schema['properties']['localized']['description']
+		);
+		// Nested schema properties are localized too.
+		$this->assertSame(
+			'<message key="rest-property-desc-mock-desc"></message>',
+			$schema['properties']['nested']['properties']['inner']['description']
+		);
+	}
+
+	public function testGetOpenApiSpecRequestBodyExamplePresent(): void {
+		$expectedExample = [ 'title' => 'Earth', 'source' => 'text/plain' ];
+
+		$handler = $this->newHandler( [
+			'getParamSettings',
+			'getHeaderParamSettings',
+			'getBodyParamSettings',
+			'getSupportedRequestTypes',
+			'getResponseBodySchema',
+			'getResponseHeaderSettings',
+			'getRequestBodyExample',
+		] );
+		$handler->method( 'getParamSettings' )->willReturn( [] );
+		$handler->method( 'getHeaderParamSettings' )->willReturn( [] );
+		$handler->method( 'getBodyParamSettings' )->willReturn( [
+			'content' => [
+				Handler::PARAM_SOURCE => 'body',
+			],
+		] );
+		$handler->method( 'getSupportedRequestTypes' )->willReturn( [
+			'application/json',
+			RequestInterface::FORM_URLENCODED_CONTENT_TYPE,
+		] );
+		$handler->method( 'getResponseBodySchema' )->willReturn( null );
+		$handler->method( 'getResponseHeaderSettings' )->willReturn( [] );
+		$handler->method( 'getRequestBodyExample' )->willReturn( $expectedExample );
+
+		$module = $this->newModuleForSpec();
+		$handler->initContext( $module, '/test', [ 'path' => '/test' ], [] );
+
+		$this->initHandlerServices( $handler );
+
+		$spec = $handler->getOpenApiSpec( 'POST' );
+
+		$this->assertArrayHasKey( 'requestBody', $spec );
+		$this->assertSame(
+			$expectedExample,
+			$spec['requestBody']['content']['application/json']['example']
+		);
+		$this->assertSame(
+			$expectedExample,
+			$spec['requestBody']['content'][RequestInterface::FORM_URLENCODED_CONTENT_TYPE]['example']
+		);
+	}
+
+	public function testGetOpenApiSpecRequestBodyExampleBuiltByDefault(): void {
+		$handler = $this->newHandler( [
+			'getParamSettings',
+			'getHeaderParamSettings',
+			'getBodyParamSettings',
+			'getSupportedRequestTypes',
+			'getResponseBodySchema',
+			'getResponseHeaderSettings',
+		] );
+		$handler->method( 'getParamSettings' )->willReturn( [] );
+		$handler->method( 'getHeaderParamSettings' )->willReturn( [] );
+		$handler->method( 'getBodyParamSettings' )->willReturn( [
+			// String example used as-is
+			'title' => [
+				Handler::PARAM_SOURCE => 'body',
+				Handler::PARAM_EXAMPLE => 'Earth',
+			],
+			// PHP integer stays an integer
+			'count' => [
+				Handler::PARAM_SOURCE => 'body',
+				Handler::PARAM_EXAMPLE => 12345,
+			],
+			// PHP boolean false stays false (not dropped, not stringified)
+			'flag' => [
+				Handler::PARAM_SOURCE => 'body',
+				Handler::PARAM_EXAMPLE => false,
+			],
+			// Explicit null is a provided example, not a missing one
+			'nullable' => [
+				Handler::PARAM_SOURCE => 'body',
+				Handler::PARAM_EXAMPLE => null,
+			],
+			// MessageValue example is localized
+			'msg' => [
+				Handler::PARAM_SOURCE => 'body',
+				Handler::PARAM_EXAMPLE => new MessageValue( 'rest-param-desc-mock-desc' ),
+			],
+			// Post-source params appear only in form-style examples, not in JSON
+			'token' => [
+				Handler::PARAM_SOURCE => 'post',
+				Handler::PARAM_EXAMPLE => 'csrf',
+			],
+			// No example declared: the sentinel forces the issue
+			'missing' => [
+				Handler::PARAM_SOURCE => 'body',
+			],
+		] );
+		$handler->method( 'getSupportedRequestTypes' )->willReturn( [
+			'application/json',
+			RequestInterface::FORM_URLENCODED_CONTENT_TYPE,
+		] );
+		$handler->method( 'getResponseBodySchema' )->willReturn( null );
+		$handler->method( 'getResponseHeaderSettings' )->willReturn( [] );
+
+		$module = $this->newModuleForSpec();
+		$handler->initContext( $module, '/test', [ 'path' => '/test' ], [] );
+
+		$this->initHandlerServices( $handler );
+
+		$spec = $handler->getOpenApiSpec( 'POST' );
+		$spec = $module->getJsonLocalizer()->localizeJson( $spec );
+
+		$this->assertArrayHasKey( 'requestBody', $spec );
+		// A composite example is produced only for application/json, and it omits
+		// the 'post'-source 'token' param to match the JSON schema (body only).
+		$this->assertSame(
+			[
+				'title' => 'Earth',
+				'count' => 12345,
+				'flag' => false,
+				'nullable' => null,
+				'msg' => '<message key="rest-param-desc-mock-desc"></message>',
+				// Sentinel value emitted for a body param with no PARAM_EXAMPLE
+				// (Handler::MISSING_BODY_EXAMPLE is private, so assert the literal).
+				'missing' => 'missing_example',
+			],
+			$spec['requestBody']['content']['application/json']['example']
+		);
+		// Non-JSON media types get no media-type-level example: Swagger UI builds
+		// the form body from the schema properties instead.
+		$this->assertArrayHasKey(
+			'schema',
+			$spec['requestBody']['content'][RequestInterface::FORM_URLENCODED_CONTENT_TYPE]
+		);
+		$this->assertArrayNotHasKey(
+			'example',
+			$spec['requestBody']['content'][RequestInterface::FORM_URLENCODED_CONTENT_TYPE]
+		);
+	}
+
+	public function testGetOpenApiSpecRequestBodyExampleSuppressedByOverride(): void {
+		$handler = $this->newHandler( [
+			'getParamSettings',
+			'getHeaderParamSettings',
+			'getBodyParamSettings',
+			'getSupportedRequestTypes',
+			'getResponseBodySchema',
+			'getResponseHeaderSettings',
+			'getRequestBodyExample',
+		] );
+		$handler->method( 'getParamSettings' )->willReturn( [] );
+		$handler->method( 'getHeaderParamSettings' )->willReturn( [] );
+		$handler->method( 'getBodyParamSettings' )->willReturn( [
+			'content' => [
+				Handler::PARAM_SOURCE => 'body',
+			],
+		] );
+		$handler->method( 'getSupportedRequestTypes' )->willReturn( [ 'application/json' ] );
+		$handler->method( 'getResponseBodySchema' )->willReturn( null );
+		$handler->method( 'getResponseHeaderSettings' )->willReturn( [] );
+		// A subclass may opt out of an example entirely by returning null.
+		$handler->method( 'getRequestBodyExample' )->willReturn( null );
+
+		$module = $this->newModuleForSpec();
+		$handler->initContext( $module, '/test', [ 'path' => '/test' ], [] );
+
+		$this->initHandlerServices( $handler );
+
+		$spec = $handler->getOpenApiSpec( 'PUT' );
+
+		$this->assertArrayHasKey( 'requestBody', $spec );
+		$this->assertArrayNotHasKey( 'example', $spec['requestBody']['content']['application/json'] );
+	}
+
+	public function testGetOpenApiSpecIsNotLocalized() {
+		$handler = $this->newHandler( [
+			'getParamSettings',
+			'getSupportedRequestTypes',
+			'getResponseBodySchema',
+			'getResponseHeaderSettings',
+		] );
+		$handler->method( 'getParamSettings' )->willReturn( [
+			'q' => [
+				Handler::PARAM_SOURCE => 'query',
+				ParamValidator::PARAM_TYPE => 'string',
+				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-mock-desc' ),
+				Handler::PARAM_EXAMPLE => new MessageValue( 'rest-param-desc-mock-desc' ),
+			],
+		] );
+		$handler->method( 'getSupportedRequestTypes' )->willReturn( [] );
+		$handler->method( 'getResponseBodySchema' )->willReturn( [
+			'type' => 'object',
+			'x-i18n-description' => 'rest-schema-desc-mock-desc',
+		] );
+		$handler->method( 'getResponseHeaderSettings' )->willReturn( [] );
+
+		$module = $this->newModuleForSpec();
+		$handler->initContext( $module, '/test', [ 'path' => '/test' ], [] );
+		$this->initHandlerServices( $handler );
+
+		$spec = $handler->getOpenApiSpec( 'GET' );
+
+		// The contract: the spec still carries localization placeholders,
+		// and the caller (ModuleSpecHandler) resolves them.
+		$param = $spec['parameters'][0];
+		$this->assertInstanceOf( MessageValue::class, $param['description'] );
+		$this->assertInstanceOf( MessageValue::class, $param['example'] );
+		$schema = $spec['responses'][200]['content']['application/json']['schema'];
+		$this->assertSame( 'rest-schema-desc-mock-desc', $schema['x-i18n-description'] );
+		$this->assertArrayNotHasKey( 'description', $schema );
+	}
+
+	/**
+	 * @return (object&MockObject)|(object&MockObject&Module)|(object&MockObject&Module&object&MockObject)
+	 */
+	private function newModuleForSpec(): MockObject&Module {
+		$module = $this->createNoOpMock(
+			Module::class,
+			[ 'getModuleDescription', 'getJsonLocalizer' ]
+		);
+		$module->method( 'getModuleDescription' )->willReturn( [] );
+		$module->method( 'getJsonLocalizer' )->willReturn( $this->jsonLocalizer );
+
+		return $module;
 	}
 
 }

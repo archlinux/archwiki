@@ -129,6 +129,7 @@ $specialPageAliases['cs'] = [
 $specialPageAliases['de'] = [
 	'AbuseLog' => [ 'Missbrauchsfilter-Logbuch' ],
 	'AbuseFilter' => [ 'Missbrauchsfilter' ],
+	'BlockedExternalDomains' => [ 'Gesperrte_externe_Domains' ],
 ];
 
 /** Zazaki (Zazaki) */
@@ -269,10 +270,18 @@ $specialPageAliases['is'] = [
 	'AbuseFilter' => [ 'Misnotkunarsía' ],
 ];
 
+/** Interslavic Latin (medžuslovjansky latinica) */
+$specialPageAliases['isv-latn'] = [
+	'AbuseLog' => [ 'Dnevnik_filtra_zloupotrěbjenij' ],
+	'AbuseFilter' => [ 'Filtr_zloupotrěbjenij' ],
+	'BlockedExternalDomains' => [ 'Zablokovane_vněšnje_domeny' ]
+];
+
 /** Italian (italiano) */
 $specialPageAliases['it'] = [
 	'AbuseLog' => [ 'RegistroAbusi' ],
 	'AbuseFilter' => [ 'FiltroAntiAbusi' ],
+	'BlockedExternalDomains' => [ 'Domini_esterni_bloccati' ],
 ];
 
 /** Japanese (日本語) */
@@ -431,6 +440,7 @@ $specialPageAliases['ro'] = [
 $specialPageAliases['ru'] = [
 	'AbuseLog' => [ 'Журнал_злоупотреблений' ],
 	'AbuseFilter' => [ 'Фильтр_злоупотреблений' ],
+	'BlockedExternalDomains' => [ 'Заблокированные_внешние_домены' ],
 ];
 
 /** Sanskrit (संस्कृतम्) */
@@ -503,6 +513,7 @@ $specialPageAliases['tr'] = [
 $specialPageAliases['uk'] = [
 	'AbuseLog' => [ 'Журнал_зловживань', 'Журнал_злоупотреблений' ],
 	'AbuseFilter' => [ 'Фільтр_редагувань', 'Фільтр_зловживань', 'Фильтр_злоупотреблений' ],
+	'BlockedExternalDomains' => [ 'Заблоковані_зовнішні_домени' ],
 ];
 
 /** Urdu (اردو) */

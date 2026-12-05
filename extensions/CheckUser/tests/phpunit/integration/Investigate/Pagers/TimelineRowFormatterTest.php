@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\Investigate\Pagers;
 
 use MediaWiki\Context\RequestContext;
@@ -39,7 +41,7 @@ class TimelineRowFormatterTest extends MediaWikiIntegrationTestCase {
 		// Tests a subset of the items in the array returned by ::getFormattedRowItems
 		$objectUnderTest = $this->getObjectUnderTest();
 		$row = array_merge( $this->getDefaultsForTimelineRow(), $row );
-		$this->assertArraySubmapSame(
+		$this->assertArrayContains(
 			$expectedArraySubmap,
 			$objectUnderTest->getFormattedRowItems( (object)$row ),
 			'Array returned by ::getFormattedRowItems was not as expected.'
@@ -62,6 +64,20 @@ class TimelineRowFormatterTest extends MediaWikiIntegrationTestCase {
 						'ipInfo' => '127.0.0.1',
 						// No action text if the action is an edit.
 						'actionText' => '',
+					],
+				],
+			],
+			'Edit with client hints' => [
+				[
+					'ip_hex' => IPUtils::toHex( '127.0.0.1' ),
+					'agent' => 'Test',
+					'client_hints' => 'Brand: Firefox',
+				],
+				[
+					'info' => [
+						'userAgent' => 'Test',
+						'clientHints' => '<span class="ext-checkuser-investigate-timeline-row-client-hints">' .
+							'Brand: Firefox</span>',
 					],
 				],
 			],
@@ -111,7 +127,7 @@ class TimelineRowFormatterTest extends MediaWikiIntegrationTestCase {
 		$row = $this->getDefaultsForTimelineRow();
 		$expectedTime = $this->getServiceContainer()->getLanguageFactory()->getLanguage( 'qqx' )
 			->userTime( '20210405060708', $testUser );
-		$this->assertArraySubmapSame(
+		$this->assertArrayContains(
 			[ 'info' => [ 'time' => $expectedTime ] ],
 			$objectUnderTest->getFormattedRowItems( (object)$row ),
 			'Array returned by ::getFormattedRowItems was not as expected.'
@@ -138,12 +154,12 @@ class TimelineRowFormatterTest extends MediaWikiIntegrationTestCase {
 		// Assertions that are specific to RC_EDIT types.
 		if ( $rowType === RC_EDIT ) {
 			$this->assertStringContainsString(
-				$testPage->getLatestRevID(),
+				(string)$testPage->getLatestRevID(),
 				$actualTimelineFormattedRowItems['links']['diffLink'],
 				'The diffLink is not as expected in the links array.'
 			);
 			$this->assertStringContainsString(
-				$testPage->getArticleID(),
+				(string)$testPage->getArticleID(),
 				$actualTimelineFormattedRowItems['links']['historyLink'],
 				'The historyLink is not as expected in the links array.'
 			);

@@ -12,7 +12,6 @@ use SpomkyLabs\Pki\ASN1\Type\Primitive\OctetString;
 use SpomkyLabs\Pki\ASN1\Type\Tagged\ImplicitlyTaggedType;
 use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\PublicKeyInfo;
-use SpomkyLabs\Pki\X509\Certificate\TBSCertificate;
 use SpomkyLabs\Pki\X509\GeneralName\GeneralNames;
 use UnexpectedValueException;
 
@@ -34,6 +33,7 @@ final class AuthorityKeyIdentifierExtension extends Extension
 
     /**
      * @param bool $critical Conforming CA's must mark as non-critical (false)
+     * @param null|string $keyIdentifier Key identifier
      * @param null|GeneralNames $authorityCertIssuer Issuer name
      */
     public static function create(
@@ -112,7 +112,6 @@ final class AuthorityKeyIdentifierExtension extends Extension
     protected static function fromDER(string $data, bool $critical): static
     {
         $seq = UnspecifiedType::fromDER($data)->asSequence();
-        $seq->assertTaggedFields('AuthorityKeyIdentifier', 0, 0, 1, 2);
         $keyIdentifier = null;
         $issuer = null;
         $serial = null;
@@ -131,11 +130,10 @@ final class AuthorityKeyIdentifierExtension extends Extension
                 );
             }
             $issuer = GeneralNames::fromASN1($seq->getTagged(1)->asImplicit(Element::TYPE_SEQUENCE)->asSequence());
-            $serial = TBSCertificate::serialNumberFromASN1(
-                $seq->getTagged(2)
-                    ->asImplicit(Element::TYPE_INTEGER)
-                    ->asInteger()
-            );
+            $serial = $seq->getTagged(2)
+                ->asImplicit(Element::TYPE_INTEGER)
+                ->asInteger()
+                ->number();
         }
         return self::create($critical, $keyIdentifier, $issuer, $serial);
     }

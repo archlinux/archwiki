@@ -1,7 +1,9 @@
 <?php
+declare( strict_types=1 );
 
 namespace MediaWiki\Extension\OATHAuth\Module;
 
+use MediaWiki\Config\Config;
 use MediaWiki\Context\IContextSource;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\OATHAuth\Auth\RecoveryCodesSecondaryAuthenticationProvider;
@@ -10,28 +12,28 @@ use MediaWiki\Extension\OATHAuth\HTMLForm\RecoveryCodesRemoveTemporaryForm;
 use MediaWiki\Extension\OATHAuth\HTMLForm\RecoveryCodesStatusForm;
 use MediaWiki\Extension\OATHAuth\Key\RecoveryCodeKeys;
 use MediaWiki\Extension\OATHAuth\Notifications\Manager;
+use MediaWiki\Extension\OATHAuth\OATHAuthLogger;
 use MediaWiki\Extension\OATHAuth\OATHAuthModuleRegistry;
-use MediaWiki\Extension\OATHAuth\OATHAuthServices;
 use MediaWiki\Extension\OATHAuth\OATHUser;
 use MediaWiki\Extension\OATHAuth\OATHUserRepository;
-use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;
 use UnexpectedValueException;
 
 class RecoveryCodes implements IModule {
-	public const MODULE_NAME = "recoverycodes";
+	public const string MODULE_NAME = "recoverycodes";
 
-	public const ACTION_REMOVE_TEMPORARY = "recoverycodes-temporary-remove";
+	public const string ACTION_REMOVE_TEMPORARY = "recoverycodes-temporary-remove";
 
 	/**
 	 * Number of recovery code module instances allowed per user in oathauth_devices
 	 */
-	public const RECOVERY_CODE_MODULE_COUNT = 1;
+	public const int RECOVERY_CODE_MODULE_COUNT = 1;
 
-	/** Threshold number of recovery codes to trigger notification */
-	private const RECOVERY_CODE_LEFT = 2;
-
-	public function __construct( private readonly OATHUserRepository $userRepository ) {
+	public function __construct(
+		private readonly OATHUserRepository $userRepository,
+		private readonly OATHAuthLogger $oathLogger,
+		private readonly Config $config,
+	) {
 	}
 
 	/** @inheritDoc */
@@ -56,7 +58,7 @@ class RecoveryCodes implements IModule {
 		return new RecoveryCodesSecondaryAuthenticationProvider(
 			$this,
 			$this->userRepository,
-			OATHAuthServices::getInstance()->getLogger()
+			$this->oathLogger
 		);
 	}
 
@@ -71,7 +73,7 @@ class RecoveryCodes implements IModule {
 			return false;
 		}
 
-		/** @var $recoveryCodeKey RecoveryCodeKeys */
+		/** @var RecoveryCodeKeys $recoveryCodeKey */
 		$recoveryCodeKey = $recoveryCodeKeys[0];
 		'@phan-var RecoveryCodeKeys $recoveryCodeKey';
 
@@ -82,13 +84,11 @@ class RecoveryCodes implements IModule {
 		// Remove the key that was used
 		$recoveryCodeKey->removeRecoveryCode( $user, $data['recoverycode'] );
 
-		if ( count( $recoveryCodeKey->getRecoveryCodes() ) <= self::RECOVERY_CODE_LEFT ) {
-			Manager::notifyRecoveryTokensRemaining(
-				$user,
-				count( $recoveryCodeKey->getRecoveryCodes() ),
-				MediaWikiServices::getInstance()->getMainConfig()->get( 'OATHRecoveryCodesCount' )
-			);
-		}
+		Manager::notifyRecoveryTokensRemaining(
+			$user,
+			count( $recoveryCodeKey->getRecoveryCodes() ),
+			$this->config->get( 'OATHRecoveryCodesCount' )
+		);
 
 		// Save the key removal to the database
 		$this->userRepository->updateKey( $user, $recoveryCodeKey );
@@ -96,14 +96,21 @@ class RecoveryCodes implements IModule {
 		return true;
 	}
 
-	public function getInstance( OATHUser $user ): ?RecoveryCodeKeys {
+	/**
+	 * Get the RecoveryCodeKeys object for the given user, or null if they don't have one.
+	 *
+	 * @param OATHUser $user
+	 * @throws UnexpectedValueException
+	 * @return RecoveryCodeKeys|null
+	 */
+	public function getKeys( OATHUser $user ): ?RecoveryCodeKeys {
 		/** @var RecoveryCodeKeys[] $rcKeys */
 		$rcKeys = $user->getKeysForModule( self::MODULE_NAME );
 		'@phan-var RecoveryCodeKeys[] $rcKeys';
 		if ( count( $rcKeys ) > self::RECOVERY_CODE_MODULE_COUNT ) {
 			throw new UnexpectedValueException( wfMessage( 'oathauth-recoverycodes-too-many-instances' )->text() );
 		}
-		return $rcKeys[ 0 ] ?? null;
+		return $rcKeys[0] ?? null;
 	}
 
 	/**
@@ -112,14 +119,14 @@ class RecoveryCodes implements IModule {
 	 * Since this could create new recovery codes, it must not be called in response to a GET request
 	 * in a context where we aren't about to modify recovery codes and/or add other 2FA keys.
 	 * If you need to obtain the user's recovery codes without forcibly creating them if they don't
-	 * exist, use getInstance() instead.
+	 * exist, use getKeys() instead.
 	 *
 	 * @param OATHUser $user
 	 * @param ?array $recoveryCodesData Use this data to create the new RecoveryCodesKey if needed
 	 * @return RecoveryCodeKeys Pre-existing or newly created RecoveryCodeKeys key
 	 */
 	public function ensureExistence( OATHUser $user, ?array $recoveryCodesData = null ): RecoveryCodeKeys {
-		$recoveryCodeKey = $this->getInstance( $user );
+		$recoveryCodeKey = $this->getKeys( $user );
 		if ( $recoveryCodeKey ) {
 			// User already has recovery codes, nothing to do
 			return $recoveryCodeKey;
@@ -133,9 +140,8 @@ class RecoveryCodes implements IModule {
 		}
 
 		// Save the new key to the database
-		$oathRepo = OATHAuthServices::getInstance()->getUserRepository();
 		/** @var RecoveryCodeKeys $newKey */
-		$newKey = $oathRepo->createKey(
+		$newKey = $this->userRepository->createKey(
 			$user,
 			$this,
 			$recoveryCodeKey->jsonSerialize(),

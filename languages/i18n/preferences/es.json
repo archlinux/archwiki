@@ -34,6 +34,8 @@
 			"Macofe",
 			"MarcoAurelio",
 			"Miguel2706",
+			"Nah omy",
+			"Ovruni",
 			"Platonides",
 			"PoLuX124",
 			"Qwrop",
@@ -49,9 +51,7 @@
 			"VegaDark",
 			"Vivaelcelta",
 			"Whovian Biologist",
-			"ZealousBlaze",
-			"Nah omy",
-			"Ovruni"
+			"ZealousBlaze"
 		]
 	},
 	"preferences": "Preferencias",
@@ -91,6 +91,7 @@
 	"prefs-user-downloaddata-info": "Mi información de cuenta de este proyecto",
 	"prefs-user-restoreprefs-label": "Reiniciar ajustes:",
 	"prefs-user-restoreprefs-info": "Restaurar la configuración predeterminada (en todas las secciones)",
+	"prefs-accountsecurity": "Seguridad de cuenta",
 	"prefs-i18n": "Internacionalización",
 	"yourlanguage": "Idioma:",
 	"yourgender": "¿Cuál es tu identidad?",
@@ -176,6 +177,8 @@
 	"prefs-files": "Archivos",
 	"imagemaxsize": "Límite de tamaño de imagen en páginas de descripción de archivo:",
 	"thumbsize": "Tamaño de las vistas en miniatura:",
+	"thumbsize-small": "Pequeño",
+	"thumbsize-help": "Algunos usuarios pueden preferir miniaturas más pequeñas o más grandes de lo normal. El tamaño regular es $1 píxeles.",
 	"prefs-diffs": "Diferencias",
 	"tog-diffonly": "No mostrar el contenido de la página debajo de la lista de diferencias",
 	"tog-norollbackdiff": "No mostrar la lista de diferencias después de revertir",

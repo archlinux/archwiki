@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 /**
  * @license GPL-2.0-or-later
@@ -11,11 +12,11 @@ use MediaWiki\Auth\PasswordAuthenticationRequest;
 use MediaWiki\CheckUser\Services\CheckUserInsert;
 use MediaWiki\Exception\ErrorPageError;
 use MediaWiki\Extension\OATHAuth\Enforce2FA\Mandatory2FAChecker;
-use MediaWiki\Extension\OATHAuth\HTMLForm\DisableForm;
 use MediaWiki\Extension\OATHAuth\HTMLForm\OATHAuthOOUIHTMLForm;
 use MediaWiki\Extension\OATHAuth\HTMLForm\RecoveryCodesTrait;
 use MediaWiki\Extension\OATHAuth\Key\AuthKey;
 use MediaWiki\Extension\OATHAuth\Key\RecoveryCode;
+use MediaWiki\Extension\OATHAuth\Key\RecoveryCodeKeys;
 use MediaWiki\Extension\OATHAuth\Module\IModule;
 use MediaWiki\Extension\OATHAuth\Module\RecoveryCodes;
 use MediaWiki\Extension\OATHAuth\OATHAuthModuleRegistry;
@@ -29,14 +30,13 @@ use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\SpecialPage\SpecialPage;
-use MediaWiki\Title\Title;
-use MediaWiki\User\UserGroupManager;
 use MediaWiki\WikiMap\WikiMap;
 use OOUI\ButtonWidget;
 use OOUI\HorizontalLayout;
 use OOUI\HtmlSnippet;
 use OOUI\LabelWidget;
 use OOUI\PanelLayout;
+use Wikimedia\Codex\Localization\MediaWikiLocalization;
 use Wikimedia\Codex\Utility\Codex;
 
 /**
@@ -46,7 +46,6 @@ class OATHManage extends SpecialPage {
 	use RecoveryCodesTrait;
 
 	public const ACTION_ENABLE = 'enable';
-	public const ACTION_DISABLE = 'disable';
 	public const ACTION_DELETE = 'delete';
 
 	protected OATHUser $oathUser;
@@ -62,7 +61,6 @@ class OATHManage extends SpecialPage {
 		private readonly OATHAuthModuleRegistry $moduleRegistry,
 		private readonly Mandatory2FAChecker $mandatory2FAChecker,
 		private readonly AuthManager $authManager,
-		private readonly UserGroupManager $userGroupManager,
 	) {
 		// messages used: oathmanage (display "name" on Special:SpecialPages)
 		parent::__construct( 'OATHManage' );
@@ -235,10 +233,14 @@ class OATHManage extends SpecialPage {
 		$result = [];
 		foreach ( $splitGroups as $wikiId => $pages ) {
 			$wiki = WikiMap::getWiki( $wikiId );
-			if ( $wiki === null && !WikiMap::isCurrentWikiId( $wikiId ) ) {
+			if ( !$wiki ) {
 				// Skip remote wikis that cannot be resolved via WikiMap.
 				continue;
 			}
+
+			$wikiName = WikiMap::isCurrentWikiId( $wikiId ) ?
+				$this->getConfig()->get( MainConfigNames::Sitename ) :
+				$wiki->getDisplayName();
 
 			foreach ( $pages as $page => $groups ) {
 				$groupNames = array_map(
@@ -246,21 +248,10 @@ class OATHManage extends SpecialPage {
 					$groups
 				);
 
-				if ( $wiki !== null ) {
-					$wikiName = $wiki->getDisplayName();
-					$url = $page !== '' ? $wiki->getUrl( $page ) : '';
-				} else {
-					// If there's no $wgConf nor sites table, the current wiki may not be resolvable using WikiMap
-					// Fallback to local resolution of relevant settings
-					$wikiName = $this->getConfig()->get( MainConfigNames::Sitename );
-					$title = $page !== '' ? Title::newFromText( $page ) : null;
-					$url = $title ? $title->getFullURL() : '';
-				}
-
 				$result[] = [
 					'wiki' => $wikiName,
 					'page' => $page,
-					'url' => $url,
+					'url' => $page !== '' ? $wiki->getUrl( $page ) : '',
 					'groupNames' => $groupNames,
 				];
 			}
@@ -269,7 +260,7 @@ class OATHManage extends SpecialPage {
 	}
 
 	private function build2FARequiredNotice(): string {
-		$codex = new Codex();
+		$codex = new Codex( new MediaWikiLocalization( $this->getContext() ) );
 		$lang = $this->getLanguage();
 		$message = $codex->message();
 		$message->setAttributes( [ 'class' => 'mw-special-OATHManage-mandatory-2fa' ] );
@@ -350,7 +341,7 @@ class OATHManage extends SpecialPage {
 			}
 			$noticeContent .= Html::closeElement( 'ul' );
 		}
-		$codex = new Codex();
+		$codex = new Codex( new MediaWikiLocalization( $this->getContext() ) );
 		return $codex->message()
 			->setType( 'warning' )
 			->setAttributes( [ 'class' => 'mw-special-OATHManage-2fa-groups-notice' ] )
@@ -360,7 +351,7 @@ class OATHManage extends SpecialPage {
 	}
 
 	private function buildKeyAccordion( AuthKey $key, string $noticeHtml = '', bool $removable = true ): string {
-		$codex = new Codex();
+		$codex = new Codex( new MediaWikiLocalization( $this->getContext() ) );
 		$keyData = $this->getKeyNameAndDescription( $key );
 		$keyAccordion = $codex->accordion()
 			->setTitle( $keyData['name'] )
@@ -436,7 +427,11 @@ class OATHManage extends SpecialPage {
 		$output->addModuleStyles( 'ext.oath.manage.styles' );
 		$output->addModules( 'ext.oath.manage' );
 		$output->addJsConfigVars( 'wgOATHManageData', $this->buildVueData() );
-		$codex = new Codex();
+		// Pass wgWebAuthnNewCredsDisabled here, instead of in HookHandler::getOathManageModuleData(),
+		// because in WMF production it differs between the local domain and the central domain (T440256)
+		$output->addJsConfigVars( 'wgWebAuthnNewCredsDisabled',
+			(bool)$this->getConfig()->get( 'WebAuthnNewCredsDisabled' ) );
+		$codex = new Codex( new MediaWikiLocalization( $this->getContext() ) );
 
 		// Show the delete success message, if applicable
 		$deletedKeyName = $this->getRequest()->getVal( 'deletesuccess' );
@@ -454,6 +449,32 @@ class OATHManage extends SpecialPage {
 					$this->msg( 'oathauth-enable-success' )->parse()
 				)
 			);
+		}
+
+		if ( $this->hasSpecialModules() ) {
+			$hasInitial = false;
+			foreach ( $this->oathUser->getKeysForModule( RecoveryCodes::MODULE_NAME ) as $key ) {
+				if ( !$key instanceof RecoveryCodeKeys ) {
+					continue;
+				}
+
+				$initialCodes = array_filter(
+					$key->getRecoveryCodes(),
+					static fn ( RecoveryCode $code ) => $code->isInitial()
+				);
+
+				if ( $initialCodes !== [] ) {
+					$hasInitial = true;
+				}
+			}
+
+			if ( $hasInitial ) {
+				$output->addHTML(
+					Html::warningBox(
+						$this->msg( 'oathauth-need-full-2fa' )->escaped()
+					)
+				);
+			}
 		}
 
 		// Password section
@@ -547,7 +568,7 @@ class OATHManage extends SpecialPage {
 		);
 
 		// Passkeys section
-		$passkeySection = '';
+		$newCredsDisabled = $this->getConfig()->get( 'WebAuthnNewCredsDisabled' );
 		$passkeyAccordions = '';
 		$passkeyPlaceholder = '';
 		$passkeyClasses = [ 'mw-special-OATHManage-passkeys' ];
@@ -573,18 +594,21 @@ class OATHManage extends SpecialPage {
 			$passkeyClasses[] = 'mw-special-OATHManage-passkeys--no-keys';
 		}
 		// Only display the "Add passkey" button if the user can add passkeys
-		$passkeyAddButton = $keyAccordions === '' ? '' : $codex->button()
+		$passkeyAddButton = $keyAccordions === '' || $newCredsDisabled ? '' : $codex->button()
 			->setLabel( $this->msg( 'oathauth-passkeys-add' )->text() )
 			->setAttributes( [ 'class' => 'mw-special-OATHManage-passkeys__addbutton' ] )
 			->build()
 			->getHtml();
-		$passkeySection = Html::rawElement( 'div', [ 'class' => $passkeyClasses ],
+		// Only display the passkey section if the user has passkeys or can add passkeys
+		$passkeySection = $passkeyAccordions === '' && $newCredsDisabled ? '' : Html::rawElement(
+			'div',
+			[ 'class' => $passkeyClasses ],
 			Html::element( 'h3', [], $this->msg( 'oathauth-passkeys-header' )->text() ) .
-			$passkeyAccordions .
-			Html::rawElement( 'div', [ 'class' => 'mw-special-OATHManage-authmethods__addform' ],
-				$passkeyPlaceholder .
-				$passkeyAddButton
-			)
+				$passkeyAccordions .
+				Html::rawElement( 'div', [ 'class' => 'mw-special-OATHManage-authmethods__addform' ],
+					$passkeyPlaceholder .
+					$passkeyAddButton
+				)
 		);
 
 		$output->addHTML( Html::rawElement( 'div', [ 'class' => 'mw-special-OATHManage-vue-container' ],
@@ -620,24 +644,24 @@ class OATHManage extends SpecialPage {
 		] );
 		$headerLayout = new HorizontalLayout();
 
-		$label = new LabelWidget( [
-			'label' => $module->getDisplayName()->text()
-		] );
-		if ( $this->shouldShowGenericButtons() ) {
-			$enabled = $this->isModuleEnabled( $module );
+		if ( $this->shouldShowGenericButtons() && !$this->isModuleEnabled( $module ) ) {
 			$urlParams = [
-				'action' => $enabled ? static::ACTION_DISABLE : static::ACTION_ENABLE,
+				'action' => static::ACTION_ENABLE,
 				'module' => $module->getName(),
 			];
 			$button = new ButtonWidget( [
 				'label' => $this
-					->msg( $enabled ? 'oathauth-disable-generic' : 'oathauth-enable-generic' )
+					->msg( 'oathauth-enable-generic' )
 					->text(),
 				'href' => $this->getOutput()->getTitle()->getLocalURL( $urlParams )
 			] );
 			$headerLayout->addItems( [ $button ] );
 		}
-		$headerLayout->addItems( [ $label ] );
+		$headerLayout->addItems( [
+			new LabelWidget( [
+				'label' => $module->getDisplayName()->text()
+			] )
+		] );
 
 		$modulePanel->appendContent( $headerLayout );
 		$modulePanel->appendContent( new HtmlSnippet(
@@ -663,26 +687,16 @@ class OATHManage extends SpecialPage {
 			);
 		}
 
-		if ( $this->action === self::ACTION_DISABLE ) {
-			$form = new DisableForm(
-				$this->oathUser,
-				$this->userRepo,
-				$module,
-				$this->getContext(),
-				$this->moduleRegistry
-			);
-		} else {
-			$form = $module->getManageForm(
-				$this->action,
-				$this->oathUser,
-				$this->userRepo,
-				$this->getContext(),
-				$this->moduleRegistry
-			);
+		$form = $module->getManageForm(
+			$this->action,
+			$this->oathUser,
+			$this->userRepo,
+			$this->getContext(),
+			$this->moduleRegistry
+		);
 
-			if ( $form === null ) {
-				return;
-			}
+		if ( $form === null ) {
+			return;
 		}
 
 		$form->setTitle( $this->getOutput()->getTitle() );
@@ -706,7 +720,7 @@ class OATHManage extends SpecialPage {
 	}
 
 	private function shouldShowGenericButtons(): bool {
-		return !$this->requestedModule instanceof IModule || !$this->isGenericAction();
+		return !$this->requestedModule instanceof IModule;
 	}
 
 	private function isModuleRequested( ?IModule $module ): bool {
@@ -748,24 +762,13 @@ class OATHManage extends SpecialPage {
 	 * the page should contain only the form for that action.
 	 */
 	private function clearPage(): void {
-		if ( $this->isGenericAction() ) {
-			$displayName = $this->requestedModule->getDisplayName();
-			$pageTitleMessage = $this->action === self::ACTION_DISABLE ?
-				$this->msg( 'oathauth-disable-page-title', $displayName ) :
-				$this->msg( 'oathauth-enable-page-title', $displayName );
-			$this->getOutput()->setPageTitleMsg( $pageTitleMessage );
-		}
+		$displayName = $this->requestedModule->getDisplayName();
+		$this->getOutput()->setPageTitleMsg(
+			$this->msg( 'oathauth-enable-page-title', $displayName )
+		);
 
 		$this->getOutput()->clearHTML();
 		$this->getOutput()->addBacklinkSubtitle( $this->getOutput()->getTitle() );
-	}
-
-	/**
-	 * The enable and disable actions are generic, and all modules must
-	 * implement them (except special modules) while all other actions are module-specific.
-	 */
-	private function isGenericAction(): bool {
-		return in_array( $this->action, [ static::ACTION_ENABLE, static::ACTION_DISABLE ] );
 	}
 
 	/**
@@ -780,20 +783,6 @@ class OATHManage extends SpecialPage {
 			}
 		}
 		return $modules;
-	}
-
-	/**
-	 * Checks local groups to see what groups a user is in
-	 * If any of the local groups are required, then the user is privileged
-	 */
-	private function isPrivilegedUser(): bool {
-		$requiredGroups = $this->getConfig()->get( 'OATHRequiredForGroups' );
-		if ( count( $requiredGroups ) === 0 ) {
-			return false;
-		}
-		$userGroups = $this->userGroupManager->getUserGroups( $this->oathUser->getUser() );
-		$a = array_intersect( $userGroups, $requiredGroups );
-		return count( $a ) > 0;
 	}
 
 	/**
@@ -835,9 +824,6 @@ class OATHManage extends SpecialPage {
 				'raw' => true,
 				'default' => Html::warningBox( $this->msg( 'oathauth-delete-warning-final' )->parse() ),
 			];
-			if ( $this->isPrivilegedUser() ) {
-				$warningDescription = $this->msg( 'oathauth-delete-warning-final-privileged-user' )->parse();
-			}
 		}
 
 		$formDescriptor['warning-description'] = [
@@ -939,25 +925,34 @@ class OATHManage extends SpecialPage {
 	}
 
 	private function getRecoveryCodesHTML( RecoveryCodes $module ): void {
-		$key = $module->getInstance( $this->oathUser );
-		if ( !$key ) {
-			return;
-		}
+		// Note ->getKeys() might return null if the user has no recovery codes
+		// If that is the case, we won't display any codes, but we do still display the
+		// "Create recovery codes" button.
+		$key = $module->getKeys( $this->oathUser );
 
 		$this->getOutput()->addModuleStyles( 'ext.oath.recovery.styles' );
 		$this->getOutput()->addModules( 'ext.oath.recovery' );
-		$codex = new Codex();
+		$codex = new Codex( new MediaWikiLocalization( $this->getContext() ) );
 		$placeholderMessage = '';
 
-		$this->setOutputJsConfigVars(
-			$this->getRecoveryCodesForDisplay( $key )
-		);
+		if ( $key ) {
+			$this->setOutputJsConfigVars(
+				$this->getRecoveryCodesForDisplay( $key )
+			);
+		}
 
 		$keyAccordion = $codex->accordion()
 			->setTitle( $module->getDisplayName()->text() )
 			->setDescription(
-				$this->msg( 'oathauth-recoverycodes' )->text()
+				$key ?
+					$this->msg( 'oathauth-recoverycodes' )->text() :
+					$this->msg( 'oathauth-recoverycodes-none' )
+						->params( $this->getConfig()->get( 'OATHRecoveryCodesCount' ) )
+						->text()
 			)
+			// If the user doesn't have recovery codes, open the accordion to start, so that
+			// the create button is visible
+			->setOpen( !$key )
 			// TODO support outlined Accordions in Codex-PHP (T416645)
 			->setAttributes( [ 'class' => 'cdx-accordion--separation-outline' ] )
 			->setContentHtml( $codex->htmlSnippet()->setContent(
@@ -966,28 +961,70 @@ class OATHManage extends SpecialPage {
 						'class' => 'mw-special-OATHManage-authmethods__method-actions'
 					],
 					Html::hidden( 'title', $this->getPageTitle()->getPrefixedDBkey() ) .
-					Html::hidden( 'module', $key->getModule() ) .
-					Html::hidden( 'keyId', $key->getId() ) .
-					$this->createRecoveryCodesCopyButton() .
-					$this->createRecoveryCodesDownloadLink(
+					Html::hidden( 'module', $module->getName() ) .
+					( $key ? $this->createRecoveryCodesCopyButton() : '' ) .
+					( $key ? $this->createRecoveryCodesDownloadLink(
 						$this->getRecoveryCodesForDisplay( $key )
-					) .
+					) : '' ) .
 					$codex->button()
 						->setLabel( $this->msg(
 							'oathauth-recoverycodes-create-label',
 							$this->getConfig()->get( 'OATHRecoveryCodesCount' )
 						)->parse() )
 						->setType( 'submit' )
-						->setAttributes( [ 'name' => 'action', 'value' => 'create-' . $module->getName() ] )
+						->setAttributes( [ 'name' => 'action', 'value' => 'create-recoverycodes' ] )
 						->build()
 						->getHtml()
 				)
 			)->build() );
 		$accordionsHtml = $keyAccordion->build()->getHtml();
 
+		$recoveryCodes = $key?->getRecoveryCodes() ?? [];
+
+		$initialCodes = array_filter(
+			$recoveryCodes,
+			static fn ( RecoveryCode $code ) => $code->isInitial()
+		);
+
+		if ( $initialCodes ) {
+			$initialCodesCount = count( $initialCodes );
+			$maxExpiry = '';
+			foreach ( $initialCodes as $code ) {
+				$codeExpiry = $code->getExpiryTimestamp();
+				if ( $codeExpiry && $codeExpiry > $maxExpiry ) {
+					$maxExpiry = $codeExpiry;
+				}
+			}
+
+			$initialCodesAccordion = $codex->accordion()
+				->setTitle(
+					$this->msg( 'oathauth-recoverycodes-initial' )
+						->numParams( $initialCodesCount )
+						->text()
+				)
+				->setDescription(
+					$this->msg( 'oathauth-recoverycodes-initial-desc' )
+						->numParams( $initialCodesCount )
+						->dateTimeParams( $maxExpiry )
+						->dateParams( $maxExpiry )
+						->timeParams( $maxExpiry )
+						->text()
+				)
+				// TODO support outlined Accordions in Codex-PHP (T416645)
+				->setAttributes( [ 'class' => 'cdx-accordion--separation-outline' ] )
+				->setContentHtml(
+					$codex->htmlSnippet()->setContent(
+						$this->msg( 'oathauth-recoverycodes-initial-intro' )
+							->numParams( $initialCodesCount )
+							->parse()
+					)->build()
+				);
+			$accordionsHtml .= $initialCodesAccordion->build()->getHtml();
+		}
+
 		$expiringCodes = array_filter(
-			$key->getRecoveryCodes(),
-			static fn ( RecoveryCode $code ) => !$code->isPermanent()
+			$recoveryCodes,
+			static fn ( RecoveryCode $code ) => !$code->isPermanent() && !$code->isInitial()
 		);
 		if ( $expiringCodes ) {
 			$expiringCodesCount = count( $expiringCodes );
@@ -1014,17 +1051,19 @@ class OATHManage extends SpecialPage {
 				)
 				// TODO support outlined Accordions in Codex-PHP (T416645)
 				->setAttributes( [ 'class' => 'cdx-accordion--separation-outline' ] )
-				->setContentHtml( $codex->htmlSnippet()->setContent(
+				->setContentHtml(
+					$codex->htmlSnippet()->setContent(
 					$this->msg( 'oathauth-recoverycodes-temporary-intro' )
 						->numParams( $expiringCodesCount )
 						->parse() .
-					Html::rawElement( 'form', [
-						'action' => wfScript(),
-						'class' => 'mw-special-OATHManage-authmethods__method-actions'
-					],
+					Html::rawElement(
+						'form',
+						[
+							'action' => wfScript(),
+							'class' => 'mw-special-OATHManage-authmethods__method-actions'
+						],
 						Html::hidden( 'title', $this->getPageTitle()->getPrefixedDBkey() ) .
-						Html::hidden( 'module', $key->getModule() ) .
-						Html::hidden( 'keyId', $key->getId() ) .
+						Html::hidden( 'module', $module->getName() ) .
 						$codex->button()
 							->setLabel( $this->msg(
 								'oathauth-recoverycodes-temporary-remove-label'
@@ -1038,8 +1077,9 @@ class OATHManage extends SpecialPage {
 							] )
 							->build()
 							->getHtml()
-					)
-				)->build() );
+						)
+					)->build()
+				);
 			$accordionsHtml .= $temporaryCodesAccordion->build()->getHtml();
 		}
 

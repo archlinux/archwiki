@@ -5,9 +5,10 @@ namespace MediaWiki\Extension\SpamBlacklist;
 use InvalidArgumentException;
 use MediaWiki\Content\TextContent;
 use MediaWiki\MediaWikiServices;
+use MediaWiki\Page\PageReference;
 use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Title\Title;
-use MediaWiki\User\User;
+use MediaWiki\User\UserIdentity;
 
 /**
  * Base class for different kinds of blacklists
@@ -47,7 +48,7 @@ abstract class BaseBlacklist {
 	/**
 	 * Array containing blacklists that extend BaseBlacklist
 	 *
-	 * @var string[]
+	 * @var array<string,class-string<BaseBlacklist>>
 	 */
 	private static $blacklistTypes = [
 		'spam' => SpamBlacklist::class,
@@ -73,14 +74,14 @@ abstract class BaseBlacklist {
 	/**
 	 * @param array $links
 	 * @param ?Title $title
-	 * @param User $user
+	 * @param UserIdentity $user
 	 * @param bool $preventLog
 	 * @return mixed
 	 */
 	abstract public function filter(
 		array $links,
 		?Title $title,
-		User $user,
+		UserIdentity $user,
 		$preventLog = false
 	);
 
@@ -88,7 +89,7 @@ abstract class BaseBlacklist {
 	 * Adds a blacklist class to the registry
 	 *
 	 * @param string $type
-	 * @param string $class
+	 * @param class-string<BaseBlacklist> $class
 	 */
 	public static function addBlacklistType( $type, $class ) {
 		self::$blacklistTypes[$type] = $class;
@@ -97,7 +98,7 @@ abstract class BaseBlacklist {
 	/**
 	 * Return the array of blacklist types currently defined
 	 *
-	 * @return string[]
+	 * @return array<string,class-string<BaseBlacklist>>
 	 */
 	public static function getBlacklistTypes() {
 		return self::$blacklistTypes;
@@ -161,15 +162,12 @@ abstract class BaseBlacklist {
 	abstract protected function getBlacklistType();
 
 	/**
-	 * Check if the given local page title is a spam regex source.
-	 *
-	 * @param Title $title
-	 * @return bool
+	 * Check if the given local page is a spam regex source.
 	 */
-	public static function isLocalSource( Title $title ) {
+	public static function isLocalSource( PageReference $page ): bool {
 		global $wgDBname, $wgBlacklistSettings;
 
-		if ( $title->inNamespace( NS_MEDIAWIKI ) ) {
+		if ( $page->getNamespace() === NS_MEDIAWIKI ) {
 			$sources = [];
 			foreach ( self::$blacklistTypes as $type => $class ) {
 				// For the built in types, this results in the use of:
@@ -180,11 +178,12 @@ abstract class BaseBlacklist {
 				$sources[] = "$type-whitelist";
 			}
 
-			if ( in_array( $title->getDBkey(), $sources ) ) {
+			if ( in_array( $page->getDBkey(), $sources ) ) {
 				return true;
 			}
 		}
 
+		$title = Title::newFromPageReference( $page );
 		$thisHttp = MediaWikiServices::getInstance()->getUrlUtils()
 			->expand( $title->getFullUrl( 'action=raw' ), PROTO_HTTP );
 		$thisHttpRegex = '/^' . preg_quote( (string)$thisHttp, '/' ) . '(?:&.*)?$/';
@@ -213,19 +212,17 @@ abstract class BaseBlacklist {
 	}
 
 	/**
-	 * Returns the type of blacklist from the given title
+	 * Returns the type of blacklist from the given page
 	 *
 	 * @todo building a regex for this is pretty overkill
-	 * @param Title $title
-	 * @return bool|string
 	 */
-	public static function getTypeFromTitle( Title $title ) {
+	public static function getTypeFromPage( PageReference $page ): string|false {
 		$contLang = MediaWikiServices::getInstance()->getContentLanguage();
 
 		$types = array_map( [ $contLang, 'ucfirst' ], array_keys( self::$blacklistTypes ) );
 		$regex = '/(' . implode( '|', $types ) . ')-(?:blacklist|whitelist)/';
 
-		if ( preg_match( $regex, $title->getDBkey(), $m ) ) {
+		if ( preg_match( $regex, $page->getDBkey(), $m ) ) {
 			return strtolower( $m[1] );
 		}
 
@@ -454,9 +451,9 @@ abstract class BaseBlacklist {
 	/**
 	 * @param Title $title
 	 * @param string[] $entries
-	 * @param User $user
+	 * @param UserIdentity $user
 	 */
-	public function warmCachesForFilter( Title $title, array $entries, User $user ) {
+	public function warmCachesForFilter( Title $title, array $entries, UserIdentity $user ) {
 		// subclass this
 	}
 }

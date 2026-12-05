@@ -31,6 +31,7 @@ use MediaWiki\Title\TitleValue;
 use Wikimedia\HtmlArmor\HtmlArmor;
 use Wikimedia\Rdbms\FakeResultWrapper;
 use Wikimedia\Rdbms\SelectQueryBuilder;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 class CategoryViewer extends ContextSource {
 	use ProtectedHookAccessorTrait;
@@ -57,6 +58,9 @@ class CategoryViewer extends ContextSource {
 	/** @var array<'page'|'subcat'|'file',bool> Sorting order for each type */
 	public array $flip = [];
 
+	public readonly bool $sortByTimestamp;
+	public readonly bool $sortDescending;
+
 	public readonly Collation $collation;
 	public ImageGalleryBase $gallery;
 
@@ -64,6 +68,11 @@ class CategoryViewer extends ContextSource {
 	private readonly Category $cat;
 
 	private readonly ILanguageConverter $languageConverter;
+
+	/** @var array<'page'|'subcat'|'file',?string> */
+	public readonly array $from;
+	/** @var array<'page'|'subcat'|'file',?string> */
+	public readonly array $until;
 
 	/**
 	 * @since 1.19 $context is a second, required parameter
@@ -77,8 +86,8 @@ class CategoryViewer extends ContextSource {
 	public function __construct(
 		protected PageIdentity $page,
 		IContextSource $context,
-		public readonly array $from = [],
-		public readonly array $until = [],
+		array $from = [],
+		array $until = [],
 		private array $query = [],
 	) {
 		$this->deprecatePublicPropertyFallback(
@@ -96,10 +105,48 @@ class CategoryViewer extends ContextSource {
 		$this->cat = Category::newFromTitle( $page );
 
 		$services = MediaWikiServices::getInstance();
+
+		$sortProperty = $services->getPageProps()
+			->getProperties( $page, 'categorysort' )[$page->getId()] ?? null;
+		[ $sort, $order ] = match ( $sortProperty ) {
+			'timestamp' => [ 'timestamp', 'asc' ],
+			'rtimestamp' => [ 'timestamp', 'desc' ],
+			default => [ null, 'asc' ],
+		};
+		$request = $context->getRequest();
+		$sort = $request->getVal( 'cldsort', $sort );
+		$order = $request->getVal( 'cldorder', $order );
+
+		$this->sortByTimestamp = $sort === 'timestamp';
+		$this->sortDescending = $this->sortByTimestamp && $order === 'desc';
+		if ( $this->sortByTimestamp ) {
+			$from = self::filterTimestampOffsets( $from );
+			$until = self::filterTimestampOffsets( $until );
+		}
+		$this->from = $from;
+		$this->until = $until;
 		$this->collation = $services->getCollationFactory()->getCategoryCollation();
 		$this->languageConverter = $services->getLanguageConverterFactory()->getLanguageConverter();
 
 		unset( $this->query['title'] );
+	}
+
+	/**
+	 * Replace any offset that isn't a valid timestamp with null, so that it is
+	 * treated as if it hadn't been given at all.
+	 *
+	 * @param array<'page'|'subcat'|'file',?string> $offsets
+	 * @return array<'page'|'subcat'|'file',?string>
+	 */
+	private static function filterTimestampOffsets( array $offsets ): array {
+		foreach ( $offsets as $type => $offset ) {
+			if ( $offset !== null &&
+				( $offset === '' || ConvertibleTimestamp::convert( TS_MW, $offset ) === false )
+			) {
+				$offsets[$type] = null;
+			}
+		}
+		return $offsets;
 	}
 
 	/**
@@ -180,8 +227,25 @@ class CategoryViewer extends ContextSource {
 			htmlspecialchars( str_replace( '_', ' ', $pageRecord->getDBkey() ) )
 		);
 
-		$this->children_start_char[] =
-			$this->languageConverter->convert( $this->collation->getFirstLetter( $sortkey ) );
+		$this->children_start_char[] = $this->getStartKey( $sortkey );
+	}
+
+	/**
+	 * Compute the group heading under which an entry should be listed.
+	 *
+	 * When ordering by cl_timestamp, $sortkey is already a display-ready
+	 * grouping label (e.g. a formatted date) produced in doCategoryQuery(),
+	 * so it's used as-is. Otherwise, fall back to the usual collation-based
+	 * first-letter grouping.
+	 *
+	 * @param string $sortkey
+	 * @return string
+	 */
+	private function getStartKey( string $sortkey ): string {
+		if ( $this->sortByTimestamp ) {
+			return $sortkey;
+		}
+		return $this->languageConverter->convert( $this->collation->getFirstLetter( $sortkey ) );
 	}
 
 	/**
@@ -206,6 +270,9 @@ class CategoryViewer extends ContextSource {
 			->newFromPageReference( $page );
 		// @phan-suppress-next-line PhanTypeMismatchArgument Type mismatch on pass-by-ref args
 		$this->getHookRunner()->onCategoryViewer__generateLink( $type, $legacyTitle, $html, $link );
+		$this->getHookRunner()->onCategoryViewerGenerateLink(
+			$this->getContext(), $type, $page, $html, $link
+		);
 		if ( $link === null ) {
 			$linkRenderer = MediaWikiServices::getInstance()->getLinkRenderer();
 			if ( $html !== null ) {
@@ -222,21 +289,6 @@ class CategoryViewer extends ContextSource {
 		}
 
 		return $link;
-	}
-
-	/**
-	 * Get the character to be used for sorting subcategories.
-	 *
-	 * @deprecated since 1.45, treat sortkey for sub-category the same as for others instead.
-	 * @param PageIdentity $page
-	 * @param string $sortkey The human-readable sortkey (before transforming to icu or whatever).
-	 * @return string
-	 */
-	public function getSubcategorySortChar( PageIdentity $page, string $sortkey ): string {
-		wfDeprecated( __METHOD__, '1.45' );
-		$firstChar = $this->collation->getFirstLetter( $sortkey );
-
-		return $this->languageConverter->convert( $firstChar );
 	}
 
 	/**
@@ -264,8 +316,7 @@ class CategoryViewer extends ContextSource {
 		} else {
 			$this->imgsNoGallery[] = $this->generateLink( 'image', $page, $isRedirect );
 
-			$this->imgsNoGallery_start_char[] =
-				$this->languageConverter->convert( $this->collation->getFirstLetter( $sortkey ) );
+			$this->imgsNoGallery_start_char[] = $this->getStartKey( $sortkey );
 		}
 	}
 
@@ -284,8 +335,7 @@ class CategoryViewer extends ContextSource {
 	): void {
 		$this->articles[] = $this->generateLink( 'page', $page, $isRedirect );
 
-		$this->articles_start_char[] =
-			$this->languageConverter->convert( $this->collation->getFirstLetter( $sortkey ) );
+		$this->articles_start_char[] = $this->getStartKey( $sortkey );
 	}
 
 	protected function finaliseCategoryState() {
@@ -321,44 +371,56 @@ class CategoryViewer extends ContextSource {
 
 		$this->flip = [ 'page' => false, 'subcat' => false, 'file' => false ];
 
+		// The DB column driving ordering and pagination for this view: either the
+		// collation-based cl_sortkey (default), or cl_timestamp when the caller
+		// asked for members ordered by when they were added to the category.
+		$sortField = $this->sortByTimestamp ? 'cl_timestamp' : 'cl_sortkey';
+
 		foreach ( [ 'page', 'subcat', 'file' ] as $type ) {
-			# Get the sortkeys for start/end, if applicable.  Note that if
+			# Get the sort values for start/end, if applicable. Note that if
 			# the collation in the database differs from the one
 			# set in $wgCategoryCollation, pagination might go totally haywire.
 			$extraConds = [ 'cl_type' => $type ];
 			if ( isset( $this->from[$type] ) ) {
 				$extraConds[] = $categoryLinksDbr->expr(
-					'cl_sortkey',
-					'>=',
-					// @phan-suppress-next-line PhanTypeMismatchArgumentNullable
-					$this->collation->getSortKey( $this->from[$type] )
+					$sortField,
+					$this->sortDescending ? '<=' : '>=',
+					$this->sortByTimestamp
+						// @phan-suppress-next-line PhanTypeMismatchArgumentNullable
+						? $categoryLinksDbr->timestamp( $this->from[$type] )
+						// @phan-suppress-next-line PhanTypeMismatchArgumentNullable
+						: $this->collation->getSortKey( $this->from[$type] )
 				);
 			} elseif ( isset( $this->until[$type] ) ) {
 				$extraConds[] = $categoryLinksDbr->expr(
-					'cl_sortkey',
-					'<',
-					// @phan-suppress-next-line PhanTypeMismatchArgumentNullable
-					$this->collation->getSortKey( $this->until[$type] )
+					$sortField,
+					$this->sortDescending ? '>' : '<',
+					$this->sortByTimestamp
+						// @phan-suppress-next-line PhanTypeMismatchArgumentNullable
+						? $categoryLinksDbr->timestamp( $this->until[$type] )
+						// @phan-suppress-next-line PhanTypeMismatchArgumentNullable
+						: $this->collation->getSortKey( $this->until[$type] )
 				);
 				$this->flip[$type] = true;
 			}
 
 			$queryBuilder = $categoryLinksDbr->newSelectQueryBuilder();
 			$queryBuilder->select( array_merge(
-					LinkCache::getSelectFields(),
-					[
-						'cl_sortkey',
-						'cl_sortkey_prefix',
-						'collation_name',
-					]
-				) )
+				LinkCache::getSelectFields(),
+				[
+					'cl_sortkey',
+					'cl_sortkey_prefix',
+					'cl_timestamp',
+					'collation_name',
+				]
+			) )
 				->from( 'page' )
 				->andWhere( $extraConds );
 
-			if ( $this->flip[$type] ) {
-				$queryBuilder->orderBy( 'cl_sortkey', SelectQueryBuilder::SORT_DESC );
+			if ( $this->sortDescending !== $this->flip[$type] ) {
+				$queryBuilder->orderBy( $sortField, SelectQueryBuilder::SORT_DESC );
 			} else {
-				$queryBuilder->orderBy( 'cl_sortkey' );
+				$queryBuilder->orderBy( $sortField );
 			}
 
 			$queryBuilder
@@ -366,7 +428,7 @@ class CategoryViewer extends ContextSource {
 				->join( 'linktarget', null, 'cl_target_id = lt_id' )
 				->straightJoin( 'collation', null, 'cl_collation_id = collation_id' )
 				->where( [ 'lt_title' => $this->page->getDBkey(), 'lt_namespace' => NS_CATEGORY ] )
-				->useIndex( [ 'categorylinks' => 'cl_sortkey_id' ] )
+				->useIndex( [ 'categorylinks' => $this->sortByTimestamp ? 'cl_timestamp_id' : 'cl_sortkey_id' ] )
 				->limit( $this->limit + 1 );
 
 			$res = $queryBuilder->caller( __METHOD__ )->fetchResultSet();
@@ -415,25 +477,34 @@ class CategoryViewer extends ContextSource {
 			foreach ( $pageRows as $row ) {
 				$title = Title::newFromRow( $row );
 				$linkCache->addGoodLinkObjFromRow( $title, $row );
-				$humanSortkey = $title->getCategorySortkey( $row->cl_sortkey_prefix );
+
+				if ( $this->sortByTimestamp ) {
+					// Raw DB value, used verbatim for from/until pagination.
+					$pageCursor = $row->cl_timestamp;
+					// Group entries by the day they were added to the category.
+					$groupLabel = $this->getLanguage()->userDate( $row->cl_timestamp, $this->getUser() );
+				} else {
+					$pageCursor = $title->getCategorySortkey( $row->cl_sortkey_prefix );
+					$groupLabel = $pageCursor;
+				}
 
 				if ( ++$count > $this->limit ) {
 					# We've reached the one extra which shows that there
 					# are additional pages to be had. Stop here...
-					$this->nextPage[$type] = $humanSortkey;
+					$this->nextPage[$type] = $pageCursor;
 					break;
 				}
 				if ( $count == $this->limit ) {
-					$this->prevPage[$type] = $humanSortkey;
+					$this->prevPage[$type] = $pageCursor;
 				}
 
 				if ( $title->getNamespace() === NS_CATEGORY ) {
 					$cat = Category::newFromRow( $row, $title );
-					$this->addSubcategoryObject( $cat, $humanSortkey, $row->page_len );
+					$this->addSubcategoryObject( $cat, $groupLabel, $row->page_len );
 				} elseif ( $title->getNamespace() === NS_FILE ) {
-					$this->addImage( $title, $humanSortkey, $row->page_len, $row->page_is_redirect );
+					$this->addImage( $title, $groupLabel, $row->page_len, $row->page_is_redirect );
 				} else {
-					$this->addPage( $title, $humanSortkey, $row->page_len, $row->page_is_redirect );
+					$this->addPage( $title, $groupLabel, $row->page_len, $row->page_is_redirect );
 				}
 			}
 		}
@@ -466,7 +537,9 @@ class CategoryViewer extends ContextSource {
 	 * @return string HTML
 	 */
 	protected function getPagesSection() {
-		$name = $this->getOutput()->getUnprefixedDisplayTitle();
+		[ , , $name ] = array_map(
+			HtmlArmor::getHtml( ... ), $this->getOutput()->getDisplayTitleParts()
+		);
 		# Don't show articles section if there are none.
 		$html = '';
 
@@ -499,7 +572,9 @@ class CategoryViewer extends ContextSource {
 	 * @return string HTML
 	 */
 	protected function getImageSection() {
-		$name = $this->getOutput()->getUnprefixedDisplayTitle();
+		[ , , $name ] = array_map(
+			HtmlArmor::getHtml( ... ), $this->getOutput()->getDisplayTitleParts()
+		);
 		$html = '';
 		$localCount = $this->showGallery ?
 			$this->gallery->count() :

@@ -1,9 +1,9 @@
 {
 	"@metadata": {
 		"authors": [
+			"Red Winged Duck",
 			"Renessaince",
-			"Ucukor",
-			"Red Winged Duck"
+			"Ucukor"
 		]
 	},
 	"apihelp-echomarkread-summary": "Пазначыць абвесткі для цяперашняга карыстальніка прачытанымі.",

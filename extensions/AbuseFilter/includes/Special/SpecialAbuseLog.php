@@ -358,10 +358,11 @@ class SpecialAbuseLog extends AbuseFilterSpecialPage {
 					'options' => $options
 				];
 			}
-			$helpmsg = $this->getConfig()->get( 'AbuseFilterIsCentral' )
-				? $this->msg( 'abusefilter-log-search-filter-help-central' )->escaped()
-				: $this->msg( 'abusefilter-log-search-filter-help' )
-					->params( GlobalNameUtils::GLOBAL_FILTER_PREFIX )->escaped();
+			$helpmsg =
+				$this->getConfig()->get( 'AbuseFilterIsCentral' ) || !$this->getConfig()->get( 'AbuseFilterCentralDB' )
+					? $this->msg( 'abusefilter-log-search-filter-help-central' )->escaped()
+					: $this->msg( 'abusefilter-log-search-filter-help' )
+						->params( GlobalNameUtils::GLOBAL_FILTER_PREFIX )->escaped();
 			$formDescriptor['SearchFilter'] = [
 				'label-message' => 'abusefilter-log-search-filter',
 				'type' => 'text',
@@ -413,10 +414,7 @@ class SpecialAbuseLog extends AbuseFilterSpecialPage {
 
 		// Generate conditions list.
 		$dbr = $this->lbFactory->getReplicaDatabase();
-		$conds = array_merge(
-			$this->getUserFilter( $performer, $this->mSearchUser ),
-			$this->abuseLogConditionFactory->getFilterVisibilityConds( $performer )
-		);
+		$conds = $this->getUserFilter( $performer, $this->mSearchUser );
 
 		if ( $this->mSearchPeriodStart ) {
 			$conds[] = $dbr->expr( 'afl_timestamp', '>=',
@@ -478,8 +476,8 @@ class SpecialAbuseLog extends AbuseFilterSpecialPage {
 				try {
 					// Use the injected filterLookup service
 					$filter = $this->filterLookup->getFilter( ...$filterData );
-				} catch ( FilterNotFoundException ) {
-					// Filter ID is invalid or filter doesn't exist
+				} catch ( FilterNotFoundException | CentralDBNotAvailableException ) {
+					// Filter ID is invalid or filter doesn't exist, or $wgAbuseFilterCentralDB is not configured
 					unset( $filtersList[$index] );
 					$foundInvalid = true;
 					continue;
@@ -727,12 +725,6 @@ class SpecialAbuseLog extends AbuseFilterSpecialPage {
 			$filter = MutableFilter::newDefault();
 			$filter->setHidden( true );
 			$filter->setProtected( true );
-		}
-
-		if ( !$this->afPermissionManager->canSeeHitOfFilterIgnoringVariables( $performer, $filter ) ) {
-			// The list does not show this entry. Do not show that it exists.
-			$out->addWikiMsg( 'abusefilter-log-nonexistent' );
-			return;
 		}
 
 		if ( !$this->afPermissionManager->canSeeLogDetailsForFilter( $performer, $filter ) ) {

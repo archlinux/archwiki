@@ -1,4 +1,7 @@
 <?php
+
+declare( strict_types=1 );
+
 /**
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,7 +28,6 @@ use MediaWiki\Context\IContextSource;
 use MediaWiki\Extension\CentralAuth\CentralAuthDatabaseManager;
 use MediaWiki\Extension\CentralAuth\CentralAuthServices;
 use MediaWiki\Extension\CheckUser\Investigate\Services\PreliminaryCheckService;
-use MediaWiki\Extension\CheckUser\Services\TokenManager;
 use MediaWiki\Extension\CheckUser\Services\TokenQueryManager;
 use MediaWiki\Html\Html;
 use MediaWiki\Linker\LinkRenderer;
@@ -33,7 +35,6 @@ use MediaWiki\Pager\TablePager;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\NamespaceInfo;
-use MediaWiki\User\User;
 use MediaWiki\User\UserFactory;
 use MediaWiki\WikiMap\WikiMap;
 use Wikimedia\Rdbms\FakeResultWrapper;
@@ -65,10 +66,7 @@ class PreliminaryCheckPager extends TablePager {
 
 		parent::__construct( $context, $linkRenderer );
 
-		$this->tokenData = $tokenQueryManager->getDataFromRequest(
-			$context->getRequest(),
-			TokenManager::AUDIENCE_INVESTIGATE
-		);
+		$this->tokenData = $tokenQueryManager->getDataFromRequest( $context->getRequest() );
 		$this->mOffset = $this->tokenData['offset'] ?? '';
 	}
 
@@ -243,7 +241,7 @@ class PreliminaryCheckPager extends TablePager {
 	 */
 	public function getQueryInfo() {
 		$targets = $this->tokenData['targets'] ?? [];
-		$users = array_filter( array_map( User::newFromName( ... ), $targets ) );
+		$users = array_filter( array_map( $this->userFactory->newFromName( ... ), $targets ) );
 
 		return $this->preliminaryCheckService->getQueryInfo( $users );
 	}
@@ -291,8 +289,7 @@ class PreliminaryCheckPager extends TablePager {
 	public function getPagingQueries() {
 		return $this->tokenQueryManager->getPagingQueries(
 			$this->getRequest(),
-			parent::getPagingQueries(),
-			TokenManager::AUDIENCE_INVESTIGATE
+			parent::getPagingQueries()
 		);
 	}
 }

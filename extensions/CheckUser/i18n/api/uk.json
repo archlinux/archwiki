@@ -3,11 +3,11 @@
 		"authors": [
 			"Alex Khimich",
 			"Base",
+			"Movses",
 			"Mykola7",
 			"Piramidion",
 			"Vlad5250",
-			"Ата",
-			"Movses"
+			"Ата"
 		]
 	},
 	"apihelp-query+checkuser-summary": "Перевірка того, які IP-адреси використовуються даним іменем користувача, або які імена користувачів використовуються даною IP-адресою.",
@@ -38,5 +38,7 @@
 	"apierror-checkuser-invalidmode": "Неправильний параметр запиту",
 	"checkuser-api-help-param-direction": "У якому напрямку перелічувати:",
 	"checkuser-api-help-paramvalue-direction-newer": "Спочатку найстаріші. Примітка: значення $1from повинне бути до $1to.",
-	"checkuser-api-help-paramvalue-direction-older": "Спочатку найновіші (за замовчуванням). Примітка: значення $1from повинно бути після $1to."
+	"checkuser-api-help-paramvalue-direction-older": "Спочатку найновіші (за замовчуванням). Примітка: значення $1from повинно бути після $1to.",
+	"rest-module-checkuser.v0-title": "CheckUser API",
+	"rest-module-checkuser.v0-desc": "REST API для інструментів чек'юзера. Див. [Документацію розширення CheckUser](https://www.mediawiki.org/wiki/Help:Extension:CheckUser#APIs)."
 }

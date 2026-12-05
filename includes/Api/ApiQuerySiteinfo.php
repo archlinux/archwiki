@@ -116,6 +116,7 @@ class ApiQuerySiteinfo extends ApiQueryBase {
 				'autopromote' => $this->appendAutoPromote( $p ),
 				'autopromoteonce' => $this->appendAutoPromoteOnce( $p ),
 				'copyuploaddomains' => $this->appendCopyUploadDomains( $p ),
+				'crosssiteajaxdomains' => $this->appendCrossSiteAJAXdomains( $p ),
 				'sbom' => $this->appendSBOM( $p ),
 				// @phan-suppress-next-line PhanUseReturnValueOfNever
 				default => ApiBase::dieDebug( __METHOD__, "Unknown prop=$p" ) // @codeCoverageIgnore
@@ -248,7 +249,12 @@ class ApiQuerySiteinfo extends ApiQueryBase {
 
 		$data['galleryoptions'] = $config->get( MainConfigNames::GalleryOptions );
 
-		$data['thumblimits'] = $config->get( MainConfigNames::ThumbLimits );
+		/* T427066: return thumblimits as a compact array, even if it is
+		 * actually sparse; the thumbsize defaults are adjusted to match in
+		 * ::appendDefaultOptions() below. */
+		$data['thumblimits'] = array_values(
+			$config->get( MainConfigNames::ThumbLimits )
+		);
 		ApiResult::setArrayType( $data['thumblimits'], 'BCassoc' );
 		ApiResult::setIndexedTagName( $data['thumblimits'], 'limit' );
 		$data['imagelimits'] = [];
@@ -286,7 +292,7 @@ class ApiQuerySiteinfo extends ApiQueryBase {
 	protected function appendNamespaces( string $property ): bool {
 		$nsProtection = $this->getConfig()->get( MainConfigNames::NamespaceProtection );
 
-		$data = [ ApiResult::META_TYPE => 'assoc' ];
+		$data = [];
 		foreach ( $this->contentLanguage->getFormattedNamespaces() as $ns => $title ) {
 			$data[$ns] = [
 				'id' => (int)$ns,
@@ -848,6 +854,13 @@ class ApiQuerySiteinfo extends ApiQueryBase {
 	public function appendDefaultOptions( string $property ): bool {
 		$options = $this->userOptionsLookup->getDefaultOptions( null );
 		$options[ApiResult::META_BC_BOOLS] = array_keys( $options );
+		// Adjust thumbsize option, since for API purposes we're returning
+		// thumblimits as a non-sparse array. (T427066)
+		$options['thumbsize'] = array_search(
+			$options['thumbsize'],
+			array_keys( $this->getConfig()->get( MainConfigNames::ThumbLimits ) ),
+			true
+		);
 		return $this->getResult()->addValue( 'query', $property, $options );
 	}
 
@@ -906,6 +919,13 @@ class ApiQuerySiteinfo extends ApiQueryBase {
 			$property,
 			$allowedHosts
 		);
+	}
+
+	private function appendCrossSiteAJAXdomains( string $property ): bool {
+		$allowedDomains = $this->getConfig()->get( MainConfigNames::CrossSiteAJAXdomains );
+		ApiResult::setArrayType( $allowedDomains, 'array' );
+		ApiResult::setIndexedTagName( $allowedDomains, 'domain' );
+		return $this->getResult()->addValue( 'query', $property, $allowedDomains );
 	}
 
 	protected function appendSBOM( string $property ): bool {
@@ -1037,6 +1057,7 @@ class ApiQuerySiteinfo extends ApiQueryBase {
 					'autopromote',
 					'autopromoteonce',
 					'copyuploaddomains',
+					'crosssiteajaxdomains',
 					'sbom',
 				],
 				ApiBase::PARAM_HELP_MSG_PER_VALUE => [],

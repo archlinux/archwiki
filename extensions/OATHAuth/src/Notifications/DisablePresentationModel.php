@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * Copyright (C) 2022 Kunal Mehta <legoktm@debian.org>
  *
@@ -11,6 +12,9 @@ use MediaWiki\Extension\Notifications\Formatters\EchoEventPresentationModel;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\Title;
 
+/**
+ * Notification sent when a 2FA factor has been disabled for this user
+ */
 class DisablePresentationModel extends EchoEventPresentationModel {
 
 	/** @inheritDoc */

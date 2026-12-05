@@ -51,7 +51,8 @@ class LanguageIntegrationTest extends LanguageClassesTestCase {
 			$this->createNoOpMock( LanguageFallback::class ),
 			$this->createNoOpMock( LanguageConverterFactory::class ),
 			$this->createHookContainer(),
-			$config
+			$config,
+			$this->getServiceContainer()->getLeximorphFactory()
 		);
 	}
 
@@ -1032,7 +1033,7 @@ class LanguageIntegrationTest extends LanguageClassesTestCase {
 				'20120102090705',
 				'ה\'תשע"ב2012',
 				'ה\'תשע"ב2012',
-				'Hebrew numberals'
+				'Hebrew numerals'
 			],
 			[
 				'xnY',
@@ -1368,6 +1369,39 @@ class LanguageIntegrationTest extends LanguageClassesTestCase {
 				( new DateTime( '2025-05-03 20:00:00' ) )->getTimestamp() - ( new DateTime( '2024-05-03 20:00:00' ) )->getTimestamp(),
 				'11 months, 30 days, 4 hours, 39 minutes and 54 seconds',
 				[ 'years', 'months', 'days', 'hours', 'minutes', 'seconds' ],
+			],
+		];
+	}
+
+	/**
+	 * @dataProvider provideGetDurationIntervals
+	 */
+	public function testGetDurationIntervals( $seconds, $expected, $intervals = [] ) {
+		$this->assertSame(
+			$expected,
+			$this->getLang()->getDurationIntervals( $seconds, $intervals )
+		);
+	}
+
+	public static function provideGetDurationIntervals() {
+		return [
+			[
+				0,
+				[ 'seconds' => 0 ],
+			],
+			[
+				65,
+				[ 'minutes' => 1, 'seconds' => 5 ],
+			],
+			[
+				31_556_952 + 3600,
+				[ 'years' => 1, 'hours' => 1 ],
+			],
+			[
+				// 'months' has a float length, so the division is a float one
+				2_629_746 + 86_400,
+				[ 'months' => 1, 'days' => 1 ],
+				[ 'months', 'days' ],
 			],
 		];
 	}
@@ -1717,8 +1751,8 @@ class LanguageIntegrationTest extends LanguageClassesTestCase {
 		$oldTz = date_default_timezone_get();
 		date_default_timezone_set( 'Australia/Melbourne' );
 		try {
-			$ts1 = wfTimestamp( TS::UNIX, '20250115001810' );
-			$ts2 = wfTimestamp( TS::UNIX, '20250415001810' );
+			$ts1 = (int)wfTimestamp( TS::UNIX, '20250115001810' );
+			$ts2 = (int)wfTimestamp( TS::UNIX, '20250415001810' );
 			$result = $this->getLang()->formatDurationBetweenTimestamps( $ts1, $ts2 );
 			$this->assertSame( '3 months', $result );
 		} finally {
@@ -2188,7 +2222,7 @@ class LanguageIntegrationTest extends LanguageClassesTestCase {
 	 * Example of the real localisation files being loaded.
 	 *
 	 * This might be a bit cumbersome to maintain long-term,
-	 * but still valueable to have as integration test.
+	 * but still valuable to have as integration test.
 	 */
 	public function testGetNamespaceAliasesReal() {
 		$language = $this->getServiceContainer()->getLanguageFactory()->getLanguage( 'zh' );
@@ -2360,7 +2394,6 @@ class LanguageIntegrationTest extends LanguageClassesTestCase {
 			$langClass = Language::class;
 		}
 		$config += [
-			MainConfigNames::MetaNamespace => 'Project',
 			MainConfigNames::MetaNamespaceTalk => false,
 			MainConfigNames::ExtraNamespaces => [],
 		];
@@ -2379,10 +2412,11 @@ class LanguageIntegrationTest extends LanguageClassesTestCase {
 			$this->createNoOpMock( LanguageFallback::class ),
 			$this->createNoOpMock( LanguageConverterFactory::class ),
 			$this->createMock( HookContainer::class ),
-			new MultiConfig( [ new HashConfig( $config ), $services->getMainConfig() ] )
+			new MultiConfig( [ new HashConfig( $config ), $services->getMainConfig() ] ),
+			$services->getLeximorphFactory()
 		);
 		$namespaces = $lang->getNamespaces();
-		$this->assertArraySubmapSame( $expected, $namespaces );
+		$this->assertArrayContains( $expected, $namespaces );
 	}
 
 	public static function provideGetNamespaces() {
@@ -2531,7 +2565,8 @@ class LanguageIntegrationTest extends LanguageClassesTestCase {
 					'month' => 'long',
 					'year' => 'numeric',
 				],
-				'pattern' => '{hour}:{minute}, {day} {mwMonth} {year}'
+				'pattern' => '{hour}:{minute}, {day} {mwMonth} {year}',
+				'rangePattern' => '{hour1}:{minute1}, {day1} {mwMonth1} {year1} – {hour2}:{minute2}, {day2} {mwMonth2} {year2}',
 			],
 			$result['dmy both']
 		);

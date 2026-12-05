@@ -3,9 +3,11 @@ declare( strict_types = 1 );
 
 namespace MediaWiki\OutputTransform;
 
+use MediaWiki\Config\ServiceOptions;
 use MediaWiki\Parser\ContentHolder;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
+use Psr\Log\LoggerInterface;
 use Wikimedia\Parsoid\DOM\Document;
 use Wikimedia\Parsoid\DOM\DocumentFragment;
 use Wikimedia\Parsoid\DOM\Element;
@@ -20,7 +22,26 @@ use Wikimedia\Parsoid\Utils\DOMCompat;
  *
  * @internal
  */
-abstract class ContentDOMTransformStage extends OutputTransformStage {
+abstract class ContentDOMTransformStage extends OutputTransformStage
+	implements DOMTransformStage {
+
+	public function __construct(
+		ServiceOptions $options,
+		LoggerInterface $logger,
+		private readonly bool $transformBodyOnly,
+	) {
+		parent::__construct( $options, $logger );
+	}
+
+	/**
+	 * Override this method if you need more control over which fragments
+	 * should be transformed.
+	 */
+	protected function getFragmentsToTransform( ParserOutput $po, ParserOptions $popts ): array {
+		return $this->transformBodyOnly ?
+			[ ContentHolder::BODY_FRAGMENT ] :
+			$po->getContentHolder()->getFragmentNames();
+	}
 
 	/**
 	 * @inheritDoc
@@ -28,13 +49,13 @@ abstract class ContentDOMTransformStage extends OutputTransformStage {
 	public function transform(
 		ParserOutput $po, ParserOptions $popts, array &$options
 	): ParserOutput {
-		$contentHolder = $po->getContentHolder();
-		$df = $contentHolder->getAsDom( ContentHolder::BODY_FRAGMENT ) ??
-			$contentHolder->createFragment();
-
-		$df = $this->transformDOM( $df, $po, $popts, $options );
-
-		$contentHolder->setAsDom( ContentHolder::BODY_FRAGMENT, $df );
+		foreach ( $this->getFragmentsToTransform( $po, $popts ) as $key ) {
+			$dom = $po->getContentHolder()->getAsDom( $key );
+			if ( $dom ) {
+				$dom = $this->transformDOM( $dom, $po, $popts, $options );
+				$po->getContentHolder()->setAsDom( $key, $dom );
+			}
+		}
 		return $po;
 	}
 

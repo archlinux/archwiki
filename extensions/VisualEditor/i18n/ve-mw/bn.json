@@ -9,6 +9,7 @@
 			"Ankan",
 			"Asked42",
 			"Bellayet",
+			"Bodhisattwa",
 			"Elias Ahmmad",
 			"Jayantanth",
 			"NahidSultan",
@@ -23,8 +24,7 @@
 			"YahyA",
 			"Yahya",
 			"আজিজ",
-			"আফতাবুজ্জামান",
-			"Bodhisattwa"
+			"আফতাবুজ্জামান"
 		]
 	},
 	"collabpad-doctitle": "কোলাবপ্যাড: $1",
@@ -244,6 +244,7 @@
 	"visualeditor-fullpage-switch-label": "সম্পূর্ণ পাতা সম্পাদনা করুন",
 	"visualeditor-generating-wikitext-progress": "উইকিপাঠ্য উৎপন্ন হচ্ছে",
 	"visualeditor-languages-tool": "ভাষাসমূহ",
+	"visualeditor-linkcompletion-header": "লিঙ্ক যোগ করুন:",
 	"visualeditor-linkcontext-uneditable": "দুঃখিত, এই লিঙ্কটি কেবল উৎস মোডে সম্পাদনা করা যাবে।",
 	"visualeditor-linkinspector-button-link-external": "বহিঃস্থ সাইট",
 	"visualeditor-linkinspector-button-link-internal": "অভ্যন্তরীণ পাতায় অনুসন্ধান করুন",
@@ -343,6 +344,7 @@
 	"visualeditor-section-title-placeholder": "বিষয়",
 	"visualeditor-settings-tool": "পাতা সেটিং",
 	"visualeditor-special-characters-group-other": "প্রায়ই ব্যবহৃত",
+	"visualeditor-templatecompletion-header": "টেমপ্লেট যোগ করুন:",
 	"visualeditor-templatesused-tool": "ব্যবহৃত টেমপ্লেট",
 	"visualeditor-title-error": "অবৈধ শিরোনাম।",
 	"visualeditor-toload": "সম্পাদকটি এখন লোড হবে। আপনি যদি কয়েক সেকেন্ড পরেও এই বার্তাটি দেখতে পান, তাহলে দয়া করে [$1 পাতাটি পুনঃলোড করুন]।",

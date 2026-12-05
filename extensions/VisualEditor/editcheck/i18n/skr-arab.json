@@ -6,6 +6,11 @@
 	},
 	"editcheck-dialog-action-decline": "انکار کرو",
 	"editcheck-dialog-action-replace": "بدل گھنو",
+	"editcheck-dialog-action-done": "تھی ڳیا",
+	"editcheck-sourceveri-reject-other": "ٻیا",
+	"editcheck-suggestedlink-action-add-link": "لنک شامل کرو",
 	"editcheck-action-convert-reference": "تبدیل کرو",
+	"editcheck-leadlength-reject-other": "ٻیا",
+	"editcheck-specialeditchecks-imported-configs": "$1 کنوں امپورٹ تھیا",
 	"editcheck-specialeditchecks-col-title": "عنوان"
 }

@@ -31,14 +31,9 @@ class PhpUnitXmlManager {
 	 * The `SkippedTestCase` is generated dynamically by PHPUnit for tests
 	 * that are marked as skipped. We don't need to find a matching filesystem
 	 * file for these.
-	 *
-	 * The `ParserIntegrationTest` is a special case - it's a single test class
-	 * that generates very many tests. To balance out the test suites, we exclude
-	 * the class from the scan, and add it back in PhpUnitXml::addSpecialCaseTests
 	 */
 	private const EXPECTED_MISSING_CLASSES = [
 		"PHPUnit\\Framework\\SkippedTestCase",
-		"\\ParserIntegrationTest",
 	];
 
 	public function __construct(
@@ -170,9 +165,8 @@ class PhpUnitXmlManager {
 				$seenFiles[$file] = 1;
 			}
 		}
-		$suites = $this->buildSuites( $validClasses, $groups - 1 );
+		$suites = $this->buildSuites( $validClasses, $groups );
 		$unitFile->addSplitGroups( $suites );
-		$unitFile->addSpecialCaseTests( $groups );
 		$unitFile->saveToDisk( $this->getPhpUnitXmlTarget() );
 	}
 
@@ -204,7 +198,7 @@ class PhpUnitXmlManager {
 	}
 
 	/**
-	 * We don't have access to Mediawiki's HTTPRequestFactory here since we are in a minimal
+	 * We don't have access to Mediawiki's HttpRequestFactory here since we are in a minimal
 	 * bootstrap and Mediawiki Services are not loaded. Use Guzzle to make a simple
 	 * unauthenticated GET for the results cache file. If anything goes wrong, we just continue
 	 * to split / run the tests without cached timing data.
@@ -270,7 +264,7 @@ class PhpUnitXmlManager {
 	}
 
 	/**
-	 * We don't have access to Mediawiki's HTTPRequestFactory here since we are in a minimal
+	 * We don't have access to Mediawiki's HttpRequestFactory here since we are in a minimal
 	 * bootstrap and Mediawiki Services are not loaded. Use Guzzle to make a simple
 	 * unauthenticated POST to the results server, to let it know that new results are available
 	 * for this job.
@@ -359,8 +353,7 @@ class PhpUnitXmlManager {
 	) {
 		/**
 		 * We split into 8 groups here, because experimentally that generates 100% CPU load
-		 * on developer machines and results in groups that are similar in size to the
-		 * Parser tests (which we have to run in a group on their own - see T345481)
+		 * on developer machines and results in groups that are similar in size
 		 */
 		try {
 			$cacheFileLocation = self::resultsCacheFileLocation();

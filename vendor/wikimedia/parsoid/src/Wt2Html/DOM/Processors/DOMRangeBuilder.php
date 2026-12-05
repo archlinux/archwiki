@@ -784,10 +784,6 @@ class DOMRangeBuilder {
 		}
 	}
 
-	private function isNewlineWrappingSpan( Node $elt ): bool {
-		return DOMUtils::nodeName( $elt ) === 'span' && preg_match( "/^\n+$/", $elt->textContent );
-	}
-
 	/**
 	 * Add markers to the DOM around the non-overlapping ranges.
 	 *
@@ -959,7 +955,13 @@ class DOMRangeBuilder {
 						} else {
 							$a->info->type = 'template';
 						}
+						if ( $a->info->prePart !== null ) {
+							$parts[] = $a->info->prePart;
+						}
 						$parts[] = $a->info;
+						if ( $a->info->postPart !== null ) {
+							$parts[] = $a->info->postPart;
+						}
 						// FIXME: Except for v3 parser functions, we
 						// throw away parameter order and rebuild it
 						// again in WikitextSerializer.  We could add
@@ -1325,7 +1327,7 @@ class DOMRangeBuilder {
 		$end = $range->end->nextSibling;
 		while ( $elt && $elt !== $end ) {
 			if ( WTUtils::isRenderingTransparentNode( $elt ) ||
-				$this->isNewlineWrappingSpan( $elt ) ||
+				DOMUtils::isNewlineWrappingSpan( $elt ) ||
 				DOMUtils::nodeName( $elt ) === 'style'
 			) {
 				$res = $this->handleFirstRenderingTransparentNode( $elt, $range );
@@ -1333,23 +1335,11 @@ class DOMRangeBuilder {
 					$elt = $res;
 					continue;
 				}
-			} else {
+			} elseif ( DOMUtils::isRemexBlockNode( $elt ) ) {
 				$traverser->traverse( null, $elt );
 			}
 			$elt = $elt->nextSibling;
 		}
-	}
-
-	private function canSwallowRenderingTransparentNodes( ?Element $node, Element $wrapper ): bool {
-		return $node !== null && DOMUtils::nodeName( $node ) === 'div' &&
-			DOMCompat::getAttribute( $node, 'about' ) == DOMCompat::getAttribute( $wrapper, 'about' ) &&
-			(
-				// data-mw will not be transferred to $node if $wrapper has mw:Transclusion
-				!DOMUtils::hasTypeOf( $wrapper, 'mw:Transclusion' ) ||
-				// data-mw will be transferred to $node here. Conservatively
-				// require no existing data-mw $node to guarantee we won't clobber it.
-				DOMDataUtils::getNodeData( $node )->mw === null
-			);
 	}
 
 	/**
@@ -1359,11 +1349,8 @@ class DOMRangeBuilder {
 	 * For all sequence of contiguous (up to white space) sol-transparent links
 	 * and empty-line wrapping spans that come from the same transclusion range,
 	 * and that are either at the boundary of a transclusion or between two
-	 * elements of type table or div:
-	 * - if they have a valid div before or after that can contain them (and
-	 *   that is part of that same transclusion range), we stash them there
-	 * - if not, we create a wrapping span with class mw-empty-elt where
-	 *   they are and stash them there.
+	 * elements of type table or div, we create a wrapping span with class mw-empty-elt
+	 * where they are and stash them there.
 	 * We actually drop empty-line spans and non-element nodes.
 	 *
 	 * Empty spans get deleted in Wt2Html/DOM/Handlers/CleanUp, unless
@@ -1385,7 +1372,7 @@ class DOMRangeBuilder {
 	 * @return \DOMNode|true|null
 	 */
 	public function handleFirstRenderingTransparentNode( Node $node, DOMRangeInfo $range ) {
-		if ( !$node instanceof Element || !$this->isStashableNode( $node ) ) {
+		if ( !$node instanceof Element || !$this->isStashableElt( $node ) ) {
 			return true;
 		}
 
@@ -1396,7 +1383,7 @@ class DOMRangeBuilder {
 		if ( $next === $rangeExitSentinel ) {
 			$next = null;
 		}
-		while ( $next !== null && $next !== $rangeExitSentinel && $this->isStashableNode( $next ) ) {
+		while ( $next !== null && $next !== $rangeExitSentinel && $this->isStashableElt( $next ) ) {
 			$last = $next;
 			$next = DOMCompat::getNextElementSibling( $next );
 		}
@@ -1406,38 +1393,31 @@ class DOMRangeBuilder {
 			return true;
 		}
 
-		if ( $this->canSwallowRenderingTransparentNodes( $prev, $start ) ) {
-			$target = $prev;
-			$before = null;
-		} elseif ( $this->canSwallowRenderingTransparentNodes( $next, $start ) ) {
-			$target = $next;
-			$before = $target->firstChild;
-		} else {
-			$target = $start->ownerDocument->createElement( 'span' );
-			$target->setAttribute( 'class', 'mw-empty-elt' );
-			$targetDp = DOMDataUtils::getDataParsoid( $target );
-			$targetDp->autoInsertedStart = true;
-			$targetDp->autoInsertedEnd = true;
-			$before = null;
-			$start->parentNode->insertBefore( $target, $start );
-			if ( $start->hasAttribute( 'about' ) ) {
-				$target->setAttribute( 'about', DOMCompat::getAttribute( $start, 'about' ) );
-			}
+		$target = $start->ownerDocument->createElement( 'span' );
+		$target->setAttribute( 'class', 'mw-empty-elt' );
+		$targetDp = DOMDataUtils::getDataParsoid( $target );
+		$targetDp->autoInsertedStart = true;
+		$targetDp->autoInsertedEnd = true;
+		$targetDp->setTempFlag( TempData::WRAPPER );
+
+		$tplType = WTUtils::matchTplType( $start );
+
+		$start->parentNode->insertBefore( $target, $start );
+		if ( $start->hasAttribute( 'about' ) ) {
+			$target->setAttribute( 'about', DOMCompat::getAttribute( $start, 'about' ) );
 		}
+		$this->migrateElements( $target, $start, $last->nextSibling, null );
 
-		if ( DOMUtils::hasTypeOf( $start, 'mw:Transclusion' ) ) {
-			$newRangeStart = $target;
+		if ( $tplType !== null ) {
+			Assert::invariant(
+				$range->start === $start,
+				"start should match range start since we got a non-null $tplType"
+			);
+			// Transfer data-mw because we moved $range->start
+			$range->start = $newRangeStart = $target;
 
-			DOMUtils::removeTypeOf( $start, 'mw:Transclusion' );
-			$rangeDmw = DOMDataUtils::getDataMw( $start );
-			$rangeDp = DOMDataUtils::getDataParsoid( $start );
-
-			$this->migrateElements( $target, $start, $last->nextSibling, $before );
-			if ( $range->start === $start ) {
-				$range->start = $newRangeStart;
-			}
-
-			DOMUtils::addTypeOf( $newRangeStart, 'mw:Transclusion' );
+			DOMUtils::removeTypeOf( $start, $tplType );
+			DOMUtils::addTypeOf( $newRangeStart, $tplType );
 
 			$pfkey = WTUtils::getPFragmentHandlerKey( $start );
 			if ( $pfkey ) {
@@ -1445,16 +1425,18 @@ class DOMRangeBuilder {
 				DOMUtils::removeTypeOf( $start, "mw:ParserFunction/$pfkey" );
 			}
 
+			$rangeDmw = DOMDataUtils::getDataMw( $start );
 			$newRangeDmw = DOMDataUtils::getDataMw( $newRangeStart );
 			$newRangeDmw->parts = $rangeDmw->parts;
 			unset( $rangeDmw->parts );
+
+			$rangeDp = DOMDataUtils::getDataParsoid( $start );
 			$newRangeDp = DOMDataUtils::getDataParsoid( $newRangeStart );
 			$newRangeDp->pi = $rangeDp->pi;
-			unset( $rangeDp->pi );
 			$newRangeDp->dsr = $rangeDp->dsr;
+			unset( $rangeDp->pi );
 			unset( $rangeDp->dsr );
 		} else {
-			$this->migrateElements( $target, $start, $last->nextSibling, $before );
 			if ( $range->end === $last ) {
 				$range->end = $target;
 			}
@@ -1463,6 +1445,7 @@ class DOMRangeBuilder {
 	}
 
 	private function shouldStashRenderingTransparentNodes( ?Element $prev, ?Element $next, Element $node ): bool {
+		$about = DOMCompat::getAttribute( $node, "about" );
 		return (
 				// start of a template
 				$prev === null ||
@@ -1474,27 +1457,48 @@ class DOMRangeBuilder {
 			(
 				// end of a template (or start of a new one)
 				$next === null ||
-				WTUtils::isTplMarkerMeta( $next ) ||
+				DOMCompat::getAttribute( $next, "about" ) !== $about ||
 				// or before a div or a table
 				in_array( DOMUtils::nodeName( $next ), [ 'div', 'table' ], true )
 			 );
 	}
 
-	private function isStashableNode( Node $node ): bool {
-		return (
+	private function isStashableElt( Element $elt ): bool {
+		$stashable = (
 			(
-				WTUtils::isRenderingTransparentNode( $node ) &&
-				// These metas count as rendering transparent, but let's not touch them
-				// They're probably irrelevant for our case, and require fiddling with
-				// pre handling more than necessary.
-				!DOMUtils::hasTypeOf( $node, 'mw:IndentPreWS' )
+				WTUtils::isRenderingTransparentNode( $elt ) &&
+				(
+					/**
+					 * Accepts the following metas:
+					 * - Non-toc mw:Pageprop
+					 * - <*include*> tags
+					 * - mw:Placeholder/StrippedTag
+					 * Skips the following metas:
+					 * - IndentPreWS (which have not yet been cleaned up at this stage)
+					 * - mw:LanguageVariant
+					 * - mw:Param (if they leaked through for whatever reason)
+					 */
+					DOMUtils::nodeName( $elt ) !== 'meta' ||
+					preg_match( "#^mw:PageProp/(?!toc)#", DOMCompat::getAttribute( $elt, "property" ) ?? '' ) ||
+					DOMUtils::matchTypeOf( $elt, "#^(mw:Includes/|mw:Placeholder/StrippedTag$)#" )
+				)
 			) ||
-			$this->isNewlineWrappingSpan( $node ) ||
-			DOMUtils::nodeName( $node ) === 'style'
+			DOMUtils::isNewlineWrappingSpan( $elt ) ||
+			DOMUtils::nodeName( $elt ) === 'style'
 		) &&
 		// This is conservative because we could restrict it to just
 		// <style> tags above, but this broader check is easier to
 		// reason about and verify that there aren't edge cases.
-		!DOMUtils::isFosterablePosition( $node );
+		!DOMUtils::isFosterablePosition( $elt );
+
+		if ( $stashable && WTUtils::isDOMFragmentWrapper( $elt ) ) {
+			foreach ( DOMUtils::childNodes( WTUtils::getDOMFragmentContents( $elt, false ) ) as $child ) {
+				if ( !$child instanceof Element || !self::isStashableElt( $child ) ) {
+					return false;
+				}
+			}
+		}
+
+		return $stashable;
 	}
 }

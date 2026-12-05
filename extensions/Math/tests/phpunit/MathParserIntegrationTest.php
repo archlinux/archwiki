@@ -1,10 +1,12 @@
 <?php
 
+use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\Math\MathConfig;
 use MediaWiki\Extension\Math\MathRenderer;
 use MediaWiki\Extension\Math\Render\RendererFactory;
 use MediaWiki\Page\PageReferenceValue;
 use MediaWiki\Parser\ParserOptions;
+use MediaWiki\Request\FauxRequest;
 use Psr\Log\NullLogger;
 use Wikimedia\ObjectCache\WANObjectCache;
 
@@ -53,7 +55,7 @@ class MathParserIntegrationTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
-	 * @covers ::onParserOptionsRegister
+	 * @covers ::onParserOptionsDefaults
 	 */
 	public function testMathParserOption() {
 		$user = $this->getTestUser()->getUserIdentity();
@@ -152,6 +154,38 @@ class MathParserIntegrationTest extends MediaWikiIntegrationTestCase {
 			->getParser()
 			->parse(
 				'<math forcemathmode="native">formula</math>',
+				PageReferenceValue::localReference( NS_MAIN, __METHOD__ ),
+				$po
+			)
+			->getContentHolderText();
+		$this->assertStringContainsString( '<render>native:formula</render>', $res );
+	}
+
+	public function testMathModeUrlOverride() {
+		$this->setupDummyRendering();
+
+		// with default options we render as source
+		$fauxRequest = new FauxRequest();
+		RequestContext::getMain()->setRequest( $fauxRequest );
+		$po = ParserOptions::newCanonical( 'canonical' );
+		$res = $this->getServiceContainer()
+			->getParser()
+			->parse(
+				'<math>formula</math>',
+				PageReferenceValue::localReference( NS_MAIN, __METHOD__ ),
+				$po
+			)
+			->getContentHolderText();
+		$this->assertStringContainsString( '<render>source:formula</render>', $res );
+
+		// now we add a query parameter and render with non-default mode
+		$fauxRequest = new FauxRequest( [ 'mathmode' => MathConfig::MODE_NATIVE_MML ] );
+		RequestContext::getMain()->setRequest( $fauxRequest );
+		$po = ParserOptions::newCanonical( 'canonical' );
+		$res = $this->getServiceContainer()
+			->getParser()
+			->parse(
+				'<math>formula</math>',
 				PageReferenceValue::localReference( NS_MAIN, __METHOD__ ),
 				$po
 			)

@@ -29,8 +29,10 @@ class BetaPreferenceHooks implements GetBetaFeaturePreferencesHook {
 	public function onGetBetaFeaturePreferences( User $user, array &$preferences ) {
 		if ( $this->config->get( 'DiscussionToolsBeta' ) ) {
 			// If all configurable features are marked as 'available', the
-			// beta fetaure enables nothing, so don't show it.
+			// beta feature enables nothing, so don't show it.
 			$allAvailable = true;
+			// HookUtils::CONFIGS is currently empty
+			// @phan-suppress-next-line PhanEmptyForeach
 			foreach ( HookUtils::CONFIGS as $feature ) {
 				if ( $this->config->get( 'DiscussionTools_' . $feature ) !== 'available' ) {
 					$allAvailable = false;

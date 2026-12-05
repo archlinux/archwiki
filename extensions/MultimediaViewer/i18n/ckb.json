@@ -9,13 +9,11 @@
 			"Épine"
 		]
 	},
-	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About چاولێکەری میدیا]</span> چالاک بکە",
 	"multimediaviewer-repository-local": "وردەکاریی زیاتر",
 	"multimediaviewer-datetime-created": "دروست کراوە لە: $1",
 	"multimediaviewer-datetime-uploaded": "بارکراوە لە: $1",
 	"multimediaviewer-credit-fallback": "زانیاری سەبارەت بە بەرھەمھێنەر",
 	"multimediaviewer-multiple-authors-combine": "$1 و $2",
-	"multimediaviewer-thumbnail-error-retry": "ھەوڵدانەوە",
 	"multimediaviewer-license-cc-pd": "پاوانی گشتی",
 	"multimediaviewer-license-pd": "پاوانی گشتی",
 	"multimediaviewer-license-default": "مۆڵەتنامەکەی ببینە",
@@ -43,6 +41,5 @@
 	"multimediaviewer-credit-popup-text-more": "بەرھەمھێنەر و سەرچاوە بە تەواوی ببینە",
 	"multimediaviewer-download-attribution-cta": "نیشانم بدە چۆن",
 	"multimediaviewer-attr-plain": "ئاسایی",
-	"multimediaviewer-enable-dialog-header": "چالاککردنی نیشاندەری میدیا؟",
-	"multimediaviewer-enable-submit-button": "چالاککردنی نیشاندەری میدیا"
+	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About چاولێکەری میدیا]</span> چالاک بکە"
 }

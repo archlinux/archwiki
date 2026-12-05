@@ -1,4 +1,7 @@
 <?php
+
+declare( strict_types=1 );
+
 /**
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,15 +25,21 @@ namespace MediaWiki\Extension\CheckUser\SuggestedInvestigations\Pagers;
 
 use InvalidArgumentException;
 use MediaWiki\Context\IContextSource;
-use MediaWiki\Extension\CentralAuth\CentralAuthEditCounter;
-use MediaWiki\Extension\CentralAuth\User\CentralAuthUser;
 use MediaWiki\Extension\CheckUser\CheckUserQueryInterface;
+use MediaWiki\Extension\CheckUser\Hook\HookRunner;
 use MediaWiki\Extension\CheckUser\Investigate\SpecialInvestigate;
+use MediaWiki\Extension\CheckUser\Services\CheckUserMultiLockUrlLookup;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Formatters\StatusReasonFormatter;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Model\CaseStatus;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Model\SuggestedInvestigationsCaseMetadata;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Navigation\SuggestedInvestigationsPagerNavigationBuilder;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\CompositeBlockChecker;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsCasePropertyManagerService;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsMessageRenderer;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsRelatedCasesLookup;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsSharedPagesLookup;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsUserLinkRenderer;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsUserRevisionLookup;
 use MediaWiki\Html\Html;
 use MediaWiki\Linker\LinkRenderer;
 use MediaWiki\Navigation\CodexPagerNavigationBuilder;
@@ -38,14 +47,14 @@ use MediaWiki\Page\LinkBatchFactory;
 use MediaWiki\Pager\CodexTablePager;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\SpecialPage\SpecialPage;
-use MediaWiki\SpecialPage\SpecialPageFactory;
 use MediaWiki\Title\Title;
-use MediaWiki\User\UserEditTracker;
 use MediaWiki\User\UserFactory;
 use MediaWiki\User\UserIdentity;
 use MediaWiki\User\UserIdentityLookup;
 use MediaWiki\User\UserIdentityValue;
 use Psr\Log\LoggerInterface;
+use stdClass;
+use Wikimedia\Codex\Localization\MediaWikiLocalization;
 use Wikimedia\Codex\Utility\Codex;
 use Wikimedia\Rdbms\FakeResultWrapper;
 use Wikimedia\Rdbms\IConnectionProvider;
@@ -72,15 +81,11 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 	 */
 	private array $userNamesFilter = [];
 
-	/**
-	 * @var bool If true, hide cases where all of the accounts in the case have no edits
-	 */
-	private bool $hideCasesWithNoUserEdits = false;
+	private ?string $queueView = null;
 
-	/**
-	 * @var bool If true, hide cases where all of the accounts in the case are unblocked
-	 */
-	private bool $hideCasesWithNoBlockedUsers = false;
+	private ?string $editAndBlockFilter = null;
+
+	private bool $showCasesWithEditsOnSharedPages = false;
 
 	/**
 	 * @var string[] If not an empty array, then filter for these signal database names
@@ -101,21 +106,27 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 	private array $signalsToDisplayNames = [];
 
 	/**
-	 * @var int[] User IDs of users who have at least one check on them recorded in the cu_log table
-	 */
-	private array $usersWhoHaveBeenChecked = [];
-
-	/**
-	 * @var bool Whether to use Special:GlobalContributions over Special:Contributions for
-	 *   the user contributions link.
-	 */
-	private bool $useGlobalContribs;
-
-	/**
 	 * @var bool Whether the filters implemented using PHP have scanned too many rows and have
 	 *   returned only partial results
 	 */
 	private bool $phpFiltersLimitReached = false;
+
+	/**
+	 * All the data needed for the front-end to render the queue view feature. It requires:
+	 * - filters: the following filters are supported
+	 *   + editAndBlockFilter
+	 *   + lastUpdated
+	 *   + showCasesWithEditsOnSharedPages
+	 *   + signal
+	 *   + status
+	 * - msgKeys: the key is the where the message is intended to be used and the value is the key itself
+	 *   and the following message types are used
+	 *   + defaultName
+	 *   + editedName
+	 *
+	 * @var array<string,array{filters:array<string,array{editAndBlockFilter?:string,lastUpdated?:int,showCasesWithEditsOnSharedPages?:bool,signal?:array<string>,status?:array<string>}>,msgKeys:array{defaultName:string,editedName:string}}>
+	 */
+	private array $queueViewData = [];
 
 	/**
 	 * Allowed values for the lastUpdated URL param, in days.
@@ -135,18 +146,30 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 	/** Database with the users and cu_log table */
 	private readonly IReadableDatabase $localDb;
 
+	/**
+	 * The metadata of the case shown in the detail view, or `null` when not in detail view.
+	 * @var SuggestedInvestigationsCaseMetadata[]|null
+	 */
+	private ?array $detailViewMetadata = null;
+
+	/** Cached result of {@link CheckUserMultiLockUrlLookup::getMultiLockUrl}, or false if not yet fetched */
+	private string|false|null $multiLockUrl = false;
+
 	public function __construct(
 		private readonly IConnectionProvider $connectionProvider,
-		private readonly UserEditTracker $userEditTracker,
-		private readonly SpecialPageFactory $specialPageFactory,
 		private readonly UserIdentityLookup $userIdentityLookup,
 		private readonly StatusReasonFormatter $statusReasonFormatter,
-		private readonly ?CentralAuthEditCounter $centralAuthEditCounter,
 		private readonly LinkBatchFactory $linkBatchFactory,
 		private readonly UserFactory $userFactory,
 		private readonly CompositeBlockChecker $compositeBlockChecker,
 		private readonly LoggerInterface $logger,
 		private readonly SuggestedInvestigationsMessageRenderer $messageRenderer,
+		private readonly SuggestedInvestigationsSharedPagesLookup $sharedPagesLookup,
+		private readonly SuggestedInvestigationsRelatedCasesLookup $relatedCasesLookup,
+		private readonly SuggestedInvestigationsUserRevisionLookup $userRevisionLookup,
+		private readonly HookRunner $hookRunner,
+		private readonly SuggestedInvestigationsUserLinkRenderer $siUserLinkRenderer,
+		private readonly CheckUserMultiLockUrlLookup $multiLockUrlLookup,
 		LinkRenderer $linkRenderer,
 		IContextSource $context,
 		array $signals,
@@ -174,6 +197,8 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 
 		$this->localDb = $this->connectionProvider->getReplicaDatabase();
 
+		$this->setUpQueueViewConfigs();
+
 		$urlNamesToSignals = [];
 		foreach ( $signals as $signal ) {
 			if ( is_array( $signal ) ) {
@@ -197,11 +222,25 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 			)->parse();
 		}
 
-		$this->useGlobalContribs = $this->centralAuthEditCounter !== null &&
-			$this->specialPageFactory->exists( 'GlobalContributions' ) &&
-			$this->getConfig()->get( 'CheckUserSuggestedInvestigationsUseGlobalContributionsLink' );
-
 		$this->parseFilters( $urlNamesToSignals );
+	}
+
+	/**
+	 * Pull and transform queue view schemas from config values
+	 */
+	private function setUpQueueViewConfigs(): void {
+		$config = $this->getConfig();
+		$enabledQueueViews = $config->get( 'CheckUserSuggestedInvestigationsEnabledQueueViews' );
+		$queueViewData = $config->get( 'CheckUserSuggestedInvestigationsQueueViews' );
+
+		foreach ( $enabledQueueViews as $queueView ) {
+			if (
+				isset( $queueViewData[ $queueView ][ 'filters' ] ) &&
+				isset( $queueViewData[ $queueView ][ 'msgKeys' ] )
+			) {
+				$this->queueViewData[ $queueView ] = $queueViewData[ $queueView ];
+			}
+		}
 	}
 
 	/**
@@ -219,11 +258,32 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 				$this->statusFilter
 			),
 			'username' => $this->userNamesFilter,
-			'hideCasesWithNoUserEdits' => $this->hideCasesWithNoUserEdits,
-			'hideCasesWithNoBlockedUsers' => $this->hideCasesWithNoBlockedUsers,
+			'queueView' => $this->queueView,
+			'showCasesWithEditsOnSharedPages' => $this->showCasesWithEditsOnSharedPages,
+			'editAndBlockFilter' => $this->editAndBlockFilter,
 			'signal' => $this->signalsFilter,
 			'lastUpdated' => $this->lastUpdatedDaysFilter,
 		];
+	}
+
+	/**
+	 * Return the default value of a filter for a queue type with fallbacks if the queue doesn't define it
+	 */
+	private function getDefaultFilterValueForQueueType( string $queueName, string $filterName ): mixed {
+		switch ( $filterName ) {
+			case 'status':
+				return $this->queueViewData[ $queueName ][ 'filters' ][ 'status' ] ?? [];
+			case 'editAndBlockFilter':
+				return $this->queueViewData[ $queueName ][ 'filters' ][ 'editAndBlockFilter' ] ?? 'edits-only';
+			case 'showCasesWithEditsOnSharedPages':
+				return $this->queueViewData[ $queueName ][ 'filters' ][ 'showCasesWithEditsOnSharedPages' ] ?? false;
+			case 'signal':
+				return $this->queueViewData[ $queueName ][ 'filters' ][ 'signal' ] ?? [];
+			case 'lastUpdated':
+				return $this->queueViewData[ $queueName ][ 'filters' ][ 'lastUpdated' ] ?? null;
+		}
+
+		return null;
 	}
 
 	/**
@@ -231,9 +291,29 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 	 * table view of the special page (i.e. not the detail view).
 	 */
 	private function parseFiltersForMainView( array $urlNamesToSignals ): void {
+		// Prefer the parameter value and default to the config value if not passed
+		// and ensure that the queue to be used is actually enabled
+		$config = $this->getConfig();
+		$queueView = $this->mRequest->getVal( 'queueView' );
+		$enabledQueueViews = $config->get( 'CheckUserSuggestedInvestigationsEnabledQueueViews' );
+		if ( !in_array( $queueView, $enabledQueueViews ) ) {
+			$queueView = $config->get( 'CheckUserSuggestedInvestigationsDefaultQueueView' );
+		}
+		if ( !in_array( $queueView, $enabledQueueViews ) ) {
+			throw new InvalidArgumentException( "No enabled queue matches requested queue, $queueView" );
+		}
+		$this->queueView = $queueView;
+
+		$defaultStatusFilter = $this->getDefaultFilterValueForQueueType( $this->queueView, 'status' );
+		$statusFilter = $this->mRequest->getArray( 'status', $defaultStatusFilter );
+		// If a 0 was passed, set it to an empty filter set. This distinguishes
+		// it from an empty array that should be overriden by a queue default.
+		if ( $statusFilter === [ '0' ] || !is_array( $statusFilter ) ) {
+			$statusFilter = [];
+		}
 		$this->statusFilter = array_filter( array_map(
 			CaseStatus::newFromStringName( ... ),
-			$this->mRequest->getArray( 'status', [] )
+			$statusFilter
 		) );
 		if ( count( $this->statusFilter ) !== 0 ) {
 			$this->numberOfFiltersApplied += count( $this->statusFilter );
@@ -244,20 +324,42 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 			$this->numberOfFiltersApplied += count( $this->userNamesFilter );
 		}
 
-		// Default to true; the JS sends hideCasesWithNoUserEdits=0 to explicitly opt out
-		$this->hideCasesWithNoUserEdits = $this->mRequest->getBool( 'hideCasesWithNoUserEdits', true );
-
-		// Only count as an applied filter when set to non-default (i.e. =0)
-		if ( !$this->hideCasesWithNoUserEdits ) {
+		$defaultEditAndBlockFilter = $this
+			->getDefaultFilterValueForQueueType( $this->queueView, 'editAndBlockFilter' );
+		$this->editAndBlockFilter = $this->mRequest->getVal(
+			'editAndBlockFilter',
+			$defaultEditAndBlockFilter
+		);
+		if (
+			$this->editAndBlockFilter !==
+			$this->getDefaultFilterValueForQueueType(
+				$config->get( 'CheckUserSuggestedInvestigationsDefaultQueueView' ),
+				'editAndBlockFilter'
+			)
+		) {
 			$this->numberOfFiltersApplied++;
 		}
 
-		$this->hideCasesWithNoBlockedUsers = $this->mRequest->getBool( 'hideCasesWithNoBlockedUsers' );
-		if ( $this->hideCasesWithNoBlockedUsers ) {
+		$showCasesWithEditsOnSharedPages = $this->mRequest->getIntOrNull( 'showCasesWithEditsOnSharedPages' );
+		if ( $showCasesWithEditsOnSharedPages === null ) {
+			$showCasesWithEditsOnSharedPages = $this
+				->getDefaultFilterValueForQueueType( $this->queueView, 'showCasesWithEditsOnSharedPages' );
+		} else {
+			$showCasesWithEditsOnSharedPages = (bool)$showCasesWithEditsOnSharedPages;
+		}
+
+		$this->showCasesWithEditsOnSharedPages = $showCasesWithEditsOnSharedPages;
+		if ( $this->showCasesWithEditsOnSharedPages ) {
 			$this->numberOfFiltersApplied++;
 		}
 
-		$filteredSignals = $this->mRequest->getArray( 'signal', [] );
+		$defaultFilteredSignals = $this->getDefaultFilterValueForQueueType( $this->queueView, 'signal' );
+		$filteredSignals = $this->mRequest->getArray( 'signal', $defaultFilteredSignals );
+		// If a 0 was passed, set it to an empty filter set. This distinguishes
+		// it from an empty array that should be overriden by a queue default.
+		if ( $filteredSignals === [ '0' ] ) {
+			$filteredSignals = [];
+		}
 		foreach ( $filteredSignals as $signal ) {
 			// Decode the URL name into the database name for the signal,
 			// treating it as the signal database name if no matching
@@ -273,6 +375,12 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 		}
 
 		$lastUpdatedDays = $this->mRequest->getIntOrNull( 'lastUpdated' );
+		if ( $lastUpdatedDays === null ) {
+			$lastUpdatedDays = $this->getDefaultFilterValueForQueueType( $this->queueView, 'lastUpdated' );
+		} elseif ( $lastUpdatedDays === 0 ) {
+			// If 0 was passed, it's used to prevent queue view overrides and should be treated like a null value.
+			$lastUpdatedDays = null;
+		}
 		$this->lastUpdatedDaysFilter = in_array( $lastUpdatedDays, self::ALLOWED_LAST_UPDATED_DAYS, true )
 			? $lastUpdatedDays : null;
 		if ( $this->lastUpdatedDaysFilter !== null ) {
@@ -291,15 +399,15 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 			'users' => $this->formatUsersCell( $value ),
 			'signals' => $this->formatSignalsCell( $value ),
 			'sic_updated_timestamp' => $this->formatTimestampCell( $value ),
-			'sic_status' => $this->formatStatusCell( CaseStatus::from( (int)$value ), $this->mCurrentRow->sic_id ),
+			'sic_status' => $this->formatStatusCell( CaseStatus::from( (int)$value ), (int)$this->mCurrentRow->sic_id ),
 			'sic_status_reason' => $this->formatStatusReasonCell(
 				$value,
 				CaseStatus::from( (int)$this->mCurrentRow->sic_status ),
-				$this->mCurrentRow->sic_id,
+				(int)$this->mCurrentRow->sic_id,
 				$this->mCurrentRow->sic_status_changed_by_user_name ?? null
 			),
 			'actions' => $this->formatActionsCell(
-				$this->mCurrentRow->sic_id,
+				(int)$this->mCurrentRow->sic_id,
 				CaseStatus::from( (int)$this->mCurrentRow->sic_status ),
 				$this->mCurrentRow->sic_status_reason
 			),
@@ -320,101 +428,29 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 			$userHideThreshold++;
 		}
 
-		$detailViewLink = $this->getDetailViewTitle( $this->mCurrentRow->sic_url_identifier )->getFullText();
-
-		$contributionsSpecialPage = $this->useGlobalContribs ? 'GlobalContributions' : 'Contributions';
+		$detailViewLink = $this->getDetailViewTitle( (int)$this->mCurrentRow->sic_url_identifier )->getFullText();
 
 		foreach ( $users as $i => $user ) {
-			$userVisible = $this->getAuthority()->isAllowed( 'hideuser' ) ||
-				!$this->userFactory->newFromUserIdentity( $user )->isHidden();
-			if ( $userVisible ) {
-				$userLink = $this->getLinkRenderer()->makeUserLink( $user, $this->getContext() );
+			$userLinks = $this->siUserLinkRenderer->makeUserLinkLine(
+				$user,
+				$this->getAuthority(),
+				$this->getContext(),
+				[
+					'caseId' => (int)$this->mCurrentRow->sic_id,
+					'caseDetailsLink' => $detailViewLink,
+				]
+			);
 
-				// Generate a link to Special:CheckUser with a prefilled 'reason' input field that links back to the
-				// case that this user is in.
-				$checkUserPrefilledReason = $this->msg( 'checkuser-suggestedinvestigations-user-check-reason-prefill' )
-					->params( $detailViewLink )
-					->numParams( $this->mCurrentRow->sic_id )
-					->params( $user->getName() )
-					->inContentLanguage()
-					->text();
-
-				// Generate the link class for the "contribs" tool link
-				$userContribsLinkClass = 'mw-usertoollinks-contribs';
-
-				if ( $this->useGlobalContribs ) {
-					$editCount = $this->centralAuthEditCounter->getCount(
-						CentralAuthUser::getInstance( $user )
-					);
-				} else {
-					$editCount = $this->userEditTracker->getUserEditCount( $user );
-				}
-				if ( $editCount === 0 ) {
-					// Use same CSS classes as Linker::userToolLinkArray to get a red link when no contribs
-					$userContribsLinkClass .= ' mw-usertoollinks-contribs-no-edits';
-				}
-
-				// Add link to either Special:Contributions or Special:GlobalContributions
-				$userToolLinks = [];
-				$userToolLinks[] = $this->getLinkRenderer()->makeKnownLink(
-					SpecialPage::getTitleFor( $contributionsSpecialPage, $user->getName() ),
-					$this->msg( 'contribslink' )
-						->params( $user->getName() )
-						->text(),
-					[ 'class' => $userContribsLinkClass ]
-				);
-
-				// Add link to Special:CheckUserLog if the user has been checked before and the
-				// viewing authority has the 'checkuser-log' right
-				if (
-					in_array( $user->getId(), $this->usersWhoHaveBeenChecked ) &&
-					$this->getAuthority()->isAllowed( 'checkuser-log' )
-				) {
-					$userToolLinks[] = $this->getLinkRenderer()->makeKnownLink(
-						SpecialPage::getTitleFor( 'CheckUserLog', $user->getName() ),
-						$this->msg( 'checkuser-suggestedinvestigations-user-past-checks-link-text' )
-							->params( $user->getName() )
-							->text()
-					);
-				}
-
-				// Add link to Special:CheckUser if the user has the 'checkuser' right
-				if ( $this->getAuthority()->isAllowed( 'checkuser' ) ) {
-					$userToolLinks[] = $this->getLinkRenderer()->makeKnownLink(
-						SpecialPage::getTitleFor( 'CheckUser', $user->getName() ),
-						$this->msg( 'checkuser-suggestedinvestigations-user-check-link-text' )
-							->params( $user->getName() )
-							->text(),
-						[],
-						[ 'reason' => $checkUserPrefilledReason ]
-					);
-				}
-			} else {
-				$userLink = Html::element(
-					'span',
-					[ 'class' => 'history-deleted' ],
-					$this->msg( 'rev-deleted-user' )->text()
-				);
-				$userToolLinks = [];
-			}
-
-			$userToolLinksHtml = '';
-			if ( $userToolLinks !== [] ) {
-				$userToolLinksHtml = $this->msg( 'parentheses' )
-					->rawParams( $this->getLanguage()->pipeList( $userToolLinks ) )
-					->escaped();
-			}
-
+			$userVisible = $this->siUserLinkRenderer->isUserVisible( $user, $this->getAuthority() );
 			$formattedUsers .= Html::rawElement(
 				'li',
 				[
 					'class' => $i >= $userHideThreshold ?
 						'mw-checkuser-suggestedinvestigations-user-defaulthide'
 						: '',
+					'data-username' => $userVisible ? $user->getName() : '',
 				],
-				$this->msg( 'checkuser-suggestedinvestigations-user' )
-					->rawParams( $userLink, $userToolLinksHtml )
-					->parse()
+				$userLinks
 			);
 		}
 		$formattedUsers .= Html::closeElement( 'ul' );
@@ -424,7 +460,53 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 	private function formatSignalsCell( array $signals ): string {
 		$signalLabels = array_map( $this->getSignalDisplayNameForSignal( ... ), $signals );
 
-		return $this->getLanguage()->commaList( $signalLabels );
+		$signalsHtml = Html::rawElement( 'strong', [], $this->getLanguage()->commaList( $signalLabels ) );
+
+		$metadataLine = '';
+		/** @var SuggestedInvestigationsCaseMetadata[] $metadata */
+		$metadata = $this->mCurrentRow->metadata;
+
+		$this->hookRunner->onCheckUserSuggestedInvestigationsCaseMetadataBeforeDisplay(
+			(int)$this->mCurrentRow->sic_id,
+			$metadata
+		);
+
+		$metadataMessages = [];
+		foreach ( $metadata as $item ) {
+			$message = $item->isMessageOverridden()
+				? $item->getMessageOverride()
+				: $item->getMessage();
+			if ( $message ) {
+				$metadataMessages[] = $this->msg( $message )->parse();
+			}
+		}
+
+		if ( $metadataMessages ) {
+			$pipedMetadata = $this->getLanguage()->pipeList( $metadataMessages );
+
+			$metadataLine = Html::rawElement(
+				'div',
+				[ 'class' => 'mw-checkuser-suggestedinvestigations-metadata' ],
+				$this->msg( 'parentheses' )->rawParams( $pipedMetadata )->parse()
+			);
+		}
+
+		// In the detail view (when the case ID filter is set),
+		// don't show the link as it would point to the current page.
+		if ( $this->caseIdFilter ) {
+			return $signalsHtml . $metadataLine;
+		}
+
+		$detailViewLink = Html::rawElement(
+			'div',
+			[ 'class' => 'mw-checkuser-suggestedinvestigations-view-case-details' ],
+			$this->getLinkRenderer()->makeKnownLink(
+				$this->getDetailViewTitle( (int)$this->mCurrentRow->sic_url_identifier ),
+				$this->msg( 'checkuser-suggestedinvestigations-view-case-details' )->text()
+			)
+		);
+
+		return $signalsHtml . $metadataLine . $detailViewLink;
 	}
 
 	private function getSignalDisplayNameForSignal( string $signal ): string {
@@ -441,16 +523,7 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 		$lang = $this->getLanguage();
 		$user = $this->getContext()->getUser();
 
-		// If in the detail view (which is when the case ID filter is set),
-		// don't show the link as it will be a link to the current page.
-		if ( $this->caseIdFilter ) {
-			return htmlspecialchars( $lang->userTimeAndDate( $timestamp, $user ) );
-		}
-
-		return $this->getLinkRenderer()->makeKnownLink(
-			$this->getDetailViewTitle( $this->mCurrentRow->sic_url_identifier ),
-			$lang->userTimeAndDate( $timestamp, $user )
-		);
+		return htmlspecialchars( $lang->userTimeAndDate( $timestamp, $user ) );
 	}
 
 	private function formatStatusCell( CaseStatus $status, int $caseId ): string {
@@ -467,7 +540,7 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 			default => 'notice',
 		};
 
-		$codex = new Codex();
+		$codex = new Codex( new MediaWikiLocalization( $this->getContext() ) );
 		$statusChip = $codex->infoChip()
 			->setText( $statusText )
 			->setStatus( $chipType )
@@ -523,7 +596,7 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 			$investigateEnabled = true;
 
 			$prefilledReason = $this->msg( 'checkuser-suggestedinvestigations-user-investigate-reason-prefill' )
-				->params( $this->getDetailViewTitle( $this->mCurrentRow->sic_url_identifier )->getFullText() )
+				->params( $this->getDetailViewTitle( (int)$this->mCurrentRow->sic_url_identifier )->getFullText() )
 				->numParams( $this->mCurrentRow->sic_id )
 				->inContentLanguage()
 				->text();
@@ -568,13 +641,18 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 		] );
 		$actionsHtml .= Html::closeElement( 'a' );
 
-		$codex = new Codex();
+		$multiLockUrl = $this->getMultiLockUrl();
+		if ( $multiLockUrl !== null ) {
+			$actionsHtml .= $this->getMultiLockActionHtml( $multiLockUrl, $users );
+		}
+
+		$codex = new Codex( new MediaWikiLocalization( $this->getContext() ) );
 		$actionsHtml .= $codex->button()
 			->setIconOnly( true )
 			->setIconClass( 'mw-checkuser-suggestedinvestigations-icon--edit' )
 			->setAttributes( [
 				'title' => $this->msg( 'checkuser-suggestedinvestigations-action-change-status' )->text(),
-				'data-case-id' => $caseId,
+				'data-case-id' => (string)$caseId,
 				'data-case-status' => strtolower( $status->name ),
 				'data-case-status-reason' => $reason,
 				'data-case-signals' => implode( ' ', $this->mCurrentRow->signals ),
@@ -586,6 +664,72 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 
 		$actionsHtml .= Html::closeElement( 'div' );
 		return $actionsHtml;
+	}
+
+	/**
+	 * Returns the Special:MultiLock URL if the user can use it.
+	 */
+	private function getMultiLockUrl(): ?string {
+		if ( $this->multiLockUrl === false ) {
+			$this->multiLockUrl = $this->multiLockUrlLookup->getMultiLockUrl( $this->getUser() );
+		}
+		return $this->multiLockUrl;
+	}
+
+	/**
+	 * @param string $multiLockUrl
+	 * @param UserIdentity[] $users
+	 * @return string
+	 */
+	private function getMultiLockActionHtml( string $multiLockUrl, array $users ): string {
+		$urls = [];
+		$targets = [];
+		$baseUrlLength = strlen( wfAppendQuery( $multiLockUrl, [ 'wpTarget' => '' ] ) );
+		$urlLength = $baseUrlLength;
+		$separatorLength = strlen( urlencode( "\n" ) );
+		foreach ( $users as $user ) {
+			$name = $user->getName();
+			$nameLength = strlen( urlencode( $name ) );
+			$nextUrlLength = $urlLength + $nameLength + ( $targets !== [] ? $separatorLength : 0 );
+			// Match CU's batching limit, but always accept at least one account per batch.
+			if ( $nextUrlLength >= 2000 && $targets !== [] ) {
+				$urls[] = wfAppendQuery( $multiLockUrl, [ 'wpTarget' => implode( "\n", $targets ) ] );
+				$targets = [];
+				$nextUrlLength = $baseUrlLength + $nameLength;
+			}
+			$targets[] = $name;
+			$urlLength = $nextUrlLength;
+		}
+		if ( $targets !== [] ) {
+			$urls[] = wfAppendQuery( $multiLockUrl, [ 'wpTarget' => implode( "\n", $targets ) ] );
+		}
+		if ( $urls === [] ) {
+			$urls[] = null;
+		}
+
+		$html = '';
+		foreach ( $urls as $index => $url ) {
+			$label = count( $urls ) > 1 ?
+				$this->msg( 'checkuser-centralauth-multilock-list-item', $index + 1 )->text() :
+				$this->msg( 'checkuser-suggestedinvestigations-action-multilock' )->text();
+			$html .= Html::rawElement( 'a', [
+				'role' => 'button',
+				'href' => $url,
+				'title' => $label,
+				'aria-label' => $label,
+				'class' => [
+					'cdx-button',
+					'cdx-button--fake-button',
+					$url !== null ? 'cdx-button--fake-button--enabled' : 'cdx-button--fake-button--disabled',
+					'cdx-button--weight-quiet',
+					'cdx-button--icon-only',
+					'mw-checkuser-suggestedinvestigations-multilock-action',
+				],
+			], Html::element( 'span', [
+				'class' => 'cdx-button__icon mw-checkuser-suggestedinvestigations-icon--multilock',
+			] ) );
+		}
+		return $html;
 	}
 
 	/** @inheritDoc */
@@ -655,6 +799,8 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 			$caseRow->signals = $signals[$caseRow->sic_id] ?? [];
 		}
 
+		$this->addMetadataToCases( $cases );
+
 		$performerIds = [];
 		foreach ( $cases as $case ) {
 			if ( $case->sic_status_changed_by !== null && (int)$case->sic_status_changed_by > 0 ) {
@@ -668,6 +814,65 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 		}
 
 		return new FakeResultWrapper( $cases );
+	}
+
+	/**
+	 * Iterates over the cases and adds metadata to them.
+	 *
+	 * Metadata is inserted as `->metadata` property on each row of cases, with the value being an array of
+	 * {@see SuggestedInvestigationsCaseMetadata}.
+	 *
+	 * @param stdClass[] $cases Array of rows, fetched from the database and augmented
+	 */
+	private function addMetadataToCases( array $cases ): void {
+		$caseIdToUsers = [];
+		foreach ( $cases as $caseRow ) {
+			$caseRow->metadata = [];
+			$caseIdToUsers[$caseRow->sic_id] = $caseRow->users;
+		}
+
+		$revisionRevertRateSummaries = $this->userRevisionLookup
+			->getRevertedRevisionCountsByUsersForCases( $caseIdToUsers );
+		$deletedRevisionsSummaries = $this->userRevisionLookup
+			->getDeletedRevisionCountsByUsersForCases( $caseIdToUsers );
+		$sharedPagesSummaries = $this->sharedPagesLookup->getSharedPagesForCases( $caseIdToUsers );
+		$relatedCases = $this->relatedCasesLookup->getCasesRelatedToCases( $caseIdToUsers );
+		foreach ( $cases as $caseRow ) {
+			$caseRow->metadata[] = $revisionRevertRateSummaries[$caseRow->sic_id];
+			$caseRow->metadata[] = $sharedPagesSummaries[$caseRow->sic_id];
+			$caseRow->metadata[] = $relatedCases[$caseRow->sic_id];
+			$caseRow->metadata[] = $deletedRevisionsSummaries[$caseRow->sic_id];
+
+			// In the detail view there is a single case row; keep its metadata so that
+			// SpecialSuggestedInvestigations can render additional sections for it.
+			if ( $this->caseIdFilter !== null ) {
+				$this->detailViewMetadata = $caseRow->metadata;
+			}
+		}
+	}
+
+	/**
+	 * Returns the metadata of the case being shown in the detail view, after the query has run.
+	 *
+	 * @return SuggestedInvestigationsCaseMetadata[] Empty when not in detail view (or before the
+	 *   query has run).
+	 */
+	public function getDetailViewMetadata(): array {
+		return $this->detailViewMetadata ?? [];
+	}
+
+	/** @inheritDoc */
+	protected function preprocessResults( $result ): void {
+		parent::preprocessResults( $result );
+
+		$allUsers = [];
+		foreach ( $result as $caseRow ) {
+			foreach ( $caseRow->users as $user ) {
+				$allUsers[$user->getId()] = $user;
+			}
+		}
+
+		$this->siUserLinkRenderer->preloadNonEditingData( array_values( $allUsers ), $this->getAuthority() );
 	}
 
 	/** @inheritDoc */
@@ -701,6 +906,20 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 		$queryInfo = $this->applyUsernameFilter( $queryInfo );
 		$queryInfo = $this->applySignalsFilter( $queryInfo );
 		$queryInfo = $this->applyLastUpdatedFilter( $queryInfo );
+		$queryInfo = $this->applyCasePropertyFilters( $queryInfo );
+
+		return $queryInfo;
+	}
+
+	private function applyCasePropertyFilters( array $queryInfo ): array {
+		if ( $this->showCasesWithEditsOnSharedPages ) {
+			// Only query for cases with PROPERTY_SHARED_PAGE_EDITS_COUNT > 0
+			$queryInfo['tables'][] = 'cusi_case_property';
+			$queryInfo['join_conds']['cusi_case_property'] = [ 'JOIN', 'sic_id = sicp_sic_id' ];
+			$queryInfo['conds']['sicp_property'] =
+				SuggestedInvestigationsCasePropertyManagerService::PROPERTY_SHARED_PAGE_EDITS_COUNT;
+			$queryInfo['conds'][] = $this->getDatabase()->expr( 'sicp_value', '>', 0 );
+		}
 
 		return $queryInfo;
 	}
@@ -787,21 +1006,6 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 		}
 
 		$lb->execute();
-
-		foreach ( array_chunk( $users, 500 ) as $usersBatch ) {
-			$this->usersWhoHaveBeenChecked = array_merge(
-				$this->localDb->newSelectQueryBuilder()
-					->select( 'cul_target_id' )
-					->from( 'cu_log' )
-					->where( [ 'cul_target_id' => array_map(
-						static fn ( UserIdentity $user ) => $user->getId(),
-						$usersBatch
-					) ] )
-					->caller( __METHOD__ )
-					->fetchFieldValues(),
-				$this->usersWhoHaveBeenChecked
-			);
-		}
 	}
 
 	/**
@@ -895,6 +1099,7 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 					$dbr->buildComparison( '<', [ 'siu_sic_id' => $lastCaseId, 'siu_user_id' => $lastUserId ] )
 				);
 			}
+
 			$batchOfCaseUsers = $caseUsersQueryBuilder
 				->orderBy( [ 'siu_sic_id', 'siu_user_id' ], SelectQueryBuilder::SORT_DESC )
 				->limit( 500 )
@@ -933,63 +1138,64 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 
 			foreach ( $resultUsers as $row ) {
 				$userIdToUserIdentity[$row->user_id] = UserIdentityValue::newRegistered(
-					$row->user_id,
+					(int)$row->user_id,
 					$row->user_name
 				);
 			}
 		}
 
-		// Preload the local or global user edit counts (as appropriate). Needed
-		// for the $this->hideCasesWithNoUserEdits filter, but also for the "contribs"
-		// link colour check in ::formatUsersCell
-		if ( $this->useGlobalContribs ) {
-			$this->centralAuthEditCounter->preloadGetCountCache( array_map(
-				static fn ( UserIdentity $user ) => CentralAuthUser::getInstance( $user ),
-				$userIdToUserIdentity
-			) );
-		} else {
-			$this->userEditTracker->preloadUserEditCountCache( $userIdToUserIdentity );
-		}
+		// We defer to the link renderer service whether to use local or global contributions,
+		// therefore we preload and get the edit counts through it.
+		// Preload the counts here, to save on DB queries.
+		$this->siUserLinkRenderer->preloadEditCounts( $userIdToUserIdentity );
 
-		$unblockedUserIds = [];
-		if ( $this->hideCasesWithNoBlockedUsers ) {
-			$unblockedUserIds = $this->compositeBlockChecker->getUserIdsNotBlocked(
+		$blockedUserIds = [];
+		if ( in_array( $this->editAndBlockFilter, [ 'edits-and-blocks', 'edits-or-blocks', 'blocks-only' ] ) ) {
+			$blockedUserIds = $this->compositeBlockChecker->getUserIdsBlocked(
 				array_keys( $userIdToUserIdentity )
 			);
 		}
 
-		// Group the UserIdentity objects by case IDs, while also excluding case IDs
-		// which do not meet the hideCasesWithNoUserEdits filter (if enabled)
+		// Group the UserIdentity objects by case IDs and indicate if a case ends up with no accounts with edits
 		$usersForCases = [];
 		foreach ( $caseIdsToUserIds as $caseId => $userIds ) {
-			if ( $this->hideCasesWithNoUserEdits ) {
-				$caseHasNoEdits = true;
+			$caseHasNoEdits = true;
 
-				foreach ( $userIds as $userId ) {
-					$userIdentity = $userIdToUserIdentity[$userId];
-
-					if ( $caseHasNoEdits ) {
-						if ( $this->useGlobalContribs ) {
-							$editCount = $this->centralAuthEditCounter->getCount(
-								CentralAuthUser::getInstance( $userIdentity )
-							);
-						} else {
-							$editCount = $this->userEditTracker->getUserEditCount( $userIdentity );
-						}
-
-						$caseHasNoEdits = $editCount === 0;
-					}
-				}
+			foreach ( $userIds as $userId ) {
+				$userIdentity = $userIdToUserIdentity[$userId];
 
 				if ( $caseHasNoEdits ) {
-					continue;
+					$editCount = $this->siUserLinkRenderer->getUserEditCount( $userIdentity );
+					$caseHasNoEdits = $editCount === 0;
 				}
-			}
 
-			if ( $this->hideCasesWithNoBlockedUsers ) {
-				if ( array_diff( $userIds, $unblockedUserIds ) === [] ) {
-					continue;
-				}
+			}
+			$caseHasEdits = !$caseHasNoEdits;
+			$caseHasBlockedAccounts = (bool)count( array_intersect( $userIds, $blockedUserIds ) );
+
+			switch ( $this->editAndBlockFilter ) {
+				// Only cases where any account has an edit, don't check block status
+				case 'edits-only':
+					if ( !$caseHasEdits ) {
+						continue 2;
+					}
+					break;
+				case 'edits-or-blocks':
+					if ( !$caseHasEdits && !$caseHasBlockedAccounts ) {
+						continue 2;
+					}
+					break;
+				case 'edits-and-blocks':
+					if ( !$caseHasEdits || !$caseHasBlockedAccounts ) {
+						continue 2;
+					}
+					break;
+				// Only cases where any account is blocked, don't check edit status
+				case 'blocks-only':
+					if ( !$caseHasBlockedAccounts ) {
+						continue 2;
+					}
+					break;
 			}
 
 			foreach ( $userIds as $userId ) {
@@ -1044,10 +1250,16 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 			$this->mCaption
 		);
 
+		$queueViewsButtonGroup = Html::rawElement(
+			'div',
+			[ 'class' => 'mw-checkuser-suggestedinvestigations-queue-views-button-group' ],
+			$this->getQueueViewButtonsHtml()
+		);
+
 		return Html::rawElement(
 			'div',
 			[ 'class' => 'cdx-table__header' ],
-			$tableCaption . $this->getNavigationBuilder()->getFilterButton()
+			$tableCaption . $queueViewsButtonGroup . $this->getNavigationBuilder()->getFilterButton()
 		);
 	}
 
@@ -1063,7 +1275,10 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 
 	/** @inheritDoc */
 	protected function getTableClass(): string {
-		$tableClasses = [ 'ext-checkuser-suggestedinvestigations-table' ];
+		$tableClasses = [
+			'ext-checkuser-suggestedinvestigations-table',
+			'ext-checkuser-suggestedinvestigations-table-main',
+		];
 		if ( $this->isNavigationBarShown() ) {
 			$tableClasses[] = 'ext-checkuser-suggestedinvestigations-table-with-navigation-bar';
 		}
@@ -1080,7 +1295,23 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 		);
 		$pout->setJsConfigVar(
 			'wgCheckUserSuggestedInvestigationsGlobalEditCountsUsed',
-			$this->useGlobalContribs
+			$this->siUserLinkRenderer->useGlobalContribs
+		);
+		$pout->setJsConfigVar(
+			'wgCheckUserSuggestedInvestigationsDefaultQueueView',
+			$this->getConfig()->get( 'CheckUserSuggestedInvestigationsDefaultQueueView' )
+		);
+		$pout->setJsConfigVar(
+			'wgCheckUserSuggestedInvestigationsQueueView',
+			$this->queueView
+		);
+		$pout->setJsConfigVar(
+			'wgCheckUserSuggestedInvestigationsEnabledQueueViews',
+			$this->getConfig()->get( 'CheckUserSuggestedInvestigationsEnabledQueueViews' )
+		);
+		$pout->setJsConfigVar(
+			'wgCheckUserSuggestedInvestigationsQueueViewData',
+			$this->queueViewData
 		);
 		return $pout;
 	}
@@ -1115,8 +1346,8 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 	/** @inheritDoc */
 	protected function getFieldNames() {
 		return [
-			'users' => $this->msg( 'checkuser-suggestedinvestigations-header-users' )->text(),
 			'signals' => $this->msg( 'checkuser-suggestedinvestigations-header-signals' )->text(),
+			'users' => $this->msg( 'checkuser-suggestedinvestigations-header-users' )->text(),
 			'sic_updated_timestamp' => $this->msg( 'checkuser-suggestedinvestigations-header-updated' )->text(),
 			'sic_status' => $this->msg( 'checkuser-suggestedinvestigations-header-status' )->text(),
 			'sic_status_reason' => $this->msg( 'checkuser-suggestedinvestigations-header-notes' )->text(),
@@ -1172,5 +1403,70 @@ class SuggestedInvestigationsCasesPager extends CodexTablePager {
 	public function getNavigationBuilder(): SuggestedInvestigationsPagerNavigationBuilder {
 		// @phan-suppress-next-line PhanTypeMismatchReturnSuperType
 		return parent::getNavigationBuilder();
+	}
+
+	private function getQueueViewButtonsHtml(): string {
+		$queueViewButtonsHtml = '';
+		$codex = new Codex( new MediaWikiLocalization( $this->getContext() ) );
+		foreach ( $this->queueViewData as $queueViewName => $queueView ) {
+			$isActive = $queueViewName === $this->queueView;
+			// If the filter view has been modified from the default,
+			// the button text representing the active view should reflect that
+			$isModified = false;
+			if ( $isActive ) {
+				$defaultFilters = $queueView[ 'filters' ];
+				$currentFilters = $this->appliedFilters;
+
+				foreach ( $queueView[ 'filters' ] as $filter => $defaultFilterValue ) {
+					if ( !array_key_exists( $filter, $this->appliedFilters ) ) {
+						$isModified = true;
+						break;
+					}
+					$currentFilterValue = $this->appliedFilters[ $filter ];
+
+					// Expected filters: signal, status
+					$arrayValueFilters = [ 'signal', 'status' ];
+					if ( in_array( $filter, $arrayValueFilters ) ) {
+						// Length mismatch is guaranteed to be a modified view
+						if ( count( $defaultFilterValue ) !== count( $currentFilterValue ) ) {
+							$isModified = true;
+							break;
+						}
+
+						// Re-retrieve the signal value from the request as the applied filter's
+						// signal value has already been converted into the signal name and otherwise
+						// check if string values match each other.
+						$arrayFilterValueToCompare = $currentFilterValue;
+						if ( $filter === 'signal' ) {
+							$defaultFilteredSignals = is_string( $this->queueView ) ?
+								$this->getDefaultFilterValueForQueueType( $this->queueView, 'signal' ) : [];
+							$arrayFilterValueToCompare =
+								$this->mRequest->getArray( 'signal', $defaultFilteredSignals ) ?? [];
+						}
+						if ( count( array_diff( $defaultFilterValue, $arrayFilterValueToCompare ) ) ) {
+							$isModified = true;
+							break;
+						}
+					} elseif ( $defaultFilterValue !== $currentFilterValue ) {
+						// Expected filters: editAndBlockFilter, lastUpdated, showCasesWithEditsOnSharedPages
+						$isModified = true;
+						break;
+					}
+				}
+			}
+
+			$msgKey = $isModified ? $queueView[ 'msgKeys' ][ 'editedName' ] : $queueView[ 'msgKeys' ][ 'defaultName' ];
+			$queueViewButtonsHtml .= $codex->button()
+				->setAttributes( [
+					'title' => $this->msg( $msgKey )->text(),
+					'class' => 'mw-checkuser-suggestedinvestigations-queue-view-button',
+					'data-queue-view' => $queueViewName,
+				] )
+				->setLabel( $this->msg( $msgKey )->text() )
+				->setAction( $isActive ? 'progressive' : 'default' )
+				->setWeight( 'primary' )
+				->getHtml();
+		}
+		return $queueViewButtonsHtml;
 	}
 }

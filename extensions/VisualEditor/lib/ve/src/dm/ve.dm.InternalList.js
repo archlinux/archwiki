@@ -53,7 +53,7 @@ ve.dm.InternalList = function VeDmInternalList( doc ) {
 
 	/**
 	 * @private Please use {@link #getKeyIndex} instead
-	 * @property {Object.<string,number>} keyIndexes Internal item index, keyed by "groupName/key"
+	 * @property {Object.<string,number>} keyIndexes Internal item index, keyed by "listGroup/listKey"
 	 */
 	this.keyIndexes = {};
 
@@ -80,19 +80,23 @@ OO.mixinClass( ve.dm.InternalList, OO.EventEmitter );
  * If an item with the specified group and key already exists it will be ignored, unless
  * the data already stored is an empty string.
  *
- * @param {string} groupName Item group
- * @param {string} key Item key
+ * @param {string} listGroup
+ * @param {string} listKey
  * @param {string} html Item contents
  * @return {{index: number, isNew: boolean}} Object containing index of the item in the index-value store
  * (and also its index in the internal list node), and a flag indicating if it is a new item.
  */
-ve.dm.InternalList.prototype.queueItemHtml = function ( groupName, key, html ) {
+ve.dm.InternalList.prototype.queueItemHtml = function ( listGroup, listKey, html ) {
 	let isNew = false,
-		index = this.getKeyIndex( groupName, key );
+		index = this.getKeyIndex( listGroup, listKey );
 
 	if ( index === undefined ) {
+		// This assigns a listIndex to all references based exclusively on loading order, i.e. the
+		// order in which they appear in the document. This happens only a single time when the
+		// document is loaded. Node creation is delayed, which is why this uses a different,
+		// temporary data structure as source.
 		index = this.itemHtmlQueue.length;
-		this.keyIndexes[ groupName + '/' + key ] = index;
+		this.keyIndexes[ listGroup + '/' + listKey ] = index;
 		this.itemHtmlQueue.push( html );
 		isNew = true;
 	} else if ( this.itemHtmlQueue[ index ] === '' ) {
@@ -146,6 +150,13 @@ ve.dm.InternalList.prototype.getItemNode = function ( index ) {
 };
 
 /**
+ * @return {string[]} List group names with the "mwReference/" prefix
+ */
+ve.dm.InternalList.prototype.getListGroupNames = function () {
+	return Object.keys( this.nodes );
+};
+
+/**
  * Get all node groups.
  *
  * @return {Object.<string,ve.dm.InternalListNodeGroup>} Node groups, keyed by group name
@@ -157,11 +168,11 @@ ve.dm.InternalList.prototype.getNodeGroups = function () {
 /**
  * Get the node group object for a specified group name.
  *
- * @param {string} groupName Name of the group
+ * @param {string} listGroup Name of the group
  * @return {ve.dm.InternalListNodeGroup|undefined} Node group object, containing nodes and key order array
  */
-ve.dm.InternalList.prototype.getNodeGroup = function ( groupName ) {
-	return this.nodes[ groupName ];
+ve.dm.InternalList.prototype.getNodeGroup = function ( listGroup ) {
+	return this.nodes[ listGroup ];
 };
 
 /**
@@ -219,14 +230,14 @@ ve.dm.InternalList.prototype.convertToData = function ( converter, doc ) {
 /**
  * Generate a transaction for inserting a new internal item node
  *
- * @param {string} groupName Item group
- * @param {string} key Item key
+ * @param {string} listGroup
+ * @param {string} listKey
  * @param {ve.dm.LinearData.Item[]} data Linear model data
  * @return {{transaction: ve.dm.Transaction|null, index: number}} Object containing the transaction
  *  (or null if none required) and the new item's index within the list
  */
-ve.dm.InternalList.prototype.getItemInsertion = function ( groupName, key, data ) {
-	let index = this.getKeyIndex( groupName, key );
+ve.dm.InternalList.prototype.getItemInsertion = function ( listGroup, listKey, data ) {
+	let index = this.getKeyIndex( listGroup, listKey );
 	if ( index !== undefined ) {
 		return {
 			transaction: null,
@@ -234,8 +245,11 @@ ve.dm.InternalList.prototype.getItemInsertion = function ( groupName, key, data 
 		};
 	}
 
+	// This assigns a new listIndex to a new reference that's added after the document was loaded.
+	// This assumes the itemHtmlQueue is fully processed and obsolete by now, and instead uses the
+	// actual nodes to continue the sequence.
 	index = this.getItemNodeCount();
-	this.keyIndexes[ groupName + '/' + key ] = index;
+	this.keyIndexes[ listGroup + '/' + listKey ] = index;
 	return {
 		transaction: ve.dm.TransactionBuilder.static.newFromInsertion(
 			this.getDocument(),
@@ -250,49 +264,50 @@ ve.dm.InternalList.prototype.getItemInsertion = function ( groupName, key, data 
  * Get the internal item index of a group key if it already exists
  *
  * @private
- * @param {string} groupName Item group
- * @param {string} key Item name
+ * @param {string} listGroup
+ * @param {string} listKey
  * @return {number|undefined} The index of the group key, or undefined if it doesn't exist yet
  */
-ve.dm.InternalList.prototype.getKeyIndex = function ( groupName, key ) {
-	return this.keyIndexes[ groupName + '/' + key ];
+ve.dm.InternalList.prototype.getKeyIndex = function ( listGroup, listKey ) {
+	return this.keyIndexes[ listGroup + '/' + listKey ];
 };
 
 /**
  * Add a node.
  *
- * @param {string} groupName Item group
- * @param {string} key Item name
- * @param {number} index New item index, or an existing one to replace an item
+ * @param {string} listGroup
+ * @param {string} listKey
+ * @param {number} listIndex New item index, or an existing one to replace an item
  * @param {ve.dm.Node} node Reference node to add
  */
-ve.dm.InternalList.prototype.addNode = function ( groupName, key, index, node ) {
-	let group = this.nodes[ groupName ];
+ve.dm.InternalList.prototype.addNode = function ( listGroup, listKey, listIndex, node ) {
+	let group = this.nodes[ listGroup ];
 	// The group may not exist yet
 	if ( !group ) {
-		group = this.nodes[ groupName ] = new ve.dm.InternalListNodeGroup();
+		group = this.nodes[ listGroup ] = new ve.dm.InternalListNodeGroup();
 	}
-
 	if ( node.getDocument().buildingNodeTree ) {
-		// If the document is building the original node tree
-		// then every item is being added in order, so we don't
-		// need to worry about sorting.
-		group.appendNodeWithKnownIndex( key, node, index );
+		// During the initial tree build, items are added in document order, so we
+		// append by known index. Crucially we must NOT call getOffset() here (as
+		// insertNodeInDocumentOrder does): the tree is still being attached, so it
+		// would cache subroot offsets computed from an incomplete document, which
+		// then go stale and break later offset lookups (T429355).
+		group.appendNodeWithKnownIndex( listKey, node, listIndex );
 	} else {
-		group.insertNodeInDocumentOrder( key, node, index );
+		group.insertNodeInDocumentOrder( listKey, node, listIndex );
 	}
-	this.markGroupAsChanged( groupName );
+	this.markGroupAsChanged( listGroup );
 };
 
 /**
  * Mark a node group as having been changed since the last transaction.
  *
  * @private
- * @param {string} groupName Name of group which has changed
+ * @param {string} listGroup Name of group which has changed
  */
-ve.dm.InternalList.prototype.markGroupAsChanged = function ( groupName ) {
-	if ( !this.groupsChanged.includes( groupName ) ) {
-		this.groupsChanged.push( groupName );
+ve.dm.InternalList.prototype.markGroupAsChanged = function ( listGroup ) {
+	if ( !this.groupsChanged.includes( listGroup ) ) {
+		this.groupsChanged.push( listGroup );
 	}
 };
 
@@ -317,14 +332,14 @@ ve.dm.InternalList.prototype.onTransact = function () {
 /**
  * Remove a node.
  *
- * @param {string} groupName Item group
- * @param {string} key Item name
- * @param {number} index Item index
+ * @param {string} listGroup
+ * @param {string} listKey
+ * @param {number} listIndex
  * @param {ve.dm.Node} node Reference node to remove
  */
-ve.dm.InternalList.prototype.removeNode = function ( groupName, key, index, node ) {
-	this.getNodeGroup( groupName ).unsetNode( key, node );
-	this.markGroupAsChanged( groupName );
+ve.dm.InternalList.prototype.removeNode = function ( listGroup, listKey, listIndex, node ) {
+	this.getNodeGroup( listGroup ).unsetNode( listKey, node );
+	this.markGroupAsChanged( listGroup );
 };
 
 /**
@@ -348,51 +363,54 @@ ve.dm.InternalList.prototype.clone = function ( doc ) {
  * indexes in this, as well as a set of ranges that should be copied from list's linear model
  * into this list's linear model by the caller.
  *
- * @param {ve.dm.InternalList} list Internal list to merge into this list
- * @param {number} commonLength The number of elements, counted from the beginning, that the lists have in common
- * @return {{mapping: Object.<number,number>, newItemRanges: ve.Range[]}} mapping is an object
- *  mapping indexes in list to indexes in this; newItemRanges is an array of ranges of internal
+ * @param {ve.dm.InternalList} otherList The other internal list to merge into this
+ * @param {number} [commonLength=0] The number of elements, counted from the beginning, that the
+ *  lists have in common
+ * @return {{mapping: Object.<string,number>, newItemRanges: ve.Range[]}} mapping is an object
+ *  mapping indexes from otherList to indexes in this; newItemRanges is an array of ranges of internal
  *  nodes in list's document that should be copied into our document
  */
-ve.dm.InternalList.prototype.merge = function ( list, commonLength ) {
-	const listLen = list.getItemNodeCount(),
-		newItemRanges = [],
-		mapping = {};
-	let nextIndex = this.getItemNodeCount();
+ve.dm.InternalList.prototype.merge = function ( otherList, commonLength ) {
+	commonLength = commonLength || 0;
 
-	if ( list.keyIndexes && list.keyIndexes.length ) {
-		// Looking for potentinally dead code here T416558
+	const listIndexMap = {},
+		newItemRanges = [];
+	let nextListIndex = this.getItemNodeCount();
+
+	if ( otherList.keyIndexes && otherList.keyIndexes.length ) {
+		// Looking for potentially dead code here T416558
 		ve.error( 'T416558 ve.dm.InternalList.merge() list.keyIndexes not empty' );
 	}
 
 	for ( let i = 0; i < commonLength; i++ ) {
-		mapping[ i ] = i;
+		// Identity
+		listIndexMap[ i ] = i;
 	}
-	for ( let i = commonLength; i < listLen; i++ ) {
-		// Try to find i in list.keyIndexes
-		let key = null;
-		for ( const k in list.keyIndexes ) {
-			if ( list.keyIndexes[ k ] === i ) {
-				key = k;
-				break;
-			}
-		}
 
-		if ( this.keyIndexes[ key ] !== undefined ) {
+	const otherLength = otherList.getItemNodeCount();
+	for ( let i = commonLength; i < otherLength; i++ ) {
+		// Map each listIndex back to the string key from the other keyIndexes map
+		// FIXME: It appears like the other keyIndexes map is always empty because it's not cloned
+		const otherKey = Object.keys( otherList.keyIndexes )
+			.find( ( key ) => otherList.keyIndexes[ key ] === i );
+
+		const existingListIndex = otherKey && this.keyIndexes[ otherKey ];
+		if ( existingListIndex !== undefined ) {
 			// We already have this key in this internal list. Ignore the duplicate that the other
 			// list is trying to merge in.
 			// NOTE: This case cannot occur in VE currently, but may be possible in the future with
 			// collaborative editing, which is why this code needs to be rewritten before we do
 			// collaborative editing.
-			mapping[ i ] = this.keyIndexes[ key ];
+			listIndexMap[ i ] = existingListIndex;
 		} else {
-			mapping[ i ] = nextIndex;
-			if ( key !== null ) {
-				this.keyIndexes[ key ] = nextIndex;
+			listIndexMap[ i ] = nextListIndex++;
+			newItemRanges.push( otherList.getItemNode( i ).getOuterRange() );
+
+			if ( otherKey ) {
+				// Remember the new listIndex we just assigned for deduplication purposes
+				this.keyIndexes[ otherKey ] = listIndexMap[ i ];
 			}
-			nextIndex++;
-			newItemRanges.push( list.getItemNode( i ).getOuterRange() );
 		}
 	}
-	return { mapping, newItemRanges };
+	return { mapping: listIndexMap, newItemRanges };
 };

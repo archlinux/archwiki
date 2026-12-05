@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\Maintenance;
 
 use MediaWiki\Extension\CheckUser\Maintenance\PurgeOldData;
@@ -8,8 +10,8 @@ use MediaWiki\Maintenance\Maintenance;
 use MediaWiki\Tests\Maintenance\MaintenanceBaseTestCase;
 use PHPUnit\Framework\MockObject\MockObject;
 use PurgeRecentChanges;
+use Wikimedia\LockManager\ILockManager;
 use Wikimedia\Rdbms\IDatabase;
-use Wikimedia\ScopedCallback;
 use Wikimedia\TestingAccessWrapper;
 use Wikimedia\Timestamp\ConvertibleTimestamp;
 
@@ -44,15 +46,9 @@ class PurgeOldDataTest extends MaintenanceBaseTestCase {
 	/**
 	 * Installs a mock IDatabase instance to the maintenance script that will be returned on calls to
 	 * ::getPrimaryDB
-	 *
-	 * @param bool $shouldReturnScopedLock Whether IDatabase::getScopedLockAndFlush should return a ScopedCallback (
-	 *   otherwise it returns null).
 	 */
-	private function installMockDatabase( bool $shouldReturnScopedLock ): void {
-		// Mock ::getScopedLockAndFlush to return null, to simulate that we were unable to acquire a lock.
+	private function installMockDatabase(): void {
 		$mockDatabase = $this->createMock( IDatabase::class );
-		$mockDatabase->method( 'getScopedLockAndFlush' )
-			->willReturn( $shouldReturnScopedLock ? $this->createMock( ScopedCallback::class ) : null );
 		// Mock ::timestamp to use the real behaviour.
 		$mockDatabase->method( 'timestamp' )->willReturnCallback(
 			static fn ( $ts ) => ( new ConvertibleTimestamp( $ts ) )->getTimestamp( TS_MW )
@@ -64,7 +60,11 @@ class PurgeOldDataTest extends MaintenanceBaseTestCase {
 	}
 
 	public function testExecuteWhenUnableToAcquireLock() {
-		$this->installMockDatabase( false );
+		$this->installMockDatabase();
+		$lockManager = $this->createNoOpMock( ILockManager::class, [ 'scopedLock' ] );
+		$lockManager->method( 'scopedLock' )
+			->willReturn( null );
+		$this->setService( 'LockManager', $lockManager );
 		// Expect that UserAgentClientHintsManager::deleteOrphanedMapRows are called (as this can be run even if
 		// no lock is acquired).
 		$hintsManager = $this->createNoOpMock( UserAgentClientHintsManager::class, [ 'deleteOrphanedMapRows' ] );

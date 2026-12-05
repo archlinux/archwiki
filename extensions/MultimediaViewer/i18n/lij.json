@@ -5,7 +5,6 @@
 		]
 	},
 	"multimediaviewer-desc": "O l'ingrandisce e miniatue inte 'n'interfaccia a schermo intrego.",
-	"multimediaviewer-optin-pref": "O l'attiva o <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Vizô Murtimediâ]</span>",
 	"multimediaviewer-file-page": "Vanni a-a corispondente paggina do file",
 	"multimediaviewer-repository-local": "Ciu detalli",
 	"multimediaviewer-datetime-created": "Creou: $1",
@@ -15,8 +14,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 e $2",
 	"multimediaviewer-metadata-error": "Imposcibbile caregâ i detalli de l'inmaggine (aro: $1)",
 	"multimediaviewer-thumbnail-error": "Spiaxenti, o file o no poeu vese vixoalizou",
-	"multimediaviewer-thumbnail-error-description": "Pâ che ghe segge 'n problema tecnico. S'o persciste ti poeu $1. Errô: $2",
-	"multimediaviewer-thumbnail-error-retry": "proeuva torna",
 	"multimediaviewer-license-cc-pd": "Pubbrico Dominnio",
 	"multimediaviewer-license-pd": "Pubbrico Dominnio",
 	"multimediaviewer-license-default": "Amia a lisensia",
@@ -96,14 +93,5 @@
 	"multimediaviewer-reuse-warning-noattribution": "Sto file chie o l'è sensa informassioin d'atribussion.",
 	"multimediaviewer-reuse-warning-generic": "Controlla i [$1 so detalli] primma de doeuviâlo.",
 	"multimediaviewer-attr-plain": "Normâ",
-	"multimediaviewer-disable-confirmation-header": "T'hæ dizabilitou o Vizô Murtimediâ",
-	"multimediaviewer-disable-confirmation-text": "A proscima votta che ti clicchi 'na miniatua in $1, ti vixoaliziæ direttamente tutti i detalli do file.",
-	"multimediaviewer-enable-dialog-header": "Abilitâ o Vizô Murtimediâ?",
-	"multimediaviewer-enable-text-header": "Abillita questa fonsionalitæ de vixoalizassion murtimediâ pe tutti i file comme predefinia.",
-	"multimediaviewer-enable-submit-button": "Abillita o Vizô Murtimediâ",
-	"multimediaviewer-enable-confirmation-header": "T'hæ abilitou o Vizô Murtimediâ pe tutti i file",
-	"multimediaviewer-enable-confirmation-text": "A proscima votta che ti clicchi 'na miniatua in $1, saiâ doeuviou o Vizô Murtimediâ.",
-	"multimediaviewer-enable-alert": "Oua o Vizô Murtimediâ o l'è dizabilitou",
-	"multimediaviewer-disable-info-title": "T'hæ dizabilitou o Vizô Murtimediâ",
-	"multimediaviewer-disable-info": "Ti poeu ancon amiâ i scingoli file co-o Vizô Murtimediâ."
+	"multimediaviewer-optin-pref": "O l'attiva o <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Vizô Murtimediâ]</span>"
 }

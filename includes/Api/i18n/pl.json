@@ -16,6 +16,7 @@
 			"Nux",
 			"Odder",
 			"Pan Cube",
+			"PanWor",
 			"Peter Bowman",
 			"Pio387",
 			"Py64",
@@ -26,8 +27,7 @@
 			"Vlad5250",
 			"WaldiSt",
 			"Wawrzec",
-			"Woytecr",
-			"PanWor"
+			"Woytecr"
 		]
 	},
 	"apihelp-main-param-action": "Wybierz akcję do wykonania.",
@@ -645,6 +645,7 @@
 	"apihelp-query+revisions+base-paramvalue-prop-content": "Tekst wersji. Jeśli treść została trwale usunięta (revision delete), zwrócona zostanie właściwość <samp>texthidden</samp>.",
 	"apihelp-query+revisions+base-paramvalue-prop-tags": "Znaczniki wersji.",
 	"apihelp-query+revisions+base-param-limit": "Ograniczenie na liczbę wersji, które będą zwrócone.",
+	"apihelp-query+revisions+base-param-section": "Pobierz wyłącznie treść sekcji o tym identyfikatorze. Identyfikator sekcji to albo liczba całkowita oznaczająca numer sekcji (0 = wstęp, 1 = sekcja począwszy od pierwszego nagłówka itd.), albo ciąg znaków, np. T-1 – w takim przypadku numer sekcji jest liczony tak, jakby strona była transkludowana (np. sekcja zawarta w tagach <code>&lt;includeonly&gt;</code> może być zidentyfikowana wyłącznie w tym trybie).",
 	"apihelp-query+search-summary": "Wykonaj wyszukiwanie pełnotekstowe.",
 	"apihelp-query+search-param-namespace": "Szukaj tylko w tych przestrzeniach nazw.",
 	"apihelp-query+search-param-info": "Które metadane zwrócić.",
@@ -945,6 +946,7 @@
 	"apierror-unknownformat": "Nierozpoznany format „$1”.",
 	"apierror-unrecognizedvalue": "Nierozpoznana wartość parametru <var>$1</var>: $2.",
 	"apiwarn-invalidcategory": "„$1” nie jest kategorią.",
+	"apiwarn-invalidrange": "„$1” nie jest prawidłowym zakresem.",
 	"apiwarn-invalidtitle": "„$1” nie jest poprawnym tytułem.",
 	"apiwarn-notfile": "„$1” nie jest plikiem.",
 	"apiwarn-validationfailed-keytoolong": "klucz zbyt długi (dozwolone jest nie więcej niż $1 {{PLURAL:$1|bajt|bajty|bajtów}}).",

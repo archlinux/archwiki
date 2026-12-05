@@ -3,17 +3,13 @@ declare( strict_types = 1 );
 
 namespace Wikimedia\Parsoid\Mocks;
 
-use Liuggio\StatsdClient\Factory\StatsdDataFactoryInterface;
 use Monolog\Formatter\LineFormatter;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Logger;
 use Wikimedia\Bcp47Code\Bcp47Code;
 use Wikimedia\Bcp47Code\Bcp47CodeValue;
 use Wikimedia\Parsoid\Config\SiteConfig;
-use Wikimedia\Parsoid\Config\StubMetadataCollector;
-use Wikimedia\Parsoid\Core\ContentMetadataCollector;
 use Wikimedia\Parsoid\Core\LinkTarget;
-use Wikimedia\Parsoid\DOM\Document;
 use Wikimedia\Parsoid\Utils\Title;
 use Wikimedia\Parsoid\Utils\Utils;
 
@@ -68,6 +64,9 @@ class MockSiteConfig extends SiteConfig {
 	/** @var string|bool */
 	private $externalLinkTarget;
 
+	/** @var ?MockMetrics */
+	private $metrics;
+
 	public function __construct( array $opts ) {
 		parent::__construct();
 
@@ -84,6 +83,7 @@ class MockSiteConfig extends SiteConfig {
 		$this->linkTrailRegex = $opts['linkTrailRegex'] ?? '/^([a-z]+)/sD'; // enwiki default
 		$this->externalLinkTarget = $opts['externallinktarget'] ?? false;
 		$this->v3pf = $opts['v3pf'] ?? false;
+		$this->metrics ??= new MockMetrics();
 
 		// Use Monolog's PHP console handler
 		$logger = new Logger( "Parsoid CLI" );
@@ -103,32 +103,6 @@ class MockSiteConfig extends SiteConfig {
 
 	public function baseURI(): string {
 		return '//my.wiki.example/wikix/';
-	}
-
-	/**
-	 * @inheritDoc
-	 */
-	public function exportMetadataToHeadBcp47(
-		Document $document,
-		ContentMetadataCollector $metadata,
-		string $defaultTitle,
-		Bcp47Code $lang
-	): void {
-		'@phan-var StubMetadataCollector $metadata'; // @var StubMetadataCollector $metadata
-		$moduleLoadURI = $this->server() . $this->scriptpath() . '/load.php';
-		// Look for a displaytitle.
-		$displayTitle = $metadata->getPageProperty( 'displaytitle' ) ??
-			// Use the default title, properly escaped
-			Utils::escapeHtml( $defaultTitle );
-		$this->exportMetadataHelper(
-			$document,
-			$moduleLoadURI,
-			$metadata->getModules(),
-			$metadata->getModuleStyles(),
-			$metadata->getJsConfigVars(),
-			$displayTitle,
-			$lang
-		);
 	}
 
 	public function redirectRegexp(): string {
@@ -449,14 +423,13 @@ class MockSiteConfig extends SiteConfig {
 		return $this->externalLinkTarget;
 	}
 
-	/** @var ?MockMetrics */
-	private $metrics;
-
 	/** @inheritDoc */
-	public function metrics(): ?StatsdDataFactoryInterface {
-		if ( $this->metrics === null ) {
-			$this->metrics = new MockMetrics();
-		}
+	public function getUploadUrl( LinkTarget $fileName ): string {
+		$encodedFileName = str_replace( [ '%3A', '%2A' ], [ ':', '*' ], urlencode( $fileName->getDBkey() ) );
+		return './Special:Upload?wpDestFile=' . $encodedFileName;
+	}
+
+	public function getMockMetrics(): MockMetrics {
 		return $this->metrics;
 	}
 

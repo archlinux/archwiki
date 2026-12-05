@@ -137,20 +137,19 @@ ve.ui.MWReferenceSearchWidget.prototype.buildIndex = function () {
  * @return {Object[]}
  */
 ve.ui.MWReferenceSearchWidget.prototype.buildSearchIndex = function () {
-	const listGroups = this.docRefs.getListGroupNames().sort();
+	const listGroups = this.internalList.getListGroupNames().sort();
 
-	let index = [];
+	const searchIndex = [];
 	for ( const listGroup of listGroups ) {
 		const nodeGroup = this.internalList.getNodeGroup( listGroup );
 		const reflistStructure = Object.values( new ve.dm.MWDataTransitionHelper().buildReflistNumbering( nodeGroup ) )
 			.sort( ve.dm.MWGroupReferences.static.compareAsRefInfos );
 
 		// TODO: Why not use the original group attribute? Is that outdated after an edit?
-		// remove `mwReference/` prefix
-		const group = listGroup.slice( 12 );
+		const refGroup = ve.dm.MWReferenceModel.static.extractRefGroup( listGroup );
 
-		index = index.concat( reflistStructure.map( ( refInfo ) => {
-			const footnoteLabel = ( group + ' ' + refInfo.label ).trim();
+		searchIndex.push( ...reflistStructure.map( ( refInfo ) => {
+			const footnoteLabel = ( refGroup + ' ' + refInfo.label ).trim();
 
 			// TODO: Why not use the original name attribute? Is that outdated after an edit?
 			const name = MWReferenceKeyGenerator.extractNameFromListKey( refInfo.internalListKey );
@@ -193,7 +192,7 @@ ve.ui.MWReferenceSearchWidget.prototype.buildSearchIndex = function () {
 		} ) );
 	}
 
-	return index;
+	return searchIndex;
 };
 
 /**

@@ -12,7 +12,6 @@ use MediaWiki\Rest\LocalizedHttpException;
 use MediaWiki\Rest\RequestData;
 use MediaWiki\Revision\MutableRevisionRecord;
 use MediaWiki\Revision\RevisionLookup;
-use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Session\Token;
 use MediaWiki\Status\Status;
 use MediaWiki\Tests\Unit\DummyServicesTrait;
@@ -51,10 +50,8 @@ class CreationHandlerTest extends MediaWikiIntegrationTestCase {
 		$revisionLookup->method( 'getRevisionById' )
 			->willReturnCallback( function ( $id ) {
 				$title = $this->makeMockTitle( __CLASS__ );
-				$rev = new MutableRevisionRecord( $title );
-				$rev->setId( $id );
-				$rev->setContent( SlotRecord::MAIN, new WikitextContent( "Content of revision $id" ) );
-				return $rev;
+				return MutableRevisionRecord::newFromContent( $title, new WikitextContent( "Content of revision $id" ) )
+					->setId( $id );
 			} );
 
 		$handler = new CreationHandler(
@@ -69,11 +66,6 @@ class CreationHandlerTest extends MediaWikiIntegrationTestCase {
 		$dummyModule = $this->getDummyApiModule( $apiMain, 'edit', $resultData, $throwException );
 
 		$handler->setApiMain( $apiMain );
-		$handler->overrideActionModule(
-			'edit',
-			'action',
-			$dummyModule
-		);
 
 		return $handler;
 	}
@@ -323,7 +315,7 @@ class CreationHandlerTest extends MediaWikiIntegrationTestCase {
 		);
 		$this->assertSame( 'application/json', $response->getHeaderLine( 'Content-Type' ) );
 
-		$responseData = json_decode( $response->getBody(), true );
+		$responseData = json_decode( (string)$response->getBody(), true );
 		$this->assertIsArray( $responseData, 'Body must be a JSON array' );
 
 		// Check parameters passed to ApiEditPage by CreationHandler based on $requestData
@@ -401,6 +393,15 @@ class CreationHandlerTest extends MediaWikiIntegrationTestCase {
 					->plaintextParams( 'title' )
 			] ),
 		];
+	}
+
+	public function testGetRequestBodyDescription() {
+		$handler = $this->newHandler( [] );
+
+		$this->assertEquals(
+			new MessageValue( 'rest-requestbody-desc-create-page' ),
+			$handler->getRequestBodyDescription()
+		);
 	}
 
 	/**

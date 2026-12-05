@@ -4,6 +4,8 @@
  * @file
  */
 
+namespace MediaWiki\Tests\Unit\EditPage\Constraint;
+
 use MediaWiki\Config\ServiceOptions;
 use MediaWiki\Content\Content;
 use MediaWiki\Context\IContextSource;
@@ -13,12 +15,10 @@ use MediaWiki\EditPage\Constraint\EditFilterMergedContentHookConstraint;
 use MediaWiki\EditPage\Constraint\PageSizeConstraint;
 use MediaWiki\EditPage\Constraint\ReadOnlyConstraint;
 use MediaWiki\EditPage\Constraint\RedirectConstraint;
-use MediaWiki\EditPage\Constraint\SimpleAntiSpamConstraint;
 use MediaWiki\EditPage\Constraint\SpamRegexConstraint;
 use MediaWiki\EditPage\SpamChecker;
 use MediaWiki\HookContainer\HookContainer;
-use MediaWiki\Language\Language;
-use MediaWiki\Logger\Spi;
+use MediaWiki\Language\RawMessage;
 use MediaWiki\Logging\LogFormatterFactory;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Page\RedirectLookup;
@@ -26,8 +26,8 @@ use MediaWiki\Permissions\RateLimiter;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
 use MediaWiki\User\UserFactory;
+use MediaWikiUnitTestCase;
 use Psr\Log\NullLogger;
-use Wikimedia\Message\MessageValue;
 use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\ReadOnlyMode;
 
@@ -45,16 +45,13 @@ class EditConstraintFactoryTest extends MediaWikiUnitTestCase {
 			EditConstraintFactory::CONSTRUCTOR_OPTIONS,
 			[ MainConfigNames::MaxArticleSize => 10 ]
 		);
-		$loggerFactory = $this->createMock( Spi::class );
-		$loggerFactory->method( 'getLogger' )
-			->willReturn( new NullLogger() );
 
 		$factory = new EditConstraintFactory(
 			$options,
-			$loggerFactory,
 			$this->createMock( HookContainer::class ),
 			$this->createMock( ReadOnlyMode::class ),
 			$this->createMock( SpamChecker::class ),
+			new NullLogger(),
 			$this->createMock( RateLimiter::class ),
 			$this->createMock( RedirectLookup::class ),
 			$this->createMock( IConnectionProvider::class ),
@@ -62,7 +59,6 @@ class EditConstraintFactoryTest extends MediaWikiUnitTestCase {
 			$this->createMock( UserFactory::class )
 		);
 
-		$user = $this->createMock( User::class );
 		$title = $this->createMock( Title::class );
 		$context = $this->createMock( IContextSource::class );
 		$newContent = $this->createMock( Content::class );
@@ -75,7 +71,6 @@ class EditConstraintFactoryTest extends MediaWikiUnitTestCase {
 				$context,
 				'EditSummary',
 				true, // $minorEdit
-				$this->createMock( Language::class ),
 				$this->createMock( User::class )
 			)
 		);
@@ -86,10 +81,6 @@ class EditConstraintFactoryTest extends MediaWikiUnitTestCase {
 		$this->assertInstanceOf(
 			ReadOnlyConstraint::class,
 			$factory->newReadOnlyConstraint()
-		);
-		$this->assertInstanceOf(
-			SimpleAntiSpamConstraint::class,
-			$factory->newSimpleAntiSpamConstraint( '', $user, $title )
 		);
 		$this->assertInstanceOf(
 			SpamRegexConstraint::class,
@@ -108,7 +99,7 @@ class EditConstraintFactoryTest extends MediaWikiUnitTestCase {
 				$this->createMock( Content::class ),
 				$this->createMock( Content::class ),
 				$title,
-				MessageValue::new( '' ),
+				new RawMessage( '' ),
 				''
 			)
 		);

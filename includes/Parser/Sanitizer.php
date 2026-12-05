@@ -788,7 +788,7 @@ class Sanitizer {
 		} elseif ( $matches[2] !== '' ) {
 			# hexdec could return a float if the match is too long, but the
 			# regexp in question limits the string length to 6.
-			$char = \UtfNormal\Utils::codepointToUtf8( hexdec( $matches[2] ) );
+			$char = self::decodeChar( hexdec( $matches[2] ) );
 		} elseif ( $matches[3] !== '' ) {
 			$char = $matches[3];
 		} else {
@@ -1298,24 +1298,14 @@ class Sanitizer {
 		}
 	}
 
-	/**
-	 * Parse a hexadecimal character reference string into a codepoint integer,
-	 * or return null if it exceeds the valid Unicode range (> U+10FFFF).
-	 */
-	private static function parseHexCodepoint( string $hex ): ?int {
-		$trimmed = ltrim( $hex, '0' );
-		if ( strlen( $trimmed ) > 6 ) {
+	private static function hexCharReference( string $codepoint ): ?string {
+		$point = hexdec( $codepoint );
+		// hexdec() might return a float if the string is too long
+		if ( is_int( $point ) && self::validateCodepoint( $point ) ) {
+			return sprintf( '&#x%x;', $point );
+		} else {
 			return null;
 		}
-		return intval( $trimmed, 16 );
-	}
-
-	private static function hexCharReference( string $codepoint ): ?string {
-		$point = self::parseHexCodepoint( $codepoint );
-		if ( $point !== null && self::validateCodepoint( $point ) ) {
-			return sprintf( '&#x%x;', $point );
-		}
-		return null;
 	}
 
 	/**
@@ -1378,8 +1368,9 @@ class Sanitizer {
 			// phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
 			return self::decodeChar( @intval( $matches[2] ) );
 		} elseif ( isset( $matches[3] ) ) {
-			$point = self::parseHexCodepoint( $matches[3] );
-			if ( $point === null ) {
+			$point = hexdec( $matches[3] );
+			// hexdec() might return a float if the string is too long
+			if ( !is_int( $point ) ) {
 				// Invalid character reference.
 				return \UtfNormal\Constants::UTF8_REPLACEMENT;
 			}

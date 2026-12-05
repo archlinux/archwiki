@@ -2,12 +2,12 @@
 	"@metadata": {
 		"authors": [
 			"Adriendelucca",
+			"Ar choler",
 			"Fohanno",
 			"Fulup",
 			"Huñvreüs",
 			"Maoris",
-			"Y-M D",
-			"Ar choler"
+			"Y-M D"
 		]
 	},
 	"visualeditor-cite-tool-name-book": "Levr",
@@ -35,7 +35,7 @@
 	"cite-ve-dialog-reference-editing-reused": "Implijet eo an dave-mañ {{PLURAL:$1|ur wech|2=div wech|$1 gwech}} er bajenn-mañ.",
 	"cite-ve-dialog-reference-editing-reused-long": "Implijet eo an dave-mañ {{PLURAL:$1|ur wech|2=div wech|$1 gwech}} er bajenn-mañ. Kemmoù degaset amañ a vo graet en holl lec’hioù m’eo adimplijet an dave-mañ.",
 	"cite-ve-dialog-reference-editing-details-placeholder": "Amañ e teuio war wel an endalc'had ouzhpennet d'ar vaezienn.",
-	"cite-ve-dialog-reference-missing-parent-ref": "Liammet eo ar munudoù-mañ ouzh un daveenn a vank. Mar plij, lamit anezho diouzh ar bajenn pe reizhit ar gudenn e mod tarzh.",
+	"cite-ve-dialog-reference-missing-parent-ref": "Liammet eo ar munudoù-mañ ouzh un daveenn a vank pe n'eo ket bet termenet en ur patrom pe ur bloc'h krouet all. Er mod tarzh hepken e c'heller reizhañ pe gemmañ evit ar mare.",
 	"cite-ve-dialog-reference-options-group-label": "Implijout ar strollad-mañ",
 	"cite-ve-dialog-reference-options-group-placeholder": "Daveennoù hollek",
 	"cite-ve-dialog-reference-options-responsive-label": "Pajennaozañ gant bannoù respontus",
@@ -63,7 +63,7 @@
 	"cite-ve-reference-input-placeholder": "Klask e touez an daveoù a zo bremañ",
 	"cite-ve-referenceslist-isempty": "N’eus dave ebet gant ar strollad \"$1\" er bajenn-mañ da vezañ lakaet er roll-mañ.",
 	"cite-ve-referenceslist-isempty-default": "N’eus dave ebet er bajenn-mañ da vezañ lakaet er roll-mañ.",
-	"cite-ve-referenceslist-missing-parent": "Liammet eo ar munudoù-mañ ouzh un daveenn a vank. Mar plij, lamit anezho diouzh ar bajenn pe reizhit ar gudenn e mod tarzh.",
+	"cite-ve-referenceslist-missing-parent": "Liammet eo ar munudoù-mañ ouzh un daveenn a vank pe n'eo ket bet termenet en ur patrom pe ur bloc'h krouet all. Mar plij ganeoc'h, lamit ar munudoù pe diskoulmit ar gudenn er mod tarzh.",
 	"cite-ve-referenceslist-missingref": "Spisaet eo an dave-mañ en ur patrom pe ur bloc’had ganet all, hag evit poent ne c’hell bezañ kemmet nemet e mod tarzh.",
 	"cite-ve-referenceslist-missingref-in-list": "Spisaet eo an dave-mañ en ur patrom pe ur bloc’had ganet all, hag evit poent ne c’hell bezañ rakwelet nemet e mod tarzh.",
 	"cite-ve-referenceslist-missingreflist": "Ganet eo ar roll daveoù-mañ gant ur patrom.",

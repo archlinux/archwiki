@@ -81,6 +81,7 @@ class ExtensionProcessor implements Processor {
 	 */
 	protected const CORE_ATTRIBS = [
 		'ParsoidModules',
+		'RestModuleFiles',
 		'RestRoutes',
 		'SkinOOUIThemes',
 		'SkinCodexThemes',
@@ -94,6 +95,8 @@ class ExtensionProcessor implements Processor {
 		'NotificationHandlers',
 		'NotificationMiddleware',
 		'RecentChangeSources',
+		'ShadowPageProviders',
+		'CodeHighlightProviders',
 		'LogParamsAllowedClasses',
 	];
 
@@ -190,12 +193,12 @@ class ExtensionProcessor implements Processor {
 	 *
 	 * Keyed by the name of the extension that it belongs to
 	 *
-	 * @var callable[]
+	 * @var array<string,callable>
 	 */
 	protected $callbacks = [];
 
 	/**
-	 * @var array
+	 * @var array<string,array<string,mixed>> Indexed by extension name and self::CREDIT_ATTRIBS
 	 */
 	protected $credits = [];
 
@@ -204,7 +207,7 @@ class ExtensionProcessor implements Processor {
 	 * Each element is an array of strings.
 	 * 'files' is just a list, 'classes' and 'namespaces' are associative.
 	 *
-	 * @var string[][]
+	 * @var array{files: string[], classes: array<string,string>, namespaces: array<string,string>}
 	 */
 	protected $autoload = [
 		'files' => [],
@@ -216,7 +219,7 @@ class ExtensionProcessor implements Processor {
 	 * Autoloader information for development.
 	 * Same structure as $autoload.
 	 *
-	 * @var string[][]
+	 * @var array{files: string[], classes: array<string,string>, namespaces: array<string,string>}
 	 */
 	protected $autoloadDev = [
 		'files' => [],
@@ -236,7 +239,7 @@ class ExtensionProcessor implements Processor {
 	 * Extension attributes, keyed by name =>
 	 *  settings.
 	 *
-	 * @var array
+	 * @var array<string,array>
 	 */
 	protected $extAttributes = [];
 
@@ -268,7 +271,6 @@ class ExtensionProcessor implements Processor {
 		$this->extractHooks( $info, $path );
 		$this->extractDomainEventIngresses( $info, $path );
 		$this->extractExtensionMessagesFiles( $dir, $info );
-		$this->extractRestModuleFiles( $dir, $info );
 		$this->extractMessagesDirs( $dir, $info );
 		$this->extractTranslationAliasesDirs( $dir, $info );
 		$this->extractSkins( $dir, $info );
@@ -311,6 +313,13 @@ class ExtensionProcessor implements Processor {
 				}
 				$module['name'] ??= $name;
 				$module['extension-name'] = $name;
+			}
+		}
+
+		// Prepend path to REST module files
+		if ( isset( $info['RestModuleFiles'] ) ) {
+			foreach ( $info['RestModuleFiles'] as &$file ) {
+				$file = "$dir/$file";
 			}
 		}
 
@@ -707,15 +716,6 @@ class ExtensionProcessor implements Processor {
 		}
 	}
 
-	protected function extractRestModuleFiles( string $dir, array $info ) {
-		$var = MainConfigNames::RestAPIAdditionalRouteFiles;
-		if ( isset( $info['RestModuleFiles'] ) ) {
-			foreach ( $info['RestModuleFiles'] as &$file ) {
-				$this->globals["wg$var"][] = "$dir/$file";
-			}
-		}
-	}
-
 	/**
 	 * Set message-related settings, which need to be expanded to use
 	 * absolute paths
@@ -1015,7 +1015,7 @@ class ExtensionProcessor implements Processor {
 	 *
 	 * @param bool $includeDev
 	 *
-	 * @return array[] The autoload info.
+	 * @return array{files: string[], classes: array<string,string>, namespaces: array<string,string>}
 	 */
 	public function getExtractedAutoloadInfo( bool $includeDev = false ): array {
 		$autoload = $this->autoload;

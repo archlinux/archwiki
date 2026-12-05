@@ -65,8 +65,14 @@ trait ApiQueryBlockInfoTrait {
 		if ( !$ids ) {
 			return [];
 		}
-		$blocks = MediaWikiServices::getInstance()->getDatabaseBlockStore()
-			->newListFromConds( [ 'bt_user' => $ids ] );
+
+		$canSeeHiddenBlocks = $this->getAuthority()->isAllowed( 'hideuser' );
+		$blockConds = [ 'bt_user' => $ids ];
+		if ( !$canSeeHiddenBlocks ) {
+			$blockConds['bl_deleted'] = 0;
+		}
+
+		$blocks = MediaWikiServices::getInstance()->getDatabaseBlockStore()->newListFromConds( $blockConds );
 		$blocksByUser = [];
 		foreach ( $blocks as $block ) {
 			$blocksByUser[$block->getTargetUserIdentity()->getId()][] = $block;
@@ -78,7 +84,7 @@ trait ApiQueryBlockInfoTrait {
 			} else {
 				$maybeCompositeBlock = $userBlocks[0];
 			}
-			$infoByUser[$id] = $this->getBlockDetails( $maybeCompositeBlock );
+			$infoByUser[$id] = $this->getBlockDetails( $maybeCompositeBlock, null, $canSeeHiddenBlocks );
 		}
 		return $infoByUser;
 	}

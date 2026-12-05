@@ -105,10 +105,12 @@ class ApiAuthManagerHelper {
 		$status = $this->authManager->securitySensitiveOperationStatus( $operation );
 		switch ( $status ) {
 			case AuthManager::SEC_OK:
+				$this->authManager->securitySensitiveOperationDone( $operation );
 				return;
 
 			case AuthManager::SEC_REAUTH:
-				$this->module->dieWithError( 'apierror-reauthenticate' );
+				$this->module->dieWithError( [ 'apierror-reauthenticate', $operation ],
+					null, [ 'operation' => $operation ] );
 				// dieWithError prevents continuation
 
 			case AuthManager::SEC_FAIL:
@@ -139,12 +141,13 @@ class ApiAuthManagerHelper {
 	/**
 	 * Fetch and load the AuthenticationRequests for an action
 	 * @param string $action One of the AuthManager::ACTION_* constants
+	 * @param array $options Options to pass to AuthManager::getAuthenticationRequests()
 	 * @return AuthenticationRequest[]
 	 */
-	public function loadAuthenticationRequests( $action ) {
+	public function loadAuthenticationRequests( $action, $options = [] ) {
 		$params = $this->module->extractRequestParams();
 
-		$reqs = $this->authManager->getAuthenticationRequests( $action, $this->module->getUser() );
+		$reqs = $this->authManager->getAuthenticationRequests( $action, $this->module->getUser(), $options );
 
 		// Filter requests, if requested to do so
 		$wantedRequests = null;
@@ -284,8 +287,9 @@ class ApiAuthManagerHelper {
 			$describe = $req->describeCredentials();
 			$reqInfo = [
 				'id' => $req->getUniqueId(),
-				'metadata' => $req->getMetadata() + [ ApiResult::META_TYPE => 'assoc' ],
+				'metadata' => $req->getMetadata(),
 			];
+			ApiResult::setArrayType( $reqInfo['metadata'], 'assoc' );
 			switch ( $req->required ) {
 				case AuthenticationRequest::OPTIONAL:
 					$reqInfo['required'] = 'optional';

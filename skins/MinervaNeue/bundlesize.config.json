@@ -1,7 +1,7 @@
 [
 	{
 		"resourceModule": "skins.minerva.styles",
-		"maxSize": "10.8KB"
+		"maxSize": "11.4KB"
 	},
 	{
 		"resourceModule": "skins.minerva.content.styles.images",
@@ -13,7 +13,7 @@
 	},
 	{
 		"resourceModule": "skins.minerva.icons",
-		"maxSize": "0.6KB"
+		"maxSize": "0.9KB"
 	},
 	{
 		"resourceModule": "skins.minerva.scripts",

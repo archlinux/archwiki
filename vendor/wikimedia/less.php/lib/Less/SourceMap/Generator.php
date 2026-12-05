@@ -1,6 +1,4 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * Source map generator
  *
@@ -114,11 +112,11 @@ class Less_SourceMap_Generator extends Less_Configurable {
 	 *
 	 * @return string
 	 */
-	public function generateCSS( Less_Environment $context ) {
+	public function generateCSS() {
 		$output = new Less_Output_Mapped( $this->contentsMap, $this );
 
 		// catch the output
-		$this->root->genCSS( $context, $output );
+		$this->root->genCSS( $output );
 
 		$sourceMapUrl = $this->getOption( 'sourceMapURL' );
 		$sourceMapFilename = $this->getOption( 'sourceMapFilename' );

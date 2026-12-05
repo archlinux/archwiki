@@ -3,10 +3,10 @@
 		"authors": [
 			"Boulaur",
 			"BrennodAloisi",
+			"COMISSIONTOPOC",
 			"Cedric31",
 			"Dreamy Jazz",
-			"Quentí",
-			"COMISSIONTOPOC"
+			"Quentí"
 		]
 	},
 	"checkuser-summary": "Aquesta aisina passa en revista los cambiaments recents per recercar l'IPS emplegada per un utilizaire, mostrar totas las edicions faitas per una IP, o per enumerar los utilizaires qu'an emplegat las IPs. Los utilizaires e las modificacions pòdon èsser trobats amb una IP XFF se s'acaba amb « /xff ». IPv4 (CIDR $1-32) e IPv6(CIDR $2-128) son suportats. Emplegatz aquò segon las cadenas de caractèrs.",
@@ -52,5 +52,6 @@
 	"logentry-checkuser-private-event-autocreate-account": "es estat creat automaticament",
 	"logentry-checkuser-private-event-create-account": "es estat creat",
 	"checkuser-investigate-subtitle-cancel-button-label": "Anullar",
-	"checkuser-investigate-subtitle-continue-button-label": "Contunhar"
+	"checkuser-investigate-subtitle-continue-button-label": "Contunhar",
+	"checkuser-suggestedinvestigations-related-cases-summary": "$1 liat a {{PLURAL:$1| cas|cas}}"
 }

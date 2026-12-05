@@ -169,7 +169,7 @@ class SpecialPrefixIndex extends SpecialAllPages {
 			# ## @todo FIXME: Should complain if $fromNs != $namespace
 
 			$dbr = $this->dbProvider->getReplicaDatabase();
-			$queryBuiler = $dbr->newSelectQueryBuilder()
+			$queryBuilder = $dbr->newSelectQueryBuilder()
 				->select( LinkCache::getSelectFields() )
 				->from( 'page' )
 				->where( [
@@ -186,12 +186,12 @@ class SpecialPrefixIndex extends SpecialAllPages {
 				->useIndex( 'page_name_title' );
 
 			if ( $this->hideRedirects ) {
-				$queryBuiler->andWhere( [ 'page_is_redirect' => 0 ] );
+				$queryBuilder->andWhere( [ 'page_is_redirect' => 0 ] );
 			}
 
-			$this->getHookRunner()->onSpecialPrefixIndexQuery( $preparedHtmlForm->mFieldData, $queryBuiler );
+			$this->getHookRunner()->onSpecialPrefixIndexQuery( $preparedHtmlForm->mFieldData, $queryBuilder );
 
-			$res = $queryBuiler->caller( __METHOD__ )->fetchResultSet();
+			$res = $queryBuilder->caller( __METHOD__ )->fetchResultSet();
 
 			// @todo FIXME: Side link to previous
 
@@ -212,14 +212,11 @@ class SpecialPrefixIndex extends SpecialAllPages {
 					if ( $this->stripPrefix && $prefixLength !== strlen( $displayed ) ) {
 						$displayed = substr( $displayed, $prefixLength );
 					}
-					$link = ( $title->isRedirect() ? '<div class="allpagesredirect">' : '' ) .
-						$this->getLinkRenderer()->makeKnownLink(
-							$title,
-							$displayed
-						) .
-						( $title->isRedirect() ? '</div>' : '' );
+					$attributes = $title->isRedirect() ? [ 'class' => 'allpagesredirect' ] : [];
 
-					$out .= "<li>$link</li>\n";
+					$out .= Html::rawElement( 'li', $attributes,
+						$this->getLinkRenderer()->makeKnownLink( $title, $displayed )
+					) . "\n";
 					$n++;
 
 				}
@@ -292,8 +289,10 @@ class SpecialPrefixIndex extends SpecialAllPages {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialPrefixIndex::class, 'SpecialPrefixindex' );
+// @codeCoverageIgnoreEnd

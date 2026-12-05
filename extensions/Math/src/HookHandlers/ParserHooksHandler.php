@@ -2,6 +2,7 @@
 
 namespace MediaWiki\Extension\Math\HookHandlers;
 
+use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\Math\Hooks\HookRunner;
 use MediaWiki\Extension\Math\MathConfig;
 use MediaWiki\Extension\Math\MathRenderer;
@@ -10,7 +11,7 @@ use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\Parser\Hook\ParserAfterTidyHook;
 use MediaWiki\Parser\Hook\ParserFirstCallInitHook;
-use MediaWiki\Parser\Hook\ParserOptionsRegisterHook;
+use MediaWiki\Parser\Hook\ParserOptionsDefaultsHook;
 use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
@@ -29,7 +30,7 @@ use Wikimedia\Parsoid\Ext\ParsoidExtensionAPI;
 class ParserHooksHandler extends ExtensionTagHandler implements
 	ParserFirstCallInitHook,
 	ParserAfterTidyHook,
-	ParserOptionsRegisterHook
+	ParserOptionsDefaultsHook
 {
 
 	/** @var int */
@@ -209,7 +210,7 @@ class ParserHooksHandler extends ExtensionTagHandler implements
 	 * @param string &$text
 	 */
 	public function onParserAfterTidy( $parser, &$text ) {
-		$this->renderBatch();
+		$this->renderBatch( $parser );
 
 		foreach ( $this->mathLazyRenderBatchCompleted as $key => $value ) {
 			$count = 0;
@@ -221,7 +222,7 @@ class ParserHooksHandler extends ExtensionTagHandler implements
 		}
 	}
 
-	private function renderBatch() {
+	private function renderBatch( Parser $parser ) {
 		if ( !$this->mathLazyRenderBatch ) {
 			return;
 		}
@@ -237,13 +238,15 @@ class ParserHooksHandler extends ExtensionTagHandler implements
 	}
 
 	/** @inheritDoc */
-	public function onParserOptionsRegister( &$defaults, &$inCacheKey, &$lazyLoad ) {
+	public function onParserOptionsDefaults( &$defaults, &$inCacheKey, &$lazyLoad, &$postprocOpts ) {
 		$defaults['math'] = $this->userOptionsLookup->getDefaultOption( 'math' );
 		$inCacheKey['math'] = true;
 		$lazyLoad['math'] = function ( ParserOptions $options )  {
+			$mathmode = RequestContext::getMain()->getRequest()->getVal( 'mathmode' );
 			return MathConfig::normalizeRenderingMode(
+				$mathmode ??
 				$this->userOptionsLookup->getOption( $options->getUserIdentity(), 'math' ) ??
-					MathConfig::MODE_NATIVE_MML
+				MathConfig::MODE_NATIVE_MML
 			);
 		};
 	}

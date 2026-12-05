@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\Jobs;
 
 use MediaWiki\Extension\CheckUser\Jobs\UpdateUserCentralIndexJob;
@@ -18,7 +20,8 @@ class UpdateUserCentralIndexJobTest extends MediaWikiIntegrationTestCase {
 		return new UpdateUserCentralIndexJob(
 			null,
 			$params,
-			$this->getServiceContainer()->getConnectionProvider()
+			$this->getServiceContainer()->getConnectionProvider(),
+			$this->getServiceContainer()->getLockManager()
 		);
 	}
 

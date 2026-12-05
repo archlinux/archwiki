@@ -47,6 +47,7 @@
 			v-if="isOpen"
 			:key="componentKey"
 			:username="username"
+			:opened-from="openedFrom"
 			:header-container="headerContainer"
 			:body-container="bodyContainer"
 			@close="close"
@@ -57,7 +58,7 @@
 <script>
 const { ref, computed, watch } = require( 'vue' );
 const { CdxPopover } = require( '../codex.js' );
-const { hashUsername } = require( '../util.js' );
+const { hashUsername, getOpenContext } = require( '../util.js' );
 const UserCardView = require( './UserCardView.vue' );
 const useInstrument = require( '../composables/useInstrument.js' );
 
@@ -72,6 +73,7 @@ module.exports = exports = {
 		const isOpen = ref( false );
 		const currentTrigger = ref( null );
 		const username = ref( null );
+		const openedFrom = ref( '' );
 		const headerContainer = ref( null );
 		const bodyContainer = ref( null );
 		const popoverRef = ref( null );
@@ -81,9 +83,20 @@ module.exports = exports = {
 		const logEvent = useInstrument();
 
 		function open( target ) {
+			const openContext = getOpenContext( target );
+			openedFrom.value = openContext.page;
 			currentTrigger.value = target;
 			isOpen.value = true;
-			logEvent( 'open', { source: 'button' } );
+			const context = Object.assign(
+				{},
+				openContext,
+				{
+					username: username.value
+				} );
+			logEvent( 'open', {
+				source: 'button',
+				context: JSON.stringify( context )
+			} );
 		}
 
 		function close() {
@@ -133,6 +146,7 @@ module.exports = exports = {
 			isOpen,
 			currentTrigger,
 			username,
+			openedFrom,
 			headerContainer,
 			bodyContainer,
 			popoverRef,

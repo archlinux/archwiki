@@ -47,21 +47,19 @@ mw.editcheck.ExternalLinkEditCheck.static.linkClasses = [ ve.dm.MWExternalLinkAn
 
 /* Methods */
 
-mw.editcheck.ExternalLinkEditCheck.prototype.checkNode = function ( node, surfaceModel ) {
-	const ranges = node.getAnnotationRanges().filter(
-		( annRange ) => annRange.annotation.name === ve.dm.MWExternalLinkAnnotation.static.name
-	);
-	const actionPromises = ranges.map( ( annRange ) => {
-		const href = annRange.annotation.getAttribute( 'href' );
-		return this.controller.target.isInterwikiUrl( href ).then( ( isInterwiki ) => {
-			if ( isInterwiki ) {
-				// Ignore interwiki links
-				return null;
-			}
-			return this.buildActionFromLinkRange( annRange.range, surfaceModel );
+mw.editcheck.ExternalLinkEditCheck.prototype.checkNode = function ( node, surfaceModel, modifiedContentRanges ) {
+	return this.getModifiedLinkRanges( surfaceModel, modifiedContentRanges, node )
+		.filter( ( annRange ) => annRange.annotation.name === ve.dm.MWExternalLinkAnnotation.static.name )
+		.map( ( annRange ) => {
+			const href = annRange.annotation.getAttribute( 'href' );
+			return this.controller.getTarget().isInterwikiUrl( href ).then( ( isInterwiki ) => {
+				if ( isInterwiki ) {
+					// Ignore interwiki links
+					return null;
+				}
+				return this.buildActionFromLinkRange( annRange.range, surfaceModel );
+			} );
 		} );
-	} );
-	return actionPromises;
 };
 
 mw.editcheck.ExternalLinkEditCheck.prototype.act = function ( choice, action, surface ) {
@@ -70,6 +68,7 @@ mw.editcheck.ExternalLinkEditCheck.prototype.act = function ( choice, action, su
 			fragment.annotateContent( 'clear', ve.ce.MWExternalLinkAnnotation.static.name );
 		} );
 		action.select( surface, true );
+		action.complete();
 		return;
 	}
 	// Parent method

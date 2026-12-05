@@ -22,6 +22,8 @@ use MediaWiki\MainConfigNames;
 use MediaWiki\Page\DeletePageFactory;
 use MediaWiki\Page\LinkBatchFactory;
 use MediaWiki\Page\MovePageFactory;
+use MediaWiki\Page\PageIdentity;
+use MediaWiki\Page\RedirectLookup;
 use MediaWiki\Page\WikiPageFactory;
 use MediaWiki\Permissions\PermissionManager;
 use MediaWiki\Permissions\PermissionStatus;
@@ -32,7 +34,7 @@ use MediaWiki\Status\Status;
 use MediaWiki\Title\NamespaceInfo;
 use MediaWiki\Title\Title;
 use MediaWiki\Title\TitleArrayFromResult;
-use MediaWiki\Title\TitleFactory;
+use MediaWiki\Title\TitleFormatter;
 use MediaWiki\User\Options\UserOptionsLookup;
 use MediaWiki\User\User;
 use MediaWiki\Watchlist\WatchedItemStore;
@@ -87,6 +89,7 @@ class SpecialMovePage extends UnlistedSpecialPage {
 	protected $moveOverShared;
 
 	private bool $moveOverProtection;
+	private ?int $requestedPageId = null;
 
 	/** @var bool */
 	private $watch = false;
@@ -105,8 +108,9 @@ class SpecialMovePage extends UnlistedSpecialPage {
 		private readonly WatchlistManager $watchlistManager,
 		private readonly WatchedItemStore $watchedItemStore,
 		private readonly RestrictionStore $restrictionStore,
-		private readonly TitleFactory $titleFactory,
 		private readonly DeletePageFactory $deletePageFactory,
+		private readonly RedirectLookup $redirectLookup,
+		private readonly TitleFormatter $titleFormatter
 	) {
 		parent::__construct( 'Movepage' );
 	}
@@ -174,6 +178,7 @@ class SpecialMovePage extends UnlistedSpecialPage {
 		$this->deleteAndMove = $request->getBool( 'wpDeleteAndMove' );
 		$this->moveOverShared = $request->getBool( 'wpMoveOverSharedFile' );
 		$this->moveOverProtection = $request->getBool( 'wpMoveOverProtection' );
+		$this->requestedPageId = $request->getIntOrNull( 'wpMovePageId' );
 		$this->watch = $request->getCheck( 'wpWatch' ) && $user->isRegistered();
 
 		// Similar to other SpecialPage/Action classes, when tokens fail (likely due to reset or expiry),
@@ -198,6 +203,16 @@ class SpecialMovePage extends UnlistedSpecialPage {
 			}
 			$this->showForm();
 		}
+	}
+
+	private function getRedirectTarget( PageIdentity $title ): string {
+		$target = $this->redirectLookup->getRedirectTarget( $title );
+		if ( !$target ) {
+			// This should never happen since the caller checks that it is a redirect
+			// but Phan complains otherwise
+			return '';
+		}
+		return $this->titleFormatter->getPrefixedText( $target );
 	}
 
 	/**
@@ -236,15 +251,25 @@ class SpecialMovePage extends UnlistedSpecialPage {
 				'movepagetext-noredirectsupport' );
 		}
 
-		if ( $this->oldTitle->getNamespace() === NS_USER && !$this->oldTitle->isSubpage() ) {
-			$out->addHTML(
-				Html::warningBox(
-					$out->msg( 'moveuserpage-warning' )->parse(),
-					'mw-moveuserpage-warning'
-				)
-			);
-			// Deselect moveTalk unless it's explicitly given
-			$this->moveTalk = $this->getRequest()->getBool( "wpMovetalk", false );
+		if ( $this->oldTitle->getNamespace() === NS_USER ) {
+			if ( !$this->oldTitle->isSubpage() ) {
+				$out->addHTML(
+					Html::warningBox(
+						$out->msg( 'moveuserpage-warning' )->parse(),
+						'mw-moveuserpage-warning'
+						)
+				);
+
+				// Deselect moveTalk unless it's explicitly given
+				$this->moveTalk = $this->getRequest()->getBool( "wpMovetalk", false );
+			} else {
+				$out->addHTML(
+					Html::warningBox(
+						$out->msg( 'moveusersubpage-warning' )->parse(),
+						'mw-moveusersubpage-warning'
+						)
+				);
+			}
 		} elseif ( $this->oldTitle->getNamespace() === NS_CATEGORY ) {
 			$out->addHTML(
 				Html::warningBox(
@@ -375,7 +400,9 @@ class SpecialMovePage extends UnlistedSpecialPage {
 		} elseif ( $mainIsRedirect && $talkIsRedirect ) {
 			$warning = $out->msg( 'delete_redirect_and_move_text_2',
 				$newTitle->getPrefixedText(),
-				$newTalkTitle->getPrefixedText()
+				$newTalkTitle->getPrefixedText(),
+				$this->getRedirectTarget( $newTitle ),
+				$this->getRedirectTarget( $newTalkTitle ),
 			);
 			$deleteAndMove = [ $newTitle, $newTalkTitle ];
 		// Case 3: The main page needs a full delete, the talk doesn't exist
@@ -385,14 +412,20 @@ class SpecialMovePage extends UnlistedSpecialPage {
 			$deleteAndMove = [ $newTitle ];
 		// Case 4: The main page needs a simple delete, the talk doesn't exist
 		} elseif ( $mainIsRedirect && $talkOK ) {
-			$warning = $out->msg( 'delete_redirect_and_move_text', $newTitle->getPrefixedText() );
+			$warning = $out->msg( 'delete_redirect_and_move_text',
+				$newTitle->getPrefixedText(),
+				$this->getRedirectTarget( $newTitle ),
+			);
 			$deleteAndMove = [ $newTitle ];
 		// Cases 5 and 6: The same for the talk page
 		} elseif ( $talkIsArticle && $mainOK ) {
 			$warning = $out->msg( 'delete_and_move_text', $newTalkTitle->getPrefixedText() );
 			$deleteAndMove = [ $newTalkTitle ];
 		} elseif ( $talkIsRedirect && $mainOK ) {
-			$warning = $out->msg( 'delete_redirect_and_move_text', $newTalkTitle->getPrefixedText() );
+			$warning = $out->msg( 'delete_redirect_and_move_text',
+				$newTalkTitle->getPrefixedText(),
+				$this->getRedirectTarget( $newTalkTitle ),
+			);
 			$deleteAndMove = [ $newTalkTitle ];
 		}
 		if ( $warning ) {
@@ -491,7 +524,8 @@ class SpecialMovePage extends UnlistedSpecialPage {
 			}
 		}
 
-		$moveOverProtection = false;
+		$moveOverProtectionMain = false;
+		$moveOverProtectionTalk = false;
 		if ( $this->newTitle && $mainOK ) {
 			// If you can't move the page anyway then don't bother displaying warnings
 			// about it being protected
@@ -510,7 +544,7 @@ class SpecialMovePage extends UnlistedSpecialPage {
 					'',
 					[ 'lim' => 1, 'msgKey' => $noticeMsg ]
 				);
-				$moveOverProtection = true;
+				$moveOverProtectionMain = true;
 			}
 			$newTalk = $newTitle->getTalkPageIfDefined();
 			if ( $oldTalk && $oldTalk->exists() && $talkOK &&
@@ -530,7 +564,7 @@ class SpecialMovePage extends UnlistedSpecialPage {
 					'',
 					[ 'lim' => 1, 'msgKey' => $noticeMsg ]
 				);
-				$moveOverProtection = true;
+				$moveOverProtectionTalk = true;
 			}
 		}
 
@@ -729,7 +763,7 @@ class SpecialMovePage extends UnlistedSpecialPage {
 			}
 		}
 
-		$hiddenFields = '';
+		$hiddenFields = Html::hidden( 'wpMovePageId', $this->oldTitle->getArticleID() );
 		if ( $moveOverShared ) {
 			$hiddenFields .= Html::hidden( 'wpMoveOverSharedFile', '1' );
 		}
@@ -758,7 +792,24 @@ class SpecialMovePage extends UnlistedSpecialPage {
 				]
 			);
 		}
-		if ( $moveOverProtection ) {
+		if ( $moveOverProtectionMain || $moveOverProtectionTalk ) {
+			if ( $moveOverProtectionMain && $moveOverProtectionTalk ) {
+				$moveOverProtectionMsg = $this->msg(
+					'move_over_protection_confirm_both',
+					$this->newTitle->getPrefixedText(),
+					$newTalkTitle->getPrefixedText()
+				)->text();
+			} elseif ( $moveOverProtectionMain ) {
+				$moveOverProtectionMsg = $this->msg(
+					'move_over_protection_confirm',
+					$this->newTitle->getPrefixedText()
+				)->text();
+			} else {
+				$moveOverProtectionMsg = $this->msg(
+					'move_over_protection_confirm_talk',
+					$newTalkTitle->getPrefixedText()
+				)->text();
+			}
 			$fields[] = new FieldLayout(
 				new CheckboxInputWidget( [
 					'name' => 'wpMoveOverProtection',
@@ -766,7 +817,7 @@ class SpecialMovePage extends UnlistedSpecialPage {
 					'value' => '1',
 				] ),
 				[
-					'label' => $this->msg( 'move_over_protection_confirm' )->text(),
+					'label' => $moveOverProtectionMsg,
 					'align' => 'inline',
 				]
 			);
@@ -909,6 +960,13 @@ class SpecialMovePage extends UnlistedSpecialPage {
 			$this->moveTalk = false;
 		}
 
+		// Page has been moved after the form was loaded. Stop the request from moving the redirect
+		// page created from the first move.
+		if ( $this->requestedPageId && $ot->getArticleID() !== $this->requestedPageId ) {
+			$this->showForm( StatusValue::newFatal( 'movepage-already-moved' ) );
+			return;
+		}
+
 		# Show a warning if the target file exists on a shared repo
 		if ( $nt->getNamespace() === NS_FILE
 			&& !( $this->moveOverShared && $this->permManager->userHasRight( $user, 'reupload-shared' ) )
@@ -920,7 +978,7 @@ class SpecialMovePage extends UnlistedSpecialPage {
 			return;
 		}
 
-		# Show a warning if procted (showForm handles the warning )
+		# Show a warning if protected (showForm handles the warning )
 		if ( !$this->moveOverProtection ) {
 			if ( $this->restrictionStore->isProtected( $nt, 'create' ) ) {
 				$this->showForm();
@@ -1254,8 +1312,10 @@ class SpecialMovePage extends UnlistedSpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.40
  */
 class_alias( SpecialMovePage::class, 'MovePageForm' );
+// @codeCoverageIgnoreEnd

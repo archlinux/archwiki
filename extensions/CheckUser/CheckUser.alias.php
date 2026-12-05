@@ -1,4 +1,7 @@
 <?php
+
+declare( strict_types=1 );
+
 /**
  * Aliases for Special:CheckUser
  *
@@ -17,6 +20,7 @@ $specialPageAliases['en'] = [
 	'InvestigateBlock' => [ 'InvestigateBlock' ],
 	'IPContributions' => [ 'IPContributions', 'IPContribs' ],
 	'SuggestedInvestigations' => [ 'SuggestedInvestigations' ],
+	'RangeCalculator' => [ 'RangeCalculator' ],
 ];
 
 /** Arabic (العربية) */
@@ -118,10 +122,14 @@ $specialPageAliases['ce'] = [
 	'CheckUserLog' => [ 'Декъашхойн_нисдарийн_тептар' ],
 ];
 
+/** Czech (čeština) */
 $specialPageAliases['cs'] = [
-	'CheckUser' => [ 'Zkontrolovat uživatele' ],
-	'CheckUserLog' => [ 'Protokolovací záznamy kontrol uživatele' ],
+	'CheckUser' => [ 'Zkontrolovat_uživatele' ],
+	'CheckUserLog' => [ 'Protokolovací_záznamy_kontrol_uživatele' ],
+	'GlobalContributions' => [ 'Globální_příspěvky' ],
 	'Investigate' => [ 'Prošetřit_uživatele' ],
+	'IPContributions' => [ 'Příspěvky_IP', 'Příspěvky_IP_adresy' ],
+	'RangeCalculator' => [ 'Kalkulačka_rozsahů' ],
 ];
 
 /** German (Deutsch) */
@@ -213,6 +221,7 @@ $specialPageAliases['he'] = [
 	'Investigate' => [ 'חקירה' ],
 	'InvestigateBlock' => [ 'חסימה_מרובה' ],
 	'IPContributions' => [ 'תרומות_IP' ],
+	'RangeCalculator' => [ 'מחשבון_טווח' ],
 ];
 
 /** Hindi (हिन्दी) */
@@ -277,6 +286,7 @@ $specialPageAliases['ja'] = [
 	'Investigate' => [ '調査' ],
 	'InvestigateBlock' => [ '調査ブロック' ],
 	'IPContributions' => [ 'IP投稿記録' ],
+	'SuggestedInvestigations' => [ '推奨調査' ],
 ];
 
 /** Georgian (ქართული) */
@@ -295,9 +305,10 @@ $specialPageAliases['ko'] = [
 	'CheckUserLog' => [ '사용자검사기록', '사용자확인기록' ],
 	'GlobalContributions' => [ '전역기여' ],
 	'Investigate' => [ '조사', '사용자조사' ],
-	'InvestigateBlock' => [ '조사차단' ],
+	'InvestigateBlock' => [ '조사차단', '사용자조사차단' ],
 	'IPContributions' => [ 'IP기여' ],
 	'SuggestedInvestigations' => [ '조사제안', '제안된조사' ],
+	'RangeCalculator' => [ '대역계산기', 'IP대역계산기', '대역계산', 'IP대역계산' ],
 ];
 
 /** Colognian (Ripoarisch) */
@@ -515,6 +526,9 @@ $specialPageAliases['tr'] = [
 $specialPageAliases['uk'] = [
 	'CheckUser' => [ 'Перевірити_користувача', 'Проверить_участника' ],
 	'CheckUserLog' => [ 'Журнал_перевірок_користувачів', 'Журнал_проверок_участников' ],
+	'GlobalContributions' => [ 'Глобальний_внесок' ],
+	'IPContributions' => [ 'Внесок_з_IP' ],
+	'RangeCalculator' => [ 'Калькулятор_діапазону_IP-адрес' ],
 ];
 
 /** Urdu (اردو) */
@@ -537,7 +551,11 @@ $specialPageAliases['vep'] = [
 $specialPageAliases['vi'] = [
 	'CheckUser' => [ 'Kiểm_tra_người_dùng' ],
 	'CheckUserLog' => [ 'Nhật_trình_kiểm_tra_người_dùng' ],
-	'IPContributions' => [ 'Đóng_góp_IP' ],
+	'IPContributions' => [ 'Đóng_góp_IP', 'Đóng_góp_của_IP', 'Đóng_góp_của_địa_chỉ_IP' ],
+	'Investigate' => [ 'Điều_tra' ],
+	'InvestigateBlock' => [ 'Điều_tra_và_cấm' ],
+	'SuggestedInvestigations' => [ 'Gợi_ý_điều_tra', 'Điều_tra_gợi_ý' ],
+	'RangeCalculator' => [ 'Tính_toán_dải_IP', 'Tính_dải_IP', 'Tính_dãy_IP', 'Tính_toán_dãy_IP' ],
 ];
 
 /** Chinese (中文) */

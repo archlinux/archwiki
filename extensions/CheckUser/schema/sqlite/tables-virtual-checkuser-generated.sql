@@ -50,3 +50,11 @@ CREATE TABLE /*_*/cusi_signal (
 );
 
 CREATE INDEX sis_sic_id ON /*_*/cusi_signal (sis_sic_id);
+
+
+CREATE TABLE /*_*/cusi_case_property (
+  sicp_sic_id INTEGER UNSIGNED NOT NULL,
+  sicp_property SMALLINT UNSIGNED NOT NULL,
+  sicp_value DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY(sicp_sic_id, sicp_property)
+);

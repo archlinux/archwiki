@@ -27,6 +27,7 @@ use MediaWiki\Page\CacheKeyHelper;
 use MediaWiki\Page\PageIdentity;
 use MediaWiki\Page\WikiPageFactory;
 use MediaWiki\Permissions\Authority;
+use MediaWiki\Permissions\PermissionStatus;
 use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Revision\SlotRoleRegistry;
 use MediaWiki\Status\Status;
@@ -117,17 +118,16 @@ class WikiImporter {
 	 *
 	 * If you want to also log the import actions, see ImportReporter.
 	 */
-	private Authority $performer;
+	private readonly Authority $performer;
 
-	private Config $config;
-	private HookRunner $hookRunner;
-	private Language $contentLanguage;
-	private NamespaceInfo $namespaceInfo;
-	private TitleFactory $titleFactory;
-	private WikiPageFactory $wikiPageFactory;
-	private UploadRevisionImporter $uploadRevisionImporter;
-	private IContentHandlerFactory $contentHandlerFactory;
-	private SlotRoleRegistry $slotRoleRegistry;
+	private readonly HookRunner $hookRunner;
+
+	/**
+	 * Re-authentication variables
+	 */
+	private ?string $reauthOperation = null;
+
+	private bool $authorizeOnly = false;
 
 	/**
 	 * Creates an ImportXMLReader drawing from the source provided
@@ -135,26 +135,18 @@ class WikiImporter {
 	public function __construct(
 		ImportSource $source,
 		Authority $performer,
-		Config $config,
+		private readonly Config $config,
 		HookContainer $hookContainer,
-		Language $contentLanguage,
-		NamespaceInfo $namespaceInfo,
-		TitleFactory $titleFactory,
-		WikiPageFactory $wikiPageFactory,
-		UploadRevisionImporter $uploadRevisionImporter,
-		IContentHandlerFactory $contentHandlerFactory,
-		SlotRoleRegistry $slotRoleRegistry
+		private readonly Language $contentLanguage,
+		private readonly NamespaceInfo $namespaceInfo,
+		private readonly TitleFactory $titleFactory,
+		private readonly WikiPageFactory $wikiPageFactory,
+		private readonly UploadRevisionImporter $uploadRevisionImporter,
+		private readonly IContentHandlerFactory $contentHandlerFactory,
+		private readonly SlotRoleRegistry $slotRoleRegistry,
 	) {
 		$this->performer = $performer;
-		$this->config = $config;
 		$this->hookRunner = new HookRunner( $hookContainer );
-		$this->contentLanguage = $contentLanguage;
-		$this->namespaceInfo = $namespaceInfo;
-		$this->titleFactory = $titleFactory;
-		$this->wikiPageFactory = $wikiPageFactory;
-		$this->uploadRevisionImporter = $uploadRevisionImporter;
-		$this->contentHandlerFactory = $contentHandlerFactory;
-		$this->slotRoleRegistry = $slotRoleRegistry;
 
 		if ( !in_array( 'uploadsource', stream_get_wrappers() ) ) {
 			stream_wrapper_register( 'uploadsource', UploadSourceAdapter::class );
@@ -450,8 +442,7 @@ class WikiImporter {
 
 	/**
 	 * Default per-page callback. Sets up some things related to site statistics
-	 * @param array $titleAndForeignTitle Two-element array, with Title object at
-	 * index 0 and ForeignTitle object at index 1
+	 * @param array{0:Title,1:ForeignTitle} $titleAndForeignTitle
 	 * @return bool
 	 */
 	public function beforeImportPage( $titleAndForeignTitle ) {
@@ -467,6 +458,10 @@ class WikiImporter {
 	 * @return bool
 	 */
 	public function importRevision( $revision ) {
+		if ( $this->authorizeOnly ) {
+			return false;
+		}
+
 		if ( !$revision->getContentHandler()->canBeUsedOn( $revision->getTitle() ) ) {
 			$this->notice( 'import-error-bad-location',
 				$revision->getTitle()->getPrefixedText(),
@@ -498,6 +493,9 @@ class WikiImporter {
 	 * @return bool
 	 */
 	public function importLogItem( $revision ) {
+		if ( $this->authorizeOnly ) {
+			return false;
+		}
 		return $revision->importLogItem();
 	}
 
@@ -507,6 +505,9 @@ class WikiImporter {
 	 * @return bool
 	 */
 	public function importUpload( $revision ) {
+		if ( $this->authorizeOnly ) {
+			return false;
+		}
 		$status = $this->uploadRevisionImporter->import( $revision );
 		return $status->isGood();
 	}
@@ -539,7 +540,7 @@ class WikiImporter {
 				wfDebug( __METHOD__ . ': Skipping article count adjustment for ' . $pageIdentity .
 					' because WikiPage::getRevisionRecord() returned null' );
 			} else {
-				$update = $page->newPageUpdater( $this->performer )->prepareUpdate();
+				$update = $page->newPageUpdater( $this->performer->getUser() )->prepareUpdate();
 				$countKey = 'title_' . CacheKeyHelper::getKeyForPage( $pageIdentity );
 				$countable = $update->isCountable();
 				if ( array_key_exists( $countKey, $this->countableCache ) &&
@@ -696,7 +697,7 @@ class WikiImporter {
 			$keepReading = $this->reader->read();
 			$skip = false;
 			$pageCount = 0;
-			while ( $keepReading ) {
+			while ( $keepReading && $this->reauthOperation === null ) {
 				$tag = $this->reader->localName;
 				if ( $this->pageOffset ) {
 					if ( $tag === 'page' ) {
@@ -825,7 +826,12 @@ class WikiImporter {
 		if ( isset( $logInfo['logtitle'] ) ) {
 			// @todo Using Title for non-local titles is a recipe for disaster.
 			// We should use ForeignTitle here instead.
-			$revision->setTitle( Title::newFromText( $logInfo['logtitle'] ) );
+			$logTitle = Title::newFromText( $logInfo['logtitle'] );
+			if ( $logTitle ) {
+				$revision->setTitle( $logTitle );
+			} else {
+				$this->notice( 'import-error-invalid', $logInfo['logtitle'] );
+			}
 		}
 
 		$revision->setNoUpdates( $this->mNoUpdates );
@@ -1275,10 +1281,18 @@ class WikiImporter {
 		} elseif ( !$title->canExist() ) {
 			$this->notice( 'import-error-special', $title->getPrefixedText() );
 			return false;
-		} elseif ( !$this->performer->definitelyCan( 'edit', $title ) ) {
-			# Do not import if the importing wiki user cannot edit this page
-			$this->notice( 'import-error-edit', $title->getPrefixedText() );
-			return false;
+		} else {
+			$status = PermissionStatus::newEmpty();
+			if ( !$this->performer->authorizeWrite( 'edit', $title, $status ) ) {
+				if ( $status->getReauthOperation() !== null ) {
+					$this->reauthOperation = $status->getReauthOperation();
+					return false;
+				}
+
+				// Do not import if the importing wiki user cannot edit this page
+				$this->notice( 'import-error-edit', $title->getPrefixedText() );
+				return false;
+			}
 		}
 
 		return [ $title, $foreignTitle ];
@@ -1341,6 +1355,20 @@ class WikiImporter {
 		// Reopen for the real import
 		UploadSourceAdapter::seekSource( $this->sourceAdapterId, 0 );
 		$this->openReader();
+	}
+
+	/**
+	 * Re-authentication helper method
+	 */
+	public function getReauthOperation(): ?string {
+		return $this->reauthOperation;
+	}
+
+	/**
+	 * Re-authentication helper method
+	 */
+	public function setAuthorizeOnly( bool $authorizeOnly ): void {
+		$this->authorizeOnly = $authorizeOnly;
 	}
 }
 

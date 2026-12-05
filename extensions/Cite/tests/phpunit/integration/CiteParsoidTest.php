@@ -159,7 +159,7 @@ EOT;
 
 		// Without selser
 		$editedWt = $parsoid->html2wikitext( $pageConfig, $editedHtml, [], null );
-		$this->assertEquals( "Ha ha <ref follow=\"123\"></ref>\n\n<references />", $editedWt );
+		$this->assertEquals( "Ha ha <ref follow=\"123\"></ref>\n\n", $editedWt );
 
 		// // With selser
 		$selserData = new SelserData( $wt, $html );
@@ -300,7 +300,10 @@ EOT;
 	 */
 	public function testProcessAttributeEmbeddedDom() {
 		$extApi = $this->createNoOpMock( ParsoidExtensionApi::class );
-		$doc = ContentUtils::createAndLoadDocument( '' );
+		$siteConfig = $this->getSiteConfig( [] );
+		$doc = ContentUtils::createAndLoadDocument(
+			'', [ 'siteConfig' => $siteConfig ]
+		);
 		$elt = $doc->createElement( 'a' );
 		$df = $doc->createDocumentFragment();
 		$df->textContent = 'old';
@@ -310,7 +313,10 @@ EOT;
 			'body' => $body,
 		] ) );
 
-		$refs = new ReferenceListTagHandler( new HashConfig() );
+		$refs = new ReferenceListTagHandler(
+			new HashConfig(),
+			$this->getServiceContainer()->getService( 'Cite.MarkSymbolRenderer' )
+		);
 		$refs->processAttributeEmbeddedDom(
 			$extApi,
 			$elt,

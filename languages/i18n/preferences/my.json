@@ -4,10 +4,10 @@
 			"Dr Lotus Black",
 			"Erikoo",
 			"Hintha",
+			"Kalixlouiis",
 			"Lionslayer",
 			"Ninjastrikers",
-			"Zawthet",
-			"Kalixlouiis"
+			"Zawthet"
 		]
 	},
 	"preferences": "​ရွေး​ချယ်​စ​ရာ​များ​",
@@ -49,6 +49,7 @@
 	"prefs-user-downloaddata-info": "ဤပရောဂျက်မှ မိမိ၏အကောင့်ဒေတာ",
 	"prefs-user-restoreprefs-label": "ပြန်လည်ချိန်ညှိခြင်း အပြင်အဆင်များ-",
 	"prefs-user-restoreprefs-info": "နဂိုမူလအပြင်အဆင်များအားလုံးသို့ ပြန်သွားရန် (အပိုင်းအားလုံးတွင်)",
+	"prefs-accountsecurity": "အကောင့်လုံခြုံရေး",
 	"prefs-i18n": "နိုင်ငံတကာအဆင့်မီပြုလုပ်ခြင်း",
 	"yourlanguage": "ဘာသာစကား:",
 	"yourgender": "သင်ဘယ်လို ဖော်ပြစေချင်ပါသလဲ?",
@@ -134,6 +135,10 @@
 	"prefs-files": "ဖိုင်များ",
 	"imagemaxsize": "ပုံအရွယ်အစား ကန့်သတ်ချက်:<br /><em>(ဖိုင်ဖော်ပြချက် စာမျက်နှာများအတွက်)</em>",
 	"thumbsize": "နမူနာပုံငယ် အရွယ်အစား:",
+	"thumbsize-small": "အသေး",
+	"thumbsize-regular": "ပုံမှန်",
+	"thumbsize-large": "အကြီး",
+	"thumbsize-help": "အချို့သော အသုံးပြုသူများသည် နမူနာပုံငယ် (thumbnail) များကို ပုံမှန်ထက် ပိုသေးသည် သို့မဟုတ် ပိုကြီးသည်ကို ပိုနှစ်သက်နိုင်ပါသည်။ ပုံမှန်အရွယ်အစားမှာ $1 pixels ဖြစ်သည်။",
 	"prefs-diffs": "ကွဲပြားချက်",
 	"tog-diffonly": "ကွဲပြားမှုများအောက်ရှိ စာမျက်နှာတွင်ပါဝင်သည်များကို မပြပါနှင့်",
 	"tog-norollbackdiff": "နောက်ပြန်ပြင်ဆင်ခြင်း လုပ်ဆောင်ပြီးပါက ကွဲပြားမှုကိုမပြပါနှင့်။",

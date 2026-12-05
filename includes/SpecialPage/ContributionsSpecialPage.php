@@ -9,6 +9,7 @@
 
 namespace MediaWiki\SpecialPage;
 
+use BadMethodCallException;
 use MediaWiki\Block\Block;
 use MediaWiki\Block\DatabaseBlockStore;
 use MediaWiki\Html\Html;
@@ -53,7 +54,7 @@ use Wikimedia\Rdbms\IConnectionProvider;
  * @ingroup SpecialPage
  * @since 1.43 Refactored from SpecialContributions
  */
-class ContributionsSpecialPage extends IncludableSpecialPage {
+abstract class ContributionsSpecialPage extends IncludableSpecialPage {
 
 	use ContributionsRangeTrait;
 
@@ -74,8 +75,6 @@ class ContributionsSpecialPage extends IncludableSpecialPage {
 	 * @param DatabaseBlockStore $blockStore
 	 * @param UserGroupAssignmentService $userGroupAssignmentService
 	 * @param string $name
-	 * @param string $restriction
-	 *  Deprecated since 1.46, override the method getRestriction() instead.
 	 */
 	public function __construct(
 		protected readonly PermissionManager $permissionManager,
@@ -89,17 +88,17 @@ class ContributionsSpecialPage extends IncludableSpecialPage {
 		protected readonly DatabaseBlockStore $blockStore,
 		protected readonly UserGroupAssignmentService $userGroupAssignmentService,
 		$name,
-		$restriction = ''
 	) {
-		if ( static::class === self::class ) {
-			wfDeprecated( 'direct instantiation of ' . __CLASS__, '1.46' );
-		}
-		$parentParams = [ $name ];
+		parent::__construct( $name );
 		if ( func_num_args() > 11 ) {
-			wfDeprecated( __CLASS__ . ' constructor parameter $restriction', '1.46' );
-			$parentParams[] = $restriction;
+			// Throw an exception if extra parameters were provided, as the special page can otherwise be used without
+			// the required permission if the code in an extension was not updated and still passes $restriction
+			// instead of overriding ::getRestriction().
+			throw new BadMethodCallException(
+				'The constructor parameters $restriction, $listed, $function, $file and $includable of '
+				. __CLASS__ . ' were removed in 1.47.'
+			);
 		}
-		parent::__construct( ...$parentParams );
 	}
 
 	/**
@@ -452,10 +451,31 @@ class ContributionsSpecialPage extends IncludableSpecialPage {
 								'$1'
 							)
 						];
-					}
+					},
+					$this->getContext()
 				);
 				if ( $blockLogBox !== null ) {
 					$out->addHTML( $blockLogBox );
+				}
+
+				$softBlockRange = $this->getSystemSoftBlockTarget( $userObj );
+				if ( $softBlockRange ) {
+					$warningText = $this
+						->msg( 'sp-contributions-blocked-config' )
+						->rawParams(
+							$this->getLinkRenderer()->makeKnownLink(
+								$this->getPageTitle( $softBlockRange ),
+								$softBlockRange
+							),
+						)
+						->escaped();
+					$warning = Html::warningBox(
+						Html::rawElement( 'p', [], $warningText ),
+						'mw-contributions-softblock',
+					);
+
+					$out->addModuleStyles( 'mediawiki.codex.messagebox.styles' );
+					$out->addHTML( $warning );
 				}
 			}
 		}
@@ -884,7 +904,7 @@ class ContributionsSpecialPage extends IncludableSpecialPage {
 			'type' => 'tagfilter',
 			'cssclass' => 'mw-tagfilter-input',
 			'id' => 'tagfilter',
-			'label-message' => [ 'tag-filter', 'parse' ],
+			'label-message' => 'tag-filter',
 			'name' => 'tagfilter',
 			'size' => 20,
 			'section' => 'contribs-top',
@@ -1058,11 +1078,7 @@ class ContributionsSpecialPage extends IncludableSpecialPage {
 	 * @param UserIdentity $targetUser The normalized target user identity
 	 * @return ContributionsPager
 	 */
-	protected function getPager( $targetUser ) {
-		// TODO: This class and the classes it extends should be abstract, and this
-		// method should be abstract.
-		throw new \LogicException( __METHOD__ . " must be overridden" );
-	}
+	abstract protected function getPager( $targetUser );
 
 	/**
 	 * @inheritDoc
@@ -1096,5 +1112,44 @@ class ContributionsSpecialPage extends IncludableSpecialPage {
 	 */
 	public function shouldShowBlockLogExtract( UserIdentity $target ): bool {
 		return !$this->including();
+	}
+
+	/**
+	 * Search system soft blocks ({@link MainConfigSchema::SoftBlockRanges}) affecting the given
+	 * target IP address or range, and return the blocked range if there is one.
+	 *
+	 * @param UserIdentity $target Target to search blocks for.
+	 * @return string|null IP range blocked, or null if the target is not affected by system soft blocks.
+	 */
+	protected function getSystemSoftBlockTarget( UserIdentity $target ): ?string {
+		if ( $target->isRegistered() ) {
+			// Registered users cannot be targeted by $wgSoftBlockRanges
+			return null;
+		}
+
+		$ip = $target->getName();
+
+		if ( IPUtils::isValidRange( $ip ) ) {
+			[ $startHex, $endHex ] = IPUtils::parseRange( $ip );
+			$startIp = IPUtils::formatHex( $startHex );
+			$endIp = IPUtils::formatHex( $endHex );
+
+			// Look for entries covering the entire provided range
+			foreach ( $this->getConfig()->get( MainConfigNames::SoftBlockRanges ) as $range ) {
+				if ( IPUtils::isInRange( $startIp, $range ) && IPUtils::isInRange( $endIp, $range ) ) {
+					return $range;
+				}
+			}
+
+			return null;
+		}
+
+		foreach ( $this->getConfig()->get( MainConfigNames::SoftBlockRanges ) as $range ) {
+			if ( IPUtils::isInRange( $ip, $range ) ) {
+				return $range;
+			}
+		}
+
+		return null;
 	}
 }

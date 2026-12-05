@@ -2,8 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"Amire80",
-			"Guycn2",
-			"Matanya"
+			"Guycn2"
 		]
 	},
 	"apihelp-query+oath-summary": "בדיקה האם אימות דו־שלבי (OATH) מופעל עבור משתמש.",

@@ -8,7 +8,9 @@
 		]
 	},
 	"multimediaviewer-desc": "Võimaldab vaadata pisipilte täisekraaniliideses.",
-	"multimediaviewer-optin-pref": "Kasuta <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About failivaaturit]</span>",
+	"multimediaviewer-carousel-hide": "Peida",
+	"multimediaviewer-carousel-image-count": "$1 {{PLURAL:$1|pilt|pilti}}",
+	"multimediaviewer-carousel-show": "Näita",
 	"multimediaviewer-file-page": "Mine failileheküljele",
 	"multimediaviewer-repository-local": "Rohkem üksikasju",
 	"multimediaviewer-datetime-created": "Valmistatud: $1",
@@ -19,8 +21,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 ja $2",
 	"multimediaviewer-metadata-error": "Pildi üksikasju ei õnnestunud laadida (tõrge: $1)",
 	"multimediaviewer-thumbnail-error": "Kahjuks ei õnnestunud faili kuvada",
-	"multimediaviewer-thumbnail-error-description": "Paistab, et tegu on tehnilise probleemiga. Saad $1, kui see on püsiv. Tõrge: $2",
-	"multimediaviewer-thumbnail-error-retry": "uuesti proovida",
 	"multimediaviewer-license-cc-pd": "Avalik omand",
 	"multimediaviewer-license-pd": "Avalik omand",
 	"multimediaviewer-license-default": "Vaata litsentsi",
@@ -93,14 +93,7 @@
 	"multimediaviewer-reuse-warning-noattribution": "Selle faili juures puudub autoriteave.",
 	"multimediaviewer-reuse-warning-generic": "Enne selle kasutamist kontrolli [$1 selle üksikasju].",
 	"multimediaviewer-attr-plain": "Lihttekst",
-	"multimediaviewer-disable-confirmation-header": "Oled failivaaturi keelanud",
-	"multimediaviewer-disable-confirmation-text": "Järgmine kord, kui võrgukohas $1 pisipildil klõpsad, näed kohe kõiki faili üksikasju.",
-	"multimediaviewer-enable-dialog-header": "Kas lubad failivaaturi?",
-	"multimediaviewer-enable-text-header": "Saad kõigi failide juures vaikimisi seda vaaturit kasutada.",
-	"multimediaviewer-enable-submit-button": "Luba failivaatur",
-	"multimediaviewer-enable-confirmation-header": "Oled failivaaturi kõigi failide jaoks sisse lülitanud.",
-	"multimediaviewer-enable-confirmation-text": "Järgmine kord, kui võrgukohas $1 pisipildil klõpsad, kasutatakse failivaaturit.",
-	"multimediaviewer-enable-alert": "Failivaatur on praegu keelatud",
-	"multimediaviewer-disable-info-title": "Oled failivaaturi keelanud",
-	"multimediaviewer-disable-info": "Saad endiselt iga üksikut pilti failivaaturiga vaadata."
+	"multimediaviewer-optin-pref": "Kasuta <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About failivaaturit]</span>",
+	"multimediaviewer-beta-feature-name": "Pildikarussell",
+	"multimediaviewer-beta-feature-description": "Näita mobiiliseadmes artikli pilte lehekülje ülaservas."
 }

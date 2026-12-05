@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * @license GPL-2.0-or-later
  */
@@ -15,12 +16,23 @@ class WebAuthnAuthenticationRequest extends AuthenticationRequest {
 	/**
 	 * @param string $authInfo Serialized JSON blob obtained from
 	 *   WebAuthnAuthenticator::startAuthentication()
-	 * @param bool $showPrompt Whether to display the prompt telling the user to use their security key.
+	 * @param array{isReauth?:bool, showPrompt?:bool, showButton?:'passwordless'|'interstitial'|false} $options
+	 *   - isReauth: Whether this request is for a reauthentication (default: false)
+	 *   - showPrompt: Whether to display the prompt telling the user to use their security key (default: true)
+	 *   - showButton: Whether to show a button that activates the WebAuthn authentication.
+	 *       - 'passwordless': Display a "Log in with passkey" or "Continue with passkey" button
+	 *       - 'interstitial': Display a "Continue with security key" button
+	 *       - false: Don't display a button, and activate the WebAuthn authentication immediately (default)
 	 */
 	public function __construct(
 		public string $authInfo,
-		public bool $showPrompt = true
+		public array $options = []
 	) {
+		$this->options += [
+			'isReauth' => false,
+			'showPrompt' => true,
+			'showButton' => false
+		];
 	}
 
 	/** @inheritDoc */
@@ -33,14 +45,7 @@ class WebAuthnAuthenticationRequest extends AuthenticationRequest {
 
 	/** @inheritDoc */
 	public function getFieldInfo() {
-		return ( $this->showPrompt ? [
-			'label' => [
-				'type' => 'null',
-				'value' => wfMessage( 'oathauth-webauthn-ui-login-prompt' ),
-				// TODO: Use a different message for help?
-				'help' => wfMessage( 'oathauth-webauthn-ui-login-prompt' ),
-			]
-		] : [] ) + [
+		$fields = [
 			// The hidden auth_info field only exists to send the authInfo JSON blob to the client.
 			// It's not used for authentication and ignored when submitted back to us, we get the
 			// authInfo blob from the session instead.
@@ -57,6 +62,31 @@ class WebAuthnAuthenticationRequest extends AuthenticationRequest {
 				'help' => wfMessage( 'oathauth-webauthn-credential-help' ),
 			]
 		];
+
+		if ( $this->options['showPrompt'] ) {
+			$fields['webauthnLabel'] = [
+				'type' => 'null',
+				'value' => wfMessage( 'oathauth-webauthn-ui-login-prompt' ),
+				// TODO: Use a different message for help?
+				'help' => wfMessage( 'oathauth-webauthn-ui-login-prompt' ),
+			];
+		}
+
+		if ( $this->options['showButton'] === 'passwordless' ) {
+			$fields['passwordlessButton'] = [
+				'type' => 'button',
+				'label' => $this->options['isReauth'] ?
+					wfMessage( 'oathauth-webauthn-reauth-passkey-button' ) :
+					wfMessage( 'oathauth-webauthn-login-passkey-button' ),
+			];
+		} elseif ( $this->options['showButton'] === 'interstitial' ) {
+			$fields['webauthnButton'] = [
+				'type' => 'button',
+				'label' => wfMessage( 'oathauth-webauthn-reauth-security-key-button' ),
+			];
+		}
+
+		return $fields;
 	}
 
 	/** @inheritDoc */

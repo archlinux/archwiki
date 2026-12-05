@@ -31,6 +31,7 @@ final class PageActionsDirector {
 		private readonly ToolbarBuilder $toolbarBuilder,
 		private readonly IOverflowBuilder $overflowBuilder,
 		private readonly MessageLocalizer $messageLocalizer,
+		private ?int $toolbarLimit = null,
 	) {
 	}
 
@@ -42,12 +43,11 @@ final class PageActionsDirector {
 	 * @return array
 	 */
 	public function buildMenu( array $toolbox, array $actions, array $views ): array {
-		$isBookmarkEnabled = isset( $views['bookmark'] );
-		$toolbar = $this->toolbarBuilder->getGroup( $actions, $views, $isBookmarkEnabled );
-		$overflowMenu = $this->overflowBuilder->getGroup( $toolbox, $actions, $isBookmarkEnabled );
+		$toolbar = $this->toolbarBuilder->getGroup( $actions, $views );
+		$overflowMenu = $this->overflowBuilder->getGroup( $toolbox, $actions );
 
 		$menu = [
-			'toolbar' => $toolbar->getEntries()
+			'toolbar' => array_slice( $toolbar->getEntries(), 0, $this->toolbarLimit ),
 		];
 		if ( $overflowMenu->hasEntries() ) {
 			// See includes/Skins/ToggleList.
@@ -84,7 +84,12 @@ final class PageActionsDirector {
 				],
 				'listID' => $overflowMenu->getId(),
 				'listClass' => 'page-actions-overflow-list toggle-list__list--drop-down',
-				'items' => $overflowMenu->getEntries()
+				'items' => array_merge(
+					$this->toolbarLimit === null ?
+						[] :
+						array_slice( $toolbar->getEntries(), $this->toolbarLimit ),
+					$overflowMenu->getEntries()
+				)
 			];
 		}
 		return $menu;

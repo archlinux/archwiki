@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Services;
 
 use MediaWiki\Request\WebRequest;
@@ -16,11 +18,10 @@ class TokenQueryManager {
 	 *
 	 * @param WebRequest $request
 	 * @param array $queries
-	 * @param string $audience One of the TokenManager::AUDIENCE_* constants
 	 * @return array
 	 */
-	public function getPagingQueries( WebRequest $request, array $queries, string $audience ): array {
-		$tokenData = $this->getDataFromRequest( $request, $audience );
+	public function getPagingQueries( WebRequest $request, array $queries ): array {
+		$tokenData = $this->getDataFromRequest( $request );
 		foreach ( $queries as &$query ) {
 			if ( $query === false ) {
 				continue;
@@ -28,11 +29,11 @@ class TokenQueryManager {
 
 			if ( isset( $query['offset'] ) ) {
 				// Move the offset into the token since it may contain sensitive information
-				$query['token'] = $this->updateToken( $request, [ 'offset' => $query['offset'] ], $audience );
+				$query['token'] = $this->updateToken( $request, [ 'offset' => $query['offset'] ] );
 				unset( $query['offset'] );
 			} elseif ( isset( $tokenData['offset'] ) ) {
 				// Remove the offset.
-				$query['token'] = $this->updateToken( $request, [ 'offset' => null ], $audience );
+				$query['token'] = $this->updateToken( $request, [ 'offset' => null ] );
 			}
 		}
 
@@ -43,53 +44,26 @@ class TokenQueryManager {
 	 * Preforms an array merge on the updates with what is in the current token.
 	 * Setting a value to null will remove it.
 	 *
-	 * The new token keeps the expiry of the current token. This stops a check from
-	 * being extended past the expiry of its token without a new log entry.
-	 *
 	 * @param WebRequest $request
 	 * @param array $update
-	 * @param string $audience One of the TokenManager::AUDIENCE_* constants
 	 * @return string
 	 */
-	public function updateToken( WebRequest $request, array $update, string $audience ): string {
-		$tokenData = $this->getDataFromRequest( $request, $audience );
+	public function updateToken( WebRequest $request, array $update ): string {
+		$tokenData = $this->getDataFromRequest( $request );
 		$data = array_filter( array_merge( $tokenData, $update ), static function ( $value ) {
 			return $value !== null;
 		} );
 
-		return $this->tokenManager->encode(
-			$request->getSession(),
-			$data,
-			$audience,
-			$this->getExpiryFromRequest( $request )
-		);
+		return $this->tokenManager->encode( $request->getSession(), $data );
 	}
 
 	/**
-	 * Get the expiry of the token in the request, or null if there is no valid token.
-	 */
-	private function getExpiryFromRequest( WebRequest $request ): ?int {
-		$token = $request->getVal( 'token', '' );
-
-		if ( $token === '' ) {
-			return null;
-		}
-
-		try {
-			return $this->tokenManager->getExpiry( $request->getSession(), $token );
-		} catch ( \Exception ) {
-			return null;
-		}
-	}
-
-	/**
-	 * Get token data. This is an empty array if the token is missing, expired, invalid, or for another audience.
+	 * Get token data
 	 *
 	 * @param WebRequest $request
-	 * @param string $audience One of the TokenManager::AUDIENCE_* constants
 	 * @return array
 	 */
-	public function getDataFromRequest( WebRequest $request, string $audience ): array {
+	public function getDataFromRequest( WebRequest $request ): array {
 		$token = $request->getVal( 'token', '' );
 
 		if ( $token === '' ) {
@@ -97,7 +71,7 @@ class TokenQueryManager {
 		}
 
 		try {
-			return $this->tokenManager->decode( $request->getSession(), $token, $audience );
+			return $this->tokenManager->decode( $request->getSession(), $token );
 		} catch ( \Exception ) {
 			return [];
 		}

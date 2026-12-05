@@ -71,7 +71,6 @@ class BlockLogFormatter extends LogFormatter {
 			// in English to help visitors from other wikis.
 			// The lrm is needed to make sure that the number
 			// is shown on the correct side of the tooltip text.
-			// @phan-suppress-next-line SecurityCheck-DoubleEscaped
 			$durationTooltip = '&lrm;' . htmlspecialchars( $params[4] );
 			$blockExpiry = $this->context->getLanguage()->translateBlockExpiry(
 				$params[4],
@@ -79,12 +78,10 @@ class BlockLogFormatter extends LogFormatter {
 				(int)wfTimestamp( TS::UNIX, $this->entry->getTimestamp() )
 			);
 			if ( $this->plaintext ) {
-				// @phan-suppress-next-line SecurityCheck-XSS Unlikely positive, only if language format is bad
-				$params[4] = Message::rawParam( $blockExpiry );
+				$params[4] = $blockExpiry;
 			} else {
 				$params[4] = Message::rawParam(
 					"<span class=\"blockExpiry\" title=\"$durationTooltip\">" .
-					// @phan-suppress-next-line SecurityCheck-DoubleEscaped language class does not escape
 					htmlspecialchars( $blockExpiry ) .
 					'</span>'
 				);
@@ -126,6 +123,26 @@ class BlockLogFormatter extends LogFormatter {
 					$actions[] = $this->msg( 'ipb-action-' . $action )->escaped();
 				}
 
+				$rawCreatePageNamespaces = $params[6]['createpagenamespaces'] ?? [];
+				$createPageNamespaces = [];
+				foreach ( $rawCreatePageNamespaces as $ns ) {
+					$text = (int)$ns === NS_MAIN
+						? $this->msg( 'blanknamespace' )->escaped()
+						: htmlspecialchars( $this->context->getLanguage()->getFormattedNsText( $ns ) );
+					if ( $this->plaintext ) {
+						// Because the plaintext cannot link to the Special:AllPages
+						// link that is linked to in non-plaintext mode, just return
+						// the name of the namespace.
+						$createPageNamespaces[] = $text;
+					} else {
+						$createPageNamespaces[] = $this->makePageLink(
+							SpecialPage::getTitleFor( 'Allpages' ),
+							[ 'namespace' => $ns ],
+							$text
+						);
+					}
+				}
+
 				$restrictions = [];
 				if ( $pageLinks ) {
 					$restrictions[] = $this->msg( 'logentry-partialblock-block-page' )
@@ -142,6 +159,12 @@ class BlockLogFormatter extends LogFormatter {
 					$restrictions[] = $this->msg( 'logentry-partialblock-block-action' )
 						->numParams( count( $actions ) )
 						->rawParams( $this->context->getLanguage()->listToText( $actions ) )->escaped();
+				}
+				if ( $createPageNamespaces ) {
+					$restrictions[] = $this->msg( 'logentry-partialblock-block-createpage-ns' )
+						->numParams( count( $createPageNamespaces ) )
+						->rawParams( $this->context->getLanguage()->listToText( $createPageNamespaces ) )
+						->escaped();
 				}
 
 				$params[6] = Message::rawParam( $this->context->getLanguage()->listToText( $restrictions ) );
@@ -376,6 +399,11 @@ class BlockLogFormatter extends LogFormatter {
 		if ( isset( $ret['restrictions']['namespaces'] ) ) {
 			// @phan-suppress-next-line PhanTypeMismatchArgument False positive
 			ApiResult::setIndexedTagName( $ret['restrictions']['namespaces'], 'ns' );
+		}
+
+		if ( isset( $ret['restrictions']['createpagenamespaces'] ) ) {
+			// @phan-suppress-next-line PhanTypeMismatchArgument False positive
+			ApiResult::setIndexedTagName( $ret['restrictions']['createpagenamespaces'], 'ns' );
 		}
 
 		return $ret;

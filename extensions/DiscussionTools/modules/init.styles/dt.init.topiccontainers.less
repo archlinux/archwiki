@@ -1,5 +1,6 @@
 @import 'mediawiki.skin.variables.less';
 @import 'mediawiki.mixins.less';
+@import 'dt.init.variables.less';
 
 /* stylelint-disable no-descending-specificity */
 
@@ -45,8 +46,8 @@
 		margin: 36px 0 12px 0;
 		padding: 10px 0 0 0;
 		font-weight: bold;
-		font-family: sans-serif !important;
-		font-size: inherit !important;
+		font-family: sans-serif;
+		font-size: inherit;
 		border: 0;
 		border-top: @border-width-base @border-style-base @border-color-base;
 
@@ -54,8 +55,8 @@
 			margin: 0;
 			padding: 0;
 			font-weight: bold;
-			font-family: sans-serif !important;
-			font-size: 1.5em;
+			font-family: sans-serif;
+			font-size: @dt-topic-heading-font-size;
 			border: 0;
 		}
 
@@ -203,13 +204,20 @@
 				display: none !important;
 			}
 
-			/* stylelint-disable selector-class-pattern */
+			// no-unsupported-browser-features is disabled due to use of the :has() selector, which
+			// has limited support beyond baseline at the time of writing.
+			// Fallbacks are graceful: DT actions (e.g. "subscribe") will display for collapsed
+			// sections, and a margin will be lost between an open section's metadata and first
+			// comment.
+			/* stylelint-disable selector-class-pattern, plugin/no-unsupported-browser-features */
 			/* Legacy parser */
 			&.section-heading:not( .open-block ),
-			/* Parsoid */
+			/* Parsoid - backwards compatibility */
 			&[ aria-expanded='false' ],
-			/* Parsoid - Section toggle code hasn't loaded yet, but sections are always collapsed by default */
-			&:not( [ aria-expanded ] ) {
+			/* Parsoid - MobileFrontend keeps aria-expanded on button.mf-collapsible-toggle,
+			 * not on .mw-heading.
+			 * Section toggle code hasn't loaded yet, but sections are always collapsed by default */
+			&:has( > button.mf-collapsible-toggle:not( [ aria-expanded='true' ] ) ) {
 				.ext-discussiontools-init-section-actions {
 					// Hidden until expanded
 					display: none;
@@ -219,10 +227,10 @@
 			/* Legacy parser */
 			&.section-heading.open-block,
 			/* Parsoid */
-			&[ aria-expanded='true' ] {
+			&:has( > button.mf-collapsible-toggle[ aria-expanded='true' ] ) {
 				margin-bottom: 12px !important;
 			}
-			/* stylelint-enable selector-class-pattern */
+			/* stylelint-enable selector-class-pattern, plugin/no-unsupported-browser-features */
 		}
 
 		&-authorCountLabel,

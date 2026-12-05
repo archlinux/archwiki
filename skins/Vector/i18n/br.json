@@ -2,10 +2,10 @@
 	"@metadata": {
 		"authors": [
 			"Adriendelucca",
+			"Ar choler",
 			"Fulup",
 			"Huñvreüs",
-			"Y-M D",
-			"Ar choler"
+			"Y-M D"
 		]
 	},
 	"skinname-vector": "Vektor mod kozh (2010)",
@@ -86,5 +86,7 @@
 	"vector-night-mode-issue-reporting-link-notification": "Kemenn resevetǃ",
 	"vector-night-mode-issue-reporting-preload-title": "Fazi mod teñval e : $1",
 	"vector-night-mode-issue-reporting-preload-content": "<!--\nKemennoù\nDeskrivit mar plij penaos e vez diaeset lenn Wikipedia gant livioù ar mod teñval.\nLakait mar plij ar rann eus ar pennad m'hoc'h eus kavet ar gudenn.\n-->\n'''Deskrivadur ar gudenn'''",
-	"vector-night-mode-beta-tag": "(beta)"
+	"vector-night-mode-beta-tag": "(beta)",
+	"vector-pin-element-aria-label": "Dilec'hiañ $1 d'ar varrenn gostez",
+	"vector-unpin-element-aria-label": "Kuzhat $1"
 }

@@ -16,8 +16,9 @@ use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Page\PageAssertionException;
 use MediaWiki\Page\PageIdentity;
+use MediaWiki\Page\ParserOutputAccess;
 use MediaWiki\Page\WikiPage;
-use MediaWiki\Parser\ParserCache;
+use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Parser\ParserOutputFlags;
 use MediaWiki\Revision\RevisionRecord;
@@ -222,7 +223,7 @@ class RefreshLinksJob extends Job {
 		$services = MediaWikiServices::getInstance();
 		$stats = $services->getStatsFactory();
 		$renderer = $services->getRevisionRenderer();
-		$parserCache = $services->getParserCache();
+		$parserOutputAccess = $services->getParserOutputAccess();
 		$lbFactory = $services->getDBLoadBalancerFactory();
 		$ticket = $lbFactory->getEmptyTransactionTicket( __METHOD__ );
 
@@ -247,13 +248,11 @@ class RefreshLinksJob extends Job {
 			return false;
 		}
 
-		// Serialize link update job by page ID so they see each others' changes.
+		// Serialize link update jobs by page ID so they see each others' changes.
 		// The page ID and latest revision ID will be queried again after the lock
 		// is acquired to bail if they are changed from that of loadPageData() above.
-		// Serialize links updates by page ID so they see each others' changes
-		$dbw = $lbFactory->getPrimaryDatabase();
 		/** @noinspection PhpUnusedLocalVariableInspection */
-		$scopedLock = LinksUpdate::acquirePageLock( $dbw, $page->getId(), 'job' );
+		$scopedLock = LinksUpdate::acquirePageLock( $page->getId(), 'job' );
 		if ( $scopedLock === null ) {
 			// Another job is already updating the page, likely for a prior revision (T170596)
 			$this->setLastError( 'LinksUpdate already running for this page, try again later.' );
@@ -274,7 +273,7 @@ class RefreshLinksJob extends Job {
 
 		// Parse during a fresh transaction round for better read consistency
 		$lbFactory->beginPrimaryChanges( __METHOD__ );
-		$output = $this->getParserOutput( $renderer, $parserCache, $page, $stats );
+		$output = $this->getParserOutput( $renderer, $parserOutputAccess, $page, $stats );
 		$options = $this->getDataUpdateOptions();
 		$lbFactory->commitPrimaryChanges( __METHOD__ );
 
@@ -286,7 +285,8 @@ class RefreshLinksJob extends Job {
 		}
 
 		// Tell DerivedPageDataUpdater to use this parser output
-		$options['known-revision-output'] = $output;
+		$options += $output;
+
 		// Execute corresponding DataUpdates immediately
 		$page->doSecondaryDataUpdates( $options );
 		InfoAction::invalidateCache( $page );
@@ -356,28 +356,44 @@ class RefreshLinksJob extends Job {
 		return false;
 	}
 
+	private static function getParserOptions( WikiPage $page ): ParserOptions {
+		$parserOptions = $page->makeParserOptions( 'canonical' );
+		$parserOptions->setUseParsoidForLinksUpdate();
+		return $parserOptions;
+	}
+
 	/**
 	 * Get the parser output if the page is unchanged from what was loaded in $page
 	 *
 	 * @param RevisionRenderer $renderer
-	 * @param ParserCache $parserCache
+	 * @param ParserOutputAccess $parserOutputAccess
 	 * @param WikiPage $page Page already loaded with READ_LATEST
 	 * @param StatsFactory $stats
-	 * @return ParserOutput|null Combined output for all slots; might only contain metadata
+	 * @return array{known-revision-output: ParserOutput, known-revision-options: ParserOptions}|null
+	 *   Combined output for all slots; might only contain metadata
 	 */
 	private function getParserOutput(
 		RevisionRenderer $renderer,
-		ParserCache $parserCache,
+		ParserOutputAccess $parserOutputAccess,
 		WikiPage $page,
 		StatsFactory $stats
-	) {
+	): ?array {
 		$revision = $this->getLatestRevisionIfUnchanged( $page, $stats );
 		if ( !$revision ) {
 			// race condition?
 			return null;
 		}
 
-		$cachedOutput = $this->getParserOutputFromCache( $parserCache, $page );
+		$parserOptions = self::getParserOptions( $page );
+
+		// Parsoid can do selective updates, so it is always worth the I/O
+		// to check for a previous parse. For the legacy parser, we only
+		// check the cache if we think it is likely to be up-to-date.
+		// T442669: Disabled for now because of the memory footprint
+		$force = false; /* $parserOptions->getUseParsoid(); */
+		$cachedOutput = $this->maybeGetParserOutputFromCache(
+			$parserOptions, $parserOutputAccess, $page, $force
+		);
 		$statsCounter = $stats->getCounter( 'refreshlinks_parsercache_operations_total' );
 
 		if ( $cachedOutput && $this->canUseParserOutputFromCache( $cachedOutput, $revision ) ) {
@@ -386,11 +402,13 @@ class RefreshLinksJob extends Job {
 				->setLabel( 'html_changed', 'n/a' )
 				->increment();
 
-			return $cachedOutput;
+			return [
+				'known-revision-output' => $cachedOutput,
+				'known-revision-options' => $parserOptions,
+			];
 		}
 
 		$causeAction = $this->params['causeAction'] ?? 'RefreshLinksJob';
-		$parserOptions = $page->makeParserOptions( 'canonical' );
 
 		// T371713: Temporary statistics collection code to determine
 		// feasibility of Parsoid selective update
@@ -398,11 +416,14 @@ class RefreshLinksJob extends Job {
 			MainConfigNames::ParsoidSelectiveUpdateSampleRate
 		);
 		$doSample = $sampleRate && mt_rand( 1, $sampleRate ) === 1;
-		if ( $doSample && $cachedOutput === null ) {
+		// @phan-suppress-next-line PhanImpossibleCondition
+		if ( $doSample && !$force && $cachedOutput === null ) {
 			// In order to collect accurate statistics, check for
 			// a dirty copy in the cache even if we wouldn't have
 			// to otherwise.
-			$cachedOutput = $parserCache->getDirty( $page, $parserOptions ) ?: null;
+			$cachedOutput = $this->maybeGetParserOutputFromCache(
+				$parserOptions, $parserOutputAccess, $page, force: true
+			);
 		}
 
 		$renderedRevision = $renderer->getRenderedRevision(
@@ -456,7 +477,7 @@ class RefreshLinksJob extends Job {
 			// There was no cached output, or no HTML was generated because
 			// shouldGenerateHTMLOnEdit returned false.
 			$htmlChanged = 'unknown';
-		} elseif ( $cachedOutput->getRawText() === $output->getRawText() ) {
+		} elseif ( $cachedOutput->getContentHolderText() === $output->getContentHolderText() ) {
 			// We have cached output, but we couldn't be sure that it was still good.
 			// So we parsed again, but the result turned out to be the same HTML as
 			// before.
@@ -475,7 +496,10 @@ class RefreshLinksJob extends Job {
 				$output->getOutputFlag( ParserOutputFlags::ASYNC_NOT_READY ) ? 'true' : 'false' )
 			->increment();
 
-		return $output;
+		return [
+			'known-revision-output' => $output,
+			'known-revision-options' => $parserOptions,
+		];
 	}
 
 	/**
@@ -529,31 +553,39 @@ class RefreshLinksJob extends Job {
 	/**
 	 * Get the parser output from cache if it reflects the change that triggered this job
 	 *
-	 * @param ParserCache $parserCache
+	 * @param ParserOptions $parserOptions
+	 * @param ParserOutputAccess $parserOutputAccess
 	 * @param WikiPage $page
+	 * @param bool $force
 	 * @return ParserOutput|null
 	 */
-	private function getParserOutputFromCache(
-		ParserCache $parserCache,
-		WikiPage $page
+	private function maybeGetParserOutputFromCache(
+		ParserOptions $parserOptions,
+		ParserOutputAccess $parserOutputAccess,
+		WikiPage $page,
+		bool $force = false
 	): ?ParserOutput {
-		// Parsoid can do selective updates, so it is always worth the I/O
-		// to check for a previous parse.
-		$parserOptions = $page->makeParserOptions( 'canonical' );
-		if ( $parserOptions->getUseParsoid() ) {
-			return $parserCache->getDirty( $page, $parserOptions ) ?: null;
-		}
-		// If page_touched changed after this root job, then it is likely that
-		// any views of the pages already resulted in re-parses which are now in
-		// cache. The cache can be reused to avoid expensive parsing in some cases.
-		$rootTimestamp = $this->params['rootJobTimestamp'] ?? null;
-		if ( $rootTimestamp !== null ) {
-			$opportunistic = !empty( $this->params['isOpportunistic'] );
-			if ( $page->getTouched() >= $rootTimestamp || $opportunistic ) {
-				// Cache is suspected to be up-to-date so it's worth the I/O of checking.
-				// We call canUseParserOutputFromCache() later to check if it's usable.
-				return $parserCache->getDirty( $page, $parserOptions ) ?: null;
+		$getFromCache = $force;
+
+		if ( !$force ) {
+			// If page_touched changed after this root job, then it is likely that
+			// any views of the pages already resulted in re-parses which are now in
+			// cache. The cache can be reused to avoid expensive parsing in some cases.
+			$rootTimestamp = $this->params['rootJobTimestamp'] ?? null;
+			if ( $rootTimestamp !== null ) {
+				$opportunistic = !empty( $this->params['isOpportunistic'] );
+				if ( $page->getTouched() >= $rootTimestamp || $opportunistic ) {
+					// Cache is suspected to be up-to-date so it's worth the I/O of checking.
+					// We call canUseParserOutputFromCache() later to check if it's usable.
+					$getFromCache = true;
+				}
 			}
+		}
+
+		if ( $getFromCache ) {
+			return $parserOutputAccess->getCachedParserOutput(
+				$page, $parserOptions, null, [ ParserOutputAccess::OPT_ALLOW_STALE => true ]
+			);
 		}
 
 		return null;
@@ -565,7 +597,9 @@ class RefreshLinksJob extends Job {
 	): bool {
 		// As long as the cache rev ID matches the latest rev ID and it reflects
 		// the job's triggering change, then it is usable.
-		return $cachedOutput->getCacheRevisionId() == $currentRevision->getId()
+		// Without a root job timestamp, there is no way to tell the latter.
+		return isset( $this->params['rootJobTimestamp'] )
+			&& $cachedOutput->getCacheRevisionId() == $currentRevision->getId()
 			&& $cachedOutput->getCacheTime() >= $this->getLagAwareRootTimestamp();
 	}
 
@@ -590,7 +624,8 @@ class RefreshLinksJob extends Job {
 			'recursive' => !empty( $this->params['useRecursiveLinksUpdate'] ),
 			// Carry over cause so the update can do extra logging
 			'causeAction' => $this->params['causeAction'],
-			'causeAgent' => $this->params['causeAgent']
+			'causeAgent' => $this->params['causeAgent'],
+			'for-links-update' => true,
 		];
 		if ( !empty( $this->params['triggeringUser'] ) ) {
 			$userInfo = $this->params['triggeringUser'];

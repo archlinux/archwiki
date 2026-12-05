@@ -2,8 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"Abdul Kadir",
-			"Thakurji",
-			"Girmitya"
+			"Girmitya",
+			"Thakurji"
 		]
 	},
 	"thanks-thank": "{{GENDER:$1|{{GENDER:$2|dhanyabaad}}}}",

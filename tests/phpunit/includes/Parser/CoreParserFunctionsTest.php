@@ -3,7 +3,11 @@
 namespace MediaWiki\Tests\Parser;
 
 use MediaWiki\Language\RawMessage;
+use MediaWiki\MainConfigNames;
 use MediaWiki\Parser\CoreParserFunctions;
+use MediaWiki\Parser\Parser;
+use MediaWiki\Parser\ParserOptions;
+use MediaWiki\Title\Title;
 use MediaWiki\User\User;
 use MediaWikiLangTestCase;
 
@@ -79,6 +83,98 @@ class CoreParserFunctionsTest extends MediaWikiLangTestCase {
 		$parser = $this->getServiceContainer()->getParser();
 
 		$this->assertSame( $expected, CoreParserFunctions::subjectpagename( $parser, $title ) );
+	}
+
+	public static function provideCategorysort() {
+		yield 'timestamp' => [ '{{CATEGORYSORT:TIMESTAMP}}', 'timestamp' ];
+		yield 'reverse timestamp' => [ '{{CATEGORYSORT:RTIMESTAMP}}', 'rtimestamp' ];
+		yield 'case insensitive value' => [ '{{CATEGORYSORT:rtimestamp}}', 'rtimestamp' ];
+		yield 'surrounding whitespace' => [ '{{CATEGORYSORT: TIMESTAMP }}', 'timestamp' ];
+		yield 'last one wins' => [
+			'{{CATEGORYSORT:TIMESTAMP}}{{CATEGORYSORT:RTIMESTAMP}}',
+			'rtimestamp'
+		];
+		yield 'unknown value' => [ '{{CATEGORYSORT:sortkey}}', null ];
+		yield 'empty value' => [ '{{CATEGORYSORT:}}', null ];
+	}
+
+	/**
+	 * @dataProvider provideCategorysort
+	 */
+	public function testCategorysort( string $wikitext, ?string $expected ) {
+		$title = Title::makeTitle( NS_CATEGORY, 'CoreParserFunctionsTest' );
+		$parserOutput = $this->getServiceContainer()->getParserFactory()->getInstance()->parse(
+			$wikitext,
+			$title,
+			ParserOptions::newFromAnon()
+		);
+
+		$this->assertSame( $expected, $parserOutput->getPageProperty( 'categorysort' ) );
+		if ( $expected === null ) {
+			$this->assertStringContainsString( 'class="error"', $parserOutput->getContentHolderText() );
+		}
+	}
+
+	public function testGrammarRespectsGrammarFormsWithLeximorph(): void {
+		$parser = $this->getMockBuilder( Parser::class )
+			->disableOriginalConstructor()
+			->onlyMethods( [ 'getTargetLanguage', 'killMarkers' ] )
+			->getMock();
+		$parser->method( 'killMarkers' )->willReturnArgument( 0 );
+		$targetLanguage = null;
+		$parser->method( 'getTargetLanguage' )->willReturnCallback(
+			static function () use ( &$targetLanguage ) {
+				return $targetLanguage;
+			}
+		);
+
+		$this->overrideConfigValue( MainConfigNames::GrammarForms, [
+			'en' => [
+				'genitive' => [
+					'Project' => "Project's",
+				],
+			],
+		] );
+
+		$this->overrideConfigValue( MainConfigNames::UseLeximorph, false );
+		$this->resetLeximorphLanguageServices();
+		$targetLanguage = $this->getServiceContainer()->getLanguageFactory()->getLanguage( 'en' );
+		$this->assertSame( "Project's", CoreParserFunctions::grammar( $parser, 'genitive', 'Project' ) );
+
+		$this->overrideConfigValue( MainConfigNames::UseLeximorph, true );
+		$this->resetLeximorphLanguageServices();
+		$targetLanguage = $this->getServiceContainer()->getLanguageFactory()->getLanguage( 'en' );
+		$this->assertSame( "Project's", CoreParserFunctions::grammar( $parser, 'genitive', 'Project' ) );
+	}
+
+	public function testPluralUsesLeximorphWhenEnabled(): void {
+		$parser = $this->getMockBuilder( Parser::class )
+			->disableOriginalConstructor()
+			->onlyMethods( [ 'getTargetLanguage' ] )
+			->getMock();
+		$forms = [ 'zero', 'one', 'two', 'few', 'many', 'other' ];
+		$targetLanguage = null;
+		$parser->method( 'getTargetLanguage' )->willReturnCallback(
+			static function () use ( &$targetLanguage ) {
+				return $targetLanguage;
+			}
+		);
+
+		$this->overrideConfigValue( MainConfigNames::UseLeximorph, false );
+		$this->resetLeximorphLanguageServices();
+		$targetLanguage = $this->getServiceContainer()->getLanguageFactory()->getLanguage( 'ar' );
+		$this->assertSame( 'few', CoreParserFunctions::plural( $parser, '3', ...$forms ) );
+
+		$this->overrideConfigValue( MainConfigNames::UseLeximorph, true );
+		$this->resetLeximorphLanguageServices();
+		$targetLanguage = $this->getServiceContainer()->getLanguageFactory()->getLanguage( 'ar' );
+		$this->assertSame( 'few', CoreParserFunctions::plural( $parser, '3', ...$forms ) );
+	}
+
+	private function resetLeximorphLanguageServices(): void {
+		$services = $this->getServiceContainer();
+		$services->resetServiceForTesting( 'LeximorphFactory' );
+		$services->resetServiceForTesting( 'LanguageFactory' );
 	}
 
 }

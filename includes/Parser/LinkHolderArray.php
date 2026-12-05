@@ -112,7 +112,7 @@ class LinkHolderArray {
 
 		$this->size++;
 		if ( $nt->isExternal() ) {
-			// Use a globally unique ID to keep the objects mergable
+			// Use a globally unique ID to keep the objects mergeable
 			$this->interwikis[$key] = $entry;
 			return "<!--IWLINK'\" $key-->{$trail}";
 		} else {
@@ -158,12 +158,13 @@ class LinkHolderArray {
 		$linkBatchFactory = $services->getLinkBatchFactory();
 		$lb = $linkBatchFactory->newLinkBatch();
 		$lb->setCaller( __METHOD__ );
+		$linkAlwaysKnownLookup = $services->getLinkAlwaysKnownLookup();
 
 		foreach ( $this->internals as $ns => $entries ) {
 			foreach ( $entries as [ 'title' => $title, 'pdbk' => $pdbk ] ) {
 				/** @var Title $title */
 				# Check if it's a static known link, e.g. interwiki
-				if ( $title->isAlwaysKnown() ) {
+				if ( $linkAlwaysKnownLookup->isAlwaysKnown( $title ) ) {
 					$classes[$pdbk] = '';
 				} elseif ( $ns === NS_SPECIAL ) {
 					$classes[$pdbk] = 'new';
@@ -203,7 +204,8 @@ class LinkHolderArray {
 			}
 			unset( $res );
 		}
-		if ( $pagemap !== [] ) {
+		// Skip GetLinkColours for interface messages (T432883).
+		if ( $pagemap !== [] && !$this->parent->getOptions()->getInterfaceMessage() ) {
 			// pass an array of page_ids to an extension
 			$this->hookRunner->onGetLinkColours( $pagemap, $classes, $this->parent->getTitle() );
 		}
@@ -435,7 +437,10 @@ class LinkHolderArray {
 				}
 			}
 		}
-		$this->hookRunner->onGetLinkColours( $pagemap, $classes, $this->parent->getTitle() );
+		// Skip GetLinkColours for interface messages (T432883).
+		if ( !$this->parent->getOptions()->getInterfaceMessage() ) {
+			$this->hookRunner->onGetLinkColours( $pagemap, $classes, $this->parent->getTitle() );
+		}
 
 		// rebuild the categories in original order (if there are replacements)
 		if ( $varCategories !== [] ) {

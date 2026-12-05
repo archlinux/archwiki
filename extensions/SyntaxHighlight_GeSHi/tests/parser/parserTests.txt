@@ -76,7 +76,7 @@ XSS is escaped (inline)
 !! options
 parsoid={ "modes": ["wt2html","wt2wt"], "normalizePhp": true }
 !! wikitext
-<source lang="doesnotexist" inline="">
+<source lang="doesnotexist" inline>
 <script>alert("pwnd")</script>
 <IMG SRC=`javascript:alert("RSnake says, 'XSS'")`>
 <IMG
@@ -239,4 +239,37 @@ nohtml
 <syntaxhighlight enclose="none" lang="python">print('Hi')</syntaxhighlight>
 !! metadata
 cat=Pages_using_deprecated_enclose_attributes sort=
+!! end
+
+!! article
+Template:Markup
+!! text
+{{#tag:syntaxhighlight|{{{1}}}|lang="text"}}
+!! endarticle
+
+!! article
+Template:1x
+!! text
+{{{1}}}
+!! endarticle
+
+!! test
+T398967: Nowiki escaping content to parser function
+!! wikitext
+{{#tag:syntaxhighlight|<nowiki>{{test}}<div>123</div></nowiki>|lang="text"}}
+
+{{markup|<nowiki>{{test}}<div>123</div></nowiki>}}
+
+{{markup|{{1x|<nowiki>{{test}}<div>123</div></nowiki>}}}}
+!! html/php
+<div class="mw-highlight mw-highlight-lang-text mw-content-ltr" dir="ltr"><pre><span></span>{{test}}&lt;div&gt;123&lt;/div&gt;
+</pre></div>
+<div class="mw-highlight mw-highlight-lang-text mw-content-ltr" dir="ltr"><pre><span></span>{{test}}&lt;div&gt;123&lt;/div&gt;
+</pre></div>
+<div class="mw-highlight mw-highlight-lang-text mw-content-ltr" dir="ltr"><pre><span></span>{{test}}&lt;div&gt;123&lt;/div&gt;
+</pre></div>
+!! html/parsoid
+<div class="mw-highlight mw-highlight-lang-text mw-content-ltr" data-mw='{"name":"syntaxhighlight","attrs":{"lang":"text"},"body":{"extsrc":"{{test}}&lt;div>123&lt;/div>"},"parts":[{"template":{"target":{"wt":"#tag:syntaxhighlight","function":"tag"},"params":{"1":{"wt":"&lt;nowiki>{{test}}&lt;div>123&lt;/div>&lt;/nowiki>"},"2":{"wt":"lang=\"text\""}},"i":0}}]}' dir="ltr" typeof="mw:Extension/syntaxhighlight mw:Transclusion"><pre><span></span>{{test}}&lt;div>123&lt;/div></pre></div>
+<div class="mw-highlight mw-highlight-lang-text mw-content-ltr" data-mw='{"name":"syntaxhighlight","attrs":{"lang":"text"},"body":{"extsrc":"{{test}}&lt;div>123&lt;/div>"},"parts":[{"template":{"target":{"wt":"markup","href":"./Template:Markup"},"params":{"1":{"wt":"&lt;nowiki>{{test}}&lt;div>123&lt;/div>&lt;/nowiki>"}},"i":0}}]}' dir="ltr" typeof="mw:Extension/syntaxhighlight mw:Transclusion"><pre><span></span>{{test}}&lt;div>123&lt;/div></pre></div>
+<div class="mw-highlight mw-highlight-lang-text mw-content-ltr" data-mw='{"name":"syntaxhighlight","attrs":{"lang":"text"},"body":{"extsrc":"{{test}}&lt;div>123&lt;/div>"},"parts":[{"template":{"target":{"wt":"markup","href":"./Template:Markup"},"params":{"1":{"wt":"{{1x|&lt;nowiki>{{test}}&lt;div>123&lt;/div>&lt;/nowiki>}}"}},"i":0}}]}' dir="ltr" typeof="mw:Extension/syntaxhighlight mw:Transclusion"><pre><span></span>{{test}}&lt;div>123&lt;/div></pre></div>
 !! end

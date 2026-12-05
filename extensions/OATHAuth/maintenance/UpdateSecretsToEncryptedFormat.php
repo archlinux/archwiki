@@ -1,12 +1,12 @@
 <?php
+declare( strict_types=1 );
+
 /**
  * @license GPL-2.0-or-later
  *
  * @file
  * @ingroup Maintenance
  */
-
-declare( strict_types = 1 );
 
 namespace MediaWiki\Extension\OATHAuth\Maintenance;
 
@@ -37,21 +37,26 @@ class UpdateSecretsToEncryptedFormat extends LoggedUpdateMaintenance {
 	public function __construct() {
 		parent::__construct();
 		$this->requireExtension( 'OATHAuth' );
-		$this->addDescription( 'Update TOTP secrets and recovery codes to use encypted format within database' );
+		$this->addDescription( 'Update TOTP secrets and recovery codes to use encrypted format within database' );
 	}
 
 	/** @inheritDoc */
 	protected function doDBUpdates() {
 		if ( !extension_loaded( 'sodium' ) ) {
+			// @codeCoverageIgnoreStart
 			$this->fatalError( "libsodium is not installed with php in this environment!" );
+			// @codeCoverageIgnoreEnd
 		}
 
-		$encryptionHelper = OATHAuthServices::getInstance( $this->getServiceContainer() )
-			->getEncryptionHelper();
+		$services = $this->getServiceContainer();
+		$oathServices = OATHAuthServices::getInstance( $services );
+		$encryptionHelper = $oathServices->getEncryptionHelper();
 
 		if ( !$encryptionHelper->isEnabled() ) {
+			// @codeCoverageIgnoreStart
 			// phpcs:disable Generic.Files.LineLength.TooLong
 			$this->fatalError( "\$wgOATHSecretKey is not set correctly! It should be set to an immutable, 64-character hexadecimal value!" );
+			// @codeCoverageIgnoreEnd
 		}
 
 		$startTime = time();
@@ -59,9 +64,7 @@ class UpdateSecretsToEncryptedFormat extends LoggedUpdateMaintenance {
 		$alreadyEncrypted = 0;
 		$totalRows = 0;
 
-		$services = $this->getServiceContainer();
-
-		$moduleRegistry = OATHAuthServices::getInstance()->getModuleRegistry();
+		$moduleRegistry = $oathServices->getModuleRegistry();
 		$totpModuleId = $moduleRegistry->getModuleId( TOTP::MODULE_NAME );
 		$recoveryModuleId = $moduleRegistry->getModuleId( RecoveryCodes::MODULE_NAME );
 
@@ -87,9 +90,9 @@ class UpdateSecretsToEncryptedFormat extends LoggedUpdateMaintenance {
 
 			$key = null;
 			if ( (int)$row->oad_type === $totpModuleId ) {
-				$key = TOTPKey::newFromArray( $data );
+				$key = TOTPKey::newFromArray( $data, );
 			} elseif ( (int)$row->oad_type === $recoveryModuleId ) {
-				$key = RecoveryCodeKeys::newFromArray( $data );
+				$key = RecoveryCodeKeys::newFromArray( $data, true );
 			} else {
 				// Impossible
 				$this->output( "Unable to update row with oad_id {$row->oad_id} and oad_type {$row->oad_type}.\n" );
@@ -105,7 +108,9 @@ class UpdateSecretsToEncryptedFormat extends LoggedUpdateMaintenance {
 
 			$updatedCount++;
 			if ( $updatedCount % 50 === 0 ) {
+				// @codeCoverageIgnoreStart
 				$this->output( "{$updatedCount}\n" );
+				// @codeCoverageIgnoreEnd
 			}
 		}
 

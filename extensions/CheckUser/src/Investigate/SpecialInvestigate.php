@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Investigate;
 
 use MediaWiki\CommentStore\CommentStore;
@@ -12,7 +14,6 @@ use MediaWiki\Extension\CheckUser\Investigate\Pagers\TimelinePagerFactory;
 use MediaWiki\Extension\CheckUser\Investigate\Utilities\DurationManager;
 use MediaWiki\Extension\CheckUser\Investigate\Utilities\EventLogger;
 use MediaWiki\Extension\CheckUser\Services\CheckUserLogService;
-use MediaWiki\Extension\CheckUser\Services\TokenManager;
 use MediaWiki\Extension\CheckUser\Services\TokenQueryManager;
 use MediaWiki\Html\Html;
 use MediaWiki\HTMLForm\HTMLForm;
@@ -687,10 +688,6 @@ class SpecialInvestigate extends FormSpecialPage {
 			];
 		}
 
-		// if ( $this->par === $timelineTab ) {
-			// @TODO Add filters specific to the timeline tab.
-		// }
-
 		return $fields;
 	}
 
@@ -719,10 +716,7 @@ class SpecialInvestigate extends FormSpecialPage {
 	 */
 	private function getTokenData(): array {
 		if ( $this->tokenData === null ) {
-			$this->tokenData = $this->tokenQueryManager->getDataFromRequest(
-				$this->getRequest(),
-				TokenManager::AUDIENCE_INVESTIGATE
-			);
+			$this->tokenData = $this->tokenQueryManager->getDataFromRequest( $this->getRequest() );
 		}
 
 		return $this->tokenData;
@@ -820,6 +814,7 @@ class SpecialInvestigate extends FormSpecialPage {
 	}
 
 	/**
+	 * @codeCoverageIgnore Merely declarative
 	 * @inheritDoc
 	 */
 	protected function getGroupName() {
@@ -838,8 +833,7 @@ class SpecialInvestigate extends FormSpecialPage {
 	private function getUpdatedToken( array $update ): string {
 		return $this->tokenQueryManager->updateToken(
 			$this->getRequest(),
-			$update,
-			TokenManager::AUDIENCE_INVESTIGATE
+			$update
 		);
 	}
 

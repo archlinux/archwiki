@@ -7,8 +7,7 @@
 			"Huji",
 			"Jeeputer",
 			"Reza1615",
-			"Rulebased",
-			"LProfo"
+			"Rulebased"
 		]
 	},
 	"linterrors": "خطاهای نحوی پنهان",
@@ -62,7 +61,7 @@
 	"linter-lints-prefix-search-page-desc": "جستجوی صفحه‌های دارای خطاهای نحوی پنهان بر پایهٔ پیشوند عنوان صفحه یا عنوان کامل",
 	"linter-invalid-title": "فضای نام و/یا نام صفحه یافت نشد یا بدشکل است",
 	"linter-form-exact-match": "جستجوی عنوان یک صفحهٔ خاص",
-	"linter-form-prefix-match": "جستجوی همهٔ صفحه‌هایی که با پیشوند عنوان منطبق هستند",
+	"linter-form-prefix-match": "جستجوی تمام صفحه‌هایی که با پیشوند عنوان منطبق هستند",
 	"linter-form-exact-or-prefix": "جستجوی عنوان یک صفحهٔ خاص، یا تمام صفحه‌های دارای پیشوند عنوان مشترک",
 	"linter-form-namespace": "فضای نام:",
 	"linter-form-template": "پالایش بر پایهٔ وضعیت الگو",
@@ -105,5 +104,6 @@
 	"linterrors-summary": "<strong>توجه</strong>: تعداد موارد موجود در رده‌ها دقیق نیست و بر اساس تخمین است.",
 	"multi-part-template-block": "خروجی که فقط از یک الگو نیست",
 	"pageinfo-linter": "خطاهای نحوی پنهان",
-	"pageinfo-linter-moreinfo": "مشاهدهٔ اطلاعات مفصل در مورد خطاهای نگارشی در ویکی‌کد"
+	"pageinfo-linter-moreinfo": "مشاهدهٔ اطلاعات مفصل در مورد خطاهای نگارشی در ویکی‌کد",
+	"linter-template-errors-pages-link": "صفحه"
 }

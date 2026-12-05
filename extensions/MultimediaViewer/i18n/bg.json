@@ -10,7 +10,8 @@
 		]
 	},
 	"multimediaviewer-desc": "Уголемяване на миниатюрите в интерфейс на цял екран",
-	"multimediaviewer-optin-pref": "Включване на <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
+	"multimediaviewer-carousel-label": "Изображения в $1, $2 {{PLURAL:$2|обект|обекта}}",
+	"multimediaviewer-carousel-label-article": "статия",
 	"multimediaviewer-file-page": "Отиване към съответната страница на файла",
 	"multimediaviewer-repository-local": "Повече подробности",
 	"multimediaviewer-datetime-created": "Създадено: $1",
@@ -21,8 +22,7 @@
 	"multimediaviewer-metadata-error": "Подробностите за изображението не можаха да се заредят (грешка: $1)",
 	"multimediaviewer-file-not-found-error": "За съжаление файлът $1 не може да бъде показан, тъй като не присъства на текущата страница.",
 	"multimediaviewer-thumbnail-error": "За съжаление файлът не може да бъде показан",
-	"multimediaviewer-thumbnail-error-description": "Изглежда има технически проблем. Можете да $1, ако той продължи. Грешка: $2",
-	"multimediaviewer-thumbnail-error-retry": "повторен опит",
+	"multimediaviewer-thumbnail-error-refresh-button": "Опресняване",
 	"multimediaviewer-license-cc-pd": "Обществено достояние",
 	"multimediaviewer-license-pd": "Обществено достояние",
 	"multimediaviewer-license-default": "Преглед на лиценза",
@@ -56,12 +56,9 @@
 	"multimediaviewer-title-popup-text-more": "Преглед на пълното описание",
 	"multimediaviewer-credit-popup-text-more": "Показване на цялостна информация за автора и източника",
 	"multimediaviewer-attr-plain": "Обикновен текст",
-	"multimediaviewer-disable-confirmation-header": "Вие изключихте Media Viewer",
-	"multimediaviewer-enable-dialog-header": "Включване на Media Viewer?",
-	"multimediaviewer-enable-submit-button": "Включване на Media Viewer",
-	"multimediaviewer-enable-confirmation-header": "Вие включихте Media Viewer за всички файлове",
-	"multimediaviewer-enable-alert": "Media Viewer е изключен",
-	"multimediaviewer-disable-info-title": "Вие изключихте Media Viewer",
-	"multimediaviewer-disable-info": "Все още можете да преглеждате отделни файлове с Media Viewer.",
-	"multimediaviewer-loading": "Зареждане на Media Viewer."
+	"multimediaviewer-optin-pref": "Включване на <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
+	"multimediaviewer-enable-image-carousel-pref": "Включване на въртележката с изображения в мобилния сайт",
+	"multimediaviewer-loading": "Зареждане на Media Viewer.",
+	"multimediaviewer-beta-feature-name": "Въртележка с изображения",
+	"multimediaviewer-beta-feature-description": "Показва изображенията от статията в горната част на страницата на мобилни устройства."
 }

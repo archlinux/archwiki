@@ -14,6 +14,7 @@ namespace MediaWiki\Logging;
 use InvalidArgumentException;
 use MediaWiki\Block\DatabaseBlockStore;
 use MediaWiki\ChangeTags\ChangeTags;
+use MediaWiki\ChangeTags\ChangeTagsFormatter;
 use MediaWiki\Context\ContextSource;
 use MediaWiki\Context\IContextSource;
 use MediaWiki\Context\RequestContext;
@@ -46,7 +47,6 @@ use UnexpectedValueException;
 use Wikimedia\IPUtils;
 use Wikimedia\ObjectCache\MapCacheLRU;
 use Wikimedia\Rdbms\IExpression;
-use Wikimedia\Rdbms\LikeMatch;
 use Wikimedia\Rdbms\LikeValue;
 
 class LogEventsList extends ContextSource {
@@ -76,6 +76,7 @@ class LogEventsList extends ContextSource {
 	private $tagsCache;
 
 	private TempUserConfig $tempUserConfig;
+	private ChangeTagsFormatter $changeTagsFormatter;
 
 	/**
 	 * @param IContextSource $context
@@ -95,6 +96,7 @@ class LogEventsList extends ContextSource {
 		$this->logFormatterFactory = $services->getLogFormatterFactory();
 		$this->tagsCache = new MapCacheLRU( 50 );
 		$this->tempUserConfig = $services->getTempUserConfig();
+		$this->changeTagsFormatter = $services->getChangeTagsFormatter();
 	}
 
 	/**
@@ -123,9 +125,15 @@ class LogEventsList extends ContextSource {
 	 */
 	public function showOptions( $type = '', $year = 0, $month = 0, $day = 0, $username = '' ) {
 		$formDescriptor = [];
+		$typesByName = $this->getTypeMenuOptions();
 
 		// Basic selectors
-		$formDescriptor['type'] = $this->getTypeMenuDesc();
+		$formDescriptor['type'] = [
+			'class' => HTMLSelectField::class,
+			'name' => 'type',
+			'options' => array_flip( $typesByName ),
+			'default' => '',
+		];
 		$formDescriptor['user'] = [
 			'class' => HTMLUserTextField::class,
 			'label-message' => 'specialloguserlabel',
@@ -151,19 +159,8 @@ class LogEventsList extends ContextSource {
 		}
 
 		// Add extra inputs if any
-		$extraInputsDescriptor = $this->getExtraInputsDesc( $type, $username );
-
-		// Single inputs (array of attributes) and multiple inputs (array of arrays)
-		// are supported. Distinguish between the two by checking if the first element
-		// is an array or not.
-		if ( $extraInputsDescriptor ) {
-			if ( isset( $extraInputsDescriptor[0] ) && is_array( $extraInputsDescriptor[0] ) ) {
-				foreach ( $extraInputsDescriptor as $i => $input ) {
-					$formDescriptor[ 'extra_' . $i ] = $input;
-				}
-			} else {
-				$formDescriptor[ 'extra' ] = $extraInputsDescriptor;
-			}
+		foreach ( $this->getExtraInputsDesc( $typesByName, $username ) as $key => $field ) {
+			$formDescriptor[$key] = $field;
 		}
 
 		// Date menu
@@ -186,15 +183,15 @@ class LogEventsList extends ContextSource {
 			'hide-if' => [ '===', 'tagfilter', '' ],
 		];
 
-		// Filter checkboxes, when work on all logs
-		if ( $type === '' ) {
-			$formDescriptor['filters'] = $this->getFiltersDesc();
-		}
+		// Filter checkboxes to hide single log types
+		$formDescriptor['filters'] = $this->getFiltersDesc();
 
-		// Action filter
+		// Action filters
 		$allowedActions = $this->getConfig()->get( MainConfigNames::ActionFilteredLogs );
-		if ( isset( $allowedActions[$type] ) ) {
-			$formDescriptor['subtype'] = $this->getActionSelectorDesc( $type, $allowedActions[$type] );
+		foreach ( $typesByName as $type => $_ ) {
+			if ( isset( $allowedActions[$type] ) ) {
+				$formDescriptor["subtype-$type"] = $this->getActionSelectorDesc( $type, $allowedActions[$type] );
+			}
 		}
 
 		$htmlForm = HTMLForm::factory( 'ooui', $formDescriptor, $this->getContext() );
@@ -233,13 +230,15 @@ class LogEventsList extends ContextSource {
 			'flatlist' => true,
 			'options-messages' => $optionsMsg,
 			'default' => array_keys( array_intersect( $filters, [ false ] ) ),
+			// Only shown when displaying all logs
+			'hide-if-nojs' => [ '!==', 'type', '' ],
 		];
 	}
 
 	/**
-	 * @return array Form descriptor
+	 * @return array<string,string> Map of log types that the current user can see to their labels
 	 */
-	private function getTypeMenuDesc() {
+	private function getTypeMenuOptions() {
 		$typesByName = [];
 		// Load the log names
 		foreach ( LogPage::validTypes() as $type ) {
@@ -269,50 +268,68 @@ class LogEventsList extends ContextSource {
 		unset( $typesByName[''] );
 		$typesByName = [ '' => $public ] + $typesByName;
 
-		return [
-			'class' => HTMLSelectField::class,
-			'name' => 'type',
-			'options' => array_flip( $typesByName ),
-			'default' => '',
-		];
+		return $typesByName;
 	}
 
 	/**
-	 * @param string $type
+	 * @param array<string,string> $typesByName Map of log types that the current user can see to their labels
 	 * @param string $username The name of the filter-by performer, as typed in the form
 	 * @return array Form descriptor
 	 */
-	private function getExtraInputsDesc( $type, $username ) {
+	private function getExtraInputsDesc( $typesByName, $username ) {
 		$formDescriptor = [];
 
-		if ( $type === 'suppress' ) {
-			$formDescriptor[] = [
+		if ( isset( $typesByName['suppress'] ) ) {
+			$formDescriptor['extra-suppress'] = [
 				'type' => 'text',
 				'label-message' => 'revdelete-offender',
 				'name' => 'offender',
+				'hide-if-nojs' => [ '!==', 'type', 'suppress' ],
 			];
-			return $formDescriptor;
 		}
 
-		if ( $this->tempUserConfig->isKnown() ) {
+		if ( isset( $typesByName['newusers'] ) ) {
 			// Add option to exclude/include temporary account creations in results,
-			// excluding them by default. If we're on a different log, use a hidden field
-			// to preserve the checked by default behavior.
-			$fieldType = 'hidden';
-			if ( $type === 'newusers' || $type === '' ) {
-				$fieldType = 'check';
+			// excluding them by default.
+			if ( $this->tempUserConfig->isKnown() ) {
+				$formDescriptor['extra-newusers'] = [
+						'type' => 'check',
+						'label-message' => 'newusers-excludetempacct',
+						'name' => 'excludetempacct',
+						'default' => !$this->tempUserConfig->isTempName( $username ),
+						'hide-if' => [ 'AND',
+							[ '!==', 'type', 'newusers' ],
+							[ '!==', 'type', '' ],
+						],
+					];
 			}
-			$formDescriptor[] = [
-				'type' => $fieldType,
-				'label-message' => 'newusers-excludetempacct',
-				'name' => 'excludetempacct',
-				'default' => !$this->tempUserConfig->isTempName( $username ),
-			];
 		}
 
 		// Allow extensions to add an extra input into the descriptor array.
-		$unused = ''; // Deprecated since 1.32, removed in 1.41
-		$this->hookRunner->onLogEventsListGetExtraInputs( $type, $this, $unused, $formDescriptor );
+		// This is a bit weird, because this hook used to be called only for the selected type.
+		foreach ( $typesByName as $type => $_ ) {
+			$extraInputs = [];
+			$unused = ''; // Deprecated since 1.32, removed in 1.41
+			$this->hookRunner->onLogEventsListGetExtraInputs( $type, $this, $unused, $extraInputs );
+			if ( $extraInputs ) {
+				// Single inputs (assoc. array of attributes) and multiple inputs (list of
+				// the aforementioned assoc. arrays) are supported.
+				if ( !array_is_list( $extraInputs ) ) {
+					$extraInputs = [ $extraInputs ];
+				}
+				foreach ( $extraInputs as $i => $input ) {
+					if ( isset( $input['hide-if-nojs'] ) ) {
+						$input['hide-if-nojs'] = [ 'OR',
+							$input['hide-if-nojs'],
+							[ '!==', 'type', $type ]
+						];
+					} else {
+						$input['hide-if-nojs'] = [ '!==', 'type', $type ];
+					}
+					$formDescriptor["extra-$type-$i"] = $input;
+				}
+			}
+		}
 
 		return $formDescriptor;
 	}
@@ -334,8 +351,20 @@ class LogEventsList extends ContextSource {
 		return [
 			'class' => HTMLSelectField::class,
 			'name' => 'subtype',
+			'id' => 'mw-log-action-filter-' . $type,
 			'options-messages' => $actionOptions,
 			'label-message' => 'log-action-filter-' . $type,
+			/*
+			The form on Special:Log has a very long list of 'hide-if' fields (which allow picking the log
+			subtype depending on the selected type), 10 of them just in core, 20+ with some extensions.
+
+			Normally all 'hide-if' fields are shown to no-JS users, but having this many of them is not very
+			usable. Hide them all; they will be shown only after selecting a type and submitting the form.
+
+			This also lets us have multiple fields with `'name' => 'subtype',` without breaking form submission,
+			since only one of them will be visible and enabled and submitted with the form.
+			*/
+			'hide-if-nojs' => [ '!==', 'type', $type ],
 		];
 	}
 
@@ -398,10 +427,10 @@ class LogEventsList extends ContextSource {
 				$this->getUser()->getName(),
 				$this->getLanguage()->getCode()
 			),
-			fn () => ChangeTags::formatSummaryRow(
+			fn () => $this->changeTagsFormatter->formatTagsAsSummaryList(
 				$row->ts_tags,
-				'logevent',
-				$this->getContext()
+				$this->getContext(),
+				$this->getAuthority()
 			)
 		);
 		$classes = [ 'mw-logline-' . $entry->getType(), ...$newClasses ];
@@ -567,7 +596,8 @@ class LogEventsList extends ContextSource {
 	/**
 	 * Show log extract. Either with text and a box (set $msgKey) or without (don't set $msgKey)
 	 *
-	 * @param OutputPage|string &$out
+	 * @param OutputPage|string &$out If passed an OutputPage, the log extract is added to its HTML.
+	 *   If passed a string (or anything else), the log extract is assigned to it by reference.
 	 * @param string|array $types Log types to show
 	 * @param string|PageReference|(string|PageReference)[] $pages The page title(s) to show log
 	 *   entries for
@@ -590,10 +620,12 @@ class LogEventsList extends ContextSource {
 	 * - extraUrlParams array|bool Additional url parameters for "full log" link (if it is shown)
 	 * - footerHtmlItems: string[] Extra HTML to add as horizontal list items after the
 	 *   end of the log
+	 * @param ?IContextSource $context Context for message language and permission checks.
+	 *   Do not use it when $out is an OutputPage, since OutputPage provides its own context.
 	 * @return int Number of total log items (not limited by $lim)
 	 */
 	public static function showLogExtract(
-		&$out, $types = [], $pages = '', $user = '', $param = []
+		&$out, $types = [], $pages = '', $user = '', $param = [], ?IContextSource $context = null
 	) {
 		$defaultParameters = [
 			'lim' => 25,
@@ -624,11 +656,14 @@ class LogEventsList extends ContextSource {
 			$msgKey = [ $msgKey ];
 		}
 
-		// ???
 		// @phan-suppress-next-line PhanRedundantCondition
 		if ( $out instanceof OutputPage ) {
+			if ( $context ) {
+				throw new InvalidArgumentException( 'When passing $context, do not pass OutputPage as $out' );
+			}
 			$context = $out->getContext();
-		} else {
+		}
+		if ( !$context ) {
 			$context = RequestContext::getMain();
 		}
 
@@ -854,6 +889,8 @@ class LogEventsList extends ContextSource {
 	 * - `blocks: DatabaseBlock[]` - Active blocks matching the target
 	 * - `sitewide: bool` - Whether any of the blocks is sitewide
 	 * - `logTargetPages: string[]` - Pages used as log targets
+	 * @param ?IContextSource $context Context forwarded to ::showLogExtract().
+	 *   When null, ::showLogExtract() falls back to RequestContext::getMain().
 	 * @return string|null
 	 */
 	public static function getBlockLogWarningBox(
@@ -863,7 +900,8 @@ class LogEventsList extends ContextSource {
 		LinkRenderer $linkRenderer,
 		$user,
 		?Title $title,
-		array|callable $additionalParams = []
+		array|callable $additionalParams = [],
+		?IContextSource $context = null
 	) {
 		if ( !$user ) {
 			return null;
@@ -962,13 +1000,13 @@ class LogEventsList extends ContextSource {
 			// log entries for backwards compatibility
 			'log_params',
 			IExpression::NOT_LIKE,
-			new LikeValue( new LikeMatch( '%"blockId"%' ) )
+			new LikeValue( $dbr->anyString(), '"blockId"', $dbr->anyString() )
 		);
 		if ( $blockId !== null ) {
 			$orCondsForBlockId[] = $dbr->expr(
 				'log_params',
 				IExpression::LIKE,
-				new LikeValue( new LikeMatch( "%\"blockId\";i:$blockId;%" ) )
+				new LikeValue( $dbr->anyString(), "\"blockId\";i:$blockId;", $dbr->anyString() )
 			);
 		}
 		$conds = [ $dbr->makeList( $orCondsForBlockId, LIST_OR ) ];
@@ -1015,7 +1053,7 @@ class LogEventsList extends ContextSource {
 		}
 
 		$outString = '';
-		self::showLogExtract( $outString, 'block', $logTargetPages, '', $params );
+		self::showLogExtract( $outString, 'block', $logTargetPages, '', $params, $context );
 		return $outString ?: null;
 	}
 }

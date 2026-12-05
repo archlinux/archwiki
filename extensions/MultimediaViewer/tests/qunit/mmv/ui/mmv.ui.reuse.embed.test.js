@@ -16,8 +16,17 @@
  */
 
 const { Embed, Utils } = require( 'mmv.ui.reuse' );
+const { ImageModel } = require( 'mmv' );
+const { fixtures } = require( '../mmv.testhelpers.js' );
 
 const $qf = $( '#qunit-fixture' );
+
+function makeImage( imageinfo ) {
+	return new ImageModel(
+		mw.Title.newFromText( 'File:Foobar.jpg' ),
+		fixtures.imageinfoApi.makeBasic( imageinfo )
+	);
+}
 
 QUnit.module( 'mmv.ui.reuse.Embed', QUnit.newMwEnvironment() );
 
@@ -51,16 +60,21 @@ QUnit.test( 'handleSizeSwitch(): Skip if no item selected.', ( assert ) => {
 
 QUnit.test( 'handleSizeSwitch(): HTML/Wikitext size menu item selected.', ( assert ) => {
 	const embed = new Embed( $qf );
+	const url = 'https://upload.wikimedia.org/wikipedia/commons/3/3a/Foobar.jpg';
+	const imageInfo = makeImage( { url } );
+	embed.embedFileInfo = { imageInfo };
+
 	const width = '10';
 	const height = '20';
 
 	const $option = embed.$embedSizeSwitchHtml.children().first();
+	$option.data( 'name', 'small' );
 	$option.data( 'width', width );
 	$option.data( 'height', height );
 	embed.$embedSizeSwitchHtml.val( $option.val() );
 
 	embed.updateEmbedHtml = function ( thumb, w, h ) {
-		assert.strictEqual( thumb.url, undefined, 'Empty thumbnail passed.' );
+		assert.strictEqual( thumb.url, url, 'Thumbnail URL passed.' );
 		assert.strictEqual( w, width, 'Correct width passed.' );
 		assert.strictEqual( h, height, 'Correct height passed.' );
 	};
@@ -112,10 +126,9 @@ QUnit.test( 'updateEmbedHtml(): Do nothing if set() not called before.', ( asser
 
 QUnit.test( 'updateEmbedHtml():', ( assert ) => {
 	const embed = new Embed( $qf );
-	const title = mw.Title.newFromText( 'File:Foobar.jpg' );
 	const url = 'https://upload.wikimedia.org/wikipedia/commons/3/3a/Foobar.jpg';
 	const thumbUrl = 'https://upload.wikimedia.org/wikipedia/thumb/Foobar.jpg';
-	const imageInfo = { url, title };
+	const imageInfo = makeImage( { url } );
 	const caption = '-';
 	const alt = undefined;
 	const info = {
@@ -123,7 +136,7 @@ QUnit.test( 'updateEmbedHtml():', ( assert ) => {
 		caption,
 		alt
 	};
-	let width = 10;
+	const width = 10;
 	const height = 20;
 
 	embed.resetCurrentSizeMenuToDefault = () => {};
@@ -139,17 +152,10 @@ QUnit.test( 'updateEmbedHtml():', ( assert ) => {
 	};
 	embed.updateEmbedHtml( {}, width, height );
 
-	// Small image, thumbnail info present
+	// Thumbnail info present
 	embed.formatter.getThumbnailHtml = function ( i, u ) {
 		assert.strictEqual( u, thumbUrl, 'Image src passed correctly.' );
 	};
-	embed.updateEmbedHtml( { url: thumbUrl }, width, height );
-
-	// Big image, thumbnail info present
-	embed.formatter.getThumbnailHtml = function ( i, u ) {
-		assert.strictEqual( u, url, 'Image src passed correctly.' );
-	};
-	width = 1300;
 	embed.updateEmbedHtml( { url: thumbUrl }, width, height );
 } );
 
@@ -167,10 +173,9 @@ QUnit.test( 'updateEmbedWikitext(): Do nothing if set() not called before.', ( a
 
 QUnit.test( 'updateEmbedWikitext():', ( assert ) => {
 	const embed = new Embed( $qf );
-	const title = mw.Title.newFromText( 'File:Foobar.jpg' );
 	const url = 'https://upload.wikimedia.org/wikipedia/commons/3/3a/Foobar.jpg';
 
-	const imageInfo = { url, title };
+	const imageInfo = makeImage( { url } );
 	const caption = '-';
 	const alt = undefined;
 	const info = {
@@ -240,22 +245,17 @@ QUnit.test( 'set():', ( assert ) => {
 	embed.resetCurrentSizeMenuToDefault = function () {
 		assert.true( true, 'resetCurrentSizeMenuToDefault() is called.' );
 	};
-	const getThumbnailUrlPromise = Utils.getThumbnailUrlPromise;
-	Utils.getThumbnailUrlPromise = function () {
-		return $.Deferred().resolve().promise();
-	};
 	embed.updateEmbedHtml = function () {
 		assert.true( true, 'updateEmbedHtml() is called after data is collected.' );
 	};
 
 	assert.false( $.isPlainObject( embed.embedFileInfo ), 'embedFileInfo not set yet.' );
 
-	embed.set( { width, height }, 'caption' );
+	embed.set( makeImage( { width, height } ), 'caption' );
 
 	assert.true( $.isPlainObject( embed.embedFileInfo ), 'embedFileInfo set.' );
 
 	Utils.updateMenuOptions = updateMenuOptions;
-	Utils.getThumbnailUrlPromise = getThumbnailUrlPromise;
 } );
 
 QUnit.test( 'empty():', ( assert ) => {
@@ -272,7 +272,7 @@ QUnit.test( 'empty():', ( assert ) => {
 		}
 	};
 
-	embed.set( {}, {} );
+	embed.set( makeImage(), {} );
 	embed.updateEmbedHtml( { url: 'x' }, width, height );
 	embed.updateEmbedWikitext( width );
 
@@ -294,7 +294,7 @@ QUnit.test( 'attach()/unattach():', ( assert ) => {
 
 	embed.resetCurrentSizeMenuToDefault = () => {};
 
-	embed.set( { width, height }, 'caption' );
+	embed.set( makeImage( { width, height } ), 'caption' );
 
 	embed.handleTypeSwitch = function () {
 		assert.true( false, 'handleTypeSwitch should not have been called.' );

@@ -1,17 +1,23 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\Tests\Integration\hCaptcha;
 
 use MediaWiki\Context\RequestContext;
+use MediaWiki\Extension\ConfirmEdit\Auth\LoginAttemptCounter;
+use MediaWiki\Extension\ConfirmEdit\Auth\LoginAttemptCounterFactory;
 use MediaWiki\Extension\ConfirmEdit\CaptchaTriggers;
 use MediaWiki\Extension\ConfirmEdit\hCaptcha\HTMLHCaptchaField;
 use MediaWiki\Extension\ConfirmEdit\hCaptcha\Services\HCaptchaOutput;
-use MediaWiki\Extension\ConfirmEdit\Hooks;
-use MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
+use MediaWiki\Extension\ConfirmEdit\Tests\Integration\CaptchaTestHelperTrait;
 use MediaWiki\HTMLForm\HTMLForm;
+use MediaWiki\Language\Language;
 use MediaWiki\Message\Message;
 use MediaWiki\Output\OutputPage;
 use MediaWiki\Request\ContentSecurityPolicy;
+use MediaWiki\Request\WebRequest;
 use MediaWiki\Title\Title;
 use MediaWikiIntegrationTestCase;
 
@@ -21,6 +27,7 @@ use MediaWikiIntegrationTestCase;
  * @group Database
  */
 class HTMLHCaptchaFieldTest extends MediaWikiIntegrationTestCase {
+	use CaptchaTestHelperTrait;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -42,7 +49,7 @@ class HTMLHCaptchaFieldTest extends MediaWikiIntegrationTestCase {
 				'config' => []
 			],
 		] );
-		Hooks::unsetInstanceForTests();
+		self::clearCaptchaFactoryGlobalInstances();
 	}
 
 	/**
@@ -83,12 +90,15 @@ class HTMLHCaptchaFieldTest extends MediaWikiIntegrationTestCase {
 			->willReturn( $this->createMock( Title::class ) );
 		$output->method( 'getCSP' )
 			->willReturn( $csp );
-		$output->expects( $shouldSecureEnclaveModeBeEnabled ? $this->never() : $this->once() )
-			->method( 'addHeadItem' )
-			->with(
-				'h-captcha',
-				"<script src=\"{$configOverrides['HCaptchaApiUrl']}\" async=\"\" defer=\"\"></script>"
-			);
+		$mockLanguage = $this->createMock( Language::class );
+		$mockLanguage->method( 'getCode' )->willReturn( 'qqx' );
+		$output->method( 'getLanguage' )->willReturn( $mockLanguage );
+		$output->method( 'getRequest' )->willReturn( $this->createMock( WebRequest::class ) );
+		$headItems = [];
+		$output->method( 'addHeadItem' )
+			->willReturnCallback( static function ( $key, $value ) use ( &$headItems ): void {
+				$headItems[$key] = $value;
+			} );
 		$output->method( 'msg' )
 			->willReturnCallback( static fn ( $key ) => wfMessage( $key ) );
 		$output->method( 'addModules' )
@@ -119,6 +129,19 @@ class HTMLHCaptchaFieldTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( $configOverrides['HCaptchaCSPRules'], $scriptSrcs );
 
 		$this->assertSame( [ 'ext.confirmEdit.hCaptcha' ], $modules );
+
+		if ( $shouldSecureEnclaveModeBeEnabled ) {
+			$this->assertArrayNotHasKey(
+				'h-captcha',
+				$headItems,
+				'<script src=...> tag should not be emitted in secure enclave mode'
+			);
+		} else {
+			$this->assertSame(
+				"<script src=\"{$configOverrides['HCaptchaApiUrl']}\" async=\"\" defer=\"\"></script>",
+				$headItems['h-captcha'] ?? null
+			);
+		}
 	}
 
 	public static function provideOptions(): iterable {
@@ -269,12 +292,14 @@ class HTMLHCaptchaFieldTest extends MediaWikiIntegrationTestCase {
 	/**
 	 * @dataProvider provideValidate
 	 */
-	public function testValidate( mixed $input, string|bool $expected ): void {
+	public function testValidate( mixed $input, string|bool $expected, bool $deferMissingTokenToAuth = false ): void {
 		$context = RequestContext::getMain();
 		$context->setLanguage( 'qqx' );
 
 		$form = HTMLForm::factory( 'ooui', [], $context );
-		$field = new HTMLHCaptchaField( [ 'parent' => $form, 'name' => 'test' ] );
+		$field = new HTMLHCaptchaField(
+			[ 'parent' => $form, 'name' => 'test', 'deferMissingTokenToAuth' => $deferMissingTokenToAuth ]
+		);
 
 		$result = $field->validate( $input, [] );
 
@@ -290,6 +315,9 @@ class HTMLHCaptchaFieldTest extends MediaWikiIntegrationTestCase {
 		yield 'null input' => [ null, 'hcaptcha-missing-token' ];
 		yield 'empty input' => [ '', 'hcaptcha-missing-token' ];
 		yield 'non-empty input' => [ 'foo123', true ];
+		// On login (deferMissingTokenToAuth), a missing token defers to AuthManager rather than failing here.
+		yield 'null input, login defers' => [ null, true, true ];
+		yield 'empty input, login defers' => [ '', true, true ];
 	}
 
 	/**
@@ -311,7 +339,9 @@ class HTMLHCaptchaFieldTest extends MediaWikiIntegrationTestCase {
 	public function testHiddenForceShowCaptchaField(): void {
 		$this->setUserLang( 'qqx' );
 
-		$simpleCaptcha = Hooks::getInstance( CaptchaTriggers::CREATE );
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = $this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' );
+		$simpleCaptcha = $captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE );
 		$simpleCaptcha->setForceShowCaptcha( true );
 		$outputPage = RequestContext::getMain()->getOutput();
 		$outputPage->setTitle( $this->getNonexistingTestPage()->getTitle() );
@@ -324,7 +354,9 @@ class HTMLHCaptchaFieldTest extends MediaWikiIntegrationTestCase {
 
 	public function testModifiedSiteKeyForForceShowCaptcha(): void {
 		$requestContext = RequestContext::getMain();
-		$simpleCaptcha = Hooks::getInstance( CaptchaTriggers::CREATE );
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = $this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' );
+		$simpleCaptcha = $captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE );
 		$simpleCaptcha->setForceShowCaptcha( true );
 		$simpleCaptcha->setConfig( [
 			'HCaptchaSiteKey' => 'foo-site-key',
@@ -339,55 +371,97 @@ class HTMLHCaptchaFieldTest extends MediaWikiIntegrationTestCase {
 		$result = $hCaptchaOutput->addHCaptchaToForm( $outputPage, false );
 		$this->assertStringContainsString( 'bar-site-key', $result );
 
-		// Once the session storage is cleared and forceShowCaptcha is unset,
-		// the input will go back to using the standard site key.
-		$session = $requestContext->getRequest()->getSession();
-		$session->remove(
-			SimpleCaptcha::ABUSEFILTER_CAPTCHA_CONSEQUENCE_SESSION_KEY
-		);
-
 		$simpleCaptcha->setForceShowCaptcha( false );
 		$result = $hCaptchaOutput->addHCaptchaToForm( $outputPage, false );
 		$this->assertStringContainsString( 'foo-site-key', $result );
 	}
 
-	public function testSiteKeyOverriddenForAction(): void {
+	/** @dataProvider provideSiteKeyOverriddenForAction */
+	public function testSiteKeyOverriddenForAction( Title $title, string $expectedSiteKey ): void {
 		$this->overrideConfigValue( 'HCaptchaSiteKey', 'baz' );
 		$this->overrideConfigValue( 'CaptchaTriggers', [
 			'create' => [
-				'trigger' => 'true',
+				'trigger' => true,
 				'class' => 'HCaptcha',
-				'config' => [ 'HCaptchaSiteKey' => 'foo' ]
+				'config' => [ 'HCaptchaSiteKey' => 'create-sitekey' ]
 			],
 			'edit' => [
-				'trigger' => 'true',
+				'trigger' => true,
 				'class' => 'HCaptcha',
-				'config' => [ 'HCaptchaSiteKey' => 'bar' ]
+				'config' => [ 'HCaptchaSiteKey' => 'edit-sitekey' ]
 			],
 			'createaccount' => [
-				'trigger' => 'true',
+				'trigger' => true,
 				'class' => 'HCaptcha',
-				'config' => []
+				'config' => [ 'HCaptchaSiteKey' => 'create-account-sitekey' ]
+			],
+			CaptchaTriggers::BAD_LOGIN => [
+				'trigger' => true,
+				'class' => 'HCaptcha',
+				'config' => [ 'HCaptchaSiteKey' => 'bad-login-sitekey' ],
+			],
+			CaptchaTriggers::LOGIN_ATTEMPT => [
+				'trigger' => true,
+				'class' => 'HCaptcha',
+				'config' => [ 'HCaptchaSiteKey' => 'login-attempt-sitekey' ],
 			],
 		] );
 
+		// Necessary because ::getExistingTestPage will cause the CaptchaTriggers config defined in
+		// ::setUp to be used and we need to change it for this test
+		self::clearCaptchaFactoryGlobalInstances();
+
 		$outputPage = RequestContext::getMain()->getOutput();
-		$page = $this->getServiceContainer()->getSpecialPageFactory()->getPage( 'CreateAccount' );
-		$outputPage->setTitle( $page->getPageTitle() );
+		$outputPage->setTitle( $title );
+
 		/** @var HCaptchaOutput $hCaptchaOutput */
 		$hCaptchaOutput = $this->getServiceContainer()->get( 'HCaptchaOutput' );
 		$result = $hCaptchaOutput->addHCaptchaToForm( $outputPage, false );
-		$this->assertStringContainsString( 'data-sitekey="baz"', $result );
+		$this->assertStringContainsString( 'data-sitekey="' . $expectedSiteKey . '"', $result );
+	}
 
-		$title = $this->getServiceContainer()->getTitleFactory()->newFromText( 'Test' );
-		$outputPage->setTitle( $title );
-		$result = $hCaptchaOutput->addHCaptchaToForm( $outputPage, false );
-		$this->assertStringContainsString( 'data-sitekey="foo"', $result );
+	public static function provideSiteKeyOverriddenForAction(): array {
+		return [
+			'Title is Special:CreateAccount' => [
+				'title' => Title::makeTitle( NS_SPECIAL, 'CreateAccount' ),
+				'expectedSiteKey' => 'create-account-sitekey',
+			],
+			'Title is Special:UserLogin for standard login' => [
+				'title' => Title::makeTitle( NS_SPECIAL, 'UserLogin' ),
+				'expectedSiteKey' => 'login-attempt-sitekey',
+			],
+		];
+	}
 
-		$this->editPage( 'Test', 'Test' );
-		$outputPage->setTitle( $title );
-		$result = $hCaptchaOutput->addHCaptchaToForm( $outputPage, false );
-		$this->assertStringContainsString( 'data-sitekey="bar"', $result );
+	public function testSiteKeyOverriddenForNonExistingTestPage(): void {
+		$this->testSiteKeyOverriddenForAction(
+			$this->getNonexistingTestPage()->getTitle(),
+			'create-sitekey'
+		);
+	}
+
+	public function testSiteKeyOverriddenForExistingTestPage(): void {
+		$this->testSiteKeyOverriddenForAction(
+			$this->getExistingTestPage()->getTitle(),
+			'edit-sitekey'
+		);
+	}
+
+	public function testSiteKeyOverriddenForBadLogin(): void {
+		// Mock the badlogin state so we can test it overrides the login-attempt CAPTCHA
+		$mockLoginAttemptCounter = $this->createMock( LoginAttemptCounter::class );
+		$mockLoginAttemptCounter->method( 'isBadLoginTriggered' )
+			->willReturn( true );
+
+		$mockLoginAttemptCounterFactory = $this->createMock( LoginAttemptCounterFactory::class );
+		$mockLoginAttemptCounterFactory->method( 'newLoginAttemptCounter' )
+			->willReturn( $mockLoginAttemptCounter );
+		$this->setService( 'ConfirmEditLoginAttemptCounterFactory', $mockLoginAttemptCounterFactory );
+
+		$this->testSiteKeyOverriddenForAction(
+			Title::makeTitle( NS_SPECIAL, 'UserLogin' ),
+			'bad-login-sitekey'
+		);
 	}
 
 }

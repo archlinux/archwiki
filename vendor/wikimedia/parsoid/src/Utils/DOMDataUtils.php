@@ -9,11 +9,13 @@ use LogicException;
 use stdClass;
 use WeakMap;
 use Wikimedia\Assert\Assert;
+use Wikimedia\JsonCodec\Abbrev;
 use Wikimedia\JsonCodec\Hint;
 use Wikimedia\Parsoid\Config\SiteConfig;
 use Wikimedia\Parsoid\Core\BasePageBundle;
 use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Core\DomPageBundle;
+use Wikimedia\Parsoid\Core\DomSourceRange;
 use Wikimedia\Parsoid\DOM\Document;
 use Wikimedia\Parsoid\DOM\DocumentFragment;
 use Wikimedia\Parsoid\DOM\Element;
@@ -135,24 +137,26 @@ class DOMDataUtils {
 		return self::isPrepared( $doc ) && self::getBag( $doc )->loaded;
 	}
 
-	public static function prepareAndLoadDoc( Document $doc, array $options = [] ): void {
+	public static function prepareAndLoadDoc(
+		Document $doc, SiteConfig $siteConfig, array $options = []
+	): void {
 		$bag = new DataBag();
-		$codec = new DOMDataCodec( $doc, [] );
+		$codec = new DOMDataCodec( $doc, $siteConfig, [] );
 		self::setExtensionData( $doc, "bag", $bag );
 		self::setExtensionData( $doc, "codec", $codec );
 
-		// Init data bag
 		$pb = $options['loadFromPageBundle'] ?? null;
 		'@phan-var ?BasePageBundle $pb'; // @var ?BasePageBundle $pb
-		if ( $pb ) {
-			$bag->inputPageBundle = $pb;
-			$bag->updateCountersFromPageBundle( $pb );
-		}
+		$bag->inputPageBundle = $pb;
 		$bag->serializeNewEmptyDp = $options['serializeNewEmptyDp'] ?? false;
 
-		self::visitAndLoadDataAttribs( DOMCompat::getBody( $doc ) );
-		foreach ( $options['fragments'] ?? [] as $f ) {
-			self::visitAndLoadDataAttribs( $f );
+		if ( $bag->inputPageBundle?->hasValidCounters() ) {
+			$bag->updateCountersFromPageBundle( $bag->inputPageBundle );
+		} else {
+			self::visitAndLoadDataAttribs( DOMCompat::getBody( $doc ) );
+			foreach ( $options['fragments'] ?? [] as $f ) {
+				self::visitAndLoadDataAttribs( $f );
+			}
 		}
 
 		// Mark the document as loaded so we can try to catch errors which
@@ -184,30 +188,49 @@ class DOMDataUtils {
 		return self::getBag( $doc )->stashObject( $obj );
 	}
 
-	/** @internal */
-	public static function eagerlyLoadRichAttributes( Element $node ): void {
-		// This is a list of all the attributes which could have embedded
-		// HTML, which we should ensure are loaded before serialization in
-		// certain circumstances so that format conversion is performed.
-		// XXX: it would be best if these attributes were marked as
-		// proposed in [[mw:Parsoid/MediaWiki_DOM_spec/Rich_Attributes]]
-		// Phase 3 so this wasn't so ad-hoc
-		if ( $node->hasAttribute( 'data-mw' ) ) {
-			self::getDataMw( $node );
+	/**
+	 * Load all rich attributes for the given Element.
+	 * @param Element $elt
+	 * @param bool $onlyInline skip loading any attribute which is not present
+	 *   as an inline attribute on the element (performance optimisation)
+	 * @param bool $fullDecode don't just load the JSON value into NodeData,
+	 *   fully construct the object
+	 * @param bool $onlyEmbeddedHtml only load attributes which contain
+	 *   embedded HTML (whether fully decoded or not, inline or not)
+	 * @internal
+	 */
+	public static function eagerlyLoadRichAttributes(
+		Element $elt,
+		bool $onlyInline = false,
+		bool $fullDecode = false,
+		bool $onlyEmbeddedHtml = false,
+	): void {
+		// Use the SiteConfig to enumerate all of the rich attributes
+		$codec = self::getCodec( $elt );
+		foreach ( $codec->siteConfig->getRichAttributes( onlyEmbeddedHtml:$onlyEmbeddedHtml ) as $name => $hint ) {
+			if ( $onlyInline && !$elt->hasAttribute( $name ) ) {
+				continue;
+			}
+			if ( $fullDecode ) {
+				self::getAttributeObject( $elt, $name, $hint );
+			} else {
+				// We don't need to decode this object, just load it
+				// (performance optimization)
+				self::getAttributeObjectInternal( $elt, $name, $hint );
+			}
 		}
-		if ( $node->hasAttribute( 'data-mw-variant' ) ) {
-			// DataMwVariant::$twoway,$oneway,$filter,$disabled,$name etc
-			self::getDataMwVariant( $node );
+	}
+
+	public static function hasInlineRichAttributes(
+		Element $elt, bool $onlyEmbeddedHtml = false,
+	): bool {
+		$codec = self::getCodec( $elt );
+		foreach ( $codec->siteConfig->getRichAttributes( onlyEmbeddedHtml:$onlyEmbeddedHtml ) as $name => $hint ) {
+			if ( $elt->hasAttribute( $name ) ) {
+				return true;
+			}
 		}
-		if ( $node->hasAttribute( 'data-mw-i18n' ) ) {
-			// I18nInfo::$params could potentially contain embedded HTML
-			self::getDataNodeI18n( $node );
-		}
-		if ( $node->hasAttribute( 'data-parsoid' ) ) {
-			// embedded HTML in DataParsoid::$html
-			self::getDataParsoid( $node );
-		}
-		// data-parsoid-diff is a rich attribute, but it doesn't contain HTML
+		return false;
 	}
 
 	public static function dedupeNodeData( Node $clonedRoot ): void {
@@ -220,20 +243,14 @@ class DOMDataUtils {
 		DataBag $bag, array &$aboutMap, Node $node
 	): void {
 		if ( $node instanceof Element ) {
-			if ( $node->hasAttribute( self::DATA_OBJECT_ATTR_NAME ) ) {
-				$id = (int)DOMCompat::getAttribute( $node, self::DATA_OBJECT_ATTR_NAME );
-				// Object IDs should always be unique, so we don't have
-				// to remember what the new ID is.
-				// (Note that UnpackDOMFragments may call us with nodes which
-				// don't have unique ids, though!)
-				$nd = $bag->getObject( $id );
-
+			$nd = self::getNodeData( $node, init: false );
+			if ( $nd ) {
 				// All we are doing here is cloning the node-data object
 				// and reassigning it to the same node. So, any unloaded
-				// data continues to be available. But, we eagerly load
+				// data continues to be available. But, we fully load
 				// all rich attributes to ensure that embedded HTML fragments
 				// get their (about,annotation,node) ids deduplicated correctly.
-				self::eagerlyLoadRichAttributes( $node );
+				self::eagerlyLoadRichAttributes( $node, onlyEmbeddedHtml: true, fullDecode: true );
 
 				$node->removeAttribute( self::DATA_OBJECT_ATTR_NAME );
 				$nd = $nd->cloneNodeData();
@@ -252,16 +269,17 @@ class DOMDataUtils {
 					}
 					$nd->mw->rangeId = $aboutMap[$oldAbout] ?? $oldAbout;
 				}
-			}
-			if ( $node->hasAttribute( 'about' ) ) {
-				// Deduplicate transclusion ids
-				// As with annotation ranges, these can occur multiple times
-				// in a given subtree, so we need to record the mapping used.
-				$oldAbout = DOMCompat::getAttribute( $node, 'about' );
-				if ( WTUtils::isFirstEncapsulationWrapperNode( $node ) ) {
-					$aboutMap[$oldAbout] = $bag->newAboutId();
+
+				if ( $node->hasAttribute( 'about' ) ) {
+					// Deduplicate transclusion ids
+					// As with annotation ranges, these can occur multiple times
+					// in a given subtree, so we need to record the mapping used.
+					$oldAbout = DOMCompat::getAttribute( $node, 'about' );
+					if ( WTUtils::isFirstEncapsulationWrapperNode( $node ) ) {
+						$aboutMap[$oldAbout] = $bag->newAboutId();
+					}
+					$node->setAttribute( 'about', $aboutMap[$oldAbout] ?? $oldAbout );
 				}
-				$node->setAttribute( 'about', $aboutMap[$oldAbout] ?? $oldAbout );
 			}
 		}
 		foreach ( DOMUtils::childNodes( $node ) as $child ) {
@@ -284,33 +302,48 @@ class DOMDataUtils {
 			( $numAttrs === 1 && $node->hasAttribute( self::DATA_OBJECT_ATTR_NAME ) );
 	}
 
+	public static function loadFromPageBundle( Element $node ): ?NodeData {
+		$bag = self::getBag( $node->ownerDocument );
+		$pb = $bag->inputPageBundle;
+		if ( $pb === null ) {
+			return null;
+		}
+
+		$id = DOMCompat::getAttribute( $node, 'id' );
+		if ( $id === null ) {
+			return null;
+		}
+
+		$nodeData = new NodeData;
+		// See if there is data-parsoid or data-mw in the page bundle
+		if ( isset( $pb->parsoid['ids'][$id] ) ) {
+			$nodeData->parsoid = [ $pb->parsoid['ids'][$id] ]; // Undecoded JSON blob
+		}
+		if ( isset( $pb->mw['ids'][$id] ) ) {
+			$nodeData->mw = [ $pb->mw['ids'][$id] ]; // Undecoded JSON blob
+		}
+		self::setNodeData( $node, $nodeData );
+		return $nodeData;
+	}
+
 	/**
-	 * Get data object from a node.
-	 *
-	 * @param Element $node node
-	 * @param ?BasePageBundle $pb Optional source for node data
-	 * @return NodeData
+	 * Fetch node data from the data-bag OR pagebundle.
+	 * Initialize if not found (unless disabled via the $init param)
 	 */
-	public static function getNodeData( Element $node, ?BasePageBundle $pb = null ): NodeData {
+	public static function getNodeData( Element $node, bool $init = true ): ?NodeData {
 		$nodeId = DOMCompat::getAttribute( $node, self::DATA_OBJECT_ATTR_NAME );
+		$bag = self::getBag( $node->ownerDocument );
 		if ( $nodeId === null ) {
-			// Initialized on first request
-			$nodeData = new NodeData;
-			$id = DOMCompat::getAttribute( $node, 'id' );
-			if ( $id !== null && $pb !== null ) {
-				// See if there is data-parsoid or data-mw in the page bundle
-				if ( isset( $pb->parsoid['ids'][$id] ) ) {
-					$nodeData->parsoid = [ $pb->parsoid['ids'][$id] ]; // Undecoded JSON blob
-				}
-				if ( isset( $pb->mw['ids'][$id] ) ) {
-					$nodeData->mw = [ $pb->mw['ids'][$id] ]; // Undecoded JSON blob
-				}
+			$nodeData = self::loadFromPageBundle( $node );
+			if ( $nodeData === null && $init ) {
+				// Initialized on first request
+				$nodeData = new NodeData;
+				self::setNodeData( $node, $nodeData );
 			}
-			self::setNodeData( $node, $nodeData );
 			return $nodeData;
 		}
 
-		$nodeData = self::getBag( $node->ownerDocument )->getObject( (int)$nodeId );
+		$nodeData = $bag->getObject( (int)$nodeId );
 		Assert::invariant( $nodeData !== null, 'Bogus nodeId given!' );
 		if ( isset( $nodeData->storedId ) ) {
 			throw new LogicException(
@@ -344,6 +377,13 @@ class DOMDataUtils {
 	 */
 	public static function getDataParsoid( Element $node ): DataParsoid {
 		return self::getNodeData( $node )->getDataParsoid( $node );
+	}
+
+	/**
+	 * Get data parsoid info, but don't create it if it doesn't exist.
+	 */
+	public static function getDataParsoidIfExists( Element $node ): ?DataParsoid {
+		return self::getAttributeObject( $node, 'data-parsoid', DataParsoid::hint() );
 	}
 
 	/**
@@ -518,6 +558,30 @@ class DOMDataUtils {
 	}
 
 	/**
+	 * Fetch DSR for a node with the given id from an HtmlPageBundle.
+	 *
+	 * This is an optimized version which attempts to avoid parsing
+	 * the HTML or doing a full decode of the DataParsoid.  It is
+	 * intended to be used on an HtmlPageBundle with separated data-parsoid.
+	 *
+	 * It will return `null` for a document with inline data-parsoid, so
+	 * if `null` is returned, the document should be prepared+loaded and
+	 * the query redone.
+	 *
+	 * @param BasePageBundle $pb
+	 * @param string $id an ID string or an Element
+	 */
+	public static function getDsrFromPageBundle(
+		BasePageBundle $pb, string $id
+	): ?DomSourceRange {
+		$dp = $pb->parsoid['ids'][$id] ?? null;
+		$dsr = ( (array)$dp )['dsr'] ?? null;
+		// Again, we're not invoking this from a "proper" JsonCodec because
+		// this is an optimized fast path.
+		return $dsr ? DomSourceRange::newFromJsonArray( $dsr ) : null;
+	}
+
+	/**
 	 * Get an object from a JSON-encoded XML attribute on a node.
 	 *
 	 * @param Element $node node
@@ -679,16 +743,17 @@ class DOMDataUtils {
 			} while ( isset( $idIndex[$uid] ) );
 			DOMCompat::setIdAttribute( $node, $uid );
 		}
-		$pb->parsoid['ids'][$uid] = $data->parsoid;
+		if ( isset( $data->parsoid ) ) {
+			$pb->parsoid['ids'][$uid] = $data->parsoid;
+		}
 		if ( isset( $data->mw ) ) {
 			$pb->mw['ids'][$uid] = $data->mw;
 		}
 	}
 
 	/**
-	 * Walk DOM from node downward calling loadDataAttribs
-	 *
-	 * @param Node $node node
+	 * Walk DOM from $node downward calling loadDataAttribs.
+	 * This forces full eager loading of this subtree.
 	 */
 	public static function visitAndLoadDataAttribs( Node $node ): void {
 		$doc = $node->ownerDocument;
@@ -715,15 +780,12 @@ class DOMDataUtils {
 		if ( $about !== null ) {
 			$bag->seenAboutId( $about );
 		}
-		$pb = $bag->inputPageBundle;
-		// FIXME: This is still an eager load of node data.
-		$nodeData = self::getNodeData( $node, $pb );
-		if ( !$pb || $pb->counters === null ) {
-			// Force load of data-mw to lookup annotation range id.
-			$nodeData->getDataMwIfExists( $node );
-			if ( isset( $nodeData->mw->rangeId ) ) {
-				$bag->seenAnnotationId( $nodeData->mw->rangeId );
-			}
+		$nodeData = self::getNodeData( $node );
+
+		// Force load of data-mw to lookup annotation range id.
+		$nodeData->getDataMwIfExists( $node );
+		if ( isset( $nodeData->mw->rangeId ) ) {
+			$bag->seenAnnotationId( $nodeData->mw->rangeId );
 		}
 
 		// We don't load rich attributes or data-parsoid: that will be done
@@ -754,6 +816,7 @@ class DOMDataUtils {
 			}
 			return true;
 		} );
+		// XXX: This loads all rich attributes containing HTML
 		$t->traverse( $siteConfig, DOMCompat::getBody( $doc ) );
 		foreach ( $fragments as $name => $f ) {
 			$t->traverse( $siteConfig, $f );
@@ -883,10 +946,14 @@ class DOMDataUtils {
 		}
 		// But now we need to duplicate the extension data.
 		if ( self::isPrepared( $doc ) ) {
-			$codec = new DOMDataCodec( $clone, [
-				// No loading options needed; any info needed for
-				// lazy-loading will come from the (cloned) DataBag
-			] );
+			$codec = new DOMDataCodec(
+				$clone,
+				self::getCodec( $doc )->siteConfig,
+				[
+					// No loading options needed; any info needed for
+					// lazy-loading will come from the (cloned) DataBag
+				]
+			);
 			self::setExtensionData( $clone, "codec", $codec );
 
 			// Overwrite the empty Bag with a clone, after setting up
@@ -994,7 +1061,7 @@ class DOMDataUtils {
 	/**
 	 * @param DOMDataCodec $codec
 	 * @param object|array $value
-	 * @param Hint $classHint
+	 * @param string|Hint|Abbrev $classHint
 	 * @return object
 	 */
 	private static function decodeAttribute( DOMDataCodec $codec, $value, $classHint ) {
@@ -1022,29 +1089,28 @@ class DOMDataUtils {
 	 * @template T
 	 * @param Element $node The node on which the attribute is to be found.
 	 * @param string $name The name of the attribute.
-	 * @param class-string<T>|Hint<T> $classHint
+	 * @param class-string<T>|Hint<T>|null $classHint
+	 *   If the hint is null, will use the registered abbreviation.
 	 * @return T|null The attribute value, or null if not present.
 	 */
 	public static function getAttributeObject(
-		Element $node, string $name, $classHint
+		Element $node, string $name, $classHint = null
 	): ?object {
-		self::loadRichAttributes( $node, $name ); // lazy load
-		if ( !$node->hasAttribute( self::DATA_OBJECT_ATTR_NAME ) ) {
-			// Don't create an empty node data object if we don't need to.
-			$value = null;
-		} else {
+		// ::getAttributeObjectInternal() loads but doesn't decode
+		$value = self::getAttributeObjectInternal( $node, $name, $classHint );
+		// We lazily decode rich values, because we need to know the $classHint
+		// before we decode.  Undecoded values are wrapped with an array so
+		// we can tell whether the value has been decoded already or not.
+		if ( is_array( $value ) ) {
+			$codec = self::getCodec( $node );
+			$classHint ??= $codec->siteConfig->getRichAttributeHint( $name );
+			Assert::invariant( $classHint !== null, "Hint is required to decode rich attribute value" );
+			$value = self::decodeAttribute( $codec, $value[0], $classHint );
 			$nodeData = self::getNodeData( $node );
 			$propName = self::nodeDataPropName( $name );
-			$value = $nodeData->$propName ?? null;
-			// We lazily decode rich values, because we need to know the $classHint
-			// before we decode.  Undecoded values are wrapped with an array so
-			// we can tell whether the value has been decoded already or not.
-			if ( is_array( $value ) ) {
-				$value = self::decodeAttribute( self::getCodec( $node ), $value[0], $classHint );
-				$nodeData->$propName = $value;
-				$hintName = self::RICH_ATTR_HINT_PREFIX . $name;
-				$nodeData->$hintName = $classHint;
-			}
+			$nodeData->$propName = $value;
+			$hintName = self::RICH_ATTR_HINT_PREFIX . $name;
+			$nodeData->$hintName = $classHint;
 		}
 		// Special case handling for DocumentFragments with plain-text
 		// values.
@@ -1056,6 +1122,34 @@ class DOMDataUtils {
 			$value = $node->ownerDocument->createDocumentFragment();
 			DOMCompat::append( $value, DOMCompat::getAttribute( $node, $name ) );
 			self::setAttributeDom( $node, $name, $value );
+		}
+		return $value;
+	}
+
+	/**
+	 * Return the possibly-undecoded value of a rich attribute.
+	 * This is an internal performance optimization to avoid decoding
+	 * objects unnecessarily when doing HTML->HTML conversions.
+	 *
+	 * @template T
+	 * @param Element $node The node on which the attribute is to be found.
+	 * @param string $name The name of the attribute.
+	 * @param class-string<T>|Hint<T>|null $classHint
+	 *   If the hint is null, will use the registered abbreviation.
+	 * @return T|array|null The attribute value (an object), an
+	 *   array (an undecoded JSON value), or null if not present.
+	 */
+	private static function getAttributeObjectInternal(
+		Element $node, string $name, $classHint = null
+	): object|array|null {
+		self::loadRichAttributes( $node, $name ); // lazy load
+		if ( !$node->hasAttribute( self::DATA_OBJECT_ATTR_NAME ) ) {
+			// Don't create an empty node data object if we don't need to.
+			$value = null;
+		} else {
+			$nodeData = self::getNodeData( $node );
+			$propName = self::nodeDataPropName( $name );
+			$value = $nodeData->$propName ?? null;
 		}
 		return $value;
 	}
@@ -1074,14 +1168,18 @@ class DOMDataUtils {
 	 * @template T
 	 * @param Element $node The node on which the attribute is to be found.
 	 * @param string $name The name of the attribute.
-	 * @param class-string<T>|Hint<T> $classHint
-	 * @return T|null The attribute value, or null if not present.
+	 * @param class-string<T>|Hint<T>|null $classHint
+	 *   If the hint is null, will use the registered abbreviation.
+	 * @return T The attribute value, or a default value if not present.
 	 */
 	public static function getAttributeObjectDefault(
-		Element $node, string $name, $classHint
-	): ?object {
+		Element $node, string $name, $classHint = null
+	): object {
 		$value = self::getAttributeObject( $node, $name, $classHint );
 		if ( $value === null ) {
+			$codec = self::getCodec( $node );
+			$classHint ??= $codec->siteConfig->getRichAttributeHint( $name );
+			Assert::invariant( $classHint !== null, "Hint is required to decode rich attribute value" );
 			$className = $classHint;
 			while ( $className instanceof Hint ) {
 				Assert::invariant(
@@ -1091,8 +1189,7 @@ class DOMDataUtils {
 				);
 				$className = $className->parent;
 			}
-			'@phan-var string $className';
-			$codec = self::getCodec( $node );
+			'@phan-var class-string $className';
 			$value = $codec->defaultValue( $className );
 			$value ??= new $className;
 			self::setAttributeObject( $node, $name, $value, $classHint );
@@ -1124,21 +1221,28 @@ class DOMDataUtils {
 		// serialization.
 		self::removeAttributeObject( $node, $name );
 		$nodeData = self::getNodeData( $node );
-		self::setAttributeObjectNodeData( $nodeData, $name, $value, $classHint );
+		$codec = self::getCodec( $node );
+		self::setAttributeObjectNodeData(
+			self::getNodeData( $node ),
+			self::getCodec( $node ),
+			$name, $value, $classHint
+		);
 	}
 
 	/**
 	 * @internal For use by TreeBuilderStage only
 	 * @param NodeData $nodeData
+	 * @param DOMDataCodec $codec
 	 * @param string $name The name of the attribute.
 	 * @param object $value The new (object) value for the attribute
 	 * @param class-string|Hint|null $classHint Optional serialization hint
 	 */
 	public static function setAttributeObjectNodeData(
-		NodeData $nodeData, string $name, object $value, $classHint = null
+		NodeData $nodeData, DOMDataCodec $codec, string $name, object $value, $classHint = null
 	): void {
 		$propName = self::nodeDataPropName( $name );
 		$nodeData->$propName = $value;
+		$classHint ??= $codec->siteConfig->getRichAttributeHint( $name );
 		if ( $classHint === null && is_a( $value, RichCodecable::class ) ) {
 			$className = get_class( $value );
 			$classHint = $className::hint();
@@ -1335,6 +1439,15 @@ class DOMDataUtils {
 			// rich attribute.  If the attribute is not in the DOM either
 			// there is no attribute of this name or it has already been
 			// loaded.
+
+			// Since we are lazy-loading node data, if we are missing a flat-value
+			// look in the pagebundle and load from there, if necessary.
+			if ( ( $name === 'data-parsoid' || $name === 'data-mw' ) &&
+				!$node->hasAttribute( self::DATA_OBJECT_ATTR_NAME )
+			) {
+				self::loadFromPageBundle( $node );
+			}
+
 			return;
 		}
 
@@ -1496,11 +1609,74 @@ class DOMDataUtils {
 	 * @param array $options The options provided to ::storeDataAttribs()
 	 */
 	private static function storeRichAttributes( Element $node, array $options ): ?stdClass {
-		if ( !$node->hasAttribute( self::DATA_OBJECT_ATTR_NAME ) ) {
-			return null; // No rich attributes here
-		}
+		$bag = self::getBag( $node->ownerDocument ); // FIXME: Pass this in as arg?
+		$loadFromPageBundle = ( $bag->inputPageBundle !== null );
+		$storeInPageBundle = !empty( $options['storeInPageBundle'] );
+		$nodeId = DOMCompat::getAttribute( $node, self::DATA_OBJECT_ATTR_NAME );
+		if ( $nodeId === null ) {
+			// The node data hasn't been loaded.
+			// Handle four possible (PB, Inline) --> (PB, Inline) scenarios
+			$pb = $bag->inputPageBundle;
+			if ( $pb === null ) {
+				if ( !$storeInPageBundle ) {
+					// Inline --> Inline. Nothing else to do.
+					return null;
+				}
+			} else {
+				$id = DOMCompat::getAttribute( $node, 'id' );
+				if ( $id === null && !$storeInPageBundle ) {
+					// PB --> Inline.
+					// No id => no source pb-data => leave any
+					// existing inline attribute as is and return.
+					return null;
+				}
 
+				if ( $storeInPageBundle && !self::hasInlineRichAttributes( $node ) ) {
+					// PB -> PB but no local data, leave page bundle as-is and return.
+
+					// FIXME: we *should* only need to copy entries from the source
+					// page bundle to the destination page bundle, but we don't know
+					// which ones they are.  If we initialized the destination page
+					// bundle from the source page bundle this wouldn't be an issue
+					// and we could `return null` here.
+					//
+					// return null;
+				}
+			}
+
+			// Inline -> PB or PB -> PB/Inline
+			// In all cases, load data-parsoid via loadRichAttributes
+			// which has precedence logic there between inline & pagebundle
+			// attributes. But, eager load data-mw and everything else
+			// to ensure all embedded attributes are properly handled.
+		}
+		// Let inline attributes override values from the page bundle
+		self::eagerlyLoadRichAttributes( $node, onlyInline: true );
+
+		// If the input and output formats are the same (pb->pb or
+		// inline->inline) or the attribute doesn't contain embedded
+		// HTML we can save time by skipping the decode: we can just
+		// reserialize the JSON array (or copy the array value to the
+		// page bundle).
+		// If the formats are different, we do need to do a full decode
+		// of attributes containing embedded HTML because it needs to be
+		// reserialized in a different way (we can't just copy it through
+		// blindly).
+		$fullDecode = ( $loadFromPageBundle !== $storeInPageBundle );
+		// In addition, since we don't currently initialize the
+		// destination page bundle from the source page bundle, if the
+		// output format is a page bundle we also need to do a full
+		// decode of attributes containing embedded HTML, since
+		// otherwise we won't copy page bundle information from nested
+		// HTML into the output page bundle.
+		if ( $storeInPageBundle ) {
+			$fullDecode = true;
+		}
+		if ( $fullDecode ) {
+			self::eagerlyLoadRichAttributes( $node, onlyEmbeddedHtml: true, fullDecode: true );
+		}
 		$nodeData = self::getNodeData( $node );
+
 		$codec = self::getCodec( $node );
 
 		// At present, rich attributes may be serialized into the data-mw attributes
@@ -1541,7 +1717,7 @@ class DOMDataUtils {
 			// In all other cases, if an inline attribute is not loaded,
 			// we avoid the overhead of loading it from the inline attribute
 			// just to store it back into the inline attribute unchanged.
-			if ( $dp === null && ( !empty( $options['storeInPageBundle'] ) || $options['serializeNewEmptyDp'] ) ) {
+			if ( $dp === null && ( $storeInPageBundle || $options['serializeNewEmptyDp'] ) ) {
 				self::loadRichAttributes( $node, "data-parsoid" );
 				$dp = $nodeData->parsoid[0] ?? null; // undecoded json blob
 				if ( $dp === [] ) {
@@ -1580,7 +1756,7 @@ class DOMDataUtils {
 					$dp = $codec->toJsonArray( $dp, DataParsoid::hint() );
 				}
 
-				if ( !empty( $options['storeInPageBundle'] ) ) {
+				if ( $storeInPageBundle ) {
 					$pbData ??= new stdClass;
 					$pbData->parsoid = $dp;
 				} else {
@@ -1595,8 +1771,7 @@ class DOMDataUtils {
 		// (b) eventually we can remove support for output content version
 		//    older than 999.x.
 
-		$storeDmwInPb =
-			!empty( $options['storeInPageBundle'] ) &&
+		$storeDmwInPb = $storeInPageBundle &&
 			// The pagebundle didn't have data-mw before 999.x
 			Semver::satisfies( $options['outputContentVersion'] ?? '0.0.0', '^999.0.0' );
 
@@ -1649,15 +1824,27 @@ class DOMDataUtils {
 	 * versions of attributes.
 	 *
 	 * @param Element $node
-	 * @param array &$attrs
 	 * @param bool $keepTmp
 	 * @param bool $storeDiffMark
+	 * @return array<string,string> Attributes
 	 */
-	public static function dumpRichAttribs( Element $node, array &$attrs, bool $keepTmp, bool $storeDiffMark ): void {
-		if ( !$node->hasAttribute( self::DATA_OBJECT_ATTR_NAME ) ) {
-			return; // No rich attributes here
+	public static function dumpRichAttribs( Element $node, bool $keepTmp, bool $storeDiffMark ): array {
+		// We're effectively serializing as inline HTML, so fully decode
+		// embedded HTML if we are loading from a page bundle; if we're
+		// going from inline->inline we can just use the existing attributes
+		$bag = self::getBag( $node->ownerDocument );
+		if ( $bag->inputPageBundle !== null ) {
+			// resolve any conflicts between inline attributes and page bundle
+			self::eagerlyLoadRichAttributes( $node, onlyInline: true );
+			// fully load attributes with embedded HTML
+			self::eagerlyLoadRichAttributes( $node, onlyEmbeddedHtml: true, fullDecode: true );
 		}
-		$nodeData = self::getNodeData( $node );
+		$attrs = DOMCompat::attributes( $node );
+		$nodeData = self::getNodeData( $node, init: false );
+		if ( $nodeData === null ) {
+			return $attrs; // No rich attributes here
+		}
+
 		$codec = self::getCodec( $node );
 		// Reset to a default set of codec options
 		// (in particular, make sure 'useFragmentBank' is not set)
@@ -1702,11 +1889,21 @@ class DOMDataUtils {
 			}
 		}
 
+		// XXX T428526: dumpRichAttribs doesn't implement the full "rich
+		// attribute" semantics from ::storeAttribute().  In particular,
+		// we don't implement (1) the "special semantics" of attributes that
+		// don't start with data- (storing a flattened version
+		// in the HTML attribute and the rich version in data-mw.attrs),
+		// (2) the special discardDataParsoid/serializeNewEmptyDp options
+		// having to do with data-parsoid, and (3) page bundle storage
+		// of data-parsoid and/or data-mw.
+
 		if ( !$storeDiffMark ) {
 			unset( $attrs['data-parsoid-diff'] );
 		}
 		unset( $attrs[self::DATA_OBJECT_ATTR_NAME] );
 		// Restore codec options
 		$codec->setOptions( $oldOptions );
+		return $attrs;
 	}
 }

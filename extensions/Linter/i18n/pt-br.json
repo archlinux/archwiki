@@ -4,10 +4,10 @@
 			"Eduardo Addad de Oliveira",
 			"Eduardoaddad",
 			"Felipe L. Ewald",
+			"Fúlvio",
 			"Opraco",
 			"Re demz",
-			"YuriNikolai",
-			"Fúlvio"
+			"YuriNikolai"
 		]
 	},
 	"linterrors": "Erros de Lint",
@@ -49,6 +49,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "Estas páginas têm várias etiquetas de formatação não fechadas",
 	"linter-category-obsolete-tag": "Etiquetas HTML obsoletas",
 	"linter-category-obsolete-tag-desc": "Estas páginas utilizam etiquetas HTML obsoletas.",
+	"linter-category-pre-expansion": "Uma predefinição é usada dentro de uma etiqueta de extensão \"pre\" no formato wikitexto",
+	"linter-category-pre-expansion-desc": "Estas páginas contêm uma etiqueta de extensão \"pre\" no formato wikitexto que expande predefinições.",
 	"linter-category-pwrap-bug-workaround": "Solução alternativa para o erro de quebra de parágrafo",
 	"linter-category-pwrap-bug-workaround-desc": "Estas páginas possuem um erro de quebra de parágrafo que pode ser corrigido.",
 	"linter-category-self-closed-tag": "Etiquetas auto-fechadas",
@@ -127,5 +129,6 @@
 	"category-by-template": "Transclusões contendo erros de lint: $1",
 	"category-by-template-view": "Ver as transclusões que contêm esses erros de lint.",
 	"category-by-template-desc": "As transclusões destas páginas contêm erros de lint '''[[Special:LintErrors/$1|$1]]'''. ''Observe que algumas transclusões podem aparecer nesta lista devido aos argumentos passados para a transclusão, e não à fonte da transclusão.''",
-	"linter-template-errors-index-desc": "Estas são listas de transclusões que contêm erros de lint. ''Observe que algumas transclusões podem aparecer nestas listas devido aos argumentos passados para a transclusão, e não à fonte da transclusão.''"
+	"linter-template-errors-index-desc": "Estas são listas de transclusões que contêm erros de lint. ''Observe que algumas transclusões podem aparecer nestas listas devido aos argumentos passados para a transclusão, e não à fonte da transclusão.''",
+	"linter-template-errors-pages-link": "páginas"
 }

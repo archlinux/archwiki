@@ -65,17 +65,17 @@ class DatabaseMySQL extends Database {
 	 *   - sslKeyPath : path to key file [default: null]
 	 *   - sslCertPath : path to certificate file [default: null]
 	 *   - sslCAFile: path to a single certificate authority PEM file [default: null]
-	 *   - sslCAPath : parth to certificate authority PEM directory [default: null]
+	 *   - sslCAPath : path to certificate authority PEM directory [default: null]
 	 *   - sslCiphers : array list of allowable ciphers [default: null]
 	 * @param array $params
 	 */
 	public function __construct( array $params ) {
-		foreach ( [ 'KeyPath', 'CertPath', 'CAFile', 'CAPath', 'Ciphers' ] as $name ) {
-			$var = "ssl{$name}";
-			if ( isset( $params[$var] ) ) {
-				$this->$var = $params[$var];
-			}
-		}
+		$this->sslKeyPath = $params['sslKeyPath'] ?? null;
+		$this->sslCertPath = $params['sslCertPath'] ?? null;
+		$this->sslCAFile = $params['sslCAFile'] ?? null;
+		$this->sslCAPath = $params['sslCAPath'] ?? null;
+		$this->sslCiphers = $params['sslCiphers'] ?? null;
+
 		$this->utf8Mode = !empty( $params['utf8Mode'] );
 		parent::__construct( $params );
 		$this->platform = new MySQLPlatform(
@@ -132,8 +132,12 @@ class DatabaseMySQL extends Database {
 
 			$set = [];
 			if ( !$this->flagsHolder->getFlag( self::DBO_GAUGE ) ) {
-				// Abstract over any excessive MySQL defaults
-				$set[] = 'group_concat_max_len = 262144';
+				[ $variant ] = $this->getMySqlServerVariant();
+				if ( $variant !== 'MariaDB' ) {
+					// MariaDB default value is 1MB, which is enough
+					// MySQL default value is 1KB, which is too small
+					$set[] = 'group_concat_max_len = 262144';
+				}
 				// Set any custom settings defined by site config
 				// https://dev.mysql.com/doc/refman/5.7/en/innodb-parameters.html
 				foreach ( $this->connectionVariables as $var => $val ) {
@@ -485,15 +489,6 @@ class DatabaseMySQL extends Database {
 		}
 
 		return parent::streamStatementEnd( $sql, $newLine );
-	}
-
-	/** @inheritDoc */
-	public function doLockIsFree( string $lockName, string $method ) {
-		$query = new Query( $this->platform->lockIsFreeSQLText( $lockName ), self::QUERY_CHANGE_LOCKS, 'SELECT' );
-		$res = $this->query( $query, $method );
-		$row = $res->fetchObject();
-
-		return ( $row->unlocked == 1 );
 	}
 
 	/** @inheritDoc */

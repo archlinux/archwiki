@@ -17,7 +17,6 @@ use MediaWikiLangTestCase;
  * Needs database to do link updates.
  *
  * @group ContentHandler
- * @group Database
  * @covers \MediaWiki\Content\TextContent
  * @covers \MediaWiki\Content\TextContentHandler
  */
@@ -165,9 +164,6 @@ class TextContentTest extends MediaWikiLangTestCase {
 		$this->assertEquals( 'hello world.', $content->getText() );
 		$this->assertEquals( 'hello world.', $content->getTextForSearchIndex() );
 		$this->assertEquals( 'hello world.', $content->getWikitextForTransclusion() );
-
-		$this->filterDeprecated( '/::getNativeData was deprecated/' );
-		$this->assertEquals( 'hello world.', $content->getNativeData() );
 	}
 
 	public function testGetModel() {

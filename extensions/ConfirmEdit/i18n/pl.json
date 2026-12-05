@@ -9,12 +9,12 @@
 			"Leinad",
 			"Matma Rex",
 			"Msz2001",
+			"PanWor",
 			"Rail",
 			"Railfail536",
 			"Sp5uhe",
 			"WTM",
-			"Woytecr",
-			"PanWor"
+			"Woytecr"
 		]
 	},
 	"captcha-edit": "Aby edytować tę stronę, najpierw musisz rozwiązać poniższe zadanie i wpisać odpowiedź do pola tekstowego ([[Special:Captcha/help|więcej informacji]]):",
@@ -46,5 +46,5 @@
 	"confirmedit-preview-invalid": "nieprawidłowy",
 	"confirmedit-preview-description": "Poniższa tabela pokazuje listę linii na tej stronie ze wskazaniem czy jest to prawidłowy adres IP lub zakres adresów IP. Jeżeli dana linia będzie poprawnym adresem IP lub zakresem adresów IP, zostanie wykluczona ze sprawdzeń CAPTCHA, natomiast nieprawidłowe linie będą ignorowane. Przykładem prawidłowego zakresu adresów IP może być: 69.208.0.0/16, który zaczyna się od 69.208.0.0, a kończy na 69.208.255.255. [https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Range_blocks#Calculating_the_CIDR_suffix Więcej informacji] na temat przeliczania zakresów adresów IP.",
 	"abusefilter-edit-action-showcaptcha": "Wymagaj od użytkownika poddania się weryfikacji CAPTCHA, aby mógł wykonać akcję.",
-	"abusefilter-edit-action-showcaptcha-help": "Użytkownicy z uprawnieniami do pominięcia CAPTCHA będą z tego zwolnieni."
+	"abusefilter-edit-action-showcaptcha-help": "Zaznaczenie tej opcji spowoduje, że nawet użytkownicy z uprawnieniami do pominięcia CAPTCHA nie będą z tego zwolnieni."
 }

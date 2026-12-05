@@ -88,8 +88,7 @@ class WikitextContent extends TextContent {
 
 		if ( $sectionId === 'new' ) {
 			# Inserting a new section
-			$subject = strval( $sectionTitle ) !== '' ? wfMessage( 'newsectionheaderdefaultlevel' )
-					->plaintextParams( $sectionTitle )->inContentLanguage()->text() . "\n\n" : '';
+			$subject = self::getSectionHeader( $sectionTitle );
 			$hookRunner = ( new HookRunner( MediaWikiServices::getInstance()->getHookContainer() ) );
 			if ( $hookRunner->onPlaceNewSection( $this, $oldtext, $subject, $text ) ) {
 				$text = trim( $oldtext ) !== ''
@@ -116,28 +115,22 @@ class WikitextContent extends TextContent {
 	 * @return Content
 	 */
 	public function addSectionHeader( $header ) {
-		$text = strval( $header ) !== '' ? wfMessage( 'newsectionheaderdefaultlevel' )
-			->plaintextParams( $header )->inContentLanguage()->text() . "\n\n" : '';
+		$text = self::getSectionHeader( $header );
 		$text .= $this->getText();
 
 		return new static( $text );
 	}
 
 	/**
-	 * Extract the redirect target and the remaining text on the page.
+	 * Returns a level-2 heading as a string
 	 *
-	 * @since 1.23
-	 * @deprecated since 1.41, use WikitextContentHandler::extractRedirectTargetAndText
-	 *
-	 * @return array List of two elements: Title|null and string.
+	 * @param string $header The text of the header
+	 * @return string The wikitext header.
 	 */
-	public function getRedirectTargetAndText() {
-		wfDeprecated( __METHOD__, '1.41' );
-
-		$handler = $this->getContentHandler();
-		[ $target, $content ] = $handler->extractRedirectTargetAndText( $this );
-
-		return [ Title::castFromLinkTarget( $target ), $content->getText() ];
+	public static function getSectionHeader( $header ) {
+		$text = strval( $header ) !== '' ? wfMessage( 'newsectionheaderdefaultlevel' )
+			->plaintextParams( $header )->inContentLanguage()->text() . "\n" : '';
+		return $text;
 	}
 
 	/**

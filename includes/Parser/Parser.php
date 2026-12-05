@@ -21,6 +21,7 @@ use MediaWiki\Content\TextContent;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Debug\DeprecationHelper;
 use MediaWiki\FileRepo\File\File;
+use MediaWiki\FileRepo\RepoGroup;
 use MediaWiki\Gallery\Exception\ImageGalleryClassNotFoundException;
 use MediaWiki\Gallery\ImageGalleryBase;
 use MediaWiki\HookContainer\HookContainer;
@@ -32,7 +33,9 @@ use MediaWiki\Language\ILanguageConverter;
 use MediaWiki\Language\Language;
 use MediaWiki\Language\LanguageCode;
 use MediaWiki\Language\LanguageConverterFactory;
+use MediaWiki\Language\LanguageFactory;
 use MediaWiki\Language\LanguageNameUtils;
+use MediaWiki\Language\MessageLocalizer;
 use MediaWiki\Language\RawMessage;
 use MediaWiki\Linker\Linker;
 use MediaWiki\Linker\LinkRenderer;
@@ -43,14 +46,18 @@ use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;
 use MediaWiki\Page\CacheKeyHelper;
 use MediaWiki\Page\File\BadFileLookup;
+use MediaWiki\Page\LinkAlwaysKnownLookup;
+use MediaWiki\Page\LinkCache;
 use MediaWiki\Page\PageIdentity;
 use MediaWiki\Page\PageReference;
 use MediaWiki\Preferences\SignatureValidatorFactory;
 use MediaWiki\Profiler\SectionProfiler;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\Revision\RevisionAccessException;
+use MediaWiki\Revision\RevisionLookup;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
+use MediaWiki\ShadowPage\ShadowPageLoader;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\SpecialPage\SpecialPageFactory;
 use MediaWiki\Tidy\TidyDriverBase;
@@ -73,8 +80,6 @@ use UnexpectedValueException;
 use Wikimedia\Bcp47Code\Bcp47CodeValue;
 use Wikimedia\HtmlArmor\HtmlArmor;
 use Wikimedia\IPUtils;
-use Wikimedia\Message\MessageParam;
-use Wikimedia\Message\MessageSpecifier;
 use Wikimedia\ObjectCache\MapCacheLRU;
 use Wikimedia\ObjectCache\WANObjectCache;
 use Wikimedia\Parsoid\Core\LinkTarget;
@@ -131,7 +136,7 @@ use Wikimedia\StringUtils\StringUtils;
  * @ingroup Parser
  */
 #[\AllowDynamicProperties]
-class Parser {
+class Parser implements MessageLocalizer {
 	use DeprecationHelper;
 
 	# Flags for Parser::setFunctionHook
@@ -309,13 +314,13 @@ class Parser {
 	/** Output type, one of the OT_xxx constants */
 	private int $mOutputType;
 	/**
-	 * When true (default), extension tags are put in the general strip state
+	 * When false (default), extension tags are put in the general strip state
 	 * for OT_PREPROCESS.
-	 * When false, extension tags are skipped during OT_PREPROCESS (parsoid
+	 * When true, extension tags are skipped during OT_PREPROCESS (parsoid
 	 * fragment v1) or put into the `exttag` strip state (parsoid fragment
 	 * v2+)
 	 */
-	private bool $mStripExtTags = true;
+	private bool $useParsoidFragments = false;
 	/**
 	 * Shortcut alias, see Parser::setOutputType()
 	 * @deprecated since 1.35
@@ -342,10 +347,11 @@ class Parser {
 	private ?MapCacheLRU $currentRevisionCache = null;
 
 	/**
-	 * @var bool|string Recursive call protection.
+	 * Recursive call protection. Holds an exception created when the lock was
+	 * acquired, to provide the lock owner's backtrace.
 	 * @internal
 	 */
-	private $mInParse = false;
+	private ?RuntimeException $lockObject = null;
 
 	private SectionProfiler $mProfiler;
 	private ?LinkRenderer $mLinkRenderer = null;
@@ -399,6 +405,8 @@ class Parser {
 		private NamespaceInfo $nsInfo,
 		private LoggerInterface $logger,
 		private BadFileLookup $badFileLookup,
+		private RepoGroup $repoGroup,
+		private LanguageFactory $languageFactory,
 		private LanguageConverterFactory $languageConverterFactory,
 		private LanguageNameUtils $languageNameUtils,
 		private HookContainer $hookContainer,
@@ -411,6 +419,7 @@ class Parser {
 		private TrackingCategories $trackingCategories,
 		private SignatureValidatorFactory $signatureValidatorFactory,
 		private UserNameUtils $userNameUtils,
+		private LinkAlwaysKnownLookup $linkAlwaysKnownLookup,
 	) {
 		$this->deprecateDynamicPropertiesAccess( '1.42', __CLASS__ );
 		$this->deprecatePublicProperty( 'ot', '1.35', __CLASS__ );
@@ -471,7 +480,7 @@ class Parser {
 	 * Allow extensions to clean up when the parser is cloned
 	 */
 	public function __clone() {
-		$this->mInParse = false;
+		$this->lockObject = null;
 
 		$this->mPreprocessor = clone $this->mPreprocessor;
 		$this->mPreprocessor->resetParser( $this );
@@ -578,7 +587,7 @@ class Parser {
 	 * @param ParserOptions $options
 	 * @param bool $linestart
 	 * @param bool $clearState
-	 * @param int|null $revid ID of the revision being rendered. This is used to render
+	 * @param int|RevisionRecord|null $revid ID of the revision being rendered. This is used to render
 	 *  REVISION* magic words. 0 means that any current revision will be used. Null means
 	 *  that {{REVISIONID}}/{{REVISIONUSER}} will be empty and {{REVISIONTIMESTAMP}} will
 	 *  use the current timestamp.
@@ -590,6 +599,10 @@ class Parser {
 		$text, PageReference $page, ParserOptions $options,
 		$linestart = true, $clearState = true, $revid = null
 	) {
+		if ( $revid instanceof RevisionRecord ) {
+			// Consider setting mRevisionRecordObject with this as well?
+			$revid = $revid->getId();
+		}
 		if ( $clearState ) {
 			// We use U+007F DELETE to construct strip markers, so we have to make
 			// sure that this character does not occur in the input text.
@@ -639,16 +652,18 @@ class Parser {
 			$titleText = $converter->getConvRuleTitle();
 			if ( $titleText !== false ) {
 				$titleText = Sanitizer::removeSomeTags( $titleText );
+				// Split off localized namespace prefix from -{T|...}- result
+				// if we can (T314399); see CoreParserFunctions::displaytitle()
+				[ $nsText, $nsSeparator, $mainText ] =
+					$this->splitDisplayTitle( new HtmlArmor( $titleText ), $converter );
 			} else {
 				[ $nsText, $nsSeparator, $mainText ] = $converter->convertSplitTitle( $page );
-				// In the future, those three pieces could be stored separately rather than joined into $titleText,
-				// and OutputPage would format them and join them together, to resolve T314399.
-				$titleLang = MediaWikiServices::getInstance()->getLanguageFactory()->getLanguage(
-					$converter->getPreferredVariant()
-				);
+				$titleLang = $this->languageFactory->getLanguage( $converter->getPreferredVariant() );
 				$titleText = self::formatPageTitle( $nsText, $nsSeparator, $mainText, $titleLang );
 			}
-			$this->mOutput->setTitleText( $titleText );
+			$this->mOutput->setDisplayTitleParts(
+				$nsText, $nsSeparator, $mainText, new HtmlArmor( $titleText )
+			);
 		}
 
 		# Recording timing info. Must be called before finalizeAdaptiveCacheExpiry() and
@@ -671,7 +686,7 @@ class Parser {
 
 		$this->mOutput->setFromParserOptions( $options );
 
-		$this->mOutput->setRawText( $text );
+		$this->mOutput->setContentHolderText( $text );
 
 		$this->mRevisionId = $oldRevisionId;
 		$this->mRevisionRecordObject = $oldRevisionRecordObject;
@@ -842,11 +857,12 @@ class Parser {
 	 * @internal
 	 * @deprecated
 	 * @param string $text Wikitext source of the extension
+	 * @param PPFrame|false $frame The frame to use to expand this tag
 	 * @return string
 	 * @return-taint escaped
 	 */
-	public function parseExtensionTagAsTopLevelDoc( string $text ): string {
-		$text = $this->recursiveTagParse( $text );
+	public function parseExtensionTagAsTopLevelDoc( string $text, PPFrame|false $frame = false ): string {
+		$text = $this->recursiveTagParse( $text, $frame );
 		$this->hookRunner->onParserAfterParse( $this, $text, $this->mStripState );
 		$text = $this->internalParseHalfParsed( $text, true );
 		return $text;
@@ -1230,7 +1246,7 @@ class Parser {
 	/**
 	 * Get a list of strippable XML-like elements
 	 *
-	 * @return array
+	 * @return string[]
 	 */
 	public function getStripList() {
 		return $this->mStripList;
@@ -1872,8 +1888,15 @@ class Parser {
 			$h = str_repeat( '=', $i );
 			// Trim non-newline whitespace from headings
 			// Using \s* will break for: "==\n===\n" and parse as <h2>=</h2>
-			$text = preg_replace( "/^(?:$h)[ \\t]*(.+?)[ \\t]*(?:$h)\\s*$/m", "<h$i>\\1</h$i>", $text );
+			$text = preg_replace(
+				"/^(?:$h)[ \\t]*(.+?)[ \\t]*(?:$h)\\s*$/m",
+				"<h$i data-mw-wikitext>\\1</h$i>",
+				$text
+			);
 		}
+		// T428677: temporarily mark parser output generated with the
+		// data-mw-wikitext marking of wikitext headings.
+		$this->getOutput()->setExtensionData( 'core:new-heading-attr', true );
 		return $text;
 	}
 
@@ -2166,6 +2189,7 @@ class Parser {
 	 * Get the rel attribute for a particular external link.
 	 *
 	 * @since 1.21
+	 * @deprecated since 1.47 use LinkRenderer::getExternalLinkRel()
 	 * @internal
 	 * @param string|false $url Optional URL, to extract the domain from for rel =>
 	 *   nofollow if appropriate
@@ -2173,19 +2197,9 @@ class Parser {
 	 * @return string|null Rel attribute for $url
 	 */
 	public static function getExternalLinkRel( $url = false, $title = null ): ?string {
-		$mainConfig = MediaWikiServices::getInstance()->getMainConfig();
-		$noFollowLinks = $mainConfig->get( MainConfigNames::NoFollowLinks );
-		$noFollowNsExceptions = $mainConfig->get( MainConfigNames::NoFollowNsExceptions );
-		$noFollowDomainExceptions = $mainConfig->get( MainConfigNames::NoFollowDomainExceptions );
-		$urlUtils = MediaWikiServices::getInstance()->getUrlUtils();
-		$ns = $title ? $title->getNamespace() : false;
-		if (
-			$noFollowLinks && !in_array( $ns, $noFollowNsExceptions )
-			&& !$urlUtils->matchesDomainList( (string)$url, $noFollowDomainExceptions )
-		) {
-			return 'nofollow';
-		}
-		return null;
+		wfDeprecated( __METHOD__, '1.47' );
+		return MediaWikiServices::getInstance()->getLinkRenderer()
+			->getExternalLinkRel( $url, $title );
 	}
 
 	/**
@@ -2201,20 +2215,13 @@ class Parser {
 	 */
 	public function getExternalLinkAttribs( $url ) {
 		$attribs = [];
-		$rel = self::getExternalLinkRel( $url, $this->getTitle() ) ?? '';
+		$rel = $this->getLinkRenderer()->getExternalLinkRel( $url, $this->getTitle() ) ?? '';
 
 		$target = $this->mOptions->getExternalLinkTarget();
 		if ( $target ) {
 			$attribs['target'] = $target;
-			if ( !in_array( $target, [ '_self', '_parent', '_top' ] ) ) {
-				// T133507. New windows can navigate parent cross-origin.
-				// Including noreferrer due to lacking browser
-				// support of noopener. Eventually noreferrer should be removed.
-				if ( $rel !== '' ) {
-					$rel .= ' ';
-				}
-				$rel .= 'noreferrer noopener';
-			}
+			// T133507/T427561: we used to set additional 'rel' attributes
+			// here, but no longer need to do so.
 		}
 		if ( $rel !== '' ) {
 			$attribs['rel'] = $rel;
@@ -2471,7 +2478,7 @@ class Parser {
 				# If we get a ] at the beginning of $m[3] that means we have a link that's something like:
 				# [[Image:Foo.jpg|[http://example.com desc]]] <- having three ] in a row fucks up,
 				# the real problem is with the $e1 regex
-				# See T1500.
+				# See T3300.
 				# Still some problems for cases where the ] is meant to be outside punctuation,
 				# and no image is in sight. See T4095.
 				if ( $text !== ''
@@ -2682,7 +2689,7 @@ class Parser {
 			# be shown as bluelinks even though they're not included in the page table
 			# @todo FIXME: isAlwaysKnown() can be expensive for file links; we should really do
 			# batch file existence checks for NS_FILE and NS_MEDIA
-			if ( $iw == '' && $nt->isAlwaysKnown() ) {
+			if ( $iw == '' && $this->linkAlwaysKnownLookup->isAlwaysKnown( $nt ) ) {
 				$this->mOutput->addLink( $nt );
 				$s .= $this->makeKnownLinkHolder( $nt, $text, $trail, $prefix );
 			} else {
@@ -2842,7 +2849,6 @@ class Parser {
 	 *  - 'parsoidTopLevelCall' Is this coming from Parsoid for top-level templates?
 	 *   This is used to set start-of-line flag to true for template expansions since that
 	 *   is how Parsoid models templates.
-	 *  - 'processNowiki' expands <nowiki> and stores in strip state
 	 *
 	 * @return string
 	 * @since 1.24 method is public
@@ -2873,17 +2879,17 @@ class Parser {
 		}
 		$dom = $this->preprocessToDom( $text, $ppFlags );
 		$flags = $argsOnly ? PPFrame::NO_TEMPLATES : 0;
-		if ( $options['processNowiki'] ?? false ) {
-			$flags |= PPFrame::PROCESS_NOWIKI;
-		}
-		$text = $frame->expand( $dom, $flags );
-
-		return $text;
+		return $frame->expand( $dom, $flags );
 	}
 
 	/** @internal */
-	public function setStripExtTags( bool $val ) {
-		$this->mStripExtTags = $val;
+	public function setUseParsoidFragments( bool $val ) {
+		$this->useParsoidFragments = $val;
+	}
+
+	/** @internal */
+	public function useParsoidFragments(): bool {
+		return $this->useParsoidFragments;
 	}
 
 	/**
@@ -3128,9 +3134,7 @@ class Parser {
 			if ( !$title->isExternal() ) {
 				if ( $title->isSpecialPage()
 					&& $this->mOptions->getAllowSpecialInclusion()
-					&& ( $this->ot['html'] ||
-						// PFragment for Parsoid
-						( !$this->mStripExtTags && $this->ot['pre'] ) )
+					&& ( $this->ot['html'] || ( $this->useParsoidFragments && $this->ot['pre'] ) )
 				) {
 					$specialPage = $this->specialPageFactory->getPage( $title->getDBkey() );
 					// Pass the template arguments as URL parameters.
@@ -3514,13 +3518,13 @@ class Parser {
 		if ( !$this->currentRevisionCache->has( $cacheKey ) ) {
 			$title = Title::newFromLinkTarget( $link ); // hook signature compat
 			$revisionRecord =
-				// Defaults to Parser::statelessFetchRevisionRecord()
+				// Defaults to Parser::defaultFetchRevisionRecord()
 				$this->mOptions->getCurrentRevisionRecordCallback()(
 					$title,
 					$this
 				);
 			if ( $revisionRecord === false ) {
-				// Parser::statelessFetchRevisionRecord() can return false;
+				// Parser::defaultFetchRevisionRecord() can return false;
 				// normalize it to null.
 				$revisionRecord = null;
 			}
@@ -3544,14 +3548,20 @@ class Parser {
 	}
 
 	/**
-	 * Wrapper around RevisionLookup::getKnownCurrentRevision
+	 * Default implementation of fetchCurrentRevisionRecordOfTitle()
 	 *
-	 * @since 1.34
+	 * @internal Use ParserOptions::getCurrentRevisionRecordCallback() -- services may change
+	 * @since 1.47
+	 * @param RevisionLookup $revisionLookup
 	 * @param LinkTarget $link
 	 * @param Parser|null $parser
 	 * @return RevisionRecord|false False if missing
 	 */
-	public static function statelessFetchRevisionRecord( LinkTarget $link, $parser = null ) {
+	public static function defaultFetchRevisionRecord(
+		RevisionLookup $revisionLookup,
+		LinkTarget $link,
+		$parser
+	) {
 		if ( $link instanceof PageIdentity ) {
 			// probably a Title, just use it.
 			$page = $link;
@@ -3562,10 +3572,23 @@ class Parser {
 			$page = Title::newFromLinkTarget( $link );
 		}
 
-		$revRecord = MediaWikiServices::getInstance()
-			->getRevisionLookup()
-			->getKnownLatestRevision( $page );
-		return $revRecord;
+		return $revisionLookup->getKnownLatestRevision( $page );
+	}
+
+	/**
+	 * @deprecated since 1.47 Use ParserOptions::getCurrentRevisionRecordCallback()
+	 * @since 1.34
+	 * @param LinkTarget $link
+	 * @param Parser|null $parser
+	 * @return RevisionRecord|false False if missing
+	 */
+	public static function statelessFetchRevisionRecord( LinkTarget $link, $parser = null ) {
+		wfDeprecated( __METHOD__, '1.47' );
+		return self::defaultFetchRevisionRecord(
+			MediaWikiServices::getInstance()->getRevisionLookup(),
+			$link,
+			$parser
+		);
 	}
 
 	/**
@@ -3578,7 +3601,7 @@ class Parser {
 		// Use Title for compatibility with callbacks and return type
 		$title = Title::newFromLinkTarget( $link );
 
-		// Defaults to Parser::statelessFetchTemplate()
+		// Defaults to Parser::defaultFetchTemplate()
 		$templateCb = $this->mOptions->getTemplateCallback();
 		$stuff = $templateCb( $title, $this );
 		$revRecord = $stuff['revision-record'] ?? null;
@@ -3608,17 +3631,39 @@ class Parser {
 
 	/**
 	 * Static function to get a template
-	 * Can be overridden via ParserOptions::setTemplateCallback().
+	 * Can be overridden via ParserOptions::setTemplateCallback(), in which case the
+	 * service arguments are not passed.
 	 *
-	 * @param LinkTarget $page
+	 * @internal Use ParserOptions::getTemplateCallback() -- services may change
+	 *
+	 * @param RevisionLookup $revLookup
+	 * @param HookRunner $hookRunner
+	 * @param LinkCache $linkCache
+	 * @param ShadowPageLoader $shadowPageLoader
+	 * @param LinkTarget $link
 	 * @param Parser|false $parser
 	 *
-	 * @return array
+	 * @return array An associative array with the following keys:
+	 *   - revision-record: RevisionRecord|false Optional, for b/c
+	 *   - text: string|false The wikitext
+	 *   - finalTitle: Title The title after any redirection has been applied
+	 *   - deps: An array of associative arrays, each describing a dependency, with keys:
+	 *     - title: Title
+	 *     - page_id: int
+	 *     - rev_id: int|null
 	 * @since 1.12
 	 */
-	public static function statelessFetchTemplate( $page, $parser = false ) {
-		$title = Title::castFromLinkTarget( $page ); // for compatibility with return type
+	public static function defaultFetchTemplate(
+		RevisionLookup $revLookup,
+		HookRunner $hookRunner,
+		LinkCache $linkCache,
+		ShadowPageLoader $shadowPageLoader,
+		$link,
+		$parser
+	) {
+		$title = Title::castFromLinkTarget( $link ); // for compatibility with return type
 		$text = $skip = false;
+		$content = null;
 		$finalTitle = $title;
 		$deps = [];
 		$revRecord = null;
@@ -3632,9 +3677,6 @@ class Parser {
 		# are careful not to add external titles to the dependency
 		# list. (T362221)
 
-		$services = MediaWikiServices::getInstance();
-		$revLookup = $services->getRevisionLookup();
-		$hookRunner = new HookRunner( $services->getHookContainer() );
 		for ( $i = 0; $i < 3 && is_object( $title ); $i++ ) {
 			# Give extensions a chance to select the revision instead
 			$revRecord = null; # Assume no hook
@@ -3700,7 +3742,6 @@ class Parser {
 			}
 			# If there is no current revision, there is no page
 			if ( $revRecord === null || $revRecord->getId() === null ) {
-				$linkCache = $services->getLinkCache();
 				$linkCache->addBadLinkObj( $title );
 			}
 			if ( $revRecord ) {
@@ -3723,19 +3764,15 @@ class Parser {
 					$text = false;
 					break;
 				}
-			} elseif ( $title->getNamespace() === NS_MEDIAWIKI ) {
-				$message = wfMessage( $services->getContentLanguage()->
-					lcfirst( $title->getText() ) )->inContentLanguage();
-				if ( !$message->exists() ) {
-					$text = false;
-					break;
-				}
-				$text = $message->plain();
-				break;
 			} else {
+				$content = $shadowPageLoader->get( $title )?->getContentForTransclusion();
+				if ( $content ) {
+					$text = $content->getWikitextForTransclusion();
+				} else {
+					$text = false;
+				}
 				break;
 			}
-			// @phan-suppress-next-line PhanPossiblyUndeclaredVariable Only reached when content is set
 			if ( !$content ) {
 				break;
 			}
@@ -3749,7 +3786,7 @@ class Parser {
 			// 'revision-record' to false instead of null if it was unavailable,
 			// so that callers to use isset and then rely on the revision-record
 			// key instead of the revision key, even if there was no corresponding
-			// object - we continue to set to false here for backwards compatability
+			// object - we continue to set to false here for backwards compatibility
 			'revision-record' => $revRecord ?: false,
 			'text' => $text,
 			'finalTitle' => $finalTitle,
@@ -3759,11 +3796,30 @@ class Parser {
 	}
 
 	/**
+	 * @deprecated since 1.47 use ParserOptions::getTemplateCallback()
+	 *
+	 * @param LinkTarget $page
+	 * @param Parser|false $parser
+	 * @return array
+	 */
+	public static function statelessFetchTemplate( $page, $parser = false ) {
+		$services = MediaWikiServices::getInstance();
+		return self::defaultFetchTemplate(
+			$services->getRevisionLookup(),
+			new HookRunner( $services->getHookContainer() ),
+			$services->getLinkCache(),
+			$services->getShadowPageLoader(),
+			$page,
+			$parser
+		);
+	}
+
+	/**
 	 * Fetch a file and its title and register a reference to it.
 	 * If 'broken' is a key in $options then the file will appear as a broken thumbnail.
 	 * @param LinkTarget $link
 	 * @param array $options Array of options to RepoGroup::findFile
-	 * @return array ( File or false, Title of file )
+	 * @return array{File|false,Title}
 	 * @since 1.18
 	 */
 	public function fetchFileAndTitle( LinkTarget $link, array $options = [] ) {
@@ -3797,12 +3853,11 @@ class Parser {
 		if ( isset( $options['broken'] ) ) {
 			$file = false; // broken thumbnail forced by hook
 		} else {
-			$repoGroup = MediaWikiServices::getInstance()->getRepoGroup();
 			if ( isset( $options['sha1'] ) ) { // get by (sha1,timestamp)
-				$file = $repoGroup->findFileFromKey( $options['sha1'], $options );
+				$file = $this->repoGroup->findFileFromKey( $options['sha1'], $options );
 			} else { // get by (name,timestamp)
 				$link = TitleValue::newFromLinkTarget( $link );
-				$file = $repoGroup->findFile( $link, $options );
+				$file = $this->repoGroup->findFile( $link, $options );
 			}
 		}
 		return $file;
@@ -3849,7 +3904,8 @@ class Parser {
 				if ( !$status->isOK() ) {
 					$ttl = $cache::TTL_UNCACHEABLE;
 				} elseif ( $req->getResponseHeader( 'X-Database-Lagged' ) !== null ) {
-					$ttl = min( $cache::TTL_LAGGED, $ttl );
+					// Align $wgCdnMaxageLagged, although not currently configurable
+					$ttl = min( 30, $ttl );
 				}
 
 				return [
@@ -3885,7 +3941,7 @@ class Parser {
 	 * @param array $piece
 	 * @param PPFrame $frame
 	 *
-	 * @return array
+	 * @return array{object:PPNode}|array{text:string}
 	 * @internal
 	 */
 	public function argSubstitution( array $piece, PPFrame $frame ) {
@@ -3941,15 +3997,11 @@ class Parser {
 	 *     inner      Contents of extension element
 	 *     noClose    Original text did not have a close tag
 	 * @param PPFrame $frame
-	 * @param bool $processNowiki Process nowiki tags by running the nowiki tag handler
-	 *     Normally, nowikis are only processed for the HTML output type. With this
-	 *     arg set to true, they are processed (and converted to a nowiki strip marker)
-	 *     for all output types.
 	 * @return string
 	 * @internal
 	 * @since 1.12
 	 */
-	public function extensionSubstitution( array $params, PPFrame $frame, bool $processNowiki = false ): string {
+	public function extensionSubstitution( array $params, PPFrame $frame ): string {
 		static $errorStr = '<span class="error">';
 
 		$name = $frame->expand( $params['name'] );
@@ -3977,11 +4029,12 @@ class Parser {
 		$normalizedName = strtolower( $name );
 		$isNowiki = $normalizedName === 'nowiki';
 		$markerType = $isNowiki ? 'nowiki' : 'general';
-		$extra = $isNowiki ? 'nowiki' : null;
-		if ( !$this->mStripExtTags ) {
-			$processNowiki = true;
-		}
-		if ( $this->ot['html'] || ( $processNowiki && $isNowiki ) ) {
+
+		// The content is stored as extra data to potentially be pulled out
+		// with StripState::replaceNoWikis
+		$extra = $isNowiki ? ( $content ?? '' ) : null;
+
+		if ( $this->ot['html'] || ( $isNowiki && $this->useParsoidFragments ) ) {
 			$attributes = Sanitizer::decodeTagAttributes( $attrText );
 			// Merge in attributes passed via {{#tag:}} parser function
 			if ( isset( $params['attributes'] ) ) {
@@ -4027,7 +4080,7 @@ class Parser {
 				}
 				$output = "<$name$attrText>$content$close";
 			}
-			if ( !$this->mStripExtTags ) {
+			if ( $this->useParsoidFragments ) {
 				$markerType = 'exttag';
 			}
 		}
@@ -4039,7 +4092,7 @@ class Parser {
 		} elseif ( $markerType === 'general' ) {
 			$this->mStripState->addGeneral( $marker, $output );
 		} elseif ( $markerType === 'exttag' ) {
-			$this->mStripState->addExtTag( $marker, $output );
+			$this->mStripState->addExtTag( $marker, $output, $frame );
 		} else {
 			throw new UnexpectedValueException( __METHOD__ . ': invalid marker type' );
 		}
@@ -4115,12 +4168,18 @@ class Parser {
 			$this->addTrackingCategory( 'hidden-category-category' );
 		}
 		# (T10068) Allow control over whether robots index a page.
-		# __INDEX__ always overrides __NOINDEX__, see T16899
-		if ( isset( $this->mDoubleUnderscores['noindex'] ) && $this->getTitle()->canUseNoindex() ) {
+		# __NOINDEX__ always overrides __INDEX__, see T16899
+		if (
+			isset( $this->mDoubleUnderscores['noindex'] ) &&
+			$this->nsInfo->canUseNoindex( $this->getPage()->getNamespace() )
+		) {
 			$this->mOutput->setIndexPolicy( 'noindex' );
 			$this->addTrackingCategory( 'noindex-category' );
 		}
-		if ( isset( $this->mDoubleUnderscores['index'] ) && $this->getTitle()->canUseNoindex() ) {
+		if (
+			isset( $this->mDoubleUnderscores['index'] ) &&
+			$this->nsInfo->canUseNoindex( $this->getPage()->getNamespace() )
+		) {
 			$this->mOutput->setIndexPolicy( 'index' );
 			$this->addTrackingCategory( 'index-category' );
 		}
@@ -4158,16 +4217,12 @@ class Parser {
 	 * of directly using `wfMessage`) to ensure that the cache is not
 	 * polluted.
 	 *
-	 * @param string $msg The localization message key
-	 * @phpcs:ignore Generic.Files.LineLength
-	 * @param MessageParam|MessageSpecifier|string|int|float|list<MessageParam|MessageSpecifier|string|int|float> ...$params
-	 *   See Message::params()
-	 * @return Message
+	 * @inheritDoc
 	 * @since 1.40
 	 * @see https://phabricator.wikimedia.org/T202481
 	 */
-	public function msg( string $msg, ...$params ): Message {
-		return wfMessage( $msg, ...$params )
+	public function msg( $key, ...$params ): Message {
+		return wfMessage( $key, ...$params )
 			->inLanguage( $this->getTargetLanguage() )
 			->page( $this->getPage() );
 	}
@@ -4768,12 +4823,10 @@ class Parser {
 			}
 		}
 
-		# Make sure nickname doesnt get a sig in a sig
+		# Make sure nickname doesn't get a sig in a sig
 		$nickname = self::cleanSigInSig( $nickname );
 
 		# If we're still here, make it a link to the user page
-		$userText = wfEscapeWikiText( $username );
-		$nickText = wfEscapeWikiText( $nickname );
 		if ( $this->userNameUtils->isTemp( $username ) ) {
 			$msgName = 'signature-temp';
 		} elseif ( $user->isRegistered() ) {
@@ -4781,9 +4834,22 @@ class Parser {
 		} else {
 			$msgName = 'signature-anon';
 		}
+		$message = wfMessage( $msgName )->inContentLanguage()->page( $this->getPage() );
 
-		return wfMessage( $msgName, $userText, $nickText )->inContentLanguage()
-			->page( $this->getPage() )->text();
+		$userText = wfEscapeWikiText( $username );
+		$nickText = wfEscapeWikiText( $nickname );
+		// If the signature message doesn't contain any tildes, we can safely un-escape the leading
+		// tildes in the username/nickname, in order to make temporary account names more readable.
+		if ( !str_contains( $message->plain(), '~' ) && !str_starts_with( $message->plain(), '$' ) ) {
+			if ( $userText !== '&#126;' ) {
+				$userText = preg_replace( '/^&#126;/', '~', $userText );
+			}
+			if ( $nickText !== '&#126;' ) {
+				$nickText = preg_replace( '/^&#126;/', '~', $nickText );
+			}
+		}
+
+		return $message->params( $userText, $nickText )->text();
 	}
 
 	/**
@@ -4794,6 +4860,16 @@ class Parser {
 	 * @since 1.6
 	 */
 	public function validateSig( $text ): string|false {
+		// Self-close HTML5 void elements with no attributes (e.g. <br> -> <br />)
+		// so that both spellings are treated identically by the XML
+		// well-formedness check below. This list mirrors Html::VOID_ELEMENTS.
+		// Only bare tags (optional whitespace, no attributes) are matched, to
+		// avoid the ambiguity and abuse surface of a generic attribute match.
+		$text = preg_replace(
+			'/<(area|base|br|col|embed|hr|img|input|keygen|link|meta|param|source|track|wbr)\s*>/i',
+			'<$1 />',
+			$text
+		);
 		return Xml::isWellFormedXmlFragment( $text ) ? $text : false;
 	}
 
@@ -5082,23 +5158,11 @@ class Parser {
 	/**
 	 * Get all registered function hook identifiers
 	 *
-	 * @return array
+	 * @return string[]
 	 * @since 1.8
 	 */
 	public function getFunctionHooks() {
 		return array_keys( $this->mFunctionHooks );
-	}
-
-	/**
-	 * Replace "<!--LINK-->" link placeholders with actual links, in the buffer
-	 * Placeholders created in Linker::link()
-	 *
-	 * @param string &$text
-	 * @deprecated since 1.34; should not be used outside parser class.
-	 */
-	public function replaceLinkHolders( &$text ) {
-		wfDeprecated( __METHOD__, '1.34' ); // warnings since 1.46
-		$this->replaceLinkHoldersPrivate( $text );
 	}
 
 	/**
@@ -5207,6 +5271,7 @@ class Parser {
 
 			$paramMap = [
 				'img_alt' => 'gallery-internal-alt',
+				'img_class' => 'gallery-internal-class',
 				'img_link' => 'gallery-internal-link',
 			];
 			if ( $handler ) {
@@ -5253,6 +5318,9 @@ class Parser {
 						case 'gallery-internal-alt':
 							$hasAlt = true;
 							$alt = $this->stripAltText( $match );
+							break;
+						case 'gallery-internal-class':
+							$imageOptions['class'] = $this->stripAltText( $match );
 							break;
 						case 'gallery-internal-link':
 							$linkValue = $this->stripAltText( $match );
@@ -5594,8 +5662,10 @@ class Parser {
 		# Linker does the rest
 		$time = $options['time'] ?? false;
 		$params['handler']['requestProvenance'] = 'parser';
+		$userOptionsLookup = MediaWikiServices::getInstance()->getUserOptionsLookup();
+		$defaultThumbSize = $userOptionsLookup->getDefaultOption( 'thumbsize' );
 		$ret = Linker::makeImageLink( $this, $link, $file, $params['frame'], $params['handler'],
-			$time, $descQuery, $this->mOptions->getThumbSize() );
+			$time, $descQuery, $defaultThumbSize );
 
 		# Give the handler a chance to modify the parser object
 		if ( $handler ) {
@@ -5749,7 +5819,7 @@ class Parser {
 	/**
 	 * Accessor
 	 *
-	 * @return array
+	 * @return string[]
 	 * @since 1.6
 	 */
 	public function getTags(): array {
@@ -5890,10 +5960,10 @@ class Parser {
 
 		# Write out the remainder (in replace mode only)
 		if ( $mode === 'replace' ) {
-			# Output the replacement text
-			# Add two newlines on -- trailing whitespace in $newText is conventionally
-			# stripped by the editor, so we need both newlines to restore the paragraph gap
-			# Only add trailing whitespace if there is newText
+			# Output the replacement text.
+			# Add two newlines. Trailing whitespace in $newText is conventionally
+			# stripped by the editor, so we need both newlines to restore the paragraph gap.
+			# Only add trailing whitespace if there is newText.
 			if ( $newText != "" ) {
 				$outText .= $newText . "\n\n";
 			}
@@ -6063,7 +6133,7 @@ class Parser {
 		if ( !$rev ) {
 			// The revision record callback returns `false` (not null) to
 			// indicate that the revision is missing.  (See for example
-			// Parser::statelessFetchRevisionRecord(), the default callback.)
+			// Parser::defaultFetchRevisionRecord(), the default callback.)
 			// This API expects `null` instead. (T251952)
 			return null;
 		}
@@ -6344,7 +6414,7 @@ class Parser {
 	 *   has already been matched against `img_width` to localize the `px`
 	 *   suffix.
 	 *
-	 * @return array
+	 * @return array{width?:int,height?:int}
 	 * @since 1.20
 	 * @internal
 	 */
@@ -6386,7 +6456,7 @@ class Parser {
 	 */
 	#[\NoDiscard]
 	protected function lock(): ScopedCallback {
-		if ( $this->mInParse ) {
+		if ( $this->lockObject ) {
 			$message = 'Parser state cleared while parsing. Did you call Parser::parse recursively?';
 			$xdebugMode = ini_get( 'xdebug.mode' );
 			if ( $xdebugMode !== false && str_contains( $xdebugMode, 'develop' ) ) {
@@ -6400,17 +6470,17 @@ class Parser {
 				}
 				$message .= "disabling xdebug.";
 			}
-			$message .= PHP_EOL . 'lock is held by: ' . $this->mInParse;
+			$message .= PHP_EOL . 'lock is held by: ' . $this->lockObject->getTraceAsString();
 			throw new LogicException( $message );
 		}
 
 		// Save the backtrace when locking, so that if some code tries locking again,
-		// we can print the lock owner's backtrace for easier debugging
-		$e = new RuntimeException;
-		$this->mInParse = $e->getTraceAsString();
+		// we can print the lock owner's backtrace for easier debugging. Formatting the
+		// trace is slow, and this is called for every parse, so only do it when needed.
+		$this->lockObject = new RuntimeException;
 
 		$recursiveCheck = new ScopedCallback( function () {
-			$this->mInParse = false;
+			$this->lockObject = null;
 		} );
 
 		return $recursiveCheck;
@@ -6424,7 +6494,7 @@ class Parser {
 	 * @return bool
 	 */
 	public function isLocked() {
-		return (bool)$this->mInParse;
+		return $this->lockObject !== null;
 	}
 
 	/**
@@ -6447,6 +6517,101 @@ class Parser {
 	}
 
 	/**
+	 * Split a user-supplied display title for the page being parsed into
+	 * namespace, separator, and main title portions.
+	 *
+	 * @param HtmlArmor $displayTitle The user-supplied display title
+	 * @param ?ILanguageConverter $languageConverter Optional language
+	 *   converter for (possibly gender-aware) namespace matching
+	 * @return array{0:HtmlArmor,1:HtmlArmor,2:HtmlArmor} Three elements:
+	 *  namespace text, namespace separator, and main part of title
+	 * @see Parser::splitPageTitle()
+	 * @since 1.47
+	 * @internal
+	 */
+	public function splitDisplayTitle(
+		HtmlArmor $displayTitle, ?ILanguageConverter $languageConverter = null
+	): array {
+		return self::splitPageTitle(
+			$displayTitle,
+			$this->getPage(),
+			$languageConverter ?? $this->getContentLanguageConverter()
+		);
+	}
+
+	/**
+	 * Split a page title into namespace, separator, and main title portions,
+	 * so that they can be styled individually (see ::formatPageTitle()).
+	 *
+	 * Avoid using this if possible: the split is not guaranteed to succeed.
+	 * This is used in legacy situations where unsplit title text, possible
+	 * with span wrappers and other styling, is provided from the user
+	 * as in the {{displaytitle}} parser function and -{T|...}-.
+	 *
+	 * If the text can't confidently be split -- for example because
+	 * it doesn't begin with $page's localized namespace prefix -- the
+	 * whole text is returned as the main title with an
+	 * empty namespace, which ::formatPageTitle() then renders without
+	 * a `mw-page-title-namespace` span. That maintains the
+	 * pre-T314399 behavior, but may have minor styling issues with skins.
+	 *
+	 * @param HtmlArmor $pageTitle The page title ("safe HTML")
+	 * @param LinkTarget|PageReference $page Page corresponding to $pageTitle
+	 * @param ILanguageConverter $languageConverter Language
+	 *   converter for (possibly gender-aware) namespace matching
+	 * @return array{0:HtmlArmor,1:HtmlArmor,2:HtmlArmor} Three elements:
+	 *  namespace text, namespace separator, and main part of title
+	 * @see ILanguageConverter::convertSplitTitle()
+	 * @see Parser::formatPageTitle()
+	 * @since 1.47
+	 * @internal
+	 */
+	public static function splitPageTitle(
+		HtmlArmor $pageTitle, LinkTarget|PageReference $page, ILanguageConverter $languageConverter
+	): array {
+		// Document/enforce that $pageTitle is "safe HTML"
+		$pageTitle = HtmlArmor::getHtml( $pageTitle );
+
+		// Is this is the output of ::formatPageTitle()?
+		$parts = self::unformatPageTitle( $pageTitle );
+		if ( $parts !== null ) {
+			[ $nsText, $nsSeparator, $mainText ] = $parts;
+		} else {
+			// See if the plain text begins with this page's localized
+			// namespace prefix (e.g. "Talk:Foo"). Use ::convertSplitTitle()
+			// so that gender-distinct namespace aliases (T425402) are matched
+			[ $expectedNsText, $expectedNsSeparator ] =
+				$languageConverter->convertSplitTitle( $page );
+			$prefixRegexp = '/^(' . preg_quote( $expectedNsText, '/' ) . ')(' .
+				preg_quote( $expectedNsSeparator, '/' ) . ')/i';
+			$matches = [];
+			if ( $expectedNsText !== '' && preg_match( $prefixRegexp, $pageTitle, $matches ) ) {
+				// Preserve the casing the user actually typed, both so the
+				// namespace <span> reflects their input and so rejoining
+				// the parts reproduces $pageTitle exactly.
+				$nsText = $matches[1];
+				$nsSeparator = $matches[2];
+				$mainText = substr( $pageTitle, strlen( $matches[0] ) );
+			} else {
+				// We can't confidently split off a namespace; treat the
+				// whole string as the main title and don't add a
+				// namespace <span> at all (T314399).
+				$nsText = '';
+				$nsSeparator = ':';
+				$mainText = $pageTitle;
+			}
+		}
+
+		// Wrap in HtmlArmor to document that the resulting pieces are HTML
+		// not plaintext
+		return [
+			new HtmlArmor( $nsText ),
+			new HtmlArmor( $nsSeparator ),
+			new HtmlArmor( $mainText ),
+		];
+	}
+
+	/**
 	 * Add HTML tags marking the parts of a page title, to be displayed in the first heading of the page.
 	 *
 	 * @internal
@@ -6460,7 +6625,7 @@ class Parser {
 	 */
 	public static function formatPageTitle( $nsText, $nsSeparator, $mainText, ?Language $titleLang = null ): string {
 		$html = '';
-		if ( $nsText !== '' ) {
+		if ( HtmlArmor::getHtml( $nsText ) !== '' ) {
 			$html .= '<span class="mw-page-title-namespace">' . HtmlArmor::getHtml( $nsText ) . '</span>';
 			$html .= '<span class="mw-page-title-separator">' . HtmlArmor::getHtml( $nsSeparator ) . '</span>';
 		}
@@ -6472,6 +6637,60 @@ class Parser {
 			], $html );
 		}
 		return $html;
+	}
+
+	/**
+	 * Placeholder standing in for a title part when building regexps which
+	 * match the output of ::formatPageTitle(). It must survive both
+	 * HtmlArmor escaping and preg_quote() unchanged.
+	 */
+	private const PAGE_TITLE_PLACEHOLDER = 'x-mw-page-title-part-x';
+
+	/**
+	 * Inverse of ::formatPageTitle(): if the given HTML was produced by
+	 * ::formatPageTitle(), return the three parts it was built from,
+	 * otherwise return null.
+	 *
+	 * @param string $html "safe HTML"
+	 * @return ?string[] Three "safe HTML" strings -- namespace text,
+	 *  namespace separator, and main part of title -- or null if $html is
+	 *  not the output of ::formatPageTitle()
+	 */
+	private static function unformatPageTitle( string $html ): ?array {
+		static $nsPageTitleRegexp = null;
+		static $mainNsPageTitleRegexp = null;
+
+		// Create a regexp with matching groups as placeholders for the
+		// namespace, separator and main text
+		$nsPageTitleRegexp ??= '/' . str_replace(
+			preg_quote( '(.+?)', '/' ),
+			'(.+?)',
+			preg_quote( self::formatPageTitle( '(.+?)', '(.+?)', '(.+?)' ), '/' )
+		) . '/';
+		// In the main namespace there's no namespace or separator span
+		$mainNsPageTitleRegexp ??= '/' . str_replace(
+			preg_quote( '(.+?)', '/' ),
+			'(.+?)',
+			preg_quote( self::formatPageTitle( '', '', '(.+?)' ), '/' )
+		) . '/';
+
+		$matches = [];
+		if ( preg_match( $nsPageTitleRegexp, $html, $matches ) ) {
+			$parts = [ $matches[1], $matches[2], $matches[3] ];
+		} elseif ( preg_match( $mainNsPageTitleRegexp, $html, $matches ) ) {
+			$parts = [ '', ':', $matches[1] ];
+		} elseif ( preg_match( '/^<span lang="[^"<>]*" dir="[^"<>]*">(.*)<\/span>$/s', $html, $matches ) ) {
+			// ::formatPageTitle() wraps its output in a <span> carrying the
+			// title language when it is given one; retry without it. (The
+			// wrapper itself is dropped: the parts are language-neutral.)
+			return self::unformatPageTitle( $matches[1] );
+		} else {
+			// Perhaps this wasn't the output of ::formatPageTitle()
+			return null;
+		}
+		// The regexps above could be manipulated by malicious user input,
+		// sanitize the results just in case
+		return array_map( Sanitizer::removeSomeTags( ... ), $parts );
 	}
 
 	/**

@@ -6,6 +6,7 @@ use MediaWiki\Content\JavaScriptContent;
 use MediaWiki\Content\TextContent;
 use MediaWiki\Content\WikitextContent;
 use MediaWiki\Deferred\LinksUpdate\LinksDeletionUpdate;
+use MediaWiki\MainConfigNames;
 use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutputFlags;
@@ -104,7 +105,7 @@ just a test"
 				"new",
 				"No more",
 				"New",
-				trim( self::SECTIONS ) . "\n\n\n== New ==\n\nNo more"
+				trim( self::SECTIONS ) . "\n\n\n== New ==\nNo more"
 			],
 		];
 	}
@@ -123,7 +124,7 @@ just a test"
 	public function testAddSectionHeader() {
 		$content = $this->newContent( 'hello world' );
 		$content = $content->addSectionHeader( 'test' );
-		$this->assertEquals( "== test ==\n\nhello world", $content->getText() );
+		$this->assertEquals( "== test ==\nhello world", $content->getText() );
 
 		$content = $this->newContent( 'hello world' );
 		$content = $content->addSectionHeader( '' );
@@ -272,6 +273,9 @@ just a test"
 	 * @covers \MediaWiki\Parser\ParserOptions
 	 */
 	public function testRedirectParserOption() {
+		// This test uses the InternalParseBeforeLinks hook.
+		// Only the legacy parser calls this hook.
+		$this->overrideConfigValue( MainConfigNames::UseParsoidParser, false );
 		$title = Title::makeTitle( NS_MAIN, 'TestRedirectParserOption' );
 		$contentRenderer = $this->getServiceContainer()->getContentRenderer();
 

@@ -4,7 +4,6 @@
 			"Hugo.arg"
 		]
 	},
-	"multimediaviewer-optin-pref": "Ijongtė <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About abruozdieliu parvaizas rakonda]</span>",
 	"multimediaviewer-repository-local": "Tėksliau",
 	"multimediaviewer-datetime-created": "Padėrbts: $1",
 	"multimediaviewer-datetime-uploaded": "Ikelts: $1",
@@ -19,5 +18,6 @@
 	"multimediaviewer-geolocation": "Vėita: $1",
 	"multimediaviewer-description-page-button-text": "Daugiau žėniū aple ta abruozdieli",
 	"multimediaviewer-view-expanded": "Atverė so abruozdieliu parveiza",
-	"multimediaviewer-title-popup-text": "Aprašīms"
+	"multimediaviewer-title-popup-text": "Aprašīms",
+	"multimediaviewer-optin-pref": "Ijongtė <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About abruozdieliu parvaizas rakonda]</span>"
 }

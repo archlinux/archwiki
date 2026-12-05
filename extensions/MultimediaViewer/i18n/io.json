@@ -4,7 +4,6 @@
 			"Joao Xavier"
 		]
 	},
-	"multimediaviewer-optin-pref": "Permisar <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
 	"multimediaviewer-repository-local": "Plusa detali",
 	"multimediaviewer-datetime-created": "Kreita: $1",
 	"multimediaviewer-datetime-uploaded": "Sendita: $1",
@@ -12,8 +11,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 e $2",
 	"multimediaviewer-metadata-error": "Ne povis montrar detali pri l'imajo (eroro: $1)",
 	"multimediaviewer-thumbnail-error": "Pardonez, l'arkivo ne povas montresar",
-	"multimediaviewer-thumbnail-error-description": "Semblas esar teknikala problemo. Vu povas $1 se ol duros eventar. Eroro: $2",
-	"multimediaviewer-thumbnail-error-retry": "riprobez",
 	"multimediaviewer-license-cc-pd": "Publika domeno",
 	"multimediaviewer-license-pd": "Publika domeno",
 	"multimediaviewer-license-default": "Montrez licenco",
@@ -83,12 +80,5 @@
 	"multimediaviewer-reuse-warning-noattribution": "Ca arkivo ne havas informi pri ol.",
 	"multimediaviewer-reuse-warning-generic": "Verifikez [$1 sua detali] ante uzar ol.",
 	"multimediaviewer-attr-plain": "simpla texto",
-	"multimediaviewer-disable-confirmation-header": "Vu klozis ''Media Viewer''",
-	"multimediaviewer-disable-confirmation-text": "Sequantafoye, kande vu kliktez miniaturo che $1, vu vidos direte omna detali pri l'arkivo.",
-	"multimediaviewer-enable-dialog-header": "Ka permisar ''Media Viewer''?",
-	"multimediaviewer-enable-submit-button": "Permisar ''Media Viewer''",
-	"multimediaviewer-enable-confirmation-header": "Vu permisis ''Media Viewer'' por tot artikli",
-	"multimediaviewer-enable-alert": "''Media Viewer'' nun deskapabligesis",
-	"multimediaviewer-disable-info-title": "Vu klozis ''Media Viewer''",
-	"multimediaviewer-disable-info": "Vu ankore povas vidar individual arkivi kun ''Media Viewer''."
+	"multimediaviewer-optin-pref": "Permisar <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>"
 }

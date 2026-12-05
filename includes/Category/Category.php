@@ -18,6 +18,7 @@ use MediaWiki\Title\TitleArrayFromResult;
 use MediaWiki\Title\TitleFactory;
 use RuntimeException;
 use stdClass;
+use Wikimedia\LockManager\ILockManager;
 use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\ReadOnlyMode;
 
@@ -58,12 +59,14 @@ class Category {
 	private readonly IConnectionProvider $dbProvider;
 	private readonly ReadOnlyMode $readOnlyMode;
 	private readonly TitleFactory $titleFactory;
+	private ILockManager $lockManager;
 
 	private function __construct() {
 		$services = MediaWikiServices::getInstance();
 		$this->dbProvider = $services->getConnectionProvider();
 		$this->readOnlyMode = $services->getReadOnlyMode();
 		$this->titleFactory = $services->getTitleFactory();
+		$this->lockManager = $services->getLockManager();
 	}
 
 	/**
@@ -374,7 +377,7 @@ class Category {
 
 		# Avoid excess contention on the same category (T162121)
 		$name = __METHOD__ . ':' . md5( $this->mName );
-		$scopedLock = $dbw->getScopedLockAndFlush( $name, __METHOD__, 0 );
+		$scopedLock = $this->lockManager->scopedLock( $name );
 		if ( !$scopedLock ) {
 			return false;
 		}
@@ -522,7 +525,7 @@ class Category {
 	public function refreshCountsIfSmall( $maxSize = self::ROW_COUNT_SMALL ) {
 		$categoryLinksDbr = $this->dbProvider->getReplicaDatabase( CategoryLinksTable::VIRTUAL_DOMAIN );
 
-		$typeOccurances = $categoryLinksDbr->newSelectQueryBuilder()
+		$typeOccurrences = $categoryLinksDbr->newSelectQueryBuilder()
 			->select( 'cl_type' )
 			->from( 'categorylinks' )
 			->join( 'linktarget', null, 'cl_target_id = lt_id' )
@@ -534,10 +537,10 @@ class Category {
 		$dbw = $this->dbProvider->getPrimaryDatabase();
 		$dbw->startAtomic( __METHOD__ );
 
-		if ( !$typeOccurances ) {
+		if ( !$typeOccurrences ) {
 			$doRefresh = true; // delete any category table entry
-		} elseif ( count( $typeOccurances ) <= $maxSize ) {
-			$countByType = array_count_values( $typeOccurances );
+		} elseif ( count( $typeOccurrences ) <= $maxSize ) {
+			$countByType = array_count_values( $typeOccurrences );
 			$doRefresh = !$dbw->newSelectQueryBuilder()
 				->select( '1' )
 				->from( 'category' )

@@ -3,8 +3,9 @@
 namespace MediaWiki\Extension\Scribunto;
 
 use MediaWiki\Category\TrackingCategories;
-use MediaWiki\Config\Config;
 use MediaWiki\Content\CodeContentHandler;
+use MediaWiki\Content\CodeHighlighter;
+use MediaWiki\Content\CodeHighlighterOptions;
 use MediaWiki\Content\Content;
 use MediaWiki\Content\Renderer\ContentParseParams;
 use MediaWiki\Content\TextContent;
@@ -14,7 +15,6 @@ use MediaWiki\Page\PageIdentity;
 use MediaWiki\Parser\ParserFactory;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Status\Status;
-use MediaWiki\SyntaxHighlight\SyntaxHighlight;
 use MediaWiki\Title\Title;
 use MediaWiki\Title\TitleFactory;
 
@@ -30,12 +30,11 @@ class ScribuntoContentHandler extends CodeContentHandler {
 
 	public function __construct(
 		string $modelId,
-		private readonly Config $config,
 		private readonly ParserFactory $parserFactory,
 		private readonly EngineFactory $engineFactory,
 		private readonly TitleFactory $titleFactory,
 		private readonly TrackingCategories $trackingCategories,
-		private readonly ?SyntaxHighlight $syntaxHighlight,
+		private readonly CodeHighlighter $codeHighlighter,
 	) {
 		parent::__construct( $modelId, [ CONTENT_FORMAT_TEXT ] );
 	}
@@ -155,7 +154,7 @@ class ScribuntoContentHandler extends CodeContentHandler {
 			// lang, dir, and class attributes (mw-content-ltr or mw-content-rtl) as needed
 			// for correct styling and accessiblity of the documentation page content.
 			// These will be applied when OutputPage eventually calls ParserOutput::getText()
-			$html .= $parserOutput->getRawText();
+			$html .= $parserOutput->getContentHolderText();
 		} else {
 			$parserOutput = new ParserOutput();
 			$parserOutput->setLanguage( $parserOptions->getTargetLanguage() ?? $docTitle->getPageLanguage() );
@@ -178,7 +177,8 @@ class ScribuntoContentHandler extends CodeContentHandler {
 			// been no way to create a Module page with invalid content since 2014
 			// (we validate and abort on edit, undelete, content-model change etc.).
 			// See also T304381.
-			$html .= Html::rawElement( 'div', [ 'class' => 'errorbox' ],
+			$parserOutput->addModuleStyles( [ 'mediawiki.codex.messagebox.styles' ] );
+			$html .= Html::errorBox(
 				$status->getHTML( 'scribunto-error-short', 'scribunto-error-long' )
 			);
 			$this->trackingCategories->addTrackingCategory(
@@ -192,7 +192,7 @@ class ScribuntoContentHandler extends CodeContentHandler {
 			// The doc page and validation error produce metadata and must happen
 			// unconditionally. The next step (syntax highlight) can be skipped if
 			// we don't actually need the HTML.
-			$parserOutput->setRawText( '' );
+			$parserOutput->setContentHolderText( '' );
 			return;
 		}
 
@@ -200,7 +200,7 @@ class ScribuntoContentHandler extends CodeContentHandler {
 		$codeLang = $engine->getGeSHiLanguage();
 		$html .= $this->highlight( $sourceCode, $parserOutput, $codeLang );
 
-		$parserOutput->setRawText( $html );
+		$parserOutput->setContentHolderText( $html );
 	}
 
 	/**
@@ -214,31 +214,14 @@ class ScribuntoContentHandler extends CodeContentHandler {
 	 * @return string HTML
 	 */
 	private function highlight( $source, ParserOutput $parserOutput, $codeLang ) {
-		if (
-			$this->config->get( 'ScribuntoUseGeSHi' ) &&
-			$codeLang &&
-			$this->syntaxHighlight
-		) {
-			$status = $this->syntaxHighlight->syntaxHighlight(
-				$source,
-				$codeLang,
-				[ 'line' => true, 'linelinks' => 'L' ]
-			);
-			if ( $status->isGood() ) {
-				// @todo replace addModuleStyles line with the appropriate call on
-				// SyntaxHighlight once one is created
-				$parserOutput->addModuleStyles( [ 'ext.pygments' ] );
-				$parserOutput->addModules( [ 'ext.pygments.view' ] );
-				return $status->getValue();
-			}
-		}
-
-		return Html::element( 'pre', [
-			// Same as CodeContentHandler
-			'lang' => 'en',
-			'dir' => 'ltr',
-			'class' => 'mw-code mw-script'
-		], "\n$source\n" );
+		$highlightOutput = $this->codeHighlighter->highlight( $source, new CodeHighlighterOptions(
+			language: $codeLang,
+			classes: [ 'mw-script' ],
+			includeLineNumbers: true,
+			includeLineLinks: true,
+		) );
+		$highlightOutput->getMetadata()->addToParserOutput( $parserOutput );
+		return $highlightOutput->getHtml();
 	}
 
 	/**

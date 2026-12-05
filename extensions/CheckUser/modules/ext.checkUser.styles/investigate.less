@@ -10,8 +10,7 @@
 	}
 
 	&.ext-checkuser-investigate-table th {
-		// TODO: Replace by Codex design token.
-		background-color: #eaecf0;
+		background-color: @background-color-neutral;
 		border-bottom-width: @border-width-thick;
 	}
 
@@ -24,8 +23,7 @@
 		}
 
 		td.ext-checkuser-compare-table-cell-target {
-			// TODO: Replace by Codex design token.
-			background-color: #eaecf0;
+			background-color: @background-color-neutral;
 		}
 	}
 
@@ -46,13 +44,13 @@
 		}
 	}
 
-	.ext-checkuser-compare-table-cell-user-agent {
+	.ext-checkuser-compare-table-cell-user-agent,
+	.ext-checkuser-compare-table-cell-client-hints {
 		border-right-width: 0;
 		font-size: @font-size-x-small;
 	}
 
 	.ext-checkuser-compare-table-cell-activity {
-		border-left-width: 0;
 		text-align: right;
 	}
 }

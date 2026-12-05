@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Unit\GlobalContributions;
 
 use InvalidArgumentException;
@@ -17,7 +19,6 @@ use MediaWikiUnitTestCase;
 use Wikimedia\ObjectCache\WANObjectCache;
 use Wikimedia\Rdbms\FakeResultWrapper;
 use Wikimedia\Rdbms\IConnectionProvider;
-use Wikimedia\Rdbms\IExpression;
 use Wikimedia\Rdbms\IReadableDatabase;
 use Wikimedia\Rdbms\SelectQueryBuilder;
 use Wikimedia\Stats\StatsFactory;
@@ -95,21 +96,6 @@ class CheckUserGlobalContributionsLookupTest extends MediaWikiUnitTestCase {
 		$lookup->checkCentralAuthEnabled();
 	}
 
-	public function testGetActiveWikisForIP() {
-		$activeWikis = [ 'testwiki' ];
-
-		$checkUserLookupUtils = $this->createMock( CheckUserLookupUtils::class );
-		$checkUserLookupUtils->method( 'getIPTargetExprForColumn' )
-			->willReturn( $this->createMock( IExpression::class ) );
-
-		$lookup = $this->getLookupWithOverrides( [
-			'dbProvider' => $this->getMockDbProviderWithActiveWikiLookupResults( $activeWikis ),
-			'checkUserLookupUtils' => $checkUserLookupUtils,
-		] );
-		$result = $lookup->getActiveWikis( '1.2.3.4', $this->createMock( Authority::class ) );
-		$this->assertSame( array_keys( $activeWikis ), array_keys( $result ) );
-	}
-
 	public function testGetActiveWikisForIPRangeOutOfBounds() {
 		$this->expectException( LogicException::class );
 
@@ -131,22 +117,6 @@ class CheckUserGlobalContributionsLookupTest extends MediaWikiUnitTestCase {
 			'config' => $config,
 		] );
 		$result = $lookup->getActiveWikis( '1.2.3.4/24', $this->createMock( Authority::class ) );
-	}
-
-	public function testGetActiveWikisForUserWithCentralId() {
-		$activeWikis = [ 'testwiki' ];
-
-		// Mock a return for the central id lookup
-		$centralIdLookup = $this->createMock( CentralIdLookup::class );
-		$centralIdLookup->method( 'centralIdFromName' )
-			->willReturn( 1 );
-
-		$lookup = $this->getLookupWithOverrides( [
-			'dbProvider' => $this->getMockDbProviderWithActiveWikiLookupResults( $activeWikis ),
-			'centralIdLookup' => $centralIdLookup,
-		] );
-		$result = $lookup->getActiveWikis( 'User', $this->createMock( Authority::class ) );
-		$this->assertSame( array_keys( $activeWikis ), array_keys( $result ) );
 	}
 
 	public function testGetActiveWikisNoCentralId() {

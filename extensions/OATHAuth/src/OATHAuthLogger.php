@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /*
  * @license GPL-2.0-or-later
  * @file
@@ -30,8 +31,18 @@ class OATHAuthLogger {
 	) {
 	}
 
+	public function logTwoFactorChallengePresented( UserIdentity $performer, string $type ): void {
+		$this->logger->info(
+			'OATHAuth {type} challenge presented to {user} from {clientip}', [
+				'user' => $performer->getName(),
+				'type' => $type,
+				'clientip' => $this->getClientIP(),
+			]
+		);
+	}
+
 	/**
-	 * Creates a new log entry to resemble an implicit verification of a user's 2FA enrollment,
+	 * Creates a new log entry to resemble implicit verification of a user's 2FA enrollment,
 	 * when checking if user is eligible for being a member of some groups.
 	 */
 	public function logImplicitVerification( UserIdentity $performer, UserIdentity $target ): void {
@@ -58,13 +69,29 @@ class OATHAuthLogger {
 		UserIdentity $performer,
 		UserIdentity $target,
 		string $reason,
-		int $codesCount
+		int $codesCount,
+		bool $logToWiki,
 	): void {
-		// messages used: logentry-oath-recover, log-action-oath-recover
-		$this->insertLogEntry( 'recover', $performer, $target, $reason, [ '4::count' => $codesCount ] );
+		if ( $logToWiki ) {
+			// messages used: logentry-oath-recover, log-action-oath-recover
+			$this->insertLogEntry( 'recover', $performer, $target, $reason, [ '4::count' => $codesCount ] );
+		}
 
 		$this->logger->info(
 			'{user} generated additional OATHAuth recovery keys for {usertarget} from {clientip}', [
+				'user' => $performer->getName(),
+				'usertarget' => $target,
+				'clientip' => $this->getClientIP(),
+			]
+		);
+	}
+
+	public function logInitialRecovery(
+		UserIdentity $performer,
+		UserIdentity $target,
+	): void {
+		$this->logger->info(
+			'{user} generated initial OATHAuth recovery keys for {usertarget} from {clientip}', [
 				'user' => $performer->getName(),
 				'usertarget' => $target,
 				'clientip' => $this->getClientIP(),
@@ -149,8 +176,7 @@ class OATHAuthLogger {
 	 */
 	private function getClientIP(): string {
 		try {
-			$request = $this->context->getRequest();
-			return $request->getIP();
+			return $this->context->getRequest()->getIP();
 		} catch ( Exception ) {
 			// Let's log with unknown IP, it's not a serious condition, and it's better to have any
 			// logs around 2FA than not

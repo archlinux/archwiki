@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /*
  * @license GPL-2.0-or-later
  * @file
@@ -21,9 +22,12 @@ use MediaWikiIntegrationTestCase;
  * @group Database
  */
 class OATHAuthLoggerTest extends MediaWikiIntegrationTestCase {
+	private function getLogger(): OATHAuthLogger {
+		return OATHAuthServices::getInstance( $this->getServiceContainer() )->getLogger();
+	}
 
 	public function testLogImplicitVerification(): void {
-		$logger = OATHAuthServices::getInstance()->getLogger();
+		$logger = $this->getLogger();
 
 		$this->assertNoLogs( 'verify' );
 
@@ -37,7 +41,7 @@ class OATHAuthLoggerTest extends MediaWikiIntegrationTestCase {
 	public function testLogImplicitVerification_CheckUser(): void {
 		$this->markTestSkippedIfExtensionNotLoaded( 'CheckUser' );
 
-		$logger = OATHAuthServices::getInstance()->getLogger();
+		$logger = $this->getLogger();
 
 		$performer = $this->getTestSysop()->getUser();
 		$target = $this->getTestUser()->getUser();
@@ -54,13 +58,13 @@ class OATHAuthLoggerTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public function testLogOATHRecovery(): void {
-		$logger = OATHAuthServices::getInstance()->getLogger();
+		$logger = $this->getLogger();
 
 		$this->assertNoLogs( 'recover' );
 
 		$performer = $this->getTestSysop()->getUser();
 		$target = $this->getTestUser()->getUser();
-		$logger->logOATHRecovery( $performer, $target, 'comment', 1 );
+		$logger->logOATHRecovery( $performer, $target, 'comment', 1, true );
 
 		$this->assertSingleLogRow( 'recover', $performer, $target, [ '4::count' => 1 ] );
 	}
@@ -68,7 +72,7 @@ class OATHAuthLoggerTest extends MediaWikiIntegrationTestCase {
 	public function testLogOATHRecovery_CheckUser(): void {
 		$this->markTestSkippedIfExtensionNotLoaded( 'CheckUser' );
 
-		$logger = OATHAuthServices::getInstance()->getLogger();
+		$logger = $this->getLogger();
 
 		$performer = $this->getTestSysop()->getUser();
 		$target = $this->getTestUser()->getUser();
@@ -77,7 +81,7 @@ class OATHAuthLoggerTest extends MediaWikiIntegrationTestCase {
 		// but we don't operate on actual numbers.
 		$countBefore = $this->countCuleRows();
 
-		$logger->logOATHRecovery( $performer, $target, 'reason', 1 );
+		$logger->logOATHRecovery( $performer, $target, 'reason', 1, true );
 
 		$countAfter = $this->countCuleRows();
 
@@ -85,7 +89,7 @@ class OATHAuthLoggerTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public function testLogFailedVerification(): void {
-		$logger = OATHAuthServices::getInstance()->getLogger();
+		$logger = $this->getLogger();
 
 		$this->assertNoLogs( 'verify-failed' );
 
@@ -98,7 +102,7 @@ class OATHAuthLoggerTest extends MediaWikiIntegrationTestCase {
 	public function testLogFailedVerification_CheckUser(): void {
 		$this->markTestSkippedIfExtensionNotLoaded( 'CheckUser' );
 
-		$logger = OATHAuthServices::getInstance()->getLogger();
+		$logger = $this->getLogger();
 
 		$user = $this->getTestUser()->getUser();
 		$countBefore = $this->countCuPrivateRows();
@@ -132,7 +136,7 @@ class OATHAuthLoggerTest extends MediaWikiIntegrationTestCase {
 	public function testLogSuccessfulVerification_CheckUser(): void {
 		$this->markTestSkippedIfExtensionNotLoaded( 'CheckUser' );
 
-		$logger = OATHAuthServices::getInstance()->getLogger();
+		$logger = $this->getLogger();
 
 		$user = $this->getTestUser()->getUser();
 		$countBefore = $this->countCuPrivateRows();

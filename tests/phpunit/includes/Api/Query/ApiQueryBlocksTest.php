@@ -4,6 +4,7 @@ namespace MediaWiki\Tests\Api\Query;
 
 use MediaWiki\Block\BlockActionInfo;
 use MediaWiki\Block\Restriction\ActionRestriction;
+use MediaWiki\Block\Restriction\CreatePageNamespaceRestriction;
 use MediaWiki\Block\Restriction\NamespaceRestriction;
 use MediaWiki\Block\Restriction\PageRestriction;
 use MediaWiki\Tests\Api\ApiTestCase;
@@ -56,7 +57,7 @@ class ApiQueryBlocksTest extends ApiTestCase {
 			'expiry' => wfTimestamp( TS::ISO_8601, $expiry ),
 			'duration-l10n' => '1 day',
 		];
-		$this->assertArraySubmapSame( $subset, $data['query']['blocks'][0] );
+		$this->assertArrayContains( $subset, $data['query']['blocks'][0] );
 	}
 
 	public function testExecuteSitewide() {
@@ -82,7 +83,7 @@ class ApiQueryBlocksTest extends ApiTestCase {
 			'expiry' => $block->getExpiry(),
 			'partial' => !$block->isSitewide(),
 		];
-		$this->assertArraySubmapSame( $subset, $data['query']['blocks'][0] );
+		$this->assertArrayContains( $subset, $data['query']['blocks'][0] );
 	}
 
 	public function testHiddenBlocksVisibility() {
@@ -156,6 +157,11 @@ class ApiQueryBlocksTest extends ApiTestCase {
 				'ir_type' => NamespaceRestriction::TYPE_ID,
 				'ir_value' => NS_USER_TALK,
 			] )
+			->row( [
+				'ir_ipb_id' => $block->getId(),
+				'ir_type' => CreatePageNamespaceRestriction::TYPE_ID,
+				'ir_value' => NS_MAIN,
+			] )
 			// Invalid type
 			->row( [
 				'ir_ipb_id' => $block->getId(),
@@ -182,7 +188,7 @@ class ApiQueryBlocksTest extends ApiTestCase {
 		$flagSubset = array_merge( $subset, [
 			'partial' => !$block->isSitewide(),
 		] );
-		$this->assertArraySubmapSame( $flagSubset, $data['query']['blocks'][0] );
+		$this->assertArrayContains( $flagSubset, $data['query']['blocks'][0] );
 		$this->assertArrayNotHasKey( 'restrictions', $data['query']['blocks'][0] );
 
 		// Test requesting the restrictions.
@@ -205,6 +211,9 @@ class ApiQueryBlocksTest extends ApiTestCase {
 				],
 				'namespaces' => [
 					NS_USER_TALK,
+				],
+				'createpagenamespaces' => [
+					NS_MAIN,
 				],
 				'actions' => [
 					'upload'

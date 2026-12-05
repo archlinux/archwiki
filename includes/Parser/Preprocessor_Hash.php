@@ -190,8 +190,6 @@ class Preprocessor_Hash extends Preprocessor {
 		$revText = strrev( $text );
 		$lengthText = strlen( $text );
 
-		$stackDepths = [];
-
 		// Input pointer, starts out pointing to a pseudo-newline before the start
 		$i = 0;
 		// Current accumulator. See the doc comment for Preprocessor_Hash for the format.
@@ -624,9 +622,8 @@ class Preprocessor_Hash extends Preprocessor {
 					$rule = $this->rules[$curChar];
 				}
 
-				# We need to add to stack only if opening brace count is enough for one of the rules
-				# Limit nesting however
-				if ( $count >= $rule['min'] && ( $stackDepths[$curChar] ?? 0 ) < $rule['depthLimit'] ) {
+				# we need to add to stack only if opening brace count is enough for one of the rules
+				if ( $count >= $rule['min'] ) {
 					# Add it to the stack
 					$piece = [
 						'open' => $curChar,
@@ -637,8 +634,6 @@ class Preprocessor_Hash extends Preprocessor {
 					];
 
 					$stack->push( $piece );
-					$stackDepths[$curChar] ??= 0;
-					$stackDepths[$curChar]++;
 					$accum =& $stack->getAccum();
 					$stackFlags = $stack->getFlags();
 					if ( isset( $stackFlags['findEquals'] ) ) {
@@ -652,7 +647,7 @@ class Preprocessor_Hash extends Preprocessor {
 					}
 				} else {
 					# Add literal brace(s)
-					self::addLiteral( $accum, $savedPrefix . substr( $text, $i, $count ) );
+					self::addLiteral( $accum, $savedPrefix . str_repeat( $curChar, $count ) );
 				}
 				$i += $count;
 			} elseif ( $found === 'close' ) {
@@ -742,7 +737,6 @@ class Preprocessor_Hash extends Preprocessor {
 
 				# Unwind the stack
 				$stack->pop();
-				$stackDepths[$piece->open]--;
 				$accum =& $stack->getAccum();
 
 				# Re-add the old stack element if it still has unmatched opening characters remaining
@@ -753,7 +747,6 @@ class Preprocessor_Hash extends Preprocessor {
 					$min = $this->rules[$piece->open]['min'];
 					if ( $piece->count >= $min ) {
 						$stack->push( $piece );
-						$stackDepths[$piece->open]++;
 						$accum =& $stack->getAccum();
 					} elseif ( $piece->count === 1 && $piece->open === '{' && $piece->savedPrefix === '-' ) {
 						$piece->savedPrefix = '';
@@ -761,9 +754,6 @@ class Preprocessor_Hash extends Preprocessor {
 						$piece->count = 2;
 						$piece->close = $this->rules[$piece->open]['end'];
 						$stack->push( $piece );
-						// $piece->open is reset above to "-{" and might need initialization
-						$stackDepths[$piece->open] ??= 0;
-						$stackDepths[$piece->open]++;
 						$accum =& $stack->getAccum();
 					} else {
 						$s = substr( $piece->open, 0, -1 );
@@ -791,14 +781,9 @@ class Preprocessor_Hash extends Preprocessor {
 				# Add XML element to the enclosing accumulator
 				array_splice( $accum, count( $accum ), 0, $element );
 			} elseif ( $found === 'pipe' ) {
-				$curOpen = $stack->top ? $stack->top->open : null;
-				if ( $curOpen && ( $stackDepths[$curOpen] ?? 0 ) >= $this->rules[$curOpen]['depthLimit'] ) {
-					self::addLiteral( $accum, "|" );
-				} else {
-					$findEquals = true; // shortcut for getFlags()
-					$stack->addPart();
-					$accum =& $stack->getAccum();
-				}
+				$findEquals = true; // shortcut for getFlags()
+				$stack->addPart();
+				$accum =& $stack->getAccum();
 				++$i;
 			} elseif ( $found === 'equals' ) {
 				$findEquals = false; // shortcut for getFlags()

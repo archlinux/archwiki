@@ -73,15 +73,14 @@ ve.Range.static.newFromHash = function ( hash ) {
  *
  * @static
  * @param {ve.Range[]} ranges Array of ve.Range objects (at least one)
- * @param {boolean} backwards Return a backwards range
+ * @param {boolean} [backwards=false] Return a backwards range
  * @return {ve.Range} Range that spans all of the given ranges
  */
 ve.Range.static.newCoveringRange = function ( ranges, backwards ) {
 	if ( ranges.length === 0 ) {
 		throw new Error( 'newCoveringRange() requires at least one range' );
 	}
-	let minStart = ranges[ 0 ].start;
-	let maxEnd = ranges[ 0 ].end;
+	let { start: minStart, end: maxEnd } = ranges[ 0 ];
 	ranges.forEach( ( range, i ) => {
 		if ( i === 0 ) {
 			return;

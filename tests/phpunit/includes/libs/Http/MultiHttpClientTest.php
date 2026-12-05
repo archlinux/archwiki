@@ -4,6 +4,7 @@ namespace Tests\Wikimedia\Http;
 
 use Exception;
 use Generator;
+use InvalidArgumentException;
 use MediaWiki\Http\HttpRequestFactory;
 use MediaWiki\Http\MWHttpRequest;
 use MediaWiki\Status\Status;
@@ -11,6 +12,8 @@ use MediaWikiIntegrationTestCase;
 use PHPUnit\Framework\Constraint\IsType;
 use PHPUnit\Framework\MockObject\MockObject;
 use ReflectionClass;
+use ReflectionException;
+use ReflectionMethod;
 use StatusValue;
 use Wikimedia\Http\MultiHttpClient;
 use Wikimedia\Http\TelemetryHeadersInterface;
@@ -147,7 +150,7 @@ class MultiHttpClientTest extends MediaWikiIntegrationTestCase {
 	 * Test of response header handling
 	 */
 	public function testMultiHttpClientHeaders() {
-		// Represenative headers for typical requests, per MWHttpRequest::getResponseHeaders()
+		// Representative headers for typical requests, per MWHttpRequest::getResponseHeaders()
 		$headers = [
 			'content-type' => [
 				'text/html; charset=utf-8',
@@ -200,60 +203,60 @@ class MultiHttpClientTest extends MediaWikiIntegrationTestCase {
 			'default 10/30' => [
 				[],
 				[],
-				10,
-				30
+				10.0,
+				30.0,
 			],
 			'constructor override' => [
-				[ 'connTimeout' => 2, 'reqTimeout' => 3 ],
+				[ 'connTimeout' => 2.0, 'reqTimeout' => 3.0 ],
 				[],
-				2,
-				3
+				2.0,
+				3.0,
 			],
 			'run override' => [
 				[],
-				[ 'connTimeout' => 2, 'reqTimeout' => 3 ],
-				2,
-				3
+				[ 'connTimeout' => 2.0, 'reqTimeout' => 3.0 ],
+				2.0,
+				3.0,
 			],
 			'constructor max option limits default' => [
-				[ 'maxConnTimeout' => 2, 'maxReqTimeout' => 3 ],
+				[ 'maxConnTimeout' => 2.0, 'maxReqTimeout' => 3.0 ],
 				[],
-				2,
-				3
+				2.0,
+				3.0,
 			],
 			'constructor max option limits regular constructor option' => [
 				[
-					'maxConnTimeout' => 2,
-					'maxReqTimeout' => 3,
-					'connTimeout' => 100,
-					'reqTimeout' => 100
+					'maxConnTimeout' => 2.0,
+					'maxReqTimeout' => 3.0,
+					'connTimeout' => 100.0,
+					'reqTimeout' => 100.0,
 				],
 				[],
-				2,
-				3
+				2.0,
+				3.0,
 			],
 			'constructor max option greater than regular constructor option' => [
 				[
-					'maxConnTimeout' => 2,
-					'maxReqTimeout' => 3,
-					'connTimeout' => 1,
-					'reqTimeout' => 1
+					'maxConnTimeout' => 2.0,
+					'maxReqTimeout' => 3.0,
+					'connTimeout' => 1.0,
+					'reqTimeout' => 1.0,
 				],
 				[],
-				1,
-				1
+				1.0,
+				1.0,
 			],
 			'constructor max option limits run option' => [
 				[
-					'maxConnTimeout' => 2,
-					'maxReqTimeout' => 3,
+					'maxConnTimeout' => 2.0,
+					'maxReqTimeout' => 3.0,
 				],
 				[
-					'connTimeout' => 100,
-					'reqTimeout' => 100
+					'connTimeout' => 100.0,
+					'reqTimeout' => 100.0,
 				],
-				2,
-				3
+				2.0,
+				3.0,
 			],
 		];
 	}
@@ -262,8 +265,11 @@ class MultiHttpClientTest extends MediaWikiIntegrationTestCase {
 	 * Test of timeout parameter handling
 	 * @dataProvider provideMultiHttpTimeout
 	 */
-	public function testMultiHttpTimeout( $createOptions, $runOptions,
-		$expectedConnTimeout, $expectedReqTimeout
+	public function testMultiHttpTimeout(
+		$createOptions,
+		$runOptions,
+		$expectedConnTimeout,
+		$expectedReqTimeout
 	) {
 		$url = 'http://www.example.test';
 		$httpRequest = $this->getHttpRequest( StatusValue::newGood( 200 ), 200 );
@@ -602,6 +608,31 @@ class MultiHttpClientTest extends MediaWikiIntegrationTestCase {
 			$this->assertSame( "Response for request $i\n", $req['response']['body'] );
 			$i++;
 		}
+	}
+
+	public static function provideHeadersWithNewline() {
+		yield 'CR LF in a value' => [ [ 'content-type' => "text/plain\r\nX-Injected: 1" ] ];
+		yield 'LF in a value' => [ [ 'content-type' => "text/plain\nX-Injected: 1" ] ];
+		yield 'CR in a value' => [ [ 'content-type' => "text/plain\rX-Injected: 1" ] ];
+		yield 'CR LF in a name' => [ [ "x-a\r\nx-injected" => '1' ] ];
+	}
+
+	/**
+	 * @dataProvider provideHeadersWithNewline
+	 */
+	public function testGetCurlHandleRejectsNewlineInHeader( array $headers ) {
+		$client = new MultiHttpClient( [] );
+		$req = [
+			'method' => 'GET',
+			'url' => 'http://127.0.0.1:9/',
+			'query' => [],
+			'body' => '',
+			'headers' => $headers,
+			'flags' => [],
+		];
+		$method = new ReflectionMethod( $client, 'getCurlHandle' );
+		$this->expectException( InvalidArgumentException::class );
+		$method->invokeArgs( $client, [ &$req, [ 'connTimeout' => 1, 'reqTimeout' => 1 ] ] );
 	}
 
 	/**

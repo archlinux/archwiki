@@ -2,9 +2,9 @@
 	"@metadata": {
 		"authors": [
 			"Juneleonora",
+			"Kallmemel",
 			"ObaTango",
-			"לערי ריינהארט",
-			"Kallmemel"
+			"לערי ריינהארט"
 		]
 	},
 	"preferences": "Preferensia",
@@ -46,6 +46,7 @@
 	"prefs-user-downloaddata-info": "Mi dato di kuenta for di e projekto aki",
 	"prefs-user-restoreprefs-label": "Reistourá konfigurashon:",
 	"prefs-user-restoreprefs-info": "Restourá tur preferensia predeterminá (den tur sekshon)",
+	"prefs-accountsecurity": "Seguridat di kuenta",
 	"prefs-i18n": "Internashonalisashon",
 	"yourlanguage": "Idioma:",
 	"yourgender": "Kon bo ta prefera di wòrdu deskribí?",
@@ -105,8 +106,8 @@
 	"prefs-custom-js": "Javascript personal",
 	"prefs-custom-cssjs-safemode": "CSS/JavaScript personalisá no ta disponibel aktualmente komo ku e modo seif a wòrdu aktivá. Por fabor [[#mw-input-wpforcesafemode|desaktivá seif mode]] pa usa CSS/JavaScript personal.",
 	"prefs-skin-prefs": "Preferensia di diseño",
-	"prefs-skin-responsive": "Aktiva modo adaptabel",
-	"prefs-help-skin-responsive": "Ahustá e lay-out na tamaño di pantaya riba aparatonan móbil.",
+	"prefs-skin-responsive": "Preferá wèpsait mobil ora ta disponibel",
+	"prefs-help-skin-responsive": "Ahustá e lay-out na tamaño di pantaya riba aparatonan móbil ora e ta disponibel.",
 	"prefs-dateformat": "Format di fecha",
 	"datedefault": "Sin preferensia",
 	"prefs-timeoffset": "Desplasamentu di tempu",
@@ -131,6 +132,10 @@
 	"prefs-files": "Fail",
 	"imagemaxsize": "Dimenshon máksimo di imágen riba página di deskripshon:",
 	"thumbsize": "Tamaño di imágen miniatura:",
+	"thumbsize-small": "Chikitu",
+	"thumbsize-regular": "Normal",
+	"thumbsize-large": "Grandi",
+	"thumbsize-help": "Algun usadó lo por preferá miniaturanan ku ta mas chikitu òf mas grandi ku normal. Sais regular ta $1 pixel.",
 	"prefs-diffs": "Diferensia",
 	"tog-diffonly": "No mustra kontenido di página bou di dif",
 	"tog-norollbackdiff": "No mustra dif despues di a ehekutá un ròlbèk",

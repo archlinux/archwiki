@@ -10,6 +10,7 @@ namespace MediaWiki\HTMLForm;
  */
 
 use DomainException;
+use MediaWiki\Context\IContextSource;
 use MediaWiki\Html\Html;
 use MediaWiki\Linker\Linker;
 use MediaWiki\Parser\Sanitizer;
@@ -30,7 +31,7 @@ class OOUIHTMLForm extends HTMLForm {
 	 * @stable to call
 	 * @inheritDoc
 	 */
-	public function __construct( $descriptor, $context = null, $messagePrefix = '' ) {
+	public function __construct( $descriptor, IContextSource $context, string $messagePrefix = '' ) {
 		parent::__construct( $descriptor, $context, $messagePrefix );
 		$this->getOutput()->enableOOUI();
 		$this->getOutput()->addModuleStyles( 'mediawiki.htmlform.ooui.styles' );
@@ -75,6 +76,10 @@ class OOUIHTMLForm extends HTMLForm {
 					'title' => Linker::titleAttrib( $this->mSubmitTooltip ),
 					'accessKey' => Linker::accesskey( $this->mSubmitTooltip ),
 				];
+			}
+
+			if ( $this->mSubmitLockIcon ) {
+				$attribs['icon'] = 'lock';
 			}
 
 			$buttons .= new \OOUI\ButtonInputWidget( $attribs );
@@ -253,6 +258,9 @@ class OOUIHTMLForm extends HTMLForm {
 		// if there's no header, don't create an (empty) LabelWidget, simply use a placeholder
 		if ( $this->mHeader ) {
 			$element = new \OOUI\LabelWidget( [ 'label' => new \OOUI\HtmlSnippet( $this->mHeader ) ] );
+			// In case the form header contains any form elements, avoid treating the entire header
+			// as a clickable label (T428359). Maybe it shouldn't be a `<label>` in the first place…
+			$element->setAttributes( [ 'for' => '' ] );
 		} else {
 			$element = new \OOUI\Widget( [] );
 		}

@@ -15,6 +15,7 @@
 	"botpasswords-createnew": "Crear un novo contrasinal de bot",
 	"botpasswords-editexisting": "Editar un contrasinal de bot que xa existe",
 	"botpasswords-label-needsreset": "(hai que mudar este contrasinal por outro)",
+	"botpasswords-reset-instructions": "Para restablecer un contrasinal de bot: preme na entrada correspondente embaixo, marca «$1» e dálle a «$2». Para obter máis información, consulta a [[mw:Manual:Bot_passwords|documentación]].",
 	"botpasswords-label-appid": "Nome do bot:",
 	"botpasswords-label-create": "Crear",
 	"botpasswords-label-update": "Actualizar",

@@ -15,6 +15,7 @@ use Wikimedia\Parsoid\Config\Env;
 use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Core\DomSourceRange;
 use Wikimedia\Parsoid\Core\InternalException;
+use Wikimedia\Parsoid\Core\LinkTarget;
 use Wikimedia\Parsoid\Core\Sanitizer;
 use Wikimedia\Parsoid\Core\SourceRange;
 use Wikimedia\Parsoid\Language\Language;
@@ -105,12 +106,15 @@ class WikiLinkHandler extends XMLTagBasedHandler {
 			'fromColonEscapedText' => null
 		];
 
-		if ( ( ltrim( $info->href )[0] ?? '' ) === ':' ) {
+		// Capture the title to resolve before handling colon escape
+		$title = Utils::decodeURIComponent( $info->href );
+
+		if ( str_starts_with( ltrim( $info->href ), ':' ) ) {
 			$info->fromColonEscapedText = true;
 			// Remove the colon escape
 			$info->href = substr( ltrim( $info->href ), 1 );
 		}
-		if ( ( $info->href[0] ?? '' ) === ':' ) {
+		if ( str_starts_with( $info->href, ':' ) ) {
 			if ( $env->linting( 'multi-colon-escape' ) ) {
 				$lint = [
 					'dsr' => DomSourceRange::fromTsr( $token->dataParsoid->tsr ),
@@ -134,7 +138,6 @@ class WikiLinkHandler extends XMLTagBasedHandler {
 			throw new InternalException( 'Multiple colons prefixing href.' );
 		}
 
-		$title = $env->resolveTitle( Utils::decodeURIComponent( $info->href ) );
 		$hrefBits = self::hrefParts( $info->href );
 		if ( $hrefBits ) {
 			$nsPrefix = $hrefBits['prefix'];
@@ -173,7 +176,7 @@ class WikiLinkHandler extends XMLTagBasedHandler {
 					// An interwiki link.
 					$info->interwiki = $interwikiInfo;
 					// Remove the colon escape after an interwiki prefix
-					if ( ( ltrim( $info->href )[0] ?? '' ) === ':' ) {
+					if ( str_starts_with( ltrim( $info->href ), ':' ) ) {
 						$info->href = substr( ltrim( $info->href ), 1 );
 					}
 				} else {
@@ -348,7 +351,8 @@ class WikiLinkHandler extends XMLTagBasedHandler {
 		}
 
 		// First check if the expanded href contains a pipe.
-		if ( str_contains( $hrefTokenStr, '|' ) ) {
+		// But, pipes are valid in fragment position.
+		if ( preg_match( "/^[^#]*\|/", $hrefTokenStr ) ) {
 			// It does. This 'href' was templated and also returned other
 			// parameters separated by a pipe. We don't have any sensible way to
 			// handle such a construct currently, so prevent people from editing
@@ -634,9 +638,12 @@ class WikiLinkHandler extends XMLTagBasedHandler {
 			$morecontent = Utils::decodeURIComponent( $target->href );
 
 			// Try to match labeling in core
-			if ( $env->getSiteConfig()->namespaceHasSubpages(
-				$env->getContextTitle()->getNamespace()
-			) ) {
+			if (
+				!$target->fromColonEscapedText &&
+				$env->getSiteConfig()->namespaceHasSubpages(
+					$env->getContextTitle()->getNamespace()
+				)
+			) {
 				// subpage links with a trailing slash get the trailing slashes stripped.
 				// See https://gerrit.wikimedia.org/r/173431
 				if ( preg_match( '#^((\.\./)+|/)(?!\.\./)(.*?[^/])/+$#D', $morecontent, $match ) ) {
@@ -644,7 +651,9 @@ class WikiLinkHandler extends XMLTagBasedHandler {
 				} elseif ( str_starts_with( $morecontent, '../' ) ) {
 					// Subpages on interwiki / language links aren't valid,
 					// so $target->title should always be present here
-					$morecontent = $target->title->getPrefixedText();
+					$hash = strpos( $morecontent, '#' );
+					$suffix = ( $hash !== false ) ? substr( $morecontent, $hash ) : '';
+					$morecontent = $target->title->getPrefixedText() . $suffix;
 				}
 			}
 
@@ -1554,6 +1563,10 @@ class WikiLinkHandler extends XMLTagBasedHandler {
 			$container->addSpaceSeparatedAttribute( 'typeof', 'mw:ExpandedAttrs' );
 		}
 
+		if ( !$this->env->bumpWt2HtmlResourceUse( 'image' ) ) {
+			$container->dataParsoid->getTemp()->setFlag( TempData::MEDIA_OVER_LIMIT );
+		}
+
 		// Start off as broken media since we don't know if the file exists.
 		// In the AddMediaInfo pass, we'll replace the node after calling getFileInfo
 		$span = new TagTk( 'span', [ new KV( 'class', 'mw-file-element mw-broken-media' ) ] );
@@ -1577,7 +1590,7 @@ class WikiLinkHandler extends XMLTagBasedHandler {
 		}
 
 		$anchor = new TagTk( 'a' );
-		$anchor->setAttribute( 'href', $this->specialFilePath( $target->title ) );
+		$anchor->setAttribute( 'href', $this->getUploadUrl( $target->title ) );
 		$anchor->setAttribute( 'class', 'new' );
 		$anchor->setAttribute( 'title', $target->title->getPrefixedText() );
 
@@ -1645,22 +1658,23 @@ class WikiLinkHandler extends XMLTagBasedHandler {
 		return $tokens;
 	}
 
-	private function specialFilePath( Title $title ): string {
-		$filePath = Sanitizer::sanitizeTitleURI( $title->getDBkey(), false );
-		return "./Special:FilePath/{$filePath}";
+	/**
+	 * Get a URL pointing to Special:Upload or a customized upload URL, depending on the site config.
+	 */
+	private function getUploadUrl( LinkTarget $title ): string {
+		return $this->env->getSiteConfig()->getUploadUrl( $title );
 	}
 
 	/**
 	 * @param Token $token
 	 * @param stdClass $target
 	 * @param list<DataMwError> $errs
-	 * @param ?array{url?:string} $info
+	 * @param ?array{url?:string,canonicaltitle?:LinkTarget} $info
 	 * @return array<string|Token>
 	 */
 	private function linkToMedia( Token $token, stdClass $target, array $errs, ?array $info ): array {
 		// Only pass in the url, since media links should not link to the thumburl
-		$imgHref = $info['url'] ?? $this->specialFilePath( $target->title );  // Copied from getPath
-		$imgHrefFileName = preg_replace( '#.*/#', '', $imgHref, 1 );
+		$imgHref = $info['url'] ?? $this->getUploadUrl( $target->title );  // Copied from getPath
 
 		$link = new TagTk( 'a' );
 
@@ -1682,8 +1696,10 @@ class WikiLinkHandler extends XMLTagBasedHandler {
 			$target->hrefSrc
 		);
 
-		// Normalize title according to how PHP parser does it currently
-		$link->setAttribute( 'title', str_replace( '_', ' ', $imgHrefFileName ) );
+		$link->setAttribute(
+			'title', isset( $info['canonicaltitle'] ) ?
+				$info['canonicaltitle']->getText() : $target->title->getText()
+		);
 
 		if ( count( $errs ) > 0 ) {
 			// Set RDFa type to mw:Error so VE and other clients
@@ -1723,6 +1739,13 @@ class WikiLinkHandler extends XMLTagBasedHandler {
 		} elseif ( isset( $info['thumberror'] ) ) {
 			$errs[] = new DataMwError( 'apierror-unknownerror', [], $info['thumberror'] );
 		}
+		// The legacy parser records a media link in the imagelinks table.
+		// It also records a missing file.
+		$env->getMetadata()->addImage(
+			$title,
+			$info['timestamp'] ?? null,
+			$info['sha1'] ?? null
+		);
 		return $this->linkToMedia( $token, $target, $errs, $info );
 	}
 

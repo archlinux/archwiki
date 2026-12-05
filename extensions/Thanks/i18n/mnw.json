@@ -26,10 +26,14 @@
 	"echo-pref-subscription-edit-thank": "မတၚ်ဂုန်အဲသွက်အဲမပလေဝ်ဒါန်",
 	"echo-pref-tooltip-edit-thank": "ကဵုသတိအဲကာလညးမွဲမွဲမတၚ်ဂုန်အဲသွက်အဲပရေၚ်ကၠောန်ပွမပလေဝ်ဒါန်။",
 	"echo-category-title-edit-thank": "တၚ်ဂုန်ဂမၠိုၚ်",
+	"notification-compact-header-edit-thank": "$1 {{GENDER:$2|မတၚ်ဂုန်လဝ်}} {{GENDER:$3|ဇကု}}",
+	"notification-bundle-header-rev-thank": "{{PLURAL:$1|မွဲပူဂဵု|$1 မၞိဟ်|100=99+ မၞိဟ်}} မတၚ်ဂုန်လဝ် {{GENDER:$3|ဇကု}} သွက်ပရေၚ်ပလေဝ်ဒါန်ဇကုလ္တူ <strong>$2</strong>",
 	"log-name-thanks": "စၟတ်သမ္တီပရေၚ်မတၚ်ဂုန်",
 	"log-description-thanks": "စရၚ်ဗွဲသၟဝ်ဏံဝွံဆေၚ်စပ်ကဵုမတၚ်ဂုန်လဝ်ညးလွပ်နူကဵုညးလွပ်တၞဟ်ဂမၠိုၚ်။",
 	"logentry-thanks-thank": "$1 {{GENDER:$2|မတၚ်ဂုန်လဝ်}} {{GENDER:$4|$3}}",
 	"logeventslist-thanks-log": "စၟတ်သမ္တီပရေၚ်မတၚ်ဂုန်",
 	"notification-link-text-view-post": "မဗဵုပရေၚ်တၚ်လညာတ်",
+	"notification-compact-header-flow-thank": "$1 {{GENDER:$2|မတၚ်ဂုန်လဝ်}} {{GENDER:$3|ဇကု}}",
+	"notification-bundle-header-flow-thank": "{{PLURAL:$1|မွဲပူဂဵု|$1 မၞိဟ်|100=99+ မၞိဟ်}} မတၚ်ဂုန်လဝ် {{GENDER:$3|ဇကု}} သွက်တၚ်လညာတ်ဇကုပ္ဍဲ \"<strong>$2</strong>\"",
 	"ipb-action-thanks": "ပွမပလံၚ်ပရေၚ်တၚ်ဂုန်ဂမၠိုၚ်"
 }

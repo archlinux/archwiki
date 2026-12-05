@@ -26,7 +26,10 @@ class RefGroup implements Countable {
 	/** @var array<string,RefGroupItem> Lookup map only for named refs */
 	private array $indexByName = [];
 
-	/** @var array<string,DataMwError[]> */
+	/**
+	 * @var array<string,DataMwError[]> Error from inside a <references> tag that couldn't be
+	 *  attached to a visible node. Indexed by the nested <ref>'s about id.
+	 */
 	public array $inReferencesListErrors = [];
 
 	/** @var array<string,array<string,RefGroupItem>> Lookup for sub-references by details content and main reference name */
@@ -79,6 +82,9 @@ class RefGroup implements Countable {
 		$a = $ownerDoc->createElement( 'a' );
 		$span = $ownerDoc->createElement( 'span' );
 		$a->setAttribute( 'href', $extApi->getPageUri() . '#' . Sanitizer::escapeIdForLink( $target ) );
+		// Mark as a same-page link, so that post-processing (T436914) does not
+		// need to compare the href against the page title
+		$a->setAttribute( 'class', 'mw-selflink-fragment' );
 		$span->setAttribute( 'class', 'mw-linkback-text' );
 		if ( $group ) {
 			$a->setAttribute( 'data-mw-group', $group );
@@ -89,7 +95,8 @@ class RefGroup implements Countable {
 	}
 
 	public function renderReferenceListElement(
-		ParsoidExtensionAPI $extApi, Element $refsList, RefGroupItem $ref, MarkSymbolRenderer $markSymbolRenderer
+		ParsoidExtensionAPI $extApi, Element $refsList, RefGroupItem $ref, MarkSymbolRenderer $markSymbolRenderer,
+		bool $defaultDirAuto = false
 	): void {
 		$ownerDoc = $refsList->ownerDocument;
 
@@ -97,6 +104,11 @@ class RefGroup implements Countable {
 		// We then append the rest of the ref nodes before the first node
 		$li = $ownerDoc->createElement( 'li' );
 		$refDir = $ref->dir;
+		// A ref without an explicit dir defaults to "auto" when $wgCiteDefaultRefDirAuto is on,
+		// so mixed-direction reference lists take each footnote's direction from its own content.
+		if ( $refDir === '' && $defaultDirAuto ) {
+			$refDir = 'auto';
+		}
 		$footnoteNumber = $markSymbolRenderer->renderFootnoteNumber(
 			$ref->group, $ref->numberInGroup, $ref->subrefIndex );
 		$noteId = ParsoidAnchorFormatter::getNoteIdentifier( $ref );
@@ -105,7 +117,7 @@ class RefGroup implements Countable {
 		DOMUtils::addAttributes( $li, [
 				'about' => '#' . $noteId,
 				'id' => $noteId,
-				'class' => ( $refDir === 'rtl' || $refDir === 'ltr' ) ? 'mw-cite-dir-' . $refDir : null,
+				'class' => in_array( $refDir, [ 'rtl', 'ltr', 'auto' ], true ) ? 'mw-cite-dir-' . $refDir : null,
 				'data-mw-footnote-number' => $footnoteNumber
 			]
 		);
@@ -117,6 +129,11 @@ class RefGroup implements Countable {
 				// Add both mw-reference-text & reference-text for b/c.
 				// We will remove duplicate classes in the future.
 				'class' => 'mw-reference-text reference-text',
+				// For dir="auto" the direction has to come from the reference's own
+				// content, so emit a real dir="auto" attribute on the text rather
+				// than the <li> (which starts with the localized backlink label and
+				// would mislead the auto-detection).
+				'dir' => $refDir === 'auto' ? 'auto' : null,
 			]
 		);
 		if ( $refGroup ) {

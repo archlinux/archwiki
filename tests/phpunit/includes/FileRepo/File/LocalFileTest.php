@@ -730,6 +730,7 @@ class LocalFileTest extends MediaWikiIntegrationTestCase {
 				$this->dataLoaded = true;
 			}
 		};
+		$this->expectDeprecationAndContinue( "/LocalFile::getMetadata was deprecated in MediaWiki 1\.37/" );
 		$this->assertSame( $meta, $file->getMetadata() );
 	}
 
@@ -1009,6 +1010,135 @@ class LocalFileTest extends MediaWikiIntegrationTestCase {
 			$this->getTestUser()->getUser()
 		);
 		$this->assertStatusGood( $status );
+	}
+
+	public static function provideMoveOntoDeletedFile() {
+		foreach ( [
+			'write both, read old' => SCHEMA_COMPAT_WRITE_BOTH | SCHEMA_COMPAT_READ_OLD,
+			'write both, read new' => SCHEMA_COMPAT_WRITE_BOTH | SCHEMA_COMPAT_READ_NEW,
+			'new' => SCHEMA_COMPAT_NEW,
+		] as $stageName => $stage ) {
+			yield "deleted, $stageName" => [ $stage, false ];
+			yield "suppressed, $stageName" => [ $stage, true ];
+		}
+	}
+
+	/**
+	 * @dataProvider provideMoveOntoDeletedFile
+	 * @covers \MediaWiki\FileRepo\File\LocalFileMoveBatch
+	 */
+	public function testMoveOntoDeletedFile( int $migrationStage, bool $suppress ) {
+		$this->overrideConfigValue( MainConfigNames::FileSchemaMigrationStage, $migrationStage );
+		$repo = $this->getLocalRepoForUpload();
+		$user = $this->getTestUser()->getUser();
+		$sourceTitle = Title::makeTitle( NS_FILE, 'Source.png' );
+		$targetTitle = Title::makeTitle( NS_FILE, 'Target.png' );
+
+		$source = new LocalFile( $sourceTitle, $repo );
+		$this->assertStatusGood( $source->upload(
+			__DIR__ . '/../../../data/media/greyscale-png.png', 'comment', 'page text', 0, false, false, $user
+		) );
+		$target = new LocalFile( $targetTitle, $repo );
+		$this->assertStatusGood( $target->upload(
+			__DIR__ . '/../../../data/media/1bit-png.png', 'comment', 'page text', 0, false, false, $user
+		) );
+		$this->assertStatusGood( $target->deleteFile( 'reason', $user, $suppress ) );
+
+		$source = new LocalFile( $sourceTitle, $repo );
+		$sourceSha1 = $source->getSha1();
+		$this->assertStatusGood( $source->move( $targetTitle ) );
+
+		$rows = iterator_to_array( $this->getDb()->newSelectQueryBuilder()
+			->select( [ 'file_deleted', 'fr_sha1' ] )
+			->from( 'file' )
+			->join( 'filerevision', null, 'file_latest = fr_id' )
+			->where( [ 'file_name' => 'Target.png' ] )
+			->caller( __METHOD__ )->fetchResultSet() );
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 0, (int)$rows[0]->file_deleted );
+		$this->assertSame( $sourceSha1, $rows[0]->fr_sha1 );
+
+		// The file was moved, not copied
+		$this->assertFalse( $repo->fileExists( ( new LocalFile( $sourceTitle, $repo ) )->getPath() ) );
+		$this->assertTrue( $repo->fileExists( ( new LocalFile( $targetTitle, $repo ) )->getPath() ) );
+	}
+
+	public static function provideDeleteFileArchivesAllVersions() {
+		yield 'old' => [ SCHEMA_COMPAT_OLD ];
+		yield 'write both, read new' => [ SCHEMA_COMPAT_WRITE_BOTH | SCHEMA_COMPAT_READ_NEW ];
+		yield 'new' => [ SCHEMA_COMPAT_NEW ];
+	}
+
+	/**
+	 * @dataProvider provideDeleteFileArchivesAllVersions
+	 * @covers \MediaWiki\FileRepo\File\LocalFileDeleteBatch
+	 */
+	public function testDeleteFileArchivesAllVersions( int $migrationStage ) {
+		$this->overrideConfigValue( MainConfigNames::FileSchemaMigrationStage, $migrationStage );
+		$repo = $this->getLocalRepoForUpload();
+		$title = Title::makeTitle( NS_FILE, 'Test.png' );
+		$user = $this->getTestUser()->getUser();
+		foreach ( [ 'greyscale-png.png', '1bit-png.png' ] as $src ) {
+			$file = new LocalFile( $title, $repo );
+			$status = $file->upload(
+				__DIR__ . "/../../../data/media/$src", 'comment', 'page text', 0, false, false, $user
+			);
+			$this->assertStatusGood( $status );
+		}
+		$currentSha1 = $file->getSha1();
+
+		$file = new LocalFile( $title, $repo );
+		$this->assertStatusGood( $file->deleteFile( 'reason', $user ) );
+
+		$rows = iterator_to_array( $this->getDb()->newSelectQueryBuilder()
+			->select( [ 'fa_archive_name', 'fa_sha1', 'fa_media_type', 'fa_major_mime', 'fa_minor_mime' ] )
+			->from( 'filearchive' )
+			->where( [ 'fa_name' => 'Test.png' ] )
+			->orderBy( 'fa_timestamp' )
+			->caller( __METHOD__ )->fetchResultSet() );
+		$this->assertCount( 2, $rows );
+		$this->assertNotNull( $rows[0]->fa_archive_name );
+		$this->assertNull( $rows[1]->fa_archive_name, 'current version is archived' );
+		$this->assertSame( $currentSha1, $rows[1]->fa_sha1 );
+		$this->assertSame( 'BITMAP', $rows[1]->fa_media_type );
+		$this->assertSame( 'image', $rows[1]->fa_major_mime );
+		$this->assertSame( 'png', $rows[1]->fa_minor_mime );
+	}
+
+	public static function providePurgeCache() {
+		yield 'default' => [
+			[ MainConfigNames::TrackMediaRequestProvenance => false ],
+			[
+				'/b/bd/Test.jpg',
+			]
+		];
+		yield 'media provenance' => [
+			[ MainConfigNames::TrackMediaRequestProvenance => true ],
+			[
+				'/b/bd/Test.jpg',
+			]
+		];
+	}
+
+	/**
+	 * @covers \MediaWiki\FileRepo\File\LocalFile
+	 * @dataProvider providePurgeCache
+	 */
+	public function testPurgeCache( array $config, array $expected ) {
+		$this->overrideConfigValues( $config );
+		$purgeUrls = [];
+		$hcu = $this->createMock( NullHTMLCacheUpdater::class );
+		$hcu->method( 'purgeUrls' )
+			->willReturnCallback( static function ( $urls ) use ( &$purgeUrls ) {
+				array_push( $purgeUrls, ...(array)$urls );
+			} );
+
+		$this->setService( 'HTMLCacheUpdater', $hcu );
+		$repo = $this->getLocalRepoForUpload();
+		$title = Title::makeTitle( NS_FILE, 'Test.jpg' );
+		$file = new LocalFile( $title, $repo );
+		$file->purgeCache();
+		$this->assertSame( $expected, $purgeUrls );
 	}
 
 	/**

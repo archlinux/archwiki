@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 namespace MediaWiki\Extension\OATHAuth\Module;
 
@@ -14,18 +15,20 @@ use MediaWiki\Extension\OATHAuth\OATHAuthServices;
 use MediaWiki\Extension\OATHAuth\OATHUser;
 use MediaWiki\Extension\OATHAuth\OATHUserRepository;
 use MediaWiki\Extension\OATHAuth\Special\OATHManage;
+use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;
 
 class WebAuthn implements IModule {
 	/**
 	 * Custom action for the manage form
 	 */
-	public const ACTION_ADD_KEY = 'addkey';
+	public const string ACTION_ADD_KEY = 'addkey';
 
-	public const MODULE_ID = "webauthn";
+	public const string MODULE_NAME = "webauthn";
 
-	public static function factory(): IModule {
-		return new static();
+	public function __construct(
+		private readonly OATHUserRepository $userRepository,
+	) {
 	}
 
 	/**
@@ -33,12 +36,12 @@ class WebAuthn implements IModule {
 	 */
 	public static function getWebAuthnKeys( OATHUser $user ): array {
 		// @phan-suppress-next-line PhanTypeMismatchReturn
-		return $user->getKeysForModule( self::MODULE_ID );
+		return $user->getKeysForModule( self::MODULE_NAME );
 	}
 
 	/** @inheritDoc */
 	public function getName(): string {
-		return self::MODULE_ID;
+		return self::MODULE_NAME;
 	}
 
 	public function getDisplayName(): Message {
@@ -53,7 +56,12 @@ class WebAuthn implements IModule {
 	}
 
 	public function getSecondaryAuthProvider(): WebAuthnSecondaryAuthenticationProvider {
-		return new WebAuthnSecondaryAuthenticationProvider();
+		return new WebAuthnSecondaryAuthenticationProvider(
+			$this->userRepository,
+			// TODO: Inject as a dependency, currently has a circular dependency
+			OATHAuthServices::getInstance( MediaWikiServices::getInstance() )
+				->getWebAuthnAuthenticator(),
+		);
 	}
 
 	/** @inheritDoc */
@@ -70,7 +78,7 @@ class WebAuthn implements IModule {
 			// Pass if any of the keys matches
 			if ( $key->verify( $user, $data ) ) {
 				// Update the key used to persist the sign counter increment
-				OATHAuthServices::getInstance()->getUserRepository()->updateKey( $user, $key );
+				$this->userRepository->updateKey( $user, $key );
 				return true;
 			}
 		}

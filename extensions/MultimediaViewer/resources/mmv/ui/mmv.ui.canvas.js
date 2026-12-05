@@ -15,7 +15,7 @@
  * along with MediaViewer.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-const { HtmlUtils, ThumbnailWidthCalculator } = require( 'mmv.common' );
+const { ThumbnailWidthCalculator } = require( 'mmv.common' );
 const UiElement = require( './mmv.ui.js' );
 
 /**
@@ -83,7 +83,7 @@ class Canvas extends UiElement {
 	 * Clears everything.
 	 */
 	empty() {
-		this.$imageDiv.addClass( 'empty' ).removeClass( 'error' );
+		this.$imageDiv.addClass( 'empty' );
 
 		this.$imageDiv.empty();
 	}
@@ -102,37 +102,42 @@ class Canvas extends UiElement {
 
 		this.imageRawMetadata = imageRawMetadata;
 		this.$image = $imageElement;
-		this.setUpImageClick();
-
 		this.$imageDiv.html( this.$image );
+		// jQuery's .html(node) empties the container first via .empty(), which calls cleanData on descendants
+		// — stripping the event handlers — before re-appending the same node.
+		// Thus, setUpImageClick must be after .html(node).
+		this.setUpImageClick();
 	}
 
 	/**
 	 * Resizes image to the given dimensions and displays it on the canvas.
 	 * This is used to display the actual image; it assumes set function was already called before.
 	 *
-	 * @param {Thumbnail} thumbnail thumbnail information
-	 * @param {HTMLImageElement} imageElement
-	 * @param {ThumbnailWidth} imageWidths
+	 * @param {ImageModel} imageInfo thumbnail information
 	 */
-	setImageAndMaxDimensions( thumbnail, imageElement, imageWidths ) {
-		const $image = $( imageElement );
+	setImageAndMaxDimensions( imageInfo ) {
+		const imageWidths = this.getCurrentImageWidths();
+		const srcset = Object.values( imageInfo.thumburls || {} )
+			.map( ( { url, width } ) => `${ url } ${ width }w` );
 
-		// we downscale larger images but do not scale up smaller ones, that would look ugly
-		if ( thumbnail.width > imageWidths.cssWidth ) {
-			imageElement.width = imageWidths.cssWidth;
-			imageElement.height = imageWidths.cssHeight;
-		}
-
-		if ( !this.$image.is( imageElement ) ) { // http://bugs.jquery.com/ticket/4087
-			this.$image.replaceWith( $image );
-			this.$image = $image;
-
-			// Since the image element got replaced, we need to rescue the dialog-open class.
-			this.$image.toggleClass( 'mw-mmv-dialog-is-open', this.dialogOpen );
-
-			this.setUpImageClick();
-		}
+		this.$image
+			.removeAttr( 'decoding' ) // unsetting decoding=async avoids flicker when swapping img.src
+			.attr( 'data-url', imageInfo.url )
+			.attr( 'sizes', `${ imageWidths.cssWidth }px` )
+			.attr( 'srcset', srcset.join() );
+		const imageLoaded = new Promise( ( resolve ) => {
+			if ( this.$image.prop( 'complete' ) ) {
+				resolve();
+			} else {
+				this.$image.one( 'load', resolve );
+			}
+		} );
+		imageLoaded.then( () => {
+			if ( this.$image.attr( 'data-url' ) === imageInfo.url ) {
+				this.$image.width( imageWidths.cssWidth );
+				this.$image.height( imageWidths.cssHeight );
+			}
+		} );
 	}
 
 	/**
@@ -228,65 +233,28 @@ class Canvas extends UiElement {
 	}
 
 	/**
-	 * Sets page thumbnail for display if blowupFactor
-	 * <= MAX_BLOWUP_FACTOR. Otherwise thumb is not set.
+	 * Sets page thumbnail for display.
 	 * We set SVG files to the maximum screen size available.
 	 * Assumes set function called before.
 	 *
 	 * @param {{width: number, height: number}} size
 	 * @param {jQuery} $imagePlaceholder Image placeholder to be displayed while the real image loads.
-	 * @param {ThumbnailWidth} imageWidths
 	 */
-	maybeDisplayPlaceholder( size, $imagePlaceholder, imageWidths ) {
-		// Assume natural thumbnail size¸
+	maybeDisplayPlaceholder( size, $imagePlaceholder ) {
+		// Assume natural thumbnail size
 		let targetWidth = size.width;
 		let targetHeight = size.height;
 
 		// If the image is bigger than the screen we need to resize it
+		const imageWidths = this.getCurrentImageWidths();
 		if ( size.width > imageWidths.cssWidth ) { // This assumes imageInfo.width in CSS units
 			targetWidth = imageWidths.cssWidth;
 			targetHeight = imageWidths.cssHeight;
 		}
 
-		const blowupFactor = targetWidth / $imagePlaceholder.width();
-		// If the placeholder is too blown up, it's not worth showing it
-		if ( blowupFactor > Canvas.MAX_BLOWUP_FACTOR ) {
-			return;
-		}
-
 		$imagePlaceholder.width( targetWidth );
 		$imagePlaceholder.height( targetHeight );
-		this.set( this.imageRawMetadata, $imagePlaceholder.show() );
-	}
-
-	/**
-	 * Displays a message and error icon when loading the image fails.
-	 *
-	 * @param {string} error error message
-	 */
-	showError( error ) {
-		const $retryLink = $( '<a>' ).addClass( 'mw-mmv-retry-link' ).text(
-			mw.msg( 'multimediaviewer-thumbnail-error-retry' ) );
-
-		this.$imageDiv.empty()
-			.addClass( 'error' )
-			.append(
-				$( '<div>' ).addClass( 'error-box' ).append(
-					$( '<div>' ).addClass( 'mw-mmv-error-text' ).text(
-						mw.msg( 'multimediaviewer-thumbnail-error' )
-					)
-				).append(
-					$( '<div>' ).addClass( 'mw-mmv-error-description' ).append(
-						mw.msg( 'multimediaviewer-thumbnail-error-description',
-							HtmlUtils.jqueryToHtml( $retryLink ),
-							error
-						)
-					)
-				)
-			);
-		this.$imageDiv.find( '.mw-mmv-retry-link' ).on( 'click', () => {
-			location.reload();
-		} );
+		this.set( this.imageRawMetadata, $imagePlaceholder );
 	}
 
 	/**
@@ -320,12 +288,19 @@ class Canvas extends UiElement {
 	getLightboxImageWidths( image ) {
 		const thumb = image.thumbnail;
 		const canvasDimensions = this.getDimensions();
+		const originalWidth = image.originalWidth || thumb.width;
+		const originalHeight = image.originalHeight || thumb.height;
+		// SVG scales losslessly and should fill the available space. Raster images should
+		// be shown at their natural size to preserve original quality.
+		// We also have to account for WP:NFCC, where we intentionally reduce quality
+		const isVector = image.filePageTitle.getExtension().toLowerCase() === 'svg';
+		const boundingWidth = isVector ? canvasDimensions.width : Math.min( canvasDimensions.width, originalWidth );
 
 		return this.thumbnailWidthCalculator.calculateWidths(
-			canvasDimensions.width,
+			boundingWidth,
 			canvasDimensions.height,
-			image.originalWidth || thumb.width,
-			image.originalHeight || thumb.height
+			originalWidth,
+			originalHeight
 		);
 	}
 

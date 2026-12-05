@@ -99,7 +99,9 @@ class CompareLanguageConverterOutput extends Maintenance {
 			$services->getTitleFactory(),
 			$services->getConnectionProvider(),
 			$services->getChangeTagsStore(),
-			StatsFactory::newNull()
+			StatsFactory::newNull(),
+			$services->getShadowPageLoader(),
+			$services->getPageBundleParserOutputConverter(),
 		);
 	}
 
@@ -198,7 +200,7 @@ class CompareLanguageConverterOutput extends Maintenance {
 
 	private function getConverterUsed( ParserOutput $parsoidOutput ): string {
 		$isCoreConverterUsed = strpos(
-			$parsoidOutput->getRawText(),
+			$parsoidOutput->getContentHolderText(),
 			'Variant conversion performed using the core LanguageConverter'
 		);
 

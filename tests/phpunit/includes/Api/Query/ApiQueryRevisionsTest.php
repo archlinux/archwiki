@@ -2,11 +2,19 @@
 
 namespace MediaWiki\Tests\Api\Query;
 
+use MediaWiki\Api\ApiMain;
+use MediaWiki\Api\ApiQueryRevisions;
 use MediaWiki\CommentStore\CommentStoreComment;
 use MediaWiki\Content\WikitextContent;
+use MediaWiki\Context\RequestContext;
+use MediaWiki\MainConfigNames;
+use MediaWiki\Permissions\Authority;
 use MediaWiki\Permissions\UltimateAuthority;
+use MediaWiki\Request\FauxRequest;
 use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Tests\Api\ApiTestCase;
+use MediaWiki\Tests\ChangeTags\RestrictedTagTestTrait;
+use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\Title\Title;
 use MediaWiki\User\UserIdentityValue;
@@ -19,6 +27,8 @@ use MediaWiki\User\UserIdentityValue;
  */
 class ApiQueryRevisionsTest extends ApiTestCase {
 	use TempUserTestTrait;
+	use RestrictedTagTestTrait;
+	use MockAuthorityTrait;
 
 	/**
 	 * @group medium
@@ -56,7 +66,6 @@ class ApiQueryRevisionsTest extends ApiTestCase {
 	}
 
 	/**
-	 * @group Database
 	 * @group medium
 	 */
 	public function testRevisionMadeByTempUser() {
@@ -221,5 +230,133 @@ class ApiQueryRevisionsTest extends ApiTestCase {
 			'This page has no sections',
 			'This page has no sections'
 		];
+	}
+
+	public function testRvPropTagsHidesRestrictedTagFromUnprivilegedViewer(): void {
+		$testPage = $this->getExistingTestPage();
+		$revId = $testPage->getLatest();
+		$this->getServiceContainer()->getChangeTagsStore()
+			->addTags( [ 'mw-private-secret' ], null, $revId );
+		$this->setRestrictedTags( [ 'mw-private-secret' => 'viewsuppressed' ] );
+
+		$params = [
+			'action' => 'query',
+			'prop' => 'revisions',
+			'titles' => $testPage->getTitle()->getPrefixedText(),
+			'rvprop' => 'ids|tags',
+		];
+
+		[ $unprivileged ] = $this->doApiRequest(
+			$params, null, false, $this->mockRegisteredAuthorityWithoutPermissions( [ 'viewsuppressed' ] )
+		);
+		$this->assertNotContains( 'mw-private-secret', $this->getRevisionTags( $unprivileged ) );
+
+		[ $privileged ] = $this->doApiRequest(
+			$params, null, false, $this->mockRegisteredAuthorityWithPermissions( [ 'viewsuppressed' ] )
+		);
+		$this->assertContains( 'mw-private-secret', $this->getRevisionTags( $privileged ) );
+	}
+
+	/** @dataProvider provideTagFilter */
+	public function testTagFilter(
+		array $authorityRights,
+		string $tagFilter,
+		bool $shouldTagFilterFindRevision
+	): void {
+		$testPage = $this->getExistingTestPage();
+		$revId = $testPage->getLatest();
+		$this->getServiceContainer()->getChangeTagsStore()->addTags( [ 'mw-private-test' ], null, $revId );
+		$this->setRestrictedTags( [ 'mw-private-test' => 'patrol' ] );
+
+		$params = [
+			'action' => 'query',
+			'prop' => 'revisions',
+			'titles' => $testPage->getTitle()->getPrefixedText(),
+			'rvprop' => 'ids|tags',
+			'rvtag' => $tagFilter,
+		];
+
+		[ $result ] = $this->doApiRequest(
+			$params,
+			null,
+			false,
+			$this->mockRegisteredAuthorityWithPermissions( $authorityRights )
+		);
+		if ( $shouldTagFilterFindRevision ) {
+			$this->assertContains( 'mw-private-test', $this->getRevisionTags( $result ) );
+		} else {
+			$this->assertArrayNotHasKey( 'revisions', $result['query']['pages'][$testPage->getId()] );
+		}
+	}
+
+	public static function provideTagFilter(): array {
+		return [
+			'Filtering for non-existent tag' => [
+				'authorityRights' => [ 'patrol' ],
+				'tagFilter' => 'mw-test-non-existing-tag',
+				'shouldTagFilterFindRevision' => false,
+			],
+			'Filtering for private tag the user cannot see' => [
+				'authorityRights' => [],
+				'tagFilter' => 'mw-private-test',
+				'shouldTagFilterFindRevision' => false,
+			],
+			'Filtering for private tag the user can see' => [
+				'authorityRights' => [ 'patrol' ],
+				'tagFilter' => 'mw-private-test',
+				'shouldTagFilterFindRevision' => true,
+			],
+		];
+	}
+
+	/**
+	 * @dataProvider provideGetCacheMode
+	 */
+	public function testGetCacheMode( array $prop, string $expected, ?string $tag = null ): void {
+		$this->overrideConfigValue( MainConfigNames::RestrictedTagViewRights, [] );
+
+		$revisions = $this->newRevisionsQueryModule( $this->mockRegisteredNullAuthority() );
+
+		$this->assertSame( $expected, $revisions->getCacheMode( [ 'prop' => $prop, 'tag' => $tag ] ) );
+	}
+
+	public static function provideGetCacheMode(): array {
+		return [
+			'tags prop is per-viewer private' => [
+				'prop' => [ 'ids', 'tags' ],
+				'expected' => 'anon-public-user-private',
+			],
+			'no tags prop stays public' => [
+				'prop' => [ 'ids' ],
+				'expected' => 'public',
+			],
+			'tag filter is per-viewer private' => [
+				'prop' => [ 'ids' ],
+				'expected' => 'anon-public-user-private',
+				'tag' => 'mw-private-test',
+			],
+		];
+	}
+
+	private function newRevisionsQueryModule( Authority $authority ): ApiQueryRevisions {
+		$context = new RequestContext();
+		$context->setRequest( new FauxRequest() );
+		$context->setAuthority( $authority );
+
+		return ( new ApiMain( $context ) )->getModuleManager()
+			->getModule( 'query' )
+			->getModuleManager()
+			->getModule( 'revisions' );
+	}
+
+	private function getRevisionTags( array $result ): array {
+		$tagLists = [];
+		foreach ( $result['query']['pages'] as $page ) {
+			foreach ( $page['revisions'] as $revision ) {
+				$tagLists[] = $revision['tags'] ?? [];
+			}
+		}
+
+		return array_merge( ...$tagLists );
 	}
 }

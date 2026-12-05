@@ -5,7 +5,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Palawaen dagiti bassit a ladawan iti dakdakkel iti napno a pangbuyaan ti interface.",
-	"multimediaviewer-optin-pref": "Pakabaelan ti <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
 	"multimediaviewer-file-page": "Mapan iti maitutop a panid ti papeles",
 	"multimediaviewer-repository-local": "Adu pay a salsalaysay",
 	"multimediaviewer-datetime-created": "Pinartuat: $1",
@@ -15,8 +14,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 ken $2",
 	"multimediaviewer-metadata-error": "Saan a maikarga dagiti salaysay ti ladawan (biddut: $1)",
 	"multimediaviewer-thumbnail-error": "Pasensian, saan a maiparang ti papeles",
-	"multimediaviewer-thumbnail-error-description": "Mabalin nga adda teknikal a parikut. Mabalinmo a $1 no maulit-ulit. Biddut: $2",
-	"multimediaviewer-thumbnail-error-retry": "padasen manen",
 	"multimediaviewer-license-cc-pd": "Dominio a Publiko",
 	"multimediaviewer-license-pd": "Dominio a Publiko",
 	"multimediaviewer-license-default": "Kitaen ti lisensia",
@@ -62,5 +59,6 @@
 	"multimediaviewer-credit-popup-text-more": "Kitaen ti napno a mannurat ken taudan",
 	"multimediaviewer-download-attribution-cta-header": "Nasken a pammadayawam ti mannurat",
 	"multimediaviewer-download-attribution-cta": "Ipakitam kaniak no kasano",
-	"multimediaviewer-attr-plain": "Naranas"
+	"multimediaviewer-attr-plain": "Naranas",
+	"multimediaviewer-optin-pref": "Pakabaelan ti <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>"
 }

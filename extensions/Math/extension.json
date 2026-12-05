@@ -14,7 +14,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "parserhook",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"AutoloadNamespaces": {
 		"MediaWiki\\Extension\\Math\\": "src/"
@@ -76,7 +76,7 @@
 		"EditPage::showEditForm:initial": "EditPageHooksHandler",
 		"ParserAfterTidy": "ParserHooksHandler",
 		"ParserFirstCallInit": "ParserHooksHandler",
-		"ParserOptionsRegister": "ParserHooksHandler",
+		"ParserOptionsDefaults": "ParserHooksHandler",
 		"GetPreferences": "PreferencesHooksHandler",
 		"UserGetDefaultOptions": "PreferencesHooksHandler",
 		"LoadExtensionSchemaUpdates": "schema",
@@ -134,7 +134,7 @@
 			"value": "new"
 		},
 		"MathEntitySelectorFallbackUrl": {
-			"description": "API URL for the Wikidata entity selector if WikibaseClient is not loaded. See https://www.mediawiki.org/wiki/Manual:CORS for cross wiki communication.",
+			"description": "Fallback value for wbEntitySelector if wbRepo is not configured. See https://www.mediawiki.org/wiki/Manual:CORS for cross wiki communication.",
 			"value": "https://www.wikidata.org/w/api.php"
 		},
 		"MathTexMaxLength": {
@@ -255,6 +255,7 @@
 				"oojs-ui-core",
 				"oojs-ui-windows",
 				"oojs-ui-widgets",
+				"mw.config.values.wbRepo",
 				"mediawiki.ForeignApi",
 				"mediawiki.widgets"
 			]

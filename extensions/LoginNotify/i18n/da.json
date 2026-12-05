@@ -2,8 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"Saederup92",
-			"Weblars",
-			"Steenth"
+			"Steenth",
+			"Weblars"
 		]
 	},
 	"loginnotify-desc": "Giv brugerne besked om mistænkelige logins fra ukendte enheder og/eller IP-adresser",

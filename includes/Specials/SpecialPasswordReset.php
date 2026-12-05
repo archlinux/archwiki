@@ -119,15 +119,8 @@ class SpecialPasswordReset extends FormSpecialPage {
 	 * @return array
 	 */
 	private function getPreservedParams(): array {
-		$params = [];
-
-		$request = $this->getRequest();
-		$value = $request->getRawVal( 'display' );
-		if ( $value !== null ) {
-			$params['display'] = $value;
-		}
-
-		return $params;
+		$loginHelper = new LoginHelper( $this->getContext() );
+		return $loginHelper->getPreservedParams( [] );
 	}
 
 	/** @inheritDoc */
@@ -247,8 +240,10 @@ class SpecialPasswordReset extends FormSpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialPasswordReset::class, 'SpecialPasswordReset' );
+// @codeCoverageIgnoreEnd

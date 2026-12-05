@@ -1,69 +1,52 @@
 <?php
+declare( strict_types=1 );
 
-namespace MediaWiki\Extension\OATHAuth\Tests\Integration;
+namespace MediaWiki\Extension\OATHAuth\Tests\Integration\Maintenance;
 
-use MediaWiki\Extension\OATHAuth\Key\TOTPKey;
 use MediaWiki\Extension\OATHAuth\Maintenance\DisableOATHAuthForUser;
-use MediaWiki\Extension\OATHAuth\Module\TOTP;
-use MediaWiki\Extension\OATHAuth\OATHAuthServices;
-use MediaWiki\MainConfigNames;
 use MediaWiki\Tests\Maintenance\MaintenanceBaseTestCase;
 
 /**
  * @covers \MediaWiki\Extension\OATHAuth\Maintenance\DisableOATHAuthForUser
+ * @covers \MediaWiki\Extension\OATHAuth\Notifications\Manager
+ * @covers \MediaWiki\Extension\OATHAuth\OATHUserRepository
  * @group Database
  */
 class DisableOATHAuthForUserTest extends MaintenanceBaseTestCase {
+
+	use UserWith2FATrait;
 
 	protected function getMaintenanceClass() {
 		return DisableOATHAuthForUser::class;
 	}
 
-	public function testDisableOATHAuthForUser() {
-		// Ensure to use local because CentralAuth may exist in CI
-		$this->overrideConfigValues( [
-			MainConfigNames::CentralIdLookupProvider => 'local',
-		] );
+	public function testDisableOATHAuthForUser(): void {
+		[ $repository, $user, $totpKey, $recoveryKey, ] = $this->setupUserWith2FA();
 
-		$user = $this->getTestSysop()->getUser();
-		$services = OATHAuthServices::getInstance( $this->getServiceContainer() );
-		$repository = $services->getUserRepository();
-		$moduleRegistry = $services->getModuleRegistry();
-		$module = $moduleRegistry->getModuleByKey( TOTP::MODULE_NAME );
-
-		$oathUser = $repository->findByUser( $user );
-
-		$key = $repository->createKey(
-			$oathUser,
-			$module,
-			TOTPKey::newFromRandom()->jsonSerialize(),
-			'127.0.0.1'
-		);
-
-		$this->assertArrayEquals( [ $key ], $repository->findByUser( $user )->getKeys() );
+		$this->assertArrayEquals( [ $totpKey, $recoveryKey ], $repository->findByUser( $user )->getKeys() );
 
 		$username = $user->getName();
 		$this->maintenance->setArg( 'user', $username );
 
-		$this->expectOutputString( "Two-factor authentication disabled for $username.\n." );
+		$this->expectOutputString( "Two-factor authentication disabled for $username.\n" );
 		$this->maintenance->execute();
 
 		$this->assertArrayEquals( [], $repository->findByUser( $user )->getKeys() );
 	}
 
-	public function testNonExistentUser() {
+	public function testNonExistentUser(): void {
 		$this->maintenance->setArg( 'user', 'foobar' );
 		$this->expectCallToFatalError();
-		$this->expectOutputString( "User foobar doesn't exist!" );
+		$this->expectOutputString( "User foobar doesn't exist!\n" );
 		$this->maintenance->execute();
 	}
 
-	public function test2FANotEnabled() {
+	public function test2FANotEnabled(): void {
 		$user = $this->getTestSysop()->getUser();
 		$username = $user->getName();
 		$this->maintenance->setArg( 'user', $username );
 		$this->expectCallToFatalError();
-		$this->expectOutputString( "User $username does not have two-factor authentication enabled!" );
+		$this->expectOutputString( "User $username does not have two-factor authentication enabled!\n" );
 		$this->maintenance->execute();
 	}
 }

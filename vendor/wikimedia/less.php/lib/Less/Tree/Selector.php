@@ -1,6 +1,4 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * @private
  */
@@ -110,7 +108,7 @@ class Less_Tree_Selector extends Less_Tree {
 
 		foreach ( $this->elements as $v ) {
 
-			$css .= $v->combinatorVal;
+			$css .= $v->combinator;
 			if ( !( $v->value instanceof Less_Tree ) ) {
 				$css .= $v->value;
 				continue;
@@ -148,7 +146,7 @@ class Less_Tree_Selector extends Less_Tree {
 		return !$this->mediaEmpty &&
 			count( $this->elements ) === 1 &&
 			$this->elements[0]->value === '&' &&
-			( $this->elements[0]->combinatorVal === ' ' || $this->elements[0]->combinatorVal === '' );
+			( $this->elements[0]->combinator === ' ' || $this->elements[0]->combinator === '' );
 	}
 
 	public function compile( $env ) {
@@ -171,15 +169,15 @@ class Less_Tree_Selector extends Less_Tree {
 	}
 
 	/**
-	 * @see less-3.13.1.js#Selector.prototype.genCSS
+	 * @see Less_Tree::genCSS
 	 */
-	public function genCSS( ?Less_Environment $context, $output ) {
-		if ( ( !$context || !$context->firstSelector ) && $this->elements[0]->combinatorVal === "" ) {
+	public function genCSS( $output, $firstSelector = true ) {
+		if ( !$firstSelector && $this->elements[0]->combinator === "" ) {
 			$output->add( ' ', $this->currentFileInfo, $this->index );
 		}
 
 		foreach ( $this->elements as $element ) {
-			$element->genCSS( $context, $output );
+			$element->genCSS( $output );
 		}
 	}
 

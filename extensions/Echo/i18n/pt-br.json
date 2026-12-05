@@ -21,6 +21,7 @@
 			"Luk3",
 			"Macofe",
 			"McDutchie",
+			"NenhumaFênix",
 			"Opraco",
 			"Peter Fernando",
 			"Rafaelff",
@@ -31,8 +32,7 @@
 			"TheEduGobi",
 			"TheGabrielZaum",
 			"Vonil55",
-			"YuriNikolai",
-			"NenhumaFênix"
+			"YuriNikolai"
 		]
 	},
 	"echo-desc": "Sistema para notificar usuários sobre eventos e mensagens",
@@ -187,6 +187,8 @@
 	"notification-header-user-rights-remove-only": "Os {{GENDER:$4|seus}} privilégios foram {{GENDER:$1|alterados}}. Não pertence mais a: $2.",
 	"notification-header-user-rights-add-and-remove": "Os {{GENDER:$6|seus}} privilégios foram {{GENDER:$1|alterados}}. Foi {{GENDER:$6|adicionado|adicionada|adicionado(a)}} a: $2. Não pertence mais a: $4.",
 	"notification-header-user-rights-expiry-change": "A expiração de {{GENDER:$4|sua}} associação {{PLURAL:$3|no seguinte grupo|nos seguintes grupos}} foi {{GENDER:$1|modificado|modificada}}: $2.",
+	"echo-category-title-block": "Notificações de bloqueio",
+	"echo-pref-tooltip-block": "Notifique-me quando eu for bloqueado ou desbloqueado.",
 	"notification-header-welcome": "{{GENDER:$2|Bem-vindo|Bem-vinda}} ao site {{SITENAME}}, $1! Estamos contentes por ter {{GENDER:$2|você}} aqui.",
 	"notification-header-mention-summary": "$1 {{GENDER:$2|mencionou}} {{GENDER:$4|você}} em um resumo de edição em <strong>$3</strong>.",
 	"notification-header-watchlist-changed": "$1 {{GENDER:$2|mudou}} <strong>$3</strong>, a página na {{GENDER:$4|sua}} lista de páginas vigiadas em{{PLURAL:$5||, $5 vezes}}.",
@@ -210,6 +212,8 @@
 	"notification-header-thank-you-1000000-edit": "Você acaba de fazer sua milionésima edição. Muito obrigado por continuar a ser {{GENDER:$2|um|uma}} excelente {{GENDER:$2|colaborador|colaboradora}}!",
 	"notification-header-thank-you-10000000-edit": "{{GENDER:$2|Você}} acabou de fazer {{GENDER:$2|sua}} décima milionésima edição; {{GENDER:$2|Muito obrigado}} por sua dedicação brilhante!",
 	"notification-link-thank-you-edit": "{{GENDER:$1|Sua}} edição",
+	"echo-category-title-edited-other-users-js": "Edições no JavaScript do usuário",
+	"echo-pref-tooltip-edited-other-users-js": "Notifique-me quando outra pessoa editar as minhas páginas de JavaScript do usuário.",
 	"notification-link-text-view-edit": "Ver edição",
 	"notification-link-article-reminder": "Ver página",
 	"notification-link-api-triggered": "Ver página",

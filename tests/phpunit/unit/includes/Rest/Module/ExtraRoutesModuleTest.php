@@ -3,15 +3,19 @@
 namespace MediaWiki\Tests\Rest\Module;
 
 use GuzzleHttp\Psr7\Uri;
+use MediaWiki\Config\HashConfig;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Rest\BasicAccess\StaticBasicAuthorizer;
+use MediaWiki\Rest\ErrorFormatterV1;
 use MediaWiki\Rest\HttpException;
+use MediaWiki\Rest\JsonLocalizer;
 use MediaWiki\Rest\Module\ExtraRoutesModule;
 use MediaWiki\Rest\Module\Module;
 use MediaWiki\Rest\Reporter\ErrorReporter;
 use MediaWiki\Rest\RequestData;
 use MediaWiki\Rest\RequestInterface;
 use MediaWiki\Rest\ResponseFactory;
+use MediaWiki\Rest\ResponseInterface;
 use MediaWiki\Rest\Validator\Validator;
 use MediaWiki\Tests\Rest\Handler\HelloHandler;
 use MediaWiki\Tests\Rest\RestTestTrait;
@@ -33,13 +37,15 @@ class ExtraRoutesModuleTest extends \MediaWikiUnitTestCase {
 
 	private const CANONICAL_SERVER = 'https://wiki.example.com';
 	private const INTERNAL_SERVER = 'http://api.local:8080';
+	private const SITENAME = 'Wiki Example';
+	private const EMERGENCY_CONTACT = 'wiki@example.com';
 
 	/** @var Throwable[] */
 	private $reportedErrors = [];
 
 	/**
 	 * @param RequestInterface $request
-	 * @param array $constructorOverrides Supported keys: basicAuth, extraRoutes, hookContainer
+	 * @param array $constructorOverrides Supported keys: basicAuth, extraRoutes, hookContainer, config
 	 *
 	 * @return ExtraRoutesModule
 	 */
@@ -61,8 +67,15 @@ class ExtraRoutesModuleTest extends \MediaWikiUnitTestCase {
 		$config = [
 			MainConfigNames::CanonicalServer => self::CANONICAL_SERVER,
 			MainConfigNames::InternalServer => self::INTERNAL_SERVER,
+			MainConfigNames::Sitename => self::SITENAME,
+			MainConfigNames::EmergencyContact => self::EMERGENCY_CONTACT,
 			MainConfigNames::RestPath => '/rest',
+			MainConfigNames::RestTermsOfServiceUrl => 'https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use#12._API_Terms',
 		];
+		if ( isset( $constructorOverrides['config'] ) ) {
+			$config = $constructorOverrides['config'] + $config;
+		}
+		$configObject = new HashConfig( $config );
 
 		$auth = $constructorOverrides['basicAuth'] ?? new StaticBasicAuthorizer();
 		$objectFactory = $this->getDummyObjectFactory();
@@ -79,21 +92,34 @@ class ExtraRoutesModuleTest extends \MediaWikiUnitTestCase {
 			'validator' => $validator
 		] );
 
-		$responseFactory = new ResponseFactory( [] );
-		$responseFactory->setShowExceptionDetails( true );
+		$options = new \MediaWiki\Config\ServiceOptions( [
+			MainConfigNames::Sitename,
+			MainConfigNames::CanonicalServer,
+			MainConfigNames::EmergencyContact,
+			MainConfigNames::RestTermsOfServiceUrl,
+		], $configObject );
+
+		$formatter = $this->getDummyTextFormatter( true );
 
 		$module = new ExtraRoutesModule(
 			$routeFiles,
 			$constructorOverrides['extraRoutes'] ?? [],
 			$router,
-			$responseFactory,
+			new JsonLocalizer( $formatter ),
 			$auth,
 			$objectFactory,
 			$validator,
 			$mockErrorReporter,
-			$constructorOverrides['hookContainer'] ?? $this->createHookContainer()
+			$constructorOverrides['hookContainer'] ?? $this->createHookContainer(),
+			$options
 		);
 
+		// TODO: fix ResponseFactory constructor signature
+		$responseFactory = new ResponseFactory(
+			[ 'qqx' => $formatter ],
+			new ErrorFormatterV1( [ 'qqx' => $formatter ], true )
+		);
+		$module->initForExecute( $responseFactory );
 		return $module;
 	}
 
@@ -106,7 +132,7 @@ class ExtraRoutesModuleTest extends \MediaWikiUnitTestCase {
 		$response = $module->execute( '/ModuleTest/hello/dude', $request );
 		$this->assertSame( 405, $response->getStatusCode(), (string)$response->getBody() );
 		$this->assertSame( 'Method Not Allowed', $response->getReasonPhrase() );
-		$this->assertSame( 'HEAD, GET', $response->getHeaderLine( 'Allow' ) );
+		$this->assertSame( 'HEAD, GET, POST', $response->getHeaderLine( 'Allow' ) );
 	}
 
 	public function testHeadToGet() {
@@ -117,6 +143,18 @@ class ExtraRoutesModuleTest extends \MediaWikiUnitTestCase {
 		$module = $this->createRouteFileModule( $request );
 		$response = $module->execute( '/ModuleTest/hello/dude', $request );
 		$this->assertSame( 200, $response->getStatusCode(), (string)$response->getBody() );
+	}
+
+	public function testGetOpenApiInfoOmitsTermsOfServiceWhenUnset() {
+		$module = $this->createRouteFileModule( new RequestData(), [
+			'config' => [
+				MainConfigNames::RestTermsOfServiceUrl => null,
+			],
+		] );
+
+		$info = $module->getOpenApiInfo();
+		$this->assertArrayHasKey( 'contact', $info );
+		$this->assertArrayNotHasKey( 'termsOfService', $info );
 	}
 
 	public function testFlatRouteFile() {
@@ -316,18 +354,110 @@ class ExtraRoutesModuleTest extends \MediaWikiUnitTestCase {
 		$this->assertSame( 'Denied by hook', $data['message'] );
 	}
 
+	public function testHandlerConfig() {
+		$request = new RequestData( [ 'uri' => new Uri( '/rest/test.v1/ModuleTest/hello/world' ) ] );
+		$module = $this->createRouteFileModule( $request );
+		$handler = $module->getHandlerForPath( '/ModuleTest/hello/world', $request, false );
+
+		$config = $handler->getConfig();
+
+		$this->assertArrayHasKey( 'hello', $config );
+		$this->assertArrayHasKey( 'method', $config );
+		$this->assertArrayHasKey( 'path', $config );
+		$this->assertSame( 'get', $handler->getHttpMethod() );
+	}
+
+	public function testRestAfterExecuteHook() {
+		$request = new RequestData( [ 'uri' => new Uri( '/rest/ModuleTest/hello/foo' ) ] );
+		$module = $this->createRouteFileModule( $request, [
+			'hookContainer' => $this->createHookContainer( [
+				'RestAfterExecute' =>
+					function ( $module1, $handler, $path, $request1, $response ) use ( $request, &$module ) {
+						$this->assertSame( $module, $module1 );
+						$this->assertInstanceOf( HelloHandler::class, $handler );
+						$this->assertSame( '/ModuleTest/hello/foo', $path );
+						$this->assertSame( $request, $request1 );
+						$this->assertInstanceOf( ResponseInterface::class, $response );
+
+						$body = $response->getBody();
+						$body->rewind();
+						$data = json_decode( $body->getContents(), true );
+						$this->assertSame( 'hi!', $data['message'] );
+
+						$response->addHeader( 'X-Test-Hook', '1' );
+					},
+			] ),
+		] );
+
+		$response = $module->execute( '/ModuleTest/hello/foo', $request );
+		$this->assertSame( '1', $response->getHeaderLine( 'X-Test-Hook' ) );
+		$this->assertSame( 200, $response->getStatusCode() );
+		$body = $response->getBody();
+		$body->rewind();
+		$data = json_decode( $body->getContents(), true );
+		$this->assertSame( 'hi!', $data['message'] );
+	}
+
+	public function testRestAfterExecuteHook_error() {
+		$request = new RequestData( [ 'uri' => new Uri( '/rest/ModuleTest/throw' ) ] );
+		$module = $this->createRouteFileModule( $request, [
+			'hookContainer' => $this->createHookContainer( [
+				'RestAfterExecute' =>
+					function ( $module1, $handler, $path, $request1, $response ) use ( $request, &$module ) {
+						$this->assertSame( $module, $module1 );
+						$this->assertSame( '/ModuleTest/throw', $path );
+						$this->assertSame( $request, $request1 );
+						$this->assertInstanceOf( ResponseInterface::class, $response );
+
+						$body = $response->getBody();
+						$body->rewind();
+						$data = json_decode( $body->getContents(), true );
+						$this->assertSame( 'Mock error', $data['message'] );
+
+						$response->addHeader( 'X-Test-Hook', '1' );
+					},
+			] ),
+		] );
+
+		$response = $module->execute( '/ModuleTest/throw', $request );
+		$this->assertSame( '1', $response->getHeaderLine( 'X-Test-Hook' ) );
+		$this->assertSame( 555, $response->getStatusCode() );
+		$body = $response->getBody();
+		$body->rewind();
+		$data = json_decode( $body->getContents(), true );
+		$this->assertSame( 'Mock error', $data['message'] );
+	}
+
 	public function testOpenApiInfo() {
 		$request = new RequestData( [ 'uri' => new Uri( '/rest/test.v1/ModuleTest/hello/world' ) ] );
 		$module = $this->createRouteFileModule( $request );
 
 		$info = $module->getOpenApiInfo();
-		$this->assertSame( 'rest-module-extra-routes-title', $info['title'] );
-		$this->assertSame( 'undefined', $info['version'] );
+		$this->assertSame( '<message key="rest-module-extra-routes-title"></message>', $info['title'] );
+		$this->assertSame( '0.1.0', $info['version'] );
+		$this->assertSame(
+			'https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use#12._API_Terms',
+			$info['termsOfService']
+		);
 
 		$handler = $module->getHandlerForPath( '/ModuleTest/hello/world', $request );
 		$oas = $handler->getOpenApiSpec( 'GET' );
 
 		$this->assertSame( 'hello summary', $oas['summary'] );
+	}
+
+	public function testOpenApiContactOmitsInvalidEmail(): void {
+		$request = new RequestData( [ 'uri' => new Uri( '/rest/test.v1/ModuleTest/hello/world' ) ] );
+		$module = $this->createRouteFileModule( $request, [
+			'config' => [
+				MainConfigNames::EmergencyContact => 'not-an-email',
+			],
+		] );
+
+		$contact = $module->getOpenApiContact();
+		$this->assertSame( self::SITENAME, $contact['name'] );
+		$this->assertSame( self::CANONICAL_SERVER, $contact['url'] );
+		$this->assertArrayNotHasKey( 'email', $contact );
 	}
 
 	public function testEndpointDeprecationOpenAPISpec() {

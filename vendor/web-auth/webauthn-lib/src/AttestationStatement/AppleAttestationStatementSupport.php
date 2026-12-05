@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace Webauthn\AttestationStatement;
 
-use function array_is_list;
 use function array_key_exists;
 use CBOR\Decoder;
 use CBOR\Normalizable;
 use Cose\Key\Ec2Key;
 use Cose\Key\Key;
 use Cose\Key\RsaKey;
-use function is_array;
+use function count;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\OctetString;
@@ -76,9 +75,9 @@ final class AppleAttestationStatementSupport implements AttestationStatementSupp
         );
         /** @var array<string> $certificates */
         $certificates = $attStmt['x5c'];
-        (is_array($certificates) && $certificates !== [] && array_is_list(
+        (is_countable($certificates) ? count(
             $certificates
-        )) || throw AttestationStatementLoadingException::create(
+        ) : 0) > 0 || throw AttestationStatementLoadingException::create(
             $attestation,
             'The attestation statement value "x5c" must be a list with at least one certificate.'
         );

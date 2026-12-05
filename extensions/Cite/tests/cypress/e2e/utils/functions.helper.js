@@ -21,7 +21,10 @@ export function getTestString( prefix = '' ) {
 
 export function visitTitle( title, query = {} ) {
 	const queryString = new URLSearchParams( query ).toString();
-	cy.visit( `/index.php?title=${ encodeURIComponent( title ) }&${ queryString }` );
+	cy.visit(
+		`/index.php?title=${ encodeURIComponent( title ) }&${ queryString }`,
+		{ failOnStatusCode: false }
+	);
 }
 
 export function waitForMWLoader() {
@@ -44,19 +47,6 @@ export function waitForModuleReady( moduleName ) {
 		);
 }
 
-export function isModuleRegistered( moduleName ) {
-	// This method waits until the ResourceLoader register is available, then
-	// checks for the existence of a module but without waiting for that module to
-	// be ready.
-	cy.window()
-		.should( 'have.property', 'mw' )
-		.and( 'have.property', 'loader' )
-		.and( 'have.property', 'getModuleNames' );
-	return cy.window().then(
-		( win ) => win.mw.loader.getModuleNames().includes( moduleName )
-	);
-}
-
 export function editPage( title, wikiText ) {
 	visitTitle( '' );
 	waitForMWLoader();
@@ -74,66 +64,17 @@ export function editPage( title, wikiText ) {
 }
 
 export function loginAsAdmin() {
-	visitTitle( 'Special:UserLogin' );
-	cy.get( '#wpName1' ).type( cy.config( 'mediawikiAdminUsername' ) );
-	cy.get( '#wpPassword1' ).type( cy.config( 'mediawikiAdminPassword' ) );
-	cy.get( '#wpLoginAttempt' ).click();
-}
+	visitTitle( '' );
+	waitForMWLoader();
+	cy.window().then( async ( win ) => {
+		await win.mw.loader.using( 'mediawiki.api' );
+		const response = await new win.mw.Api().login(
+			cy.config( 'mediawikiAdminUsername' ),
+			cy.config( 'mediawikiAdminPassword' )
+		);
 
-// Read Mode Helpers
-export function getReference( num ) {
-	return cy.get( `#mw-content-text .reference:nth-of-type(${ num })` );
-
-}
-
-export function backlinksIdShouldMatchFootnoteId( supIndex, backlinkIndex, rowNumber ) {
-	return getRefsFromArticleSection()
-		.eq( supIndex )
-		.invoke( 'attr', 'id' )
-		.then( ( id ) => {
-			getRefFromReferencesSection( rowNumber )
-				.find( '.mw-cite-backlink a' )
-				.eq( backlinkIndex )
-				.invoke( 'attr', 'href' )
-				.should( 'eq', `#${ id }` );
-		} );
-}
-
-// Article Section
-export function getRefsFromArticleSection() {
-	return cy.get( '#mw-content-text p sup' );
-}
-
-export function articleSectionRefMarkersContainCorrectRefName( refMarkerContent ) {
-	return getRefsFromArticleSection()
-		.find( `a:contains('[${ refMarkerContent }]')` ) // Filter by refMarkerContent
-		.each( ( $el ) => {
-			cy.wrap( $el )
-				.should( 'have.text', `[${ refMarkerContent }]` )
-				.and( 'have.attr', 'href', `#cite_note-a-${ refMarkerContent }` );
-		} );
-}
-
-// References Section
-export function getRefsFromReferencesSection() {
-	return cy.get( '#mw-content-text .references li' );
-}
-
-export function getRefFromReferencesSection( rowNumber ) {
-	return getRefsFromReferencesSection().eq( rowNumber - 1 );
-}
-
-export function referenceSectionRefIdContainsRefName( rowNumber, refName ) {
-	const id = refName !== null ? `cite_note-${ refName }-${ rowNumber }` : `cite_note-${ rowNumber }`;
-	return getRefFromReferencesSection( rowNumber ).should( 'have.attr', 'id', id );
-}
-
-export function verifyBacklinkHrefContent( refName, rowNumber, index ) {
-	const expectedHref = `#cite_ref-${ refName }_${ rowNumber }-${ index }`;
-	return getRefFromReferencesSection( rowNumber )
-		.find( '.mw-cite-backlink a' )
-		.eq( index )
-		.should( 'have.attr', 'href', expectedHref );
+		expect( response.login.result ).to.equal( 'Success' );
+	} );
 }
 
 export function abandonReference( id ) {

@@ -1,9 +1,12 @@
 <?php
 
+declare( strict_types=1 );
+
 use GlobalPreferences\GlobalPreferencesFactory;
 use MediaWiki\Config\ServiceOptions;
 use MediaWiki\Context\DerivativeContext;
 use MediaWiki\Context\RequestContext;
+use MediaWiki\Extension\AbuseFilter\AbuseFilterServices;
 use MediaWiki\Extension\CentralAuth\CentralAuthServices;
 use MediaWiki\Extension\CheckUser\GlobalContributions\CheckUserApiRequestAggregator;
 use MediaWiki\Extension\CheckUser\GlobalContributions\CheckUserGlobalContributionsLookup;
@@ -30,6 +33,7 @@ use MediaWiki\Extension\CheckUser\Services\CheckUserInsert;
 use MediaWiki\Extension\CheckUser\Services\CheckUserIPRevealManager;
 use MediaWiki\Extension\CheckUser\Services\CheckUserLogService;
 use MediaWiki\Extension\CheckUser\Services\CheckUserLookupUtils;
+use MediaWiki\Extension\CheckUser\Services\CheckUserMultiLockUrlLookup;
 use MediaWiki\Extension\CheckUser\Services\CheckUserPermissionManager;
 use MediaWiki\Extension\CheckUser\Services\CheckUserTemporaryAccountAutoRevealLookup;
 use MediaWiki\Extension\CheckUser\Services\CheckUserTemporaryAccountsByIPLookup;
@@ -41,6 +45,9 @@ use MediaWiki\Extension\CheckUser\Services\UserAgentClientHintsFormatter;
 use MediaWiki\Extension\CheckUser\Services\UserAgentClientHintsLookup;
 use MediaWiki\Extension\CheckUser\Services\UserAgentClientHintsManager;
 use MediaWiki\Extension\CheckUser\Services\UserInfoCardBlockStatusCache;
+use MediaWiki\Extension\CheckUser\Services\UserInfoCardButtonRenderer;
+use MediaWiki\Extension\CheckUser\Services\UserInfoCardInstrumentation;
+use MediaWiki\Extension\CheckUser\Services\UserInfoCardSuggestedInvestigationsCache;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\BlockChecks\CentralAuthLockCheck;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\BlockChecks\GlobalBlockCheck;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\BlockChecks\LocalBlockCheck;
@@ -56,14 +63,21 @@ use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\CompositeInde
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsAutoCloseCrossWikiJobDispatcher;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsCaseLookupService;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsCaseManagerService;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsCasePropertyManagerService;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsMessageRenderer;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsRelatedCasesLookup;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsSharedPagesLookup;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsSignalMatchService;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsTrigger;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsUserLinkRenderer;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsUserRevisionLookup;
 use MediaWiki\Extension\GlobalBlocking\GlobalBlockingServices;
+use MediaWiki\Language\LazyLocalizationContext;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\WikiMap\WikiMap;
 use Psr\Log\LoggerInterface;
+use Wikimedia\Codex\Localization\MediaWikiLocalization;
 use Wikimedia\Codex\Utility\Codex;
 
 // PHP unit does not understand code coverage for this file
@@ -144,7 +158,9 @@ return [
 			$services->get( 'CheckUserDurationManager' ),
 			$services->get( 'CheckUserCompareService' ),
 			$services->getUserFactory(),
-			$services->getLinkBatchFactory()
+			$services->getLinkBatchFactory(),
+			$services->get( 'UserAgentClientHintsLookup' ),
+			$services->get( 'UserAgentClientHintsFormatter' )
 		);
 	},
 	'CheckUserCompareService' => static function ( MediaWikiServices $services ): CompareService {
@@ -215,7 +231,7 @@ return [
 			$services->getMainConfig(),
 			$services->getRevisionStore(),
 			$services->get( 'CheckUserApiRequestAggregator' ),
-			$services->getMainWANObjectCache(),
+			$services->getWANObjectCache(),
 			$services->getStatsFactory()
 		);
 	},
@@ -279,6 +295,7 @@ return [
 			$services->getJobQueueGroup(),
 			$services->getRecentChangeLookup(),
 			$services->get( 'SuggestedInvestigationsSignalMatchService' ),
+			$services->get( 'SuggestedInvestigationsTrigger' ),
 			$services->get( 'CheckUserLogger' )
 		);
 	},
@@ -344,6 +361,17 @@ return [
 			$services->get( 'CheckUserLogger' )
 		);
 	},
+	'CheckUserMultiLockUrlLookup' => static function (
+		MediaWikiServices $services
+	): CheckUserMultiLockUrlLookup {
+		return new CheckUserMultiLockUrlLookup(
+			new ServiceOptions(
+				CheckUserMultiLockUrlLookup::CONSTRUCTOR_OPTIONS,
+				$services->getMainConfig()
+			),
+			$services->getExtensionRegistry()
+		);
+	},
 	'CheckUserPermissionManager' => static function ( MediaWikiServices $services ): CheckUserPermissionManager {
 		return new CheckUserPermissionManager(
 			$services->getUserOptionsLookup(),
@@ -394,6 +422,8 @@ return [
 			),
 			$services->getConnectionProvider(),
 			$services->get( 'CheckUserLogger' ),
+			$services->getLockManager(),
+			$services->getUserIdentityLookup()
 		);
 	},
 	'CheckUserSuggestedInvestigationsCaseManager' => static function (
@@ -405,29 +435,40 @@ return [
 				$services->getMainConfig()
 			),
 			$services->getConnectionProvider(),
-			$services->getUserIdentityLookup(),
+			$services->get( 'CheckUserSuggestedInvestigationsCaseLookup' ),
+			$services->get( 'CheckUserSuggestedInvestigationsCasePropertyManager' ),
 			$services->get( 'CheckUserSuggestedInvestigationsInstrumentationClient' )
+		);
+	},
+	'CheckUserSuggestedInvestigationsCasePropertyManager' => static function (
+		MediaWikiServices $services
+	): SuggestedInvestigationsCasePropertyManagerService {
+		return new SuggestedInvestigationsCasePropertyManagerService(
+			$services->getConnectionProvider(),
+			$services->get( 'CheckUserSuggestedInvestigationsCaseLookup' ),
+			$services->get( 'CheckUserSuggestedInvestigationsSharedPagesLookup' ),
 		);
 	},
 	'CheckUserSuggestedInvestigationsInstrumentationClient' => static function (
 		MediaWikiServices $services
 	): ISuggestedInvestigationsInstrumentationClient {
-		// If the EventLogging extension is not installed, then return the
-		// no-op instrumentation client to allow callers to call it safely
-		if ( !$services->has( 'EventLogging.MetricsClientFactory' ) ) {
+		// If the neither EventLogging or EventBus is installed,
+		// then return the no-op instrumentation client to allow callers to call it safely.
+		if (
+			!$services->has( 'EventLogging.MetricsClientFactory' ) ||
+			!$services->has( 'EventBus.UserEntitySerializer' )
+		) {
 			return new NoOpSuggestedInvestigationsInstrumentationClient();
 		}
 
 		return new SuggestedInvestigationsInstrumentationClient(
 			$services->getConnectionProvider(),
 			$services->getUserIdentityLookup(),
-			$services->getUserFactory(),
 			$services->getUserRegistrationLookup(),
 			$services->getUserEditTracker(),
 			$services->getUserGroupManager(),
-			$services->getCentralIdLookup(),
-			$services->getExtensionRegistry(),
-			$services->get( 'EventLogging.MetricsClientFactory' )
+			$services->get( 'EventLogging.MetricsClientFactory' ),
+			$services->get( 'EventBus.UserEntitySerializer' ),
 		);
 	},
 	'CheckUserSuggestedInvestigationsMessageRenderer' => static function (
@@ -435,16 +476,15 @@ return [
 	): SuggestedInvestigationsMessageRenderer {
 		return new SuggestedInvestigationsMessageRenderer(
 			$services->get( 'CheckUserSuggestedInvestigationsCaseLookup' ),
-			new Codex()
+			// Services must not depend on the current request at construction time (T218555).
+			new Codex( new MediaWikiLocalization(
+				new LazyLocalizationContext( RequestContext::getMain( ... ) )
+			) )
 		);
 	},
 	'CheckUserSuggestedInvestigationsPagerFactory' => static function (
 		MediaWikiServices $services
 	): SuggestedInvestigationsPagerFactory {
-		$centralAuthEditCounter = null;
-		if ( $services->getExtensionRegistry()->isLoaded( 'CentralAuth' ) ) {
-			$centralAuthEditCounter = CentralAuthServices::getEditCounter( $services );
-		}
 		return new SuggestedInvestigationsPagerFactory(
 			$services->getLinkRenderer(),
 			$services->getLinkBatchFactory(),
@@ -455,19 +495,71 @@ return [
 			$services->getCommentFormatter(),
 			$services->getUserFactory(),
 			$services->getConnectionProvider(),
-			$services->getUserEditTracker(),
-			$services->getSpecialPageFactory(),
 			$services->getUserIdentityLookup(),
 			$services->get( 'CheckUserCompositeBlockChecker' ),
 			$services->get( 'CheckUserLogger' ),
 			$services->get( 'CheckUserSuggestedInvestigationsMessageRenderer' ),
-			$centralAuthEditCounter
+			$services->get( 'CheckUserSuggestedInvestigationsSharedPagesLookup' ),
+			$services->get( 'CheckUserSuggestedInvestigationsRelatedCasesLookup' ),
+			$services->get( 'CheckUserSuggestedInvestigationsUserRevisionLookup' ),
+			$services->get( 'CheckUserHookRunner' ),
+			$services->get( 'CheckUserSuggestedInvestigationsUserLinkRenderer' ),
+			$services->get( 'CheckUserMultiLockUrlLookup' ),
+		);
+	},
+	'CheckUserSuggestedInvestigationsRelatedCasesLookup' => static function (
+		MediaWikiServices $services
+	): SuggestedInvestigationsRelatedCasesLookup {
+		return new SuggestedInvestigationsRelatedCasesLookup(
+			$services->getConnectionProvider(),
+		);
+	},
+	'CheckUserSuggestedInvestigationsSharedPagesLookup' => static function (
+		MediaWikiServices $services
+	): SuggestedInvestigationsSharedPagesLookup {
+		return new SuggestedInvestigationsSharedPagesLookup(
+			new ServiceOptions(
+				SuggestedInvestigationsSharedPagesLookup::CONSTRUCTOR_OPTIONS,
+				$services->getMainConfig()
+			),
+			$services->getConnectionProvider(),
+			$services->getRevisionStore()
+		);
+	},
+	'CheckUserSuggestedInvestigationsUserLinkRenderer' => static function (
+		MediaWikiServices $services
+	): SuggestedInvestigationsUserLinkRenderer {
+		$centralAuthEditCounter = null;
+		if ( $services->getExtensionRegistry()->isLoaded( 'CentralAuth' ) ) {
+			$centralAuthEditCounter = CentralAuthServices::getEditCounter( $services );
+		}
+		$abuseLogLookup = null;
+		if ( $services->getExtensionRegistry()->isLoaded( 'Abuse Filter' ) ) {
+			$abuseLogLookup = AbuseFilterServices::getAbuseLogLookup( $services );
+		}
+		return new SuggestedInvestigationsUserLinkRenderer(
+			$services->getLinkRenderer(),
+			$services->getConnectionProvider(),
+			$services->getSpecialPageFactory(),
+			$services->getUserEditTracker(),
+			$centralAuthEditCounter,
+			$services->getUserFactory(),
+			new ServiceOptions(
+				SuggestedInvestigationsUserLinkRenderer::CONSTRUCTOR_OPTIONS,
+				$services->getMainConfig()
+			),
+			$abuseLogLookup,
+			$services->get( 'CheckUserSuggestedInvestigationsUserRevisionLookup' ),
 		);
 	},
 	'CheckUserSuggestedInvestigationsUserRevisionLookup' => static function (
 		MediaWikiServices $services
 	): SuggestedInvestigationsUserRevisionLookup {
 		return new SuggestedInvestigationsUserRevisionLookup(
+			new ServiceOptions(
+				SuggestedInvestigationsUserRevisionLookup::CONSTRUCTOR_OPTIONS,
+				$services->getMainConfig()
+			),
 			$services->getDBLoadBalancerFactory(),
 		);
 	},
@@ -523,6 +615,8 @@ return [
 			$services->get( 'CheckUserTimelineService' ),
 			$services->get( 'CheckUserTimelineRowFormatterFactory' ),
 			$services->getLinkBatchFactory(),
+			$services->get( 'UserAgentClientHintsLookup' ),
+			$services->get( 'UserAgentClientHintsFormatter' ),
 			$services->get( 'CheckUserLogger' )
 		);
 	},
@@ -561,30 +655,71 @@ return [
 	'CheckUserUserInfoCardBlockStatusCache' => static function (
 		MediaWikiServices $services
 	): UserInfoCardBlockStatusCache {
-		$globalBlockChecks = [];
-		if ( $services->getExtensionRegistry()->isLoaded( 'GlobalBlocking' ) ) {
-			$globalBlockingServices = GlobalBlockingServices::wrap( $services );
-			$globalBlockChecks[] = new GlobalBlockCheck(
-				$globalBlockingServices->getGlobalBlockLookup(),
-				$services->getCentralIdLookup(),
-				$services->getUserIdentityLookup(),
-				$services->getMainConfig()->get( 'ApplyGlobalBlocks' )
-			);
+		$globalBlockChecker = null;
+		if (
+			$services->getExtensionRegistry()->isLoaded( 'GlobalBlocking' ) &&
+			$services->getMainConfig()->get( 'ApplyGlobalBlocks' )
+		) {
+			$globalBlockChecker = new CompositeIndefiniteBlockChecker( [
+				new GlobalBlockCheck(
+					GlobalBlockingServices::wrap( $services )->getGlobalBlockLookup(),
+					$services->getCentralIdLookup(),
+					$services->getUserIdentityLookup(),
+					true
+				),
+			] );
 		}
+		$lockChecker = null;
 		if ( $services->getExtensionRegistry()->isLoaded( 'CentralAuth' ) ) {
-			$globalBlockChecks[] = new CentralAuthLockCheck(
-				CentralAuthServices::getGlobalUserSelectQueryBuilderFactory( $services ),
-				$services->getUserIdentityLookup()
-			);
+			$lockChecker = new CompositeIndefiniteBlockChecker( [
+				new CentralAuthLockCheck(
+					CentralAuthServices::getGlobalUserSelectQueryBuilderFactory( $services ),
+					$services->getUserIdentityLookup()
+				),
+			] );
 		}
 		return new UserInfoCardBlockStatusCache(
-			$services->getMainWANObjectCache(),
+			$services->getWANObjectCache(),
 			new CompositeIndefiniteBlockChecker(
 				[ new LocalBlockCheck( $services->getDatabaseBlockStore() ) ]
 			),
-			new CompositeIndefiniteBlockChecker( $globalBlockChecks ),
+			$globalBlockChecker,
+			$lockChecker,
 			$services->getUserIdentityLookup(),
 			$services->getStatsFactory()
+		);
+	},
+	'CheckUserUserInfoCardButtonRenderer' => static function (
+		MediaWikiServices $services
+	): UserInfoCardButtonRenderer {
+		return new UserInfoCardButtonRenderer(
+			$services->getUserNameUtils(),
+			$services->get( 'CheckUserUserInfoCardBlockStatusCache' ),
+			$services->getUserIdentityLookup(),
+			$services->getUserOptionsLookup(),
+			$services->get( 'CheckUserUserInfoCardSuggestedInvestigationsCache' ),
+			new ServiceOptions(
+				UserInfoCardButtonRenderer::CONSTRUCTOR_OPTIONS,
+				$services->getMainConfig(),
+			)
+		);
+	},
+	'CheckUserUserInfoCardInstrumentation' => static function (
+		MediaWikiServices $services
+	): UserInfoCardInstrumentation {
+		$metricsClientFactory = $services->has( 'EventLogging.MetricsClientFactory' )
+			? $services->get( 'EventLogging.MetricsClientFactory' )
+			: null;
+		return new UserInfoCardInstrumentation(
+			new DerivativeContext( RequestContext::getMain() ),
+			$services->getStatsFactory(),
+			new ServiceOptions(
+				UserInfoCardInstrumentation::CONSTRUCTOR_OPTIONS,
+				$services->getMainConfig(),
+			),
+			$metricsClientFactory,
+			$services->getTitleFactory(),
+			$services->get( 'CheckUserLogger' ),
 		);
 	},
 	'CheckUserUserInfoCardService' => static function (
@@ -598,6 +733,10 @@ return [
 		$globalContributionsLookup = null;
 		if ( $extensionRegistry->isLoaded( 'CentralAuth' ) ) {
 			$globalContributionsLookup = $services->get( 'CheckUserGlobalContributionsLookup' );
+		}
+		$abuseLogLookup = null;
+		if ( $extensionRegistry->isLoaded( 'Abuse Filter' ) ) {
+			$abuseLogLookup = AbuseFilterServices::getAbuseLogLookup( $services );
 		}
 		return new CheckUserUserInfoCardService(
 			$userImpactLookup,
@@ -620,7 +759,19 @@ return [
 				$services->getMainConfig()
 			),
 			$services->getCentralIdLookup(),
-			$services->get( 'CheckUserUserInfoCardBlockStatusCache' )
+			$services->get( 'CheckUserUserInfoCardBlockStatusCache' ),
+			$abuseLogLookup,
+			$services->getActorNormalization()
+		);
+	},
+	'CheckUserUserInfoCardSuggestedInvestigationsCache' => static function (
+		MediaWikiServices $services
+	): UserInfoCardSuggestedInvestigationsCache {
+		return new UserInfoCardSuggestedInvestigationsCache(
+			$services->getWANObjectCache(),
+			$services->get( 'CheckUserSuggestedInvestigationsCaseLookup' ),
+			$services->getUserIdentityLookup(),
+			$services->getStatsFactory()
 		);
 	},
 	'CheckUserUtilityService' => static function (
@@ -645,6 +796,18 @@ return [
 			$services->getJobQueueGroup(),
 			$services->get( 'CheckUserLogger' ),
 			$services->get( 'CheckUserSuggestedInvestigationsUserRevisionLookup' ),
+		);
+	},
+	'SuggestedInvestigationsTrigger' => static function (
+		MediaWikiServices $services
+	): SuggestedInvestigationsTrigger {
+		return new SuggestedInvestigationsTrigger(
+			$services->getJobQueueGroup(),
+			new ServiceOptions(
+				SuggestedInvestigationsTrigger::CONSTRUCTOR_OPTIONS,
+				$services->getMainConfig()
+			),
+			$services->getConnectionProvider(),
 		);
 	},
 	'UserAgentClientHintsFormatter' => static function (

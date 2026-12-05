@@ -103,7 +103,7 @@ module.exports = () => {
 			( error ) => {
 				// Possible message keys used here:
 				// * hcaptcha-generic-error
-				// eslint-disable-next-line mediawiki/msg-doc
+
 				errorWidget.show( mw.msg( mapErrorCodeToMessageKey( error ) ) );
 				saveDialog.updateSize();
 
@@ -155,8 +155,7 @@ module.exports = () => {
 	 * @return {boolean}
 	 */
 	ve.init.mw.HCaptchaOnLoadHandler.static.shouldRun = function () {
-		return mw.config.get( 'wgConfirmEditCaptchaNeededForGenericEdit' ) === 'hcaptcha' &&
-			mw.config.get( 'wgConfirmEditHCaptchaVisualEditorOnLoadIntegrationEnabled' );
+		return mw.config.get( 'wgConfirmEditCaptchaNeededForGenericEdit' ) === 'hcaptcha';
 	};
 
 	/**

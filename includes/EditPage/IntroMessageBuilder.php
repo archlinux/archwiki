@@ -18,6 +18,7 @@ use MediaWiki\Permissions\Authority;
 use MediaWiki\Permissions\PermissionManager;
 use MediaWiki\Permissions\RestrictionStore;
 use MediaWiki\Revision\RevisionRecord;
+use MediaWiki\ShadowPage\ShadowPageLoader;
 use MediaWiki\Skin\Skin;
 use MediaWiki\Skin\SkinFactory;
 use MediaWiki\SpecialPage\SpecialPage;
@@ -62,7 +63,8 @@ class IntroMessageBuilder {
 		private readonly NamespaceInfo $namespaceInfo,
 		private readonly SkinFactory $skinFactory,
 		private readonly IConnectionProvider $dbProvider,
-		private readonly UrlUtils $urlUtils
+		private readonly UrlUtils $urlUtils,
+		private readonly ShadowPageLoader $shadowPageLoader,
 	) {
 	}
 
@@ -189,6 +191,9 @@ class IntroMessageBuilder {
 
 		if ( $namespace === NS_MEDIAWIKI ) {
 			$interfaceMsg = $localizer->msg( 'editinginterface' );
+			if ( $isJavaScript ) {
+				$interfaceMsg = $localizer->msg( 'editinginterfacejs' );
+			}
 			$interfaceMsgText = $interfaceMsg->parse();
 			# Show a warning if editing an interface message
 			$intro .= $interfaceMsgText ? Html::rawElement(
@@ -202,16 +207,14 @@ class IntroMessageBuilder {
 				!$isCSS
 				&& !$title->hasContentModel( CONTENT_MODEL_JSON )
 				&& !$isJavaScript
+				&& $this->shadowPageLoader->getMessageProvider()->existsForLink( $title )
 			) {
-				$defaultMessageText = $title->getDefaultMessageText();
-				if ( $defaultMessageText !== false ) {
-					$translateInterfaceText = $localizer->msg( 'translateinterface' )->parse();
-					$intro .= $translateInterfaceText ? Html::rawElement(
-						'div',
-						[ 'class' => 'mw-translateinterface' ],
-						$translateInterfaceText
-					) : '';
-				}
+				$translateInterfaceText = $localizer->msg( 'translateinterface' )->parse();
+				$intro .= $translateInterfaceText ? Html::rawElement(
+					'div',
+					[ 'class' => 'mw-translateinterface' ],
+					$translateInterfaceText
+				) : '';
 			}
 		}
 
@@ -236,7 +239,7 @@ class IntroMessageBuilder {
 			// it's best to deter users who don't understand what they are doing by
 			// acknowledging the danger here. This is a potentially destructive action
 			// so requires destructive coloring.
-			Html::errorBox( '$1' )
+			Html::warningBox( '$1' )
 		);
 	}
 

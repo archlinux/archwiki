@@ -8,6 +8,7 @@
 	"oathauth-webauthn-javascript-required": "JavaScript waa in lagu hawlgeliyaa biraawsarkaaga si loo isticmaalo furaha amniga.",
 	"oathauth-webauthn-ui-login-prompt": "Isticmaal furaha amnigaaga ama raac tilmaamaha biraawsarkaaga.",
 	"oathauth-webauthn-ui-add-key": "Ku dar furaha",
+	"oathauth-webauthn-error-browser-unsupported": "Biraawsar-kan ma taageero xaqiijinta furaha amniga, ama adeeggan lagama heli karo websaytkan. Fadlan isku day biraawsarka kale. [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support Wax badan ka akhri]",
 	"oathauth-webauthn-error-browser-unsupported-console": "Biraawsarkan ma taageero xaqiijinta furaha amniga, ama kuma jiro adeeggan boggan.",
 	"oathauth-webauthn-error-auth-generic": "Habka xaqiijinta waa la joojiyay. Fadlan mar kale bilow habka xaqiijinta.",
 	"oathauth-webauthn-error-reg-generic": "Lama xaqiijin karin furahaaga. Fadlan mar kale bilow habka diiwaangelinta.",
@@ -32,5 +33,9 @@
 	"oathauth-webauthn-credential-label": "Aqoonsiga isticmaalaha",
 	"oathauth-webauthn-credential-help": "Aqoonsiga isticmaalaha ee ku saleysan xogta xaqiijinta",
 	"oathauth-webauthn-add-security-key": "Ku dar furaha amniga",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "Isticmaal furaha amniga ama passkey"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "Isticmaal furaha amniga ama passkey",
+	"oathauth-webauthn-login-passkey-button": "Ku soo gal adigoo adeegsanaya passkey",
+	"oathauth-webauthn-reauth-passkey-button": "Ku sii wad passkey",
+	"oathauth-webauthn-reauth-security-key-button": "Ku sii wad furaha amniga",
+	"oathauth-webauthn-deprecated-key": "Furahaan ma aha mid ammaan ah mana aha in la isticmaalo. Fadlan isku day mar kale adigoo adeegsanaya fure kale."
 }

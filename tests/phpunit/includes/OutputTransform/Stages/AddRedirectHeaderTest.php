@@ -13,15 +13,13 @@ use Psr\Log\NullLogger;
 
 /**
  * @covers \MediaWiki\OutputTransform\Stages\AddRedirectHeader
- * @group Database
- *        ^ Title shenanigans seem to require this
  */
 class AddRedirectHeaderTest extends OutputTransformStageTestBase {
 
 	public function createStage(): OutputTransformStage {
 		return new AddRedirectHeader(
 			new ServiceOptions( [] ),
-			new NullLogger()
+			new NullLogger(),
 		);
 	}
 
@@ -44,8 +42,17 @@ EOF;
 
 		$po = new ParserOutput( $text );
 		$po->setRedirectHeader( $redirect );
+		$po->getContentHolder()->setAsHtmlString( 'My Fragment', 'this is just a random fragment' );
 		$expected = new ParserOutput( $expectedText );
 		$expected->setRedirectHeader( $redirect );
-		return [ [ $po, ParserOptions::newFromAnon(), [], $expected ] ];
+		$expected->getContentHolder()->setAsHtmlString( 'My Fragment', 'this is just a random fragment' );
+
+		// DOM version
+		$po2 = clone $po;
+		$po2->getContentHolder()->getAsDom();
+		return [
+			'text' => [ $po, ParserOptions::newFromAnon(), [], $expected ],
+			'dom' => [ $po2, ParserOptions::newFromAnon(), [], $expected ],
+		];
 	}
 }

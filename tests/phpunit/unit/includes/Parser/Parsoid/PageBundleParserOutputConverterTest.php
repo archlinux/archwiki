@@ -3,22 +3,34 @@ declare( strict_types = 1 );
 
 namespace MediaWiki\Tests\Parser\Parsoid;
 
+use MediaWiki\Language\LanguageFactory;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Parser\ParserOutputFlags;
 use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
+use MediaWiki\Revision\RevisionLookup;
 use MediaWiki\Title\TitleValue;
 use MediaWikiUnitTestCase;
 use Wikimedia\Bcp47Code\Bcp47CodeValue;
 use Wikimedia\Parsoid\Core\HtmlPageBundle;
+use Wikimedia\Parsoid\Mocks\MockSiteConfig;
 
 /**
  * @covers \MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter
  */
 class PageBundleParserOutputConverterTest extends MediaWikiUnitTestCase {
+
+	private function newConverter(): PageBundleParserOutputConverter {
+		return new PageBundleParserOutputConverter(
+			new MockSiteConfig( [] ),
+			$this->createStub( RevisionLookup::class ),
+			$this->createStub( LanguageFactory::class ),
+		);
+	}
+
 	/** @dataProvider provideParserOutputFromPageBundle */
 	public function testParserOutputFromPageBundle( HtmlPageBundle $pageBundle ) {
-		$output = PageBundleParserOutputConverter::parserOutputFromPageBundle( $pageBundle );
-		$this->assertSame( $pageBundle->html, $output->getRawText() );
+		$output = $this->newConverter()->parserOutputFromPageBundle( $pageBundle, isParsoidContent: true );
+		$this->assertSame( $pageBundle->html, $output->getContentHolderText() );
 
 		$outputPageBundle = $output->getContentHolder()->getBasePageBundle();
 		$this->assertEquals( $pageBundle->toBasePageBundle(), $outputPageBundle );
@@ -37,8 +49,12 @@ class PageBundleParserOutputConverterTest extends MediaWikiUnitTestCase {
 		$original->setTitle( new TitleValue( NS_MAIN, 'Test_Page' ) );
 
 		// This should preserve the metadata.
-		$output = PageBundleParserOutputConverter::parserOutputFromPageBundle( $pageBundle, $original );
-		$this->assertSame( $pageBundle->html, $output->getRawText() );
+		$output = $this->newConverter()->parserOutputFromPageBundle(
+			$pageBundle,
+			isParsoidContent: true,
+			originalParserOutput: $original,
+		);
+		$this->assertSame( $pageBundle->html, $output->getContentHolderText() );
 
 		// Check the page bundle data
 		$outputPageBundle = $output->getContentHolder()->getBasePageBundle();
@@ -63,8 +79,8 @@ class PageBundleParserOutputConverterTest extends MediaWikiUnitTestCase {
 		}
 
 		// Check that $original and $output can be modified independently of each other
-		$original->setRawText( 'new text version' );
-		$this->assertNotSame( 'new text version', $output->getRawText() );
+		$original->setContentHolderText( 'new text version' );
+		$this->assertNotSame( 'new text version', $output->getContentHolderText() );
 	}
 
 	public static function provideParserOutputFromPageBundle() {
@@ -73,7 +89,7 @@ class PageBundleParserOutputConverterTest extends MediaWikiUnitTestCase {
 				html: 'html content',
 				parsoid: [ 'ids' => '1.33' ],
 				mw: [ 'ids' => '1.33' ], // looks bogus
-				version: '1.x',
+				contentVersion: '1.x',
 				headers: [ 'content-language' => 'abc' ],
 				contentmodel: 'testing'
 			)
@@ -84,17 +100,20 @@ class PageBundleParserOutputConverterTest extends MediaWikiUnitTestCase {
 				html: 'html content',
 				parsoid: [],
 				mw: [],
-				version: '1.x',
+				contentVersion: '1.x',
 				headers: [ 'content-language' => null ]
 			)
 		];
 	}
 
 	/** @dataProvider providePageBundleFromParserOutput */
-	public function testPageBundleFromParserOutput( ParserOutput $parserOutput ) {
-		$pageBundle = PageBundleParserOutputConverter::htmlPageBundleFromParserOutput( $parserOutput );
+	public function testPageBundleFromParserOutput( HtmlPageBundle $pb ) {
+		$parserOutput = $this->getParserOutput( $pb );
+		$pageBundle = $this->newConverter()->htmlPageBundleFromParserOutput(
+			$parserOutput, bodyOnly: true,
+		);
 
-		$this->assertSame( $parserOutput->getRawText(), $pageBundle->html );
+		$this->assertSame( $parserOutput->getContentHolderText(), $pageBundle->html );
 
 		$outputPageBundle = $parserOutput->getContentHolder()->getBasePageBundle();
 		$this->assertEquals( $pageBundle->toBasePageBundle(), $outputPageBundle );
@@ -109,34 +128,22 @@ class PageBundleParserOutputConverterTest extends MediaWikiUnitTestCase {
 
 	public static function providePageBundleFromParserOutput() {
 		yield 'should convert ParsoidOutput containing data-parsoid and data-mw' => [
-			self::getParserOutput(
-				new HtmlPageBundle(
-					html: 'hello world',
-					parsoid: [ 'ids' => '1.22' ],
-					mw: [],
-					version: '2.x',
-					headers: [ 'content-language' => 'xyz' ]
-				)
+			new HtmlPageBundle(
+				html: 'hello world',
+				parsoid: [ 'ids' => '1.22' ],
+				mw: [],
+				contentVersion: '2.x',
+				headers: [ 'content-language' => 'xyz' ]
 			)
 		];
 
 		yield 'should convert ParsoidOutput that does not contain data-parsoid or data-mw' => [
-			self::getParserOutput(
-				HtmlPageBundle::newEmpty( html: 'hello world' )
-			)
+			HtmlPageBundle::newEmpty( html: 'hello world' )
 		];
 	}
 
-	public function testLanguageTransfer() {
-		$parserOutput = self::getParserOutput( HtmlPageBundle::newEmpty( '' ) );
-		$parserOutput->setLanguage( new Bcp47CodeValue( 'de' ) );
-		$pb = PageBundleParserOutputConverter::htmlPageBundleFromParserOutput( $parserOutput );
-		$this->assertIsString( $pb->headers['content-language'] );
-		$this->assertEquals( 'de', $pb->headers['content-language'] );
-	}
-
 	public function testTitleTransfer() {
-		$parserOutput = self::getParserOutput(
+		$parserOutput = $this->getParserOutput(
 			HtmlPageBundle::newEmpty( 'abc' ),
 			new TitleValue( NS_MAIN, 'My_Title' )
 		);
@@ -144,11 +151,13 @@ class PageBundleParserOutputConverterTest extends MediaWikiUnitTestCase {
 		$this->assertEquals( 'My_Title', $parserOutput->getTitle()->getDBkey() );
 	}
 
-	private static function getParserOutput(
+	private function getParserOutput(
 		HtmlPageBundle $pb, $title = null
 	): ParserOutput {
-		return PageBundleParserOutputConverter::parserOutputFromPageBundle(
-			$pb, title: $title
+		return $this->newConverter()->parserOutputFromPageBundle(
+			$pb,
+			isParsoidContent: true,
+			title: $title,
 		);
 	}
 }

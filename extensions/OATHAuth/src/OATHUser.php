@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * @license GPL-2.0-or-later
  */
@@ -6,6 +7,7 @@
 namespace MediaWiki\Extension\OATHAuth;
 
 use MediaWiki\Extension\OATHAuth\Key\AuthKey;
+use MediaWiki\MediaWikiServices;
 use MediaWiki\User\UserIdentity;
 
 /**
@@ -121,6 +123,16 @@ class OATHUser {
 	}
 
 	/**
+	 * @return bool Whether this user has any keys that support passwordless login
+	 */
+	public function hasPasswordlessKeys(): bool {
+		return array_find(
+			$this->getKeys(),
+			static fn ( AuthKey $key ) => $key->supportsPasswordlessLogin()
+		) !== null;
+	}
+
+	/**
 	 * Disables current (if any) auth method
 	 */
 	public function disable() {
@@ -132,7 +144,9 @@ class OATHUser {
 	 * @return AuthKey[]
 	 */
 	public function getNonSpecialKeys(): array {
-		$moduleRegistry = OATHAuthServices::getInstance()->getModuleRegistry();
+		// TODO: inject
+		$moduleRegistry = OATHAuthServices::getInstance( MediaWikiServices::getInstance() )
+			->getModuleRegistry();
 		return array_values(
 			array_filter(
 				$this->keys,

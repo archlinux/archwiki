@@ -11,7 +11,6 @@ use MediaWiki\Page\PageReference;
 use MediaWiki\Page\PageReferenceValue;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
-use MediaWiki\Title\TitleFactory;
 use Psr\Log\LoggerInterface;
 use Wikimedia\Bcp47Code\Bcp47Code;
 use Wikimedia\Bcp47Code\Bcp47CodeValue;
@@ -30,13 +29,18 @@ use Wikimedia\Parsoid\Utils\DOMUtils;
  * @internal
  */
 class ParsoidLocalization extends ContentDOMTransformStage {
+	public static bool $bodyOnly = false;
 
 	public function __construct(
-		ServiceOptions $options, LoggerInterface $logger,
-		private TitleFactory $titleFactory,
+		ServiceOptions $options,
+		LoggerInterface $logger,
 		private LanguageFactory $languageFactory
 	) {
-		parent::__construct( $options, $logger );
+		parent::__construct( $options, $logger, transformBodyOnly: false );
+	}
+
+	public function shouldRun( ParserOutput $po, ParserOptions $popts, array $options = [] ): bool {
+		return $po->getContentHolder()->isParsoidContent();
 	}
 
 	public function transformDOM(
@@ -65,10 +69,6 @@ class ParsoidLocalization extends ContentDOMTransformStage {
 		} );
 		$traverser->traverse( null, $df );
 		return $df;
-	}
-
-	public function shouldRun( ParserOutput $po, ParserOptions $popts, array $options = [] ): bool {
-		return $po->getContentHolder()->isParsoidContent();
 	}
 
 	/**
@@ -136,9 +136,10 @@ class ParsoidLocalization extends ContentDOMTransformStage {
 			$msg = $msg->inLanguage( $poLang );
 			$lang = $poLang;
 		} elseif ( $i18n->lang === I18nInfo::USER_LANG ) {
-			$msg = $msg->inUserLanguage();
 			// This will split the cache and add language to used-options
 			$lang = $parserOptions->getUserLangObj();
+			$msg = $msg->inLanguage( $lang );
+			$msg->setInterfaceMessageFlag( true );
 		} else {
 			$lang = new Bcp47CodeValue( $i18n->lang );
 			$msg = $msg->inLanguage( $lang );

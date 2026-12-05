@@ -1,3 +1,101 @@
+# 2.7.0 / 2026-09-09
+
+## Deprecating changes
+- [DEPRECATING CHANGE] Popover: refine useBottomSheet prop (Anne Tomasevich)
+
+This patch changes the useBottomSheet prop to prefer one of three options: 'never' (default), 'responsive', and 'always'. This change deprecates the boolean usage so it can be removed later.
+
+## Features
+- MenuButton: Add load-more event (Anne Tomasevich)
+- Allow custom icon for progressive and subtle Message types (Les4353)
+- Popover: Add hide arrow prop (TheresNoTime)
+- Popover: Allow bottom sheet to can be available in desktop (Les4353)
+- Card: support larger images and various image positions (Derek Torsani)
+
+## Styles
+- MenuItem: Reset hover color for menu item links (Anushka10patel)
+- MenuItem: Let URL item be full-width (Les4353)
+- MenuItem: Small font size for supporting text (Sam Wilson)
+- Popover: keep the arrow attached when the popover shifts (aude)
+
+## Icons
+- icons: Update Arabic-language 'info' icon to new lightbulbOutline.svg (Bartosz Dziewoński)
+- icons: A few more micro-optimizations to various SVG icons (Thiemo Kreuz)
+- icons: Add `lightbulbDashed` icon (Caro Medelius)
+- icons: Update `ellipsis` and `verticalEllipsis` (Derek Torsani)
+- icons: Add `suggestedInvestigations` icon (Marcin Szwarc)
+
+## Code
+- MenuItem: Remove `rel="noopener noreferrer"` from links that open in a new tab (Timo Tijhof)
+
+## Documentation
+- docs: Add CompositionEvent to type-link ignore list (Neelimaa1)
+- docs, Popover: simplify docs and language around bottom sheet (Anne Tomasevich)
+- docs, Tooltip: Update font-families used (Derek Torsani)
+- docs, Popover: add missing PopoverBottomSheetOptions (Sergio Gimeno)
+
+# v2.6.2 / 2026-07-21
+
+## Styles
+- Add fallbacks for browsers which don't support min/max (Ed Sanders)
+
+## Icons
+- icons: Amend various icons round 2 (Derek Torsani)
+- icons: Amend `bell` and `bellOutline` (Derek Torsani)
+- icon: Add `helpNoticeFilled` (Derek Torsani)
+- icons: Rename 'draggable' to 'draggableVertical' (Roan Kattouw)
+- icons: Manually optimize draggable icons (Thiemo Kreuz)
+- icons: Amend unStar icon forgotten in round 2 (Thiemo Kreuz)
+- icons: Sync manually optimized SVG files with OOUI (Thiemo Kreuz)
+- icons: Micro-optimize some more selected SVG icons (Thiemo Kreuz)
+- icons: Run SVGO on src icons post refinement (Volker E.)
+
+## Code
+- Use standard thumbnail sizes (NDKDD)
+- Field: Don't render help text container when there is no help text (Les4353)
+- Popover: add Floating UI `shift()` to Popover (TheresNoTime)
+
+## Build
+- build: Re-build on Node 24 and bump tsx for security issue (James D. Forrester)
+- build: Upgrade stylelint-config-wikimedia from 0.19.2 to 0.19.3 (James D. Forrester)
+- build: Upgrade prismjs from 1.29.0 to 1.30.0 (James D. Forrester)
+- build: Upgrade glob from 11.0.0 to 11.1.0 (James D. Forrester)
+- build: Upgrade postcss from 8.5.6 to 8.5.19 (James D. Forrester)
+- build: Upgrade netlify-cli from 18.0.0 to 26.2.0 (James D. Forrester)
+- build: Upgrade start-server-and-test from 1.14.0 to 3.0.11 (James D. Forrester)
+- build: Update SVGO to latest v4.0.2 (Volker E.)
+- build: update eslint config to ignore Vue style blocks (Lauralyn Watson)
+
+## Documentation
+- docs: Add CONTRIBUTING.md (Vanshika)
+- docs: Make data visualization symbols downloadable (1Veertje)
+- docs: Fix link in ChipInput documentation (lokal-profil)
+- docs: Lowercase icon search input for case-insensitive matching (1Veertje)
+- ProgressBar: correct documentation reference URL in warning text (Les4353)
+
+# 2.6.1 / 2026-06-11
+
+## Icons
+- icons: Amend various icons (Derek Torsani)
+
+# 2.6.0 / 2026-06-09
+
+## Styles
+- fix(Message): correct vertical align for css-only icon messages (Sergio Gimeno)
+
+## Tokens
+- Tokens: Add generic color tokens for volunteer usage (Derek Torsani)
+
+## Icons
+- Icons: refine icon library (Derek Torsani)
+
+## Code
+- Lookup: Expose focus() method (TheresNoTime)
+- Popover: Remove unnecessary wrapper ref for the anchor (Roan Kattouw)
+
+## Build
+- build: Lint Markdown script blocks with 'eslint-plugin-markdown' (Volker E.)
+
 # 2.5.1 / 2026-04-24
 
 ## Code

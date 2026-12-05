@@ -20,70 +20,95 @@
 
 namespace MediaWiki\SyntaxHighlight;
 
-use MediaWiki\MediaWikiServices;
+use MediaWiki\Config\Config;
+use MediaWiki\Shell\CommandFactory;
 use Psr\Http\Client\ClientExceptionInterface;
 use Shellbox\Command\BoxedCommand;
 use Shellbox\ShellboxError;
+use Wikimedia\ObjectCache\BagOStuff;
+use Wikimedia\ObjectCache\WANObjectCache;
+use Wikimedia\Stats\StatsFactory;
 
 /**
  * Wrapper around the `pygmentize` command
  */
 class Pygmentize {
 
+	public function __construct(
+		private readonly Config $config,
+		private readonly BagOStuff $srvCache,
+		private readonly WANObjectCache $wanCache,
+		private readonly CommandFactory $commandFactory,
+		private readonly StatsFactory $statsFactory,
+	) {
+	}
+
 	/**
 	 * If no pygmentize is configured, use bundled
 	 */
-	public static function useBundled(): bool {
-		$config = MediaWikiServices::getInstance()->getMainConfig();
-		return $config->get( 'PygmentizePath' ) === false;
+	public function useBundled(): bool {
+		return $this->config->get( 'PygmentizePath' ) === false;
 	}
 
 	/**
 	 * Get a real path to pygmentize
+	 *
+	 * @internal Only public for updateLexerList.php
 	 */
-	private static function getPath(): string {
-		$config = MediaWikiServices::getInstance()->getMainConfig();
+	public function getPath(): string {
 		// If $wgPygmentizePath is unset, use the bundled copy.
-		return $config->get( 'PygmentizePath' ) ?: __DIR__ . '/../pygments/pygmentize';
+		return $this->config->get( 'PygmentizePath' ) ?: __DIR__ . '/../pygments/pygmentize';
 	}
 
 	/**
 	 * Get the version of pygments (cached)
+	 *
+	 * WARNING: This is called a lot in the critical path
+	 *
+	 * An error here will fatal page views, edits, and load.php requests (T292663).
+	 *
+	 * This value controls cache invalidation and propagation (by virtue of being
+	 * part of other cache keys in this class). In order for a Pygments upgrade to
+	 * take effect and to avoid runtime warnings from mixing different versions
+	 * (i.e. validating against old lexer list from getLexers), this version must
+	 * be bumped shortly after every upgrade, but not before the upgrade (as that
+	 * would cache old data under new keys without self-correcting).
 	 */
-	public static function getVersion(): string {
+	public function getVersion(): string {
+		// Optimization: Process-cache because this is called N times during a request
 		static $version;
-		if ( $version !== null ) {
-			return $version;
-		}
-		if ( self::useBundled() ) {
-			$version = self::getBundledVersion();
-			return $version;
-		}
-
-		// This is called a lot, during both page views, edits, and load.php startup request.
-		// It also gets called multiple times during the same request. As such, prefer
-		// low latency via php-apcu.
-		//
-		// This value also controls cache invalidation and propagation through embedding
-		// in other keys from this class, and thus has a low expiry. Avoid latency from
-		// frequent cache misses by by sharing the values with other servers via Memcached
-		// as well.
-
-		$srvCache = MediaWikiServices::getInstance()->getLocalServerObjectCache();
-		return $srvCache->getWithSetCallback(
-			$srvCache->makeGlobalKey( 'pygmentize-version' ),
-			// Spread between 55 min and 1 hour
-			mt_rand( 55 * $srvCache::TTL_MINUTE, 60 * $srvCache::TTL_MINUTE ),
-			static function () {
-				$wanCache = MediaWikiServices::getInstance()->getMainWANObjectCache();
-				return $wanCache->getWithSetCallback(
-					$wanCache->makeGlobalKey( 'pygmentize-version' ),
-					// Must be under 55 min to avoid renewing stale data in upper layer
-					30 * $wanCache::TTL_MINUTE,
-					self::fetchVersion( ... )
+		if ( $version === null ) {
+			if ( $this->useBundled() ) {
+				$version = self::getBundledVersion();
+			} else {
+				$version = $this->srvCache->getWithSetCallback(
+					$this->srvCache->makeGlobalKey( 'pygmentize-version' ),
+					// Optimization: Spread by 60 seconds to reduce stampedes
+					BagOStuff::TTL_HOUR + mt_rand( 0, 60 ),
+					function () {
+						return $this->wanCache->buildGetWithSetCallback()
+							->globalKey( 'pygmentize-version' )
+							// Should be less than 1h to avoid upper layer renewing stale data
+							->lifetime( 30 * WANObjectCache::TTL_MINUTE )
+							// Avoid fatal errors by renewing the last known version
+							// if Shellbox responds HTTP 503 (T292663)
+							->allowStale( WANObjectCache::TTL_WEEK )
+							// Avoid fatal errors by falling back to a placeholder (T292663)
+							//
+							// The placeholder must differ from any real version to avoid
+							// cache corruption.
+							//
+							// The placeholder should be close to the real version, because
+							// there are some low-stakes compare_version calls with it.
+							->busyValue( self::getBundledVersion() . '-samebutdifferent' )
+							->callback( $this->fetchVersion( ... ) )
+							->fetch();
+					}
 				);
 			}
-		);
+		}
+
+		return $version;
 	}
 
 	/**
@@ -99,12 +124,12 @@ class Pygmentize {
 	 * @internal For use by WANObjectCache/BagOStuff only
 	 * @throws PygmentsException
 	 */
-	public static function fetchVersion(): string {
-		$result = self::boxedCommand()
-			->params( self::getPath(), '-V' )
+	public function fetchVersion(): string {
+		$result = $this->boxedCommand()
+			->params( $this->getPath(), '-V' )
 			->includeStderr()
 			->execute();
-		self::recordShellout( 'version' );
+		$this->recordShellout( 'version' );
 
 		$output = $result->getStdout();
 		if ( $result->getExitCode() != 0 ||
@@ -117,181 +142,26 @@ class Pygmentize {
 	}
 
 	/**
-	 * Get the pygments generated CSS (cached)
-	 *
-	 * Note: if using bundled, the CSS is already available
-	 * in modules/pygments.generated.css.
-	 */
-	public static function getGeneratedCSS(): string {
-		// This is rarely called as the result gets HTTP-cached via long-expiry load.php.
-		// When it gets called once, after a deployment, during that brief spike of
-		// dedicated requests from each wiki. Leverage Memcached to share this.
-		// Its likely not needed again on the same server for a while after that.
-		$cache = MediaWikiServices::getInstance()->getMainWANObjectCache();
-		return $cache->getWithSetCallback(
-			$cache->makeGlobalKey( 'pygmentize-css', self::getVersion() ),
-			$cache::TTL_WEEK,
-			self::fetchGeneratedCSS( ... )
-		);
-	}
-
-	/**
-	 * Shell out to get generated CSS from pygments
-	 *
-	 * @internal Only public for updateCSS.php
-	 * @throws PygmentsException
-	 */
-	public static function fetchGeneratedCSS(): string {
-		$lightModeRun = self::boxedCommand()
-			->params(
-				self::getPath(), '-f', 'html',
-				'-S', 'default', '-a', '.mw-highlight' )
-			->includeStderr()
-			->execute();
-		$darkModeRun = self::boxedCommand()
-			->params(
-				self::getPath(), '-f', 'html',
-				'-S', 'monokai', '-a', '    .skin-theme-clientpref-night .mw-highlight' )
-			->includeStderr()
-			->execute();
-		self::recordShellout( 'generated_css' );
-
-		$lightModeOutput = trim( $lightModeRun->getStdout() );
-		if ( $lightModeRun->getExitCode() != 0 ) {
-			throw new PygmentsException( $lightModeOutput );
-		}
-		$darkModeOutput = trim( $darkModeRun->getStdout() );
-		if ( $darkModeRun->getExitCode() != 0 ) {
-			throw new PygmentsException( $darkModeOutput );
-		}
-
-		$lightModeRules = explode( "\n", $lightModeOutput );
-		$darkModeRules = explode( "\n", $darkModeOutput );
-		$commonRules = array_intersect( $lightModeRules, $darkModeRules );
-
-		$nightThemeCss = implode( "\n", array_diff( $darkModeRules, $commonRules ) );
-		$osThemeCss = str_replace( '.skin-theme-clientpref-night',
-			'.skin-theme-clientpref-os', $nightThemeCss );
-
-		return <<<EOD
-			$lightModeOutput
-			@media screen {
-			$nightThemeCss
-			}
-			@media screen and ( prefers-color-scheme: dark ) {
-			$osThemeCss
-			}
-
-			EOD;
-	}
-
-	/**
-	 * Get the list of supported lexers by pygments (cached)
+	 * Get the list of supported lexers by pygments
 	 *
 	 * @return array<string,true>
 	 */
-	public static function getLexers(): array {
-		if ( self::useBundled() ) {
-			return require __DIR__ . '/../SyntaxHighlight.lexers.php';
-		}
-
-		// This is called during page views and edits, and may be called
-		// repeatedly. Trade low latency for higher shell rate by caching
-		// on each server separately. This is made up for with a high TTL,
-		// which is fine because we vary by version, thus ensuring quick
-		// propagation separate from the TTL.
-		$cache = MediaWikiServices::getInstance()->getLocalServerObjectCache();
-		return $cache->getWithSetCallback(
-			$cache->makeGlobalKey( 'pygmentize-lexers', self::getVersion() ),
-			$cache::TTL_WEEK,
-			self::fetchLexers( ... )
-		);
-	}
-
-	/**
-	 * Determine if the pygments command line supports the --json option
-	 *
-	 * @return bool
-	 */
-	private static function pygmentsSupportsJsonOutput(): bool {
-		$version = self::getVersion();
-		return ( version_compare( $version, '2.11.0' ) !== -1 );
-	}
-
-	/**
-	 * Shell out to get supported lexers by pygments
-	 *
-	 * @internal Only public for updateLexerList.php
-	 * @return array<string,true>
-	 * @throws PygmentsException
-	 */
-	public static function fetchLexers(): array {
-		$cliParams = [ self::getPath(), '-L', 'lexer' ];
-		if ( self::pygmentsSupportsJsonOutput() ) {
-			$cliParams[] = '--json';
-		}
-
-		$result = self::boxedCommand()
-			->params( $cliParams )
-			->includeStderr()
-			->execute();
-		self::recordShellout( 'fetch_lexers' );
-		$output = $result->getStdout();
-		if ( $result->getExitCode() != 0 ) {
-			throw new PygmentsException( $output );
-		}
-
-		if ( self::pygmentsSupportsJsonOutput() ) {
-			$lexers = self::parseLexersFromJson( $output );
-		} else {
-			$lexers = self::parseLexersFromText( $output );
-		}
-
-		sort( $lexers );
-		return array_fill_keys( $lexers, true );
-	}
-
-	/**
-	 * Parse json output of the pygments lexers list and return as php array
-	 *
-	 * @param string $output JSON formatted output of pygments lexers list
-	 * @return array
-	 * @throws PygmentsException
-	 */
-	private static function parseLexersFromJson( $output ): array {
-		$data = json_decode( $output, true );
-		if ( $data === null ) {
-			throw new PygmentsException(
-				'Got invalid JSON from Pygments: ' . $output );
-		}
-		$lexers = [];
-		foreach ( array_values( $data['lexers'] ) as $lexer ) {
-			$lexers = array_merge( $lexers, $lexer['aliases'] );
-		}
-		return $lexers;
-	}
-
-	/**
-	 * Parse original stdout of the pygments lexers list
-	 * This was the only format available before pygments 2.11.0
-	 * NOTE: Should be removed when pygments 2.11 is the minimum version expected to be installed
-	 *
-	 * @param string $output Textual list of pygments lexers
-	 * @return array
-	 */
-	private static function parseLexersFromText( $output ): array {
-		$lexers = [];
-		foreach ( explode( "\n", $output ) as $line ) {
-			if ( str_starts_with( $line, '*' ) ) {
-				$newLexers = explode( ', ', trim( $line, "* :\r\n" ) );
-
-				// Skip internal, unnamed lexers
-				if ( $newLexers[0] !== '' ) {
-					$lexers = array_merge( $lexers, $newLexers );
-				}
-			}
-		}
-		return $lexers;
+	public function getLexers(): array {
+		// Optimization: Always return lexers from bundled version (T292663)
+		//
+		// If using $wgPygmentizePath with Shellbox (like WMF), this will be
+		// briefly out of sync until the bundled version and Shellbox are both updated.
+		//
+		// Impact:
+		// - New lexer, Shellbox updated first:
+		//   Fallback to no highlighting, no warning because expected and statically rejected.
+		// - New lexer, bundled updated first:
+		//   Fallback to no highlighting, with runtime warning.
+		// - Lexer removed, Shellbox updated first:
+		//   Fallback to no highlighting, with runtime warning.
+		// - Lexer removed, bundled updated first:
+		//   Fallback to no highlighting, no warning because expected and statically rejected.
+		return require __DIR__ . '/../SyntaxHighlight.lexers.php';
 	}
 
 	/**
@@ -303,17 +173,17 @@ class Pygmentize {
 	 * @return string
 	 * @throws PygmentsException
 	 */
-	public static function highlight( $lexer, $code, array $options ): string {
+	public function highlight( $lexer, $code, array $options ): string {
 		$optionPairs = [];
 		foreach ( $options as $k => $v ) {
 			$optionPairs[] = "{$k}={$v}";
 		}
-		self::recordShellout( 'highlight' );
+		$this->recordShellout( 'highlight' );
 
 		try {
-			$result = self::boxedCommand()
+			$result = $this->boxedCommand()
 				->params(
-					self::getPath(),
+					$this->getPath(),
 					'-l', $lexer,
 					'-f', 'html',
 					'-O', implode( ',', $optionPairs ),
@@ -344,8 +214,11 @@ class Pygmentize {
 		return $output;
 	}
 
-	private static function boxedCommand(): BoxedCommand {
-		$command = MediaWikiServices::getInstance()->getShellCommandFactory()
+	/**
+	 * @internal Only public for updateLexerList.php
+	 */
+	public function boxedCommand(): BoxedCommand {
+		$command = $this->commandFactory
 			->createBoxed( 'syntaxhighlight' )
 			->disableNetwork()
 			->firejailDefaultSeccomp()
@@ -366,11 +239,10 @@ class Pygmentize {
 	 *
 	 * @param string $type Type of shellout
 	 */
-	private static function recordShellout( $type ) {
-		MediaWikiServices::getInstance()->getStatsFactory()
+	private function recordShellout( $type ) {
+		$this->statsFactory
 			->getCounter( 'syntaxhighlight_shell_total' )
 			->setLabel( 'type', $type )
-			->copyToStatsdAt( "syntaxhighlight_shell.$type" )
 			->increment();
 	}
 }

@@ -2,8 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"Kly",
-			"LNDDYL",
-			"捍粵者"
+			"LNDDYL"
 		]
 	},
 	"apihelp-query+oath-summary": "檢查是否有替使用者啟用雙因素驗證（OATH）。",

@@ -23,6 +23,9 @@
 	DummyPlatform.prototype.formatNumber = function ( number ) {
 		return number.toLocaleString();
 	};
+	DummyPlatform.prototype.formatNumberWithoutSeparators = function ( number ) {
+		return number.toLocaleString( undefined, { useGrouping: false } );
+	};
 	DummyPlatform.prototype.getUserLanguages = function () {
 		return [ 'en' ];
 	};
@@ -237,7 +240,7 @@
 	 * disable this check with the ignoreXmlWarnings param.
 	 *
 	 * @param {string} html
-	 * @param {boolean} ignoreXmlWarnings Skip validation
+	 * @param {boolean} [ignoreXmlWarnings=false] Skip validation
 	 * @return {HTMLDocument}
 	 */
 	ve.test.utils.createDocumentFromHtml = function ( html, ignoreXmlWarnings ) {
@@ -546,7 +549,7 @@
 			msg
 		);
 		assert.equalDomElement(
-			ve.dm.converter.getDomFromModel( model, ve.dm.Converter.static.CLIPBOARD_MODE ),
+			ve.dm.converter.getDomFromModel( model, ve.dm.DomFromModelConverter.static.CLIPBOARD_MODE ),
 			ve.createDocumentFromHtml( clipboardHtml, caseItem.ignoreXmlWarnings ),
 			msg + ' (clipboard mode)'
 		);
@@ -555,7 +558,7 @@
 		// if ( caseItem.previewBody !== false ) {
 		if ( caseItem.previewBody ) {
 			assert.equalDomElement(
-				ve.dm.converter.getDomFromModel( model, ve.dm.Converter.static.PREVIEW_MODE ),
+				ve.dm.converter.getDomFromModel( model, ve.dm.DomFromModelConverter.static.PREVIEW_MODE ),
 				ve.createDocumentFromHtml( previewHtml, caseItem.ignoreXmlWarnings ),
 				msg + ' (preview mode)'
 			);
@@ -736,9 +739,23 @@
 			null,
 			config
 		);
+		return ve.test.utils.createModelOnlySurface( model );
+	};
+
+	/**
+	 * Create a model-only UI surface from a real surface model
+	 *
+	 * @param {ve.dm.Surface} model Surface model
+	 * @return {Object} Mock UI surface which only returns a real model
+	 */
+	ve.test.utils.createModelOnlySurface = function ( model ) {
 		return {
 			getModel: () => model,
-			getView: () => ( { focus: () => {} } )
+			getView: () => ( {
+				focus: () => {},
+				activate: () => {},
+				selectAnnotation: () => {}
+			} )
 		};
 	};
 
@@ -847,7 +864,7 @@
 	 *
 	 * Modifies an EventSequencer object in-place to allow setTimeout behaviour to be
 	 * simulated by test code. Replaces `postpone` and `cancelPostponed` with methods that
-	 * queue/unqueue to an array, and adds an `endLoop` method to unqueue and run every
+	 * queue/dequeue to an array, and adds an `endLoop` method to dequeue and run every
 	 * queued call.
 	 *
 	 * @param {ve.EventSequencer} eventSequencer The EventSequencer to hijack

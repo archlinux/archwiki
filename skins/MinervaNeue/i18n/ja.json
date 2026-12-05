@@ -6,6 +6,7 @@
 			"Fryed-peach",
 			"Funa-enpitu",
 			"Hinaloe",
+			"Jdlrobson",
 			"Kkairri",
 			"Kokage si",
 			"Marine-Blue",
@@ -22,8 +23,7 @@
 			"Yusuke1109",
 			"そらたこ",
 			"神樂坂秀吉",
-			"組曲師",
-			"Jdlrobson"
+			"組曲師"
 		]
 	},
 	"minerva-last-modified-date": "最終更新: $1 $2",
@@ -73,7 +73,7 @@
 	"skin-minerva-mobile-option-MinervaShowCategories": "カテゴリ",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "ページが属するカテゴリを表示",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "残念ながら、モバイルビューでは複数の変更をページごとにまとめて表示することはできません。ページごとにまとめて表示する機能を利用したい場合はデスクトップサイトにアクセスしてください。",
-	"skin-minerva-night-mode-unavailable": "このページはライトモードのみ利用可能です。",
 	"minerva.css": "/* ここに記述した CSS は、MinervaNeue 外装の利用者に読み込まれます */",
-	"minerva.js": "/* ここに記述した JavaScript は、MinervaNeue 外装の利用者に読み込まれます */"
+	"minerva.js": "/* ここに記述した JavaScript は、MinervaNeue 外装の利用者に読み込まれます */",
+	"minimal-minerva-lead-section-read-more": "続きを読む"
 }

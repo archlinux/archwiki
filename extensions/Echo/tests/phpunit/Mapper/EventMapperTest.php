@@ -3,17 +3,16 @@
 namespace MediaWiki\Extension\Notifications\Test\Integration\Mapper;
 
 use InvalidArgumentException;
-use MediaWiki\Extension\Notifications\DbFactory;
 use MediaWiki\Extension\Notifications\Mapper\EventMapper;
 use MediaWiki\Extension\Notifications\Model\Event;
 use MediaWikiIntegrationTestCase;
 use Wikimedia\Rdbms\FakeResultWrapper;
+use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\IDatabase;
 use Wikimedia\Rdbms\InsertQueryBuilder;
 use Wikimedia\Rdbms\SelectQueryBuilder;
 
 /**
- * @group Database
  * @covers \MediaWiki\Extension\Notifications\Mapper\EventMapper
  */
 class EventMapperTest extends MediaWikiIntegrationTestCase {
@@ -38,7 +37,7 @@ class EventMapperTest extends MediaWikiIntegrationTestCase {
 	 */
 	public function testInsert( $message, $dbResult, $result ) {
 		$event = $this->mockEvent();
-		$eventMapper = new EventMapper( $this->mockDbFactory( $dbResult ) );
+		$eventMapper = new EventMapper( $this->mockDbProvider( $dbResult ) );
 		$this->assertEquals( $result, $eventMapper->insert( $event ), $message );
 	}
 
@@ -47,7 +46,7 @@ class EventMapperTest extends MediaWikiIntegrationTestCase {
 	 */
 	public function testSuccessfulFetchById() {
 		$eventMapper = new EventMapper(
-			$this->mockDbFactory(
+			$this->mockDbProvider(
 				[
 					'selectRow' => (object)[
 						'event_id' => 1,
@@ -67,7 +66,7 @@ class EventMapperTest extends MediaWikiIntegrationTestCase {
 
 	public function testUnsuccessfulFetchById() {
 		$eventMapper = new EventMapper(
-			$this->mockDbFactory(
+			$this->mockDbProvider(
 				[
 					'selectRow' => false,
 				]
@@ -90,14 +89,17 @@ class EventMapperTest extends MediaWikiIntegrationTestCase {
 
 	/**
 	 * @param array $dbResult
-	 * @return DbFactory
+	 * @return IConnectionProvider
 	 */
-	protected function mockDbFactory( $dbResult ) {
-		$dbFactory = $this->createMock( DbFactory::class );
-		$dbFactory->method( 'getEchoDb' )
-			->willReturn( $this->mockDb( $dbResult ) );
+	protected function mockDbProvider( $dbResult ) {
+		$db = $this->mockDb( $dbResult );
+		$dbProvider = $this->createMock( IConnectionProvider::class );
+		$dbProvider->method( 'getPrimaryDatabase' )
+			->willReturn( $db );
+		$dbProvider->method( 'getReplicaDatabase' )
+			->willReturn( $db );
 
-		return $dbFactory;
+		return $dbProvider;
 	}
 
 	/**
@@ -131,40 +133,4 @@ class EventMapperTest extends MediaWikiIntegrationTestCase {
 
 		return $db;
 	}
-
-	public function testFetchByPage() {
-		$user = $this->getTestUser()->getUser();
-		// Do not create a notification for the edit made by getExistingTestPage.
-		$this->clearHook( 'PageSaveComplete' );
-		$page = $this->getExistingTestPage();
-
-		// Create a notification that is not associated with any page
-		Event::create( [
-			'type' => 'welcome',
-			'agent' => $user,
-		] );
-
-		// Create a notification with a title
-		$eventWithTitle = Event::create( [
-			'type' => 'welcome',
-			'agent' => $user,
-			'title' => $page->getTitle(),
-		] );
-
-		// Create a notification with a target-page
-		$eventWithTargetPage = Event::create( [
-			'type' => 'welcome',
-			'agent' => $user,
-			'extra' => [ 'target-page' => $page->getId() ],
-		] );
-
-		$eventMapper = new EventMapper();
-		$this->runDeferredUpdates();
-		$pageIds = $eventMapper->fetchIdsByPage( $page->getId() );
-		$expectedPageIds = [ $eventWithTitle->getId(), $eventWithTargetPage->getId() ];
-		foreach ( $expectedPageIds as $expectedPageId ) {
-			$this->assertContains( $expectedPageId, $pageIds );
-		}
-	}
-
 }

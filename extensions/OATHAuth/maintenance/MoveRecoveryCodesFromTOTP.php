@@ -1,12 +1,12 @@
 <?php
+declare( strict_types=1 );
+
 /**
  * @license GPL-2.0-or-later
  *
  * @file
  * @ingroup Maintenance
  */
-
-declare( strict_types = 1 );
 
 namespace MediaWiki\Extension\OATHAuth\Maintenance;
 
@@ -50,7 +50,7 @@ class MoveRecoveryCodesFromTOTP extends LoggedUpdateMaintenance {
 
 		$services = $this->getServiceContainer();
 
-		$moduleRegistry = OATHAuthServices::getInstance()->getModuleRegistry();
+		$moduleRegistry = OATHAuthServices::getInstance( $services )->getModuleRegistry();
 		$recoveryModuleId = $moduleRegistry->getModuleId( RecoveryCodes::MODULE_NAME );
 		$totpModuleId = $moduleRegistry->getModuleId( TOTP::MODULE_NAME );
 
@@ -95,7 +95,7 @@ class MoveRecoveryCodesFromTOTP extends LoggedUpdateMaintenance {
 			$this->updateRow(
 				$dbw,
 				(int)$row->oad_id,
-				TOTPKey::newFromArray( $data )
+				TOTPKey::newFromArray( $data, true )
 			);
 
 			if ( $recoveryData['recoverycodekeys'] === [] ) {
@@ -115,7 +115,7 @@ class MoveRecoveryCodesFromTOTP extends LoggedUpdateMaintenance {
 				$this->updateRow(
 					$dbw,
 					(int)$recoveryCodesRow->oad_id,
-					RecoveryCodeKeys::newFromArray( $recoveryData )
+					RecoveryCodeKeys::newFromArray( $recoveryData, true )
 				);
 			} else {
 				// Insert a new recoverykeys row for this user
@@ -124,7 +124,7 @@ class MoveRecoveryCodesFromTOTP extends LoggedUpdateMaintenance {
 					->row( [
 						'oad_user' => $row->oad_user,
 						'oad_type' => $recoveryModuleId,
-						'oad_data' => FormatJson::encode( RecoveryCodeKeys::newFromArray( $recoveryData ) ),
+						'oad_data' => FormatJson::encode( RecoveryCodeKeys::newFromArray( $recoveryData, true ) ),
 						// Use the existing timestamp if available, otherwise use the current timestamp
 						'oad_created' => $row->oad_created ?? $dbw->timestamp(),
 					] )
@@ -135,7 +135,9 @@ class MoveRecoveryCodesFromTOTP extends LoggedUpdateMaintenance {
 			$this->commitTransactionRound( __METHOD__ );
 			$updatedCount++;
 			if ( $updatedCount % 50 === 0 ) {
+				// @codeCoverageIgnoreStart
 				$this->output( "{$updatedCount}\n" );
+				// @codeCoverageIgnoreEnd
 			}
 		}
 

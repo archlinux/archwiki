@@ -32,31 +32,24 @@ class DjVuImage {
 	 */
 	private const DJVUTXT_MEMORY_LIMIT = 300_000_000;
 
-	/** @var string */
-	private $mFilename;
-
 	/**
 	 * @param string $filename The DjVu file name.
 	 */
-	public function __construct( $filename ) {
-		$this->mFilename = $filename;
+	public function __construct( private readonly string $filename ) {
 	}
 
 	/**
 	 * Check if the given file is indeed a valid DjVu image file
-	 * @return bool
 	 */
-	public function isValid() {
-		$info = $this->getInfo();
-
-		return $info !== false;
+	public function isValid(): bool {
+		return $this->getInfo() !== false;
 	}
 
 	/**
 	 * Return width and height
 	 * @return array An array with "width" and "height" keys, or an empty array on failure.
 	 */
-	public function getImageSize() {
+	public function getImageSize(): array {
 		$data = $this->getInfo();
 
 		if ( $data !== false ) {
@@ -68,13 +61,13 @@ class DjVuImage {
 		return [];
 	}
 
-	// ---------
-
 	/**
 	 * For debugging; dump the IFF chunk structure
+	 *
+	 * @codeCoverageIgnore
 	 */
-	public function dump() {
-		$file = fopen( $this->mFilename, 'rb' );
+	public function dump(): void {
+		$file = fopen( $this->filename, 'rb' );
 		$header = fread( $file, 12 );
 		$arr = unpack( 'a4magic/a4chunk/NchunkLength', $header );
 		$chunk = $arr['chunk'];
@@ -85,11 +78,13 @@ class DjVuImage {
 	}
 
 	/**
+	 * @codeCoverageIgnore
+	 *
 	 * @param resource $file
 	 * @param int $length
 	 * @param int $indent
 	 */
-	private function dumpForm( $file, int $length, int $indent ) {
+	private function dumpForm( $file, int $length, int $indent ): void {
 		$start = ftell( $file );
 		$secondary = fread( $file, 4 );
 		echo str_repeat( ' ', $indent * 4 ) . "($secondary)\n";
@@ -115,10 +110,9 @@ class DjVuImage {
 		}
 	}
 
-	/** @return array|false */
-	private function getInfo() {
+	private function getInfo(): array|false {
 		// phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
-		$file = @fopen( $this->mFilename, 'rb' );
+		$file = @fopen( $this->filename, 'rb' );
 		if ( $file === false ) {
 			wfDebug( __METHOD__ . ": missing or failed file read" );
 
@@ -168,7 +162,7 @@ class DjVuImage {
 	 * @param resource $file
 	 * @param int $chunkLength
 	 */
-	private function skipChunk( $file, int $chunkLength ) {
+	private function skipChunk( $file, int $chunkLength ): void {
 		fseek( $file, $chunkLength, SEEK_CUR );
 
 		if ( ( $chunkLength & 1 ) && !feof( $file ) ) {
@@ -182,7 +176,7 @@ class DjVuImage {
 	 * @param int $formLength
 	 * @return array|false
 	 */
-	private function getMultiPageInfo( $file, int $formLength ) {
+	private function getMultiPageInfo( $file, int $formLength ): array|false {
 		// For now, we'll just look for the first page in the file
 		// and report its information, hoping others are the same size.
 		$start = ftell( $file );
@@ -215,7 +209,7 @@ class DjVuImage {
 	 * @param resource $file
 	 * @return array|false
 	 */
-	private function getPageInfo( $file ) {
+	private function getPageInfo( $file ): array|false {
 		[ $chunk, $length ] = $this->readChunk( $file );
 		if ( $chunk !== 'INFO' ) {
 			wfDebug( __METHOD__ . ": expected INFO chunk, got '$chunk'" );
@@ -243,8 +237,7 @@ class DjVuImage {
 			'vresolution/' .
 			'Cgamma', $data );
 
-		# Newer files have rotation info in byte 10, but we don't use it yet.
-
+		// Newer files have rotation info in byte 10, but we don't use it yet.
 		return [
 			'width' => $arr['width'],
 			'height' => $arr['height'],
@@ -255,21 +248,24 @@ class DjVuImage {
 
 	/**
 	 * Return an array describing the DjVu image
-	 * @return array|null|false
 	 */
-	public function retrieveMetaData() {
+	public function retrieveMetaData(): array|null|false {
 		$config = MediaWikiServices::getInstance()->getMainConfig();
 		$djvuDump = $config->get( MainConfigNames::DjvuDump );
 		$djvuTxt = $config->get( MainConfigNames::DjvuTxt );
-		$djvuUseBoxedCommand = $config->get( MainConfigNames::DjvuUseBoxedCommand );
-		$shell = $config->get( MainConfigNames::ShellboxShell );
+
+		if ( $djvuTxt === null && $djvuDump === null ) {
+			// @codeCoverageIgnoreStart
+			return [];
+			// @codeCoverageIgnoreEnd
+		}
+
 		if ( !$this->isValid() ) {
 			return false;
 		}
 
-		if ( $djvuTxt === null && $djvuDump === null ) {
-			return [];
-		}
+		$djvuUseBoxedCommand = $config->get( MainConfigNames::DjvuUseBoxedCommand );
+		$shell = $config->get( MainConfigNames::ShellboxShell );
 
 		$txt = null;
 		$dump = null;
@@ -284,7 +280,7 @@ class DjVuImage {
 				->inputFileFromFile(
 					'scripts/retrieveDjvuMetaData.sh',
 					__DIR__ . '/scripts/retrieveDjvuMetaData.sh' )
-				->inputFileFromFile( 'file.djvu', $this->mFilename )
+				->inputFileFromFile( 'file.djvu', $this->filename )
 				->memoryLimit( self::DJVUTXT_MEMORY_LIMIT );
 			$env = [];
 			if ( $djvuDump !== null ) {
@@ -318,25 +314,29 @@ class DjVuImage {
 					wfDebug( __METHOD__ . ": did not receive text file" );
 				}
 			}
-		} else { // No boxedcommand
+		} else {
+			// No boxedcommand
 			if ( $djvuDump !== null ) {
-				# djvudump is faster than djvutoxml (now abandoned) as of version 3.5
-				# https://sourceforge.net/p/djvu/bugs/71/
-				$cmd = Shell::escape( $djvuDump ) . ' ' . Shell::escape( $this->mFilename );
-				$dump = wfShellExec( $cmd );
+				// djvudump is faster than djvutoxml (now abandoned) as of version 3.5
+				// https://sourceforge.net/p/djvu/bugs/71/
+				$cmd = Shell::escape( $djvuDump ) . ' ' . Shell::escape( $this->filename );
+				$dump = Shell::command()->unsafeCommand( $cmd )->execute()->getStdout();
 			}
 			if ( $djvuTxt !== null ) {
-				$cmd = Shell::escape( $djvuTxt ) . ' --detail=page ' . Shell::escape( $this->mFilename );
+				$cmd = Shell::escape( $djvuTxt ) . ' --detail=page ' . Shell::escape( $this->filename );
 				wfDebug( __METHOD__ . ": $cmd" );
-				$retval = 0;
-				$txt = wfShellExec( $cmd, $retval, [], [ 'memory' => self::DJVUTXT_MEMORY_LIMIT ] );
-				if ( $retval !== 0 ) {
+				$txt = Shell::command()->unsafeCommand( $cmd )->environment(
+					[ 'memory' => (string)self::DJVUTXT_MEMORY_LIMIT ]
+				)->execute();
+				if ( $txt->getExitCode() !== 0 ) {
 					$txt = null;
+				} else {
+					$txt = $txt->getStdout();
 				}
 			}
 		}
 
-		# Convert dump to array
+		// Convert dump to array
 		$json = [];
 		if ( $dump !== null ) {
 			$data = $this->convertDumpToJSON( $dump );
@@ -345,13 +345,13 @@ class DjVuImage {
 			}
 		}
 
-		# Text layer
+		// Text layer
 		$json['text'] = [];
 		if ( $txt !== null ) {
-			# Strip some control characters
-			# Ignore carriage returns
+			// Strip some control characters
+			// Ignore carriage returns
 			$txt = preg_replace( "/\\\\013/", "", $txt );
-			# Replace runs of OCR region separators with a single extra line break
+			// Replace runs of OCR region separators with a single extra line break
 			$txt = preg_replace( "/(?:\\\\(035|037))+/", "\n", $txt );
 
 			$reg = <<<EOR
@@ -378,7 +378,7 @@ EOR;
 	}
 
 	private function pageTextCallback( string $match ): string {
-		# Get rid of invalid UTF-8
+		// Get rid of invalid UTF-8
 		$val = \UtfNormal\Validator::cleanUp( stripcslashes( $match ) );
 		return str_replace( '�', '', $val );
 	}
@@ -387,8 +387,8 @@ EOR;
 	 * @param string $dump
 	 * @return array|false
 	 */
-	private function convertDumpToJSON( $dump ) {
-		if ( strval( $dump ) == '' ) {
+	private function convertDumpToJSON( string $dump ): array|false {
+		if ( $dump === '' ) {
 			return false;
 		}
 
@@ -398,7 +398,7 @@ EOR;
 		$good = false;
 		$result = [];
 		if ( preg_match( '/^( *)FORM:DJVU/', $line, $m ) ) {
-			# Single-page
+			// Single-page
 			$parsed = $this->parseFormDjvu( $line );
 			if ( $parsed ) {
 				$good = true;
@@ -407,9 +407,9 @@ EOR;
 			}
 			$result['pages'] = [ $parsed ];
 		} elseif ( preg_match( '/^( *)FORM:DJVM/', $line, $m ) ) {
-			# Multi-page
+			// Multi-page
 			$parentLevel = strlen( $m[1] );
-			# Find DIRM
+			// Find DIRM
 			$line = strtok( "\n" );
 			$result['pages'] = [];
 			while ( $line !== false ) {
@@ -426,7 +426,7 @@ EOR;
 				}
 
 				if ( preg_match( '/^ *FORM:DJVU/', $line ) ) {
-					# Found page
+					// Found page
 					$parsed = $this->parseFormDjvu( $line );
 					if ( $parsed ) {
 						$good = true;
@@ -446,14 +446,14 @@ EOR;
 	}
 
 	/** @return array|false */
-	private function parseFormDjvu( string $line ) {
+	private function parseFormDjvu( string $line ): array|false {
 		$parentLevel = strspn( $line, ' ' );
 		$line = strtok( "\n" );
-		# Find INFO
+		// Find INFO
 		while ( $line !== false ) {
 			$childLevel = strspn( $line, ' ' );
 			if ( $childLevel <= $parentLevel ) {
-				# End of chunk
+				// End of chunk
 				break;
 			}
 

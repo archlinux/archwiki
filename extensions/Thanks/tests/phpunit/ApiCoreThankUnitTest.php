@@ -1,12 +1,15 @@
 <?php
 
 use MediaWiki\Api\ApiMain;
+use MediaWiki\Api\ApiUsageException;
 use MediaWiki\Block\DatabaseBlock;
 use MediaWiki\Block\UserBlockTarget;
 use MediaWiki\Extension\Thanks\Api\ApiCoreThank;
 use MediaWiki\Tests\Api\ApiTestCase;
+use MediaWiki\User\TempUser\TempUserDetailsLookup;
 use MediaWiki\User\User;
 use MediaWiki\User\UserIdentityValue;
+use Wikimedia\TestingAccessWrapper;
 
 /**
  * Unit tests for the Thanks API module
@@ -28,7 +31,8 @@ class ApiCoreThankUnitTest extends ApiTestCase {
 			$services->getService( 'ThanksLogStore' ),
 			$services->getNotificationService(),
 			$services->getRevisionStore(),
-			$services->getUserFactory()
+			$services->getUserFactory(),
+			$services->getTempUserDetailsLookup()
 		);
 	}
 
@@ -73,15 +77,15 @@ class ApiCoreThankUnitTest extends ApiTestCase {
 				->willReturn( $mockBlock );
 		}
 
-		$module = $this->getModule();
-		$method = new ReflectionMethod( $module, $dieMethod );
+		$module = TestingAccessWrapper::newFromObject( $this->getModule() );
 
 		if ( $expectedError ) {
-			$this->expectApiErrorCodeFromCallback( $expectedError, static function () use ( $method, $module, $user ) {
-				$method->invoke( $module, $user );
-			} );
+			$this->expectApiErrorCodeFromCallback( $expectedError,
+				static function () use ( $dieMethod, $module, $user ) {
+					$module->$dieMethod( $user );
+				} );
 		} else {
-			$method->invoke( $module, $user );
+			$module->$dieMethod( $user );
 			// perhaps the method should return true.. For now we must do this
 			$this->assertTrue( true );
 		}
@@ -118,6 +122,43 @@ class ApiCoreThankUnitTest extends ApiTestCase {
 				false,
 			],
 		];
+	}
+
+	/**
+	 * @covers \MediaWiki\Extension\Thanks\Api\ApiThank::dieOnBadRecipient
+	 */
+	public function testDieOnBadRecipientExpiredTempUser() {
+		$tempUserDetailsLookup = $this->createMock( TempUserDetailsLookup::class );
+		$tempUserDetailsLookup->method( 'isExpired' )
+			->willReturn( true );
+
+		$services = $this->getServiceContainer();
+		$module = TestingAccessWrapper::newFromObject( new ApiCoreThank(
+			new ApiMain(),
+			'thank',
+			$services->getPermissionManager(),
+			$services->getService( 'ThanksLogStore' ),
+			$services->getNotificationService(),
+			$services->getRevisionStore(),
+			$services->getUserFactory(),
+			$tempUserDetailsLookup
+		) );
+
+		$user = $this->createMock( User::class );
+		$user->method( 'getId' )->willReturn( 1 );
+		$recipient = $this->createMock( User::class );
+		$recipient->method( 'getId' )->willReturn( 2 );
+
+		try {
+			$module->dieOnBadRecipient( $user, $recipient );
+			$this->fail( 'Expected ApiUsageException for an expired temporary recipient' );
+		} catch ( ApiUsageException $exception ) {
+			$this->assertApiErrorCode( 'invalidrecipient', $exception );
+			$this->assertStatusMessage(
+				'thanks-error-invalidrecipient-expired',
+				$exception->getStatusValue()
+			);
+		}
 	}
 
 	// @todo test userAlreadySentThanksForRevision

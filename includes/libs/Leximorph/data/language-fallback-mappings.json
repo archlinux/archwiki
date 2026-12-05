@@ -444,6 +444,11 @@
 			"de"
 		]
 	},
+	"frs": {
+		"values": [
+			"de"
+		]
+	},
 	"fur": {
 		"values": [
 			"it"
@@ -945,11 +950,6 @@
 	"mad": {
 		"values": [
 			"id"
-		]
-	},
-	"mag": {
-		"values": [
-			"hi"
 		]
 	},
 	"mai": {

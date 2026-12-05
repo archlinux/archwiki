@@ -1,14 +1,15 @@
 <?php
+declare( strict_types=1 );
 
 namespace MediaWiki\Extension\OATHAuth\Tests\Integration\Key;
 
+use InvalidArgumentException;
 use MediaWiki\Extension\OATHAuth\Key\TOTPKey;
 use MediaWiki\Extension\OATHAuth\Module\TOTP;
 use MediaWiki\Extension\OATHAuth\OATHAuthServices;
 use MediaWiki\Extension\OATHAuth\OATHUser;
 use MediaWiki\Extension\OATHAuth\Tests\Integration\EncryptionTestTrait;
 use MediaWikiIntegrationTestCase;
-use SodiumException;
 
 /**
  * @covers \MediaWiki\Extension\OATHAuth\Key\AuthKey
@@ -32,18 +33,20 @@ class TOTPKeyTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public function testNewFromArrayWithNonceNoEncryption(): void {
-		$this->encryptionIntegrationTestSetup();
+		$this->encryptionEnableIntegrationTestSetup();
 
-		// bad nonce value will throw a sodium exception
-		$this->expectException( SodiumException::class );
+		// bad nonce value will throw an exception
+		$this->expectException( InvalidArgumentException::class );
 		TOTPKey::newFromArray( [
 			'secret' => '123456',
 			'nonce' => '789101112',
+			'version' => TOTPKey::VERSION,
+			'format' => 'encrypted',
 		] );
 	}
 
 	public function testNewFromArrayWithEncryption(): void {
-		$this->encryptionIntegrationTestSetup();
+		$this->encryptionEnableIntegrationTestSetup();
 
 		$key = TOTPKey::newFromRandom();
 		$data = $key->jsonSerialize();
@@ -51,6 +54,8 @@ class TOTPKeyTest extends MediaWikiIntegrationTestCase {
 		$key = TOTPKey::newFromArray( [
 			'secret' => $data['secret'],
 			'nonce' => $data['nonce'],
+			'version' => TOTPKey::VERSION,
+			'format' => 'encrypted',
 		] );
 
 		$this->assertEquals(
@@ -67,7 +72,7 @@ class TOTPKeyTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public function testJsonSerializerWithEncryption(): void {
-		$this->encryptionIntegrationTestSetup();
+		$this->encryptionEnableIntegrationTestSetup();
 		$key = TOTPKey::newFromRandom();
 		$data = $key->jsonSerialize();
 		$this->assertArrayHasKey( 'nonce', $data );
@@ -76,7 +81,7 @@ class TOTPKeyTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public function testDoNotReencryptEncryptedKeyData(): void {
-		$this->encryptionIntegrationTestSetup();
+		$this->encryptionEnableIntegrationTestSetup();
 
 		$key = TOTPKey::newFromRandom();
 		$key->jsonSerialize();

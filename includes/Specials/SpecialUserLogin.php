@@ -161,17 +161,41 @@ class SpecialUserLogin extends LoginSignupSpecialPage {
 
 	/** @inheritDoc */
 	protected function logAuthResult( $success, UserIdentity $performer, $status = null ) {
+		$request = $this->getRequest();
+
+		$authMethod = 'standard';
+		$accountType = $this->identityUtils->getShortUserTypeInternal( $performer );
+		if ( $this->securityLevel ) {
+			$returnToQuery = wfCgiToArray( $request->getText( 'returntoquery' ) );
+			if ( $request->getRawVal( 'display' ) === 'popup' ) {
+				$authMethod = 'authPopup';
+			} elseif ( isset( $returnToQuery['requestUniqueId'] ) ) {
+				$authMethod = 'fallbackDataStash';
+			}
+		}
+
+		LoggerFactory::getInstance( 'authentication' )->info( 'Login attempt', [
+			'event' => 'login',
+			'successful' => $success,
+			'accountType' => $accountType,
+			'reauth' => (bool)$this->securityLevel,
+			'authMethod' => $authMethod,
+			'status' => strval( $status ),
+		] );
+
 		LoggerFactory::getInstance( 'authevents' )->info( 'Login attempt', [
 			'event' => 'login',
 			'successful' => $success,
-			'accountType' => $this->identityUtils->getShortUserTypeInternal( $performer ),
+			'accountType' => $accountType,
 			'status' => strval( $status ),
 		] );
 	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialUserLogin::class, 'SpecialUserLogin' );
+// @codeCoverageIgnoreEnd

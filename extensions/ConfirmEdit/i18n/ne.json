@@ -2,9 +2,9 @@
 	"@metadata": {
 		"authors": [
 			"Nirajan pant",
+			"Pratik11",
 			"बडा काजी",
-			"बिप्लब आनन्द",
-			"Pratik11"
+			"बिप्लब आनन्द"
 		]
 	},
 	"captcha-edit": "यो पृष्ठ सम्पादन गर्न, कृपया तलको कार्य समाधान गर्नुहोस् र बक्समा उत्तर प्रविष्ट गर्नुहोस् ([[Special:Captcha/help|थप जानकारी]]):",
@@ -22,5 +22,6 @@
 	"confirmedit-preview-content": "सामाग्री",
 	"confirmedit-preview-validity": "म्याद",
 	"confirmedit-preview-valid": "मान्य",
-	"confirmedit-preview-invalid": "अमान्य"
+	"confirmedit-preview-invalid": "अमान्य",
+	"abusefilter-edit-action-showcaptcha-help": "यो चयन गर्दा क्याप्चाबाट अन्यथा छुट पाउने प्रयोगकर्ताहरूलाई असर गर्नेछ।"
 }

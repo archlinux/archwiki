@@ -216,6 +216,8 @@ CREATE UNIQUE INDEX file_name ON /*_*/file (file_name);
 
 CREATE INDEX file_latest ON /*_*/file (file_latest);
 
+CREATE INDEX file_type_name ON /*_*/file (file_type, file_name);
+
 
 CREATE TABLE /*_*/filearchive (
   fa_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -729,6 +731,8 @@ CREATE TABLE /*_*/site_stats (
   ss_users BIGINT UNSIGNED DEFAULT NULL,
   ss_active_users BIGINT UNSIGNED DEFAULT NULL,
   ss_images BIGINT UNSIGNED DEFAULT NULL,
+  ss_temp_users BIGINT UNSIGNED DEFAULT NULL,
+  ss_active_temp_users BIGINT UNSIGNED DEFAULT NULL,
   PRIMARY KEY(ss_row_id)
 );
 

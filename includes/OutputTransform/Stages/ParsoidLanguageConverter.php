@@ -9,8 +9,9 @@ use MediaWiki\Language\ILanguageConverter;
 use MediaWiki\Language\LanguageConverter;
 use MediaWiki\Language\LanguageConverterFactory;
 use MediaWiki\Language\LanguageFactory;
-use MediaWiki\OutputTransform\ContentDOMTransformStage;
+use MediaWiki\OutputTransform\OutputTransformStage;
 use MediaWiki\Page\LinkBatchFactory;
+use MediaWiki\Parser\ContentHolder;
 use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
@@ -20,6 +21,7 @@ use MediaWiki\Title\Title;
 use MediaWiki\Title\TitleFactory;
 use MediaWiki\Utils\UrlUtils;
 use Psr\Log\LoggerInterface;
+use Wikimedia\HtmlArmor\HtmlArmor;
 use Wikimedia\Parsoid\DOM\DocumentFragment;
 use Wikimedia\Parsoid\DOM\Element;
 use Wikimedia\Parsoid\DOM\Node;
@@ -33,9 +35,16 @@ use Wikimedia\Parsoid\Utils\DOMUtils;
 /**
  * Resolves Parsoid language converter markup to the appropriate
  * variant.
+ *
+ * This is an OutputTransformStage, not a ContentDOMTransformStage,
+ * because we want to control which order we do conversion on the
+ * content holder fragments -- in particular, we want to do the
+ * body fragment first, so that any rules defined in the body fragment
+ * are applied to all of the other fragments (and the TOC).
+ *
  * @internal
  */
-class ParsoidLanguageConverter extends ContentDOMTransformStage {
+class ParsoidLanguageConverter extends OutputTransformStage {
 	/**
 	 * @var array<string,true> List of tags inside which content should
 	 * not be converted.
@@ -50,7 +59,8 @@ class ParsoidLanguageConverter extends ContentDOMTransformStage {
 	];
 
 	public function __construct(
-		ServiceOptions $options, LoggerInterface $logger,
+		ServiceOptions $options,
+		LoggerInterface $logger,
 		private SiteConfig $siteConfig,
 		private LanguageFactory $languageFactory,
 		private LanguageConverterFactory $languageConverterFactory,
@@ -65,9 +75,10 @@ class ParsoidLanguageConverter extends ContentDOMTransformStage {
 		return $po->getContentHolder()->isParsoidContent();
 	}
 
-	public function transformDOM(
-		DocumentFragment $df, ParserOutput $po, ParserOptions $popts, array &$options
-	): DocumentFragment {
+	public function transform(
+		ParserOutput $po, ParserOptions $popts, array &$options
+	): ParserOutput {
+		$contentHolder = $po->getContentHolder();
 		$title = $po->getTitle();
 		$title = $title ? $this->titleFactory->newFromLinkTarget( $title ) :
 			$this->titleFactory->newFromTextThrow( 'Special:BadTitle/LanguageConverter' );
@@ -86,50 +97,58 @@ class ParsoidLanguageConverter extends ContentDOMTransformStage {
 		$converter = $this->languageConverterFactory->getLanguageConverter(
 			$targetLanguage
 		);
+		// Ensure that the variant is valid; attempt to use the
+		// converter's main code if not.
+		if ( $toVariant !== null ) {
+			$toVariant = $this->languageFactory->getLanguage(
+				$converter->validateVariant(
+					$toVariant->getCode(),
+					fallbackToDefault: true,
+				)
+			);
+		}
+
+		$tocVariant = null;
 		if (
 			$toVariant !== null &&
 			// For efficiency skip this traversal if TrivialLanguageConverter
 			$converter->hasVariants() &&
 			// From parser.php
 			( !$popts->getDisableContentConversion() ) &&
-			( !$popts->getInterfaceMessage() ) &&
-			$po->getPageProperty( 'nocontentconvert' ) === null
+			( !$popts->getInterfaceMessage() )
 		) {
-			// Converter::loadTables() is protected, so call ::translate()
-			// to load the converter tables. Otherwise trying to add a rule
-			// as the very first thing in the wikitext will fail/crash because
-			// the tables won't have been loaded yet.
-			$converter->translate( 'x', $toVariant->getCode() );
+			// 'nocontentconvert' actually means "treat everything as
+			// surrounded by -{ ... }-" not to skip processing LC markup
+			$isRaw = ( $po->getPageProperty( 'nocontentconvert' ) !== null );
 			// Now actually do the language conversion on the DOM
 			$redLinks = [];
-			$this->doTraversal( $df, $converter, $toVariant->getCode(), false, $redLinks );
-			// Convert indicators as well
-			$indicators = array_map(
-				// @phan-suppress-next-line PhanTypeMismatchArgumentNullable ownerDocument will never be null
-				static fn ( $html ) => ContentUtils::createAndLoadDocumentFragment( $df->ownerDocument, $html ),
-				$po->getIndicators()
-			);
-			foreach ( $indicators as $indicatorFrag ) {
-				$this->doTraversal( $indicatorFrag, $converter, $toVariant->getCode(), false, $redLinks );
+
+			// Do body fragment first (and update rule state)
+			$bodyFragment = $contentHolder->getAsDom( ContentHolder::BODY_FRAGMENT );
+			if ( $bodyFragment !== null ) {
+				$this->doTraversal( $bodyFragment, $converter, $toVariant->getCode(), $isRaw, $redLinks );
 			}
-			// Adjust red links
+
+			// Now do all other fragments (in sorted order for reproducibility)
+			$otherFragments = $contentHolder->getFragmentNames();
+			sort( $otherFragments );
+			foreach ( $otherFragments as $fragName ) {
+				if ( $fragName !== ContentHolder::BODY_FRAGMENT ) {
+					$df = $contentHolder->getAsDom( $fragName );
+					'@phan-var DocumentFragment $df'; // not null
+					$this->doTraversal( $df, $converter, $toVariant->getCode(), $isRaw, $redLinks );
+				}
+			}
+
+			// Adjust red links (for all fragments at once)
 			if ( !$this->languageConverterFactory->isLinkConversionDisabled() ) {
 				$this->resolveRedLinks( $title, $converter, $toVariant->getCode(), $redLinks );
 			}
-			// Store indicators
-			foreach ( $indicators as $name => $indicatorFrag ) {
-				$po->setIndicator(
-					$name,
-					ContentUtils::ppToXML( $indicatorFrag, [
-						'innerXML' => true,
-						'fragment' => true,
-					] )
-				);
-			}
-			// Adjust wrapper div class (see AddWrapperDivClass)
+
+			// Adjust wrapper div class on body fragment (see AddWrapperDivClass)
 			$wrapperDivClass = AddWrapperDivClass::wrapperDivClass( $po, $popts, $options );
-			if ( $wrapperDivClass !== null ) {
-				$div = DOMCompat::getFirstElementChild( $df );
+			if ( $wrapperDivClass !== null && $bodyFragment !== null && !$isRaw ) {
+				$div = DOMCompat::getFirstElementChild( $bodyFragment );
 				$classes = $div ? DOMCompat::getClassList( $div ) : null;
 				if ( $classes?->contains( $wrapperDivClass ) ) {
 					$dirClass = 'mw-content-' . $toVariant->getDir();
@@ -142,9 +161,14 @@ class ParsoidLanguageConverter extends ContentDOMTransformStage {
 					$div->setAttribute( 'dir', $toVariant->getDir() );
 				}
 			}
+
 			// Set language
-			$po->setLanguage( $toVariant );
-		} else {
+			if ( !$isRaw ) {
+				$po->setLanguage( $toVariant );
+				$tocVariant = $toVariant;
+			}
+		}
+		if ( $tocVariant === null ) {
 			$po->setLanguage( $targetLanguage );
 		}
 		/**
@@ -161,8 +185,9 @@ class ParsoidLanguageConverter extends ContentDOMTransformStage {
 			$po->getDisplayTitle() === false
 		) {
 			// Apply display title
+			$ownerDocument = $contentHolder->createFragment()->ownerDocument;
 			// @phan-suppress-next-line PhanTypeMismatchArgumentNullable
-			$titleText = $converter->getConvRuleTitleFragment( $df->ownerDocument );
+			$titleText = $converter->getConvRuleTitleFragment( $ownerDocument );
 			if ( $titleText !== null ) {
 				// XXX we should be able to sanitize without serializing
 				// and reparsing.
@@ -173,6 +198,12 @@ class ParsoidLanguageConverter extends ContentDOMTransformStage {
 					'noSideEffects' => true,
 				] );
 				$titleText = Sanitizer::removeSomeTags( $titleText );
+				// Split off localized namespace prefix from -{T|...}- result
+				// if we can (T314399); see CoreParserFunctions::displaytitle()
+				[ $nsText, $nsSeparator, $mainText ] =
+					Parser::splitPageTitle(
+						new HtmlArmor( $titleText ), $title, $converter
+					);
 			} else {
 				$titleLang = $this->languageFactory->getLanguage(
 					$po->getLanguage() ?? $targetLanguage
@@ -180,19 +211,19 @@ class ParsoidLanguageConverter extends ContentDOMTransformStage {
 				[ $nsText, $nsSeparator, $mainText ] = $converter->convertSplitTitle(
 					$title, $titleLang->getCode()
 				);
-				// In the future, those three pieces could be stored separately rather than joined into $titleText,
-				// and OutputPage would format them and join them together, to resolve T314399.
 				$titleText = Parser::formatPageTitle( $nsText, $nsSeparator, $mainText, $titleLang );
 			}
-			$po->setTitleText( $titleText );
+			$po->setDisplayTitleParts(
+				$nsText, $nsSeparator, $mainText, new HtmlArmor( $titleText )
+			);
 		}
 		// Localize/convert TOC
 		// (even if conversion is disabled/$converter is null)
 		Parser::localizeTOC(
 			$po->getTOCData(), $targetLanguage,
-			$toVariant === null ? null : $converter, $toVariant?->getCode()
+			$tocVariant === null ? null : $converter, $tocVariant?->getCode()
 		);
-		return $df;
+		return $po;
 	}
 
 	private function doTraversal(
@@ -442,7 +473,7 @@ class ParsoidLanguageConverter extends ContentDOMTransformStage {
 				  $varnt->getFullURL( $queryElts );
 			$a->setAttribute( 'href', $href . $suffix );
 			DOMCompat::getClassList( $a )->remove( 'new' );
-			$a->removeAttribute( 'data-mw-i18n' );
+			DOMDataUtils::removeAttributeObject( $a, 'data-mw-i18n' );
 			$a->removeAttribute( 'typeof' );
 			$a->setAttribute( 'title', $converter->translate(
 				$varnt->getPrefixedText(), $toVariant

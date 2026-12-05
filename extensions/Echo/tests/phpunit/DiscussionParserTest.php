@@ -11,7 +11,6 @@ use MediaWiki\Extension\Notifications\Model\Event;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Revision\MutableRevisionRecord;
-use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
 use MediaWikiIntegrationTestCase;
@@ -978,12 +977,13 @@ TEXT
 		$property->setValue( $title, $lang );
 
 		// create stub MutableRevisionRecord object
-		$revision = new MutableRevisionRecord( $title );
-
 		$content = new WikitextContent( $newText );
+		$revision = MutableRevisionRecord::newFromContent( $title, $content );
+
+		$userFactory = $services->getUserFactory();
 
 		$revision->setId( $newId );
-		$revision->setUser( User::newFromName( $username ) );
+		$revision->setUser( $userFactory->newFromName( $username ) );
 
 		$revision->setParentId( $oldId );
 		$comment = CommentStoreComment::newUnsavedComment(
@@ -991,7 +991,6 @@ TEXT
 			null
 		);
 		$revision->setComment( $comment );
-		$revision->setContent( SlotRecord::MAIN, $content );
 
 		$userName = $revision->getUser()->getName();
 
@@ -1733,7 +1732,7 @@ TEXT
 	 * @dataProvider provider_getUserMentions
 	 */
 	public function testGetUserMentions( $userLinks, $expectedUserMentions, $agent ) {
-		$title = Title::newFromText( 'Test' );
+		$title = Title::makeTitle( NS_MAIN, 'Test' );
 		$discussionParser = TestingAccessWrapper::newFromClass( DiscussionParser::class );
 		$this->assertEquals( $expectedUserMentions, $discussionParser->getUserMentions( $title, $agent, $userLinks ) );
 	}
@@ -1741,7 +1740,8 @@ TEXT
 	public function testGetUserMentions_validMention() {
 		$userName = 'Admin';
 		$this->setupTestUser( $userName );
-		$userId = User::newFromName( $userName )->getId();
+		$userFactory = $this->getServiceContainer()->getUserFactory();
+		$userId = $userFactory->newFromName( $userName )->getId();
 		$otherUserId = $userId + 1;
 		$expectedUserMentions = [
 			'validMentions' => [ $userId => $userId ],
@@ -1755,7 +1755,8 @@ TEXT
 	public function testGetUserMentions_ownMention() {
 		$userName = 'Admin';
 		$this->setupTestUser( $userName );
-		$userId = User::newFromName( 'Admin' )->getId();
+		$userFactory = $this->getServiceContainer()->getUserFactory();
+		$userId = $userFactory->newFromName( 'Admin' )->getId();
 		$expectedUserMentions = [
 			'validMentions' => [],
 			'unknownUsers' => [],
@@ -1779,7 +1780,7 @@ TEXT
 			'EchoMaxMentionsCount' => 3,
 		] );
 
-		$title = Title::newFromText( 'Test' );
+		$title = Title::makeTitle( NS_MAIN, 'Test' );
 		$discussionParser = TestingAccessWrapper::newFromClass( DiscussionParser::class );
 		$this->assertSame( 4, $discussionParser->getOverallUserMentionsCount( $discussionParser->getUserMentions( $title, 1, $userLinks ) ) );
 	}
@@ -1800,7 +1801,7 @@ TEXT
 				'[[:{{BASEPAGENAME}}]]',
 				$lang,
 				DiscussionParser::DEFAULT_SNIPPET_LENGTH,
-				Title::newFromText( 'Page001' )
+				Title::makeTitle( NS_MAIN, 'Page001' )
 			)
 		);
 		$this->assertEquals(

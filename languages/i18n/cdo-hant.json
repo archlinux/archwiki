@@ -1,8 +1,8 @@
 {
 	"@metadata": {
 		"authors": [
-			"Winston Sung",
-			"Davidzdh"
+			"Davidzdh",
+			"Winston Sung"
 		]
 	},
 	"pagecategories": "{{PLURAL:$1|分類}}",
@@ -214,7 +214,6 @@
 	"userlogin-loggedin": "汝已經使$1躒入過了。\n儷是卜想挈其他用戶來躒入，起動汝使下底其表格來躒入。",
 	"userlogin-createanother": "新建另外蜀萆賬號",
 	"createacct-emailrequired": "電子郵件地址",
-	"createacct-emailoptional": "電批地址（愛寫就寫）",
 	"createacct-email-ph": "拍入汝其電批地址",
 	"createacct-another-email-ph": "拍入電批地址",
 	"createaccountmail": "使臨時其隨機密碼，共伊送遘指定其電子郵件地址",
@@ -223,10 +222,6 @@
 	"createacct-reason-ph": "汝奚勢復想開另外蜀隻賬戶？",
 	"createacct-submit": "開賬戶",
 	"createacct-another-submit": "新建賬號",
-	"createacct-benefit-heading": "{{SITENAME}}是共汝蜀様其儂做其。",
-	"createacct-benefit-text1": "$2 {{PLURAL:$1|修改}}",
-	"createacct-benefit-text2": "$2 {{PLURAL:$1|頁面}}",
-	"createacct-benefit-text3": "$2 最近其{{PLURAL:$1|貢獻者}}",
 	"badretype": "汝拍入其密碼𣍐蜀様。",
 	"userexists": "用戶名已經乞別人使去了。\n起動另外再起蜀萆名字。",
 	"loginerror": "登錄有綻",

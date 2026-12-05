@@ -3,7 +3,7 @@
 	"author": [
 		"Ævar Arnfjörð Bjarmason",
 		"Andrew Garrett",
-		"Brion Vibber",
+		"Brooke Vibber",
 		"Ed Sanders",
 		"Marius Hoch",
 		"Steve Sanbeg",
@@ -15,7 +15,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "parserhook",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"MessagesDirs": {
 		"Cite": [
@@ -42,7 +42,10 @@
 	},
 	"HookHandlers": {
 		"communityconfiguration": {
-			"class": "Cite\\Config\\CommunityConfigurationHooks"
+			"class": "Cite\\Config\\CommunityConfigurationHooks",
+			"services": [
+				"MainConfig"
+			]
 		},
 		"main": {
 			"class": "Cite\\Hooks\\CiteHooks",
@@ -97,48 +100,9 @@
 				"cite_references_link_accessibility_label",
 				"cite_references_link_many_accessibility_label",
 				"cite_references_link_accessibility_back_label"
-			]
-		},
-		"ext.cite.community-configuration": {
-			"localBasePath": "modules/community-configuration",
-			"remoteExtPath": "Cite/modules/community-configuration",
-			"class": "MediaWiki\\ResourceLoader\\CodexModule",
+			],
 			"dependencies": [
-				"vue"
-			],
-			"messages": [
-				"cite-configuration-title",
-				"cite-configuration-submit",
-				"cite-configuration-backlink-title",
-				"cite-configuration-backlink-description",
-				"cite-configuration-backlink-alpha-suggestion",
-				"cite-configuration-backlink-marker-label",
-				"cite-configuration-backlink-marker-description",
-				"cite-configuration-backlink-marker-help"
-			],
-			"packageFiles": [
-				"init.js",
-				"components/BacklinkSettings.vue",
-				"components/CommunityConfiguration.vue",
-				{
-					"name": "icons.json",
-					"callback": "MediaWiki\\ResourceLoader\\CodexModule::getIcons",
-					"callbackParam": [
-						"cdxIconAdd",
-						"cdxIconTrash"
-					]
-				}
-			],
-			"codexComponents": [
-				"CdxButton",
-				"CdxIcon",
-				"CdxField",
-				"CdxTextInput",
-				"CdxLookup",
-				"CdxToggleSwitch",
-				"CdxLabel",
-				"CdxTextArea",
-				"CdxCard"
+				"mediawiki.util"
 			]
 		}
 	},
@@ -187,6 +151,7 @@
 					"ve-cite/ve.ce.ClipboardHandler.test.js",
 					"ve-cite/ve.ce.MWReferencesListNode.test.js",
 					"ve-cite/ve.ui.DiffElement.test.js",
+					"ve-cite/ve.ui.MWCitationDialog.test.js",
 					"ve-cite/ve.ui.MWCitationDialogTool.test.js",
 					"ve-cite/ve.ui.MWReferenceContextItem.test.js",
 					"ve-cite/ve.ui.MWReferenceEditPanel.test.js",
@@ -201,7 +166,6 @@
 					"ext.cite.visualEditor",
 					"test.VisualEditor"
 				]
-
 			}
 		},
 		"factory": "Cite\\ResourceLoader\\OptionalLoader::addOptional"
@@ -223,6 +187,17 @@
 						"ContentLanguage",
 						"LinkRenderer"
 					]
+				},
+				"citeAutonamesEditor": {
+					"class": "Cite\\Config\\AutoNamesEditorCapability",
+					"services": [
+						"LinkRenderer",
+						"FormatterFactory",
+						"CommunityConfiguration.HookRunner",
+						"CommunityConfiguration.MessagesProcessor",
+						"MainConfig",
+						"CommunityConfiguration.ControlRegistry"
+					]
 				}
 			},
 			"Providers": {
@@ -243,6 +218,25 @@
 					"options": {
 						"editorCapability": "citeEditor"
 					}
+				},
+				"Cite-VisualEditor-Autonames": {
+					"store": {
+						"type": "wikipage",
+						"args": [
+							"MediaWiki:Cite-VisualEditor-Autonames.json"
+						]
+					},
+					"validator": {
+						"type": "jsonschema",
+						"args": [
+							"Cite\\Config\\Schemas\\VisualEditorAutonamesSchema"
+						]
+					},
+					"type": "mw-config",
+					"options": {
+						"editorCapability": "citeAutonamesEditor",
+						"helpURL": "https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Cite/VisualEditor_reference_names"
+					}
 				}
 			}
 		},
@@ -257,12 +251,13 @@
 			]
 		}
 	},
-	"ConfigRegistry": {
-		"cite": "MediaWiki\\Config\\GlobalVarConfig::newInstance"
-	},
 	"config": {
 		"CiteSubReferencing": {
 			"description": "Temporary feature flag while the sub-referencing feature (a way to nest citations and e.g. reference pages in a book) is in development.",
+			"value": false
+		},
+		"CiteCitationTypeAutoNames": {
+			"description": "Feature flag to enable auto-generating reference names based on their citation type (e.g. Book-1, Website-1) instead of numeric autonames. If the CommunityConfiguration extension is installed, this flag enables a settings page in there, so that admins can toggle the feature on or off.",
 			"value": false
 		},
 		"CiteVisualEditorOtherGroup": {
@@ -276,6 +271,10 @@
 		"CiteResponsiveReferencesThreshold": {
 			"description": "The number of references at which CiteResponsiveReferences is enabled.",
 			"value": 10
+		},
+		"CiteDefaultRefDirAuto": {
+			"description": "If enabled, <ref> tags without an explicit dir attribute default to dir=\"auto\", so mixed-direction reference lists render each footnote in the direction detected from its own content (e.g. an English citation on a right-to-left wiki reads left-to-right and gets its number on the left). Individual references can still override this with dir=\"ltr\", dir=\"rtl\" or dir=\"auto\". Off by default; intended mainly for right-to-left wikis. See T432544.",
+			"value": false
 		},
 		"CiteReferencePreviews": {
 			"description": "Feature flag to enable or disable the popups provided by the Popups extension for <ref> tags.",
@@ -300,10 +299,6 @@
 		"CiteDefaultBacklinkAlphabet": {
 			"description": "List of letters in the Alphabet to be used to auto-generate backlink labels. Separated by spaces. Defaults to English Alphabet \"a\" to \"z\" when not specified. Currently only used when CiteUseLegacyBacklinkLabels is set to false.",
 			"value": null
-		},
-		"CiteRemoveSyntheticRefsUnsafe": {
-			"description": "Only for development! This will stop the creation of synthetic list defined main refs.",
-			"value": false
 		}
 	},
 	"AutoloadNamespaces": {
@@ -323,7 +318,8 @@
 				{
 					"class": "Cite\\Parsoid\\CiteDocumentPostProcessor",
 					"services": [
-						"MainConfig"
+						"MainConfig",
+						"Cite.MarkSymbolRenderer"
 					]
 				}
 			],
@@ -349,7 +345,8 @@
 					"handler": {
 						"class": "Cite\\Parsoid\\ReferenceListTagHandler",
 						"services": [
-							"MainConfig"
+							"MainConfig",
+							"Cite.MarkSymbolRenderer"
 						]
 					},
 					"options": {

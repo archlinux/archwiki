@@ -1,28 +1,30 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * @private
  */
-class Less_Tree_Media extends Less_Tree_AtRule {
+class Less_Tree_Media extends Less_Tree {
 
 	/** @var Less_Tree_Value */
 	public $features;
+	/** @var Less_Tree_Ruleset[] */
+	public $rules;
+	/** @var int|null */
+	public $index;
+	/** @var array|null */
+	public $currentFileInfo;
+	/** @var bool|null */
+	public $isReferenced;
 
 	public function __construct( $value = [], $features = [], $index = null, $currentFileInfo = null ) {
 		$this->index = $index;
 		$this->currentFileInfo = $currentFileInfo;
 
 		$selectors = $this->emptySelectors();
+
 		$this->features = new Less_Tree_Value( $features );
+
 		$this->rules = [ new Less_Tree_Ruleset( $selectors, $value ) ];
 		$this->rules[0]->allowImports = true;
-
-		$this->allowRoot = true;
-	}
-
-	public function isRulesetLike() {
-		return true;
 	}
 
 	public function accept( $visitor ) {
@@ -30,11 +32,13 @@ class Less_Tree_Media extends Less_Tree_AtRule {
 		$this->rules = $visitor->visitArray( $this->rules );
 	}
 
-	public function genCSS( ?Less_Environment $context, $output ) {
+	/**
+	 * @see Less_Tree::genCSS
+	 */
+	public function genCSS( $output ) {
 		$output->add( '@media ', $this->currentFileInfo, $this->index );
-		$this->features->genCSS( $context, $output );
-		'@phan-var Less_Environment $context';
-		self::outputRuleset( $context, $output, $this->rules );
+		$this->features->genCSS( $output );
+		Less_Tree::outputRuleset( $output, $this->rules );
 	}
 
 	/**

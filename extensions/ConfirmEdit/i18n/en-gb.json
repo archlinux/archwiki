@@ -1,8 +1,8 @@
 {
 	"@metadata": {
 		"authors": [
-			"Jon Harald Søby",
-			"Alhadis"
+			"Alhadis",
+			"Jon Harald Søby"
 		]
 	},
 	"captcha-edit": "To edit this page, please solve the following task below and enter the answer in the box ([[Special:Captcha/help|more info]]):",
@@ -16,6 +16,7 @@
 	"captcha-badlogin": "To protect the wiki against automated password cracking, we kindly ask you to solve the following task below and enter the answer in the box ([[Special:Captcha/help|more info]]):",
 	"captcha-createaccount": "To protect the wiki against automated account creation, we kindly ask you to solve the following task below and enter the answer in the box ([[Special:Captcha/help|more info]]):",
 	"captcha-createaccount-fail": "Incorrect or missing CAPTCHA.",
+	"captcha-login-required": "An additional verification step is required. Please submit the form again.",
 	"captcha-create": "To create the page, please solve the following task below and enter the answer in the box ([[Special:Captcha/help|more info]]):",
 	"captcha-sendemail": "To protect the wiki against automated spamming, we kindly ask you to solve the following task below and enter the answer in the box ([[Special:Captcha/help|more info]]):",
 	"captcha-sendemail-fail": "Incorrect or missing CAPTCHA.",
@@ -33,5 +34,6 @@
 	"confirmedit-preview-valid": "valid",
 	"confirmedit-preview-invalid": "invalid",
 	"confirmedit-preview-description": "The following table shows the list of lines on this page and whether it's a valid IP address or IP address range. If the line is a valid IP address or IP address range, it will be excluded from CAPTCHA checks but invalid lines will be ignored. An example of a valid IP address range would be: 69.208.0.0/16 which goes from 69.208.0.0 to 69.208.255.255. [https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Range_blocks#Calculating_the_CIDR_suffix More information] about calculating an IP address range.",
-	"abusefilter-edit-action-showcaptcha": "Require CAPTCHA verification to perform the action"
+	"abusefilter-edit-action-showcaptcha": "Require CAPTCHA verification to perform the action",
+	"abusefilter-edit-action-showcaptcha-help": "Selecting this will affect users who are otherwise exempt from CAPTCHAs."
 }

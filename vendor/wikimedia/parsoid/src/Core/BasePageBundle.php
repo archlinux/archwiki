@@ -47,28 +47,25 @@ class BasePageBundle implements JsonCodecable {
 		 * @var ?array{nodedata?:int,annotation?:int,transclusion?:int}
 		 */
 		public ?array $counters = null,
-		public ?string $version = null,
+		protected ?string $contentVersion = null,
 		/**
 		 * A map of HTTP headers: both name and value should be strings.
 		 * @var ?array<string,string>
 		 */
 		public ?array $headers = null,
 		public ?string $contentmodel = null,
-		/** Forward-compatibility with MW 1.47 */
-		?string $contentVersion = null,
 	) {
 		Assert::invariant(
 			!isset( $parsoid['counter'] ), "counter removed in Parsoid 0.23"
 		);
-		$this->version ??= $contentVersion;
 	}
 
 	public function getContentVersion(): ?string {
-		return $this->version;
+		return $this->contentVersion;
 	}
 
 	public function setContentVersion( string $contentVersion ): void {
-		$this->version = $contentVersion;
+		$this->contentVersion = $contentVersion;
 	}
 
 	/**
@@ -79,7 +76,7 @@ class BasePageBundle implements JsonCodecable {
 	 */
 	public function validate(
 		string $contentVersion, ?string &$errorMessage = null
-	) {
+	): bool {
 		if ( !$this->parsoid || !isset( $this->parsoid['ids'] ) ) {
 			$errorMessage = 'Invalid data-parsoid was provided.';
 			return false;
@@ -90,6 +87,31 @@ class BasePageBundle implements JsonCodecable {
 			return false;
 		}
 		return true;
+	}
+
+	/**
+	 * Does this pagebundle have valid counters?
+	 *
+	 * If initialized from ParserCache or from the <head> element
+	 * in the HTML, annotation & transclusion values will both be >= 0.
+	 * But, it is not necessary to test for both because either both are
+	 * valid are neither one is.
+	 */
+	public function hasValidCounters(): bool {
+		$counters = $this->counters;
+		if ( $counters !== null ) {
+			// Temporary assertion in the initial stages of lazy loading implementation
+			// which we'll remove once things are stable. This verifies the claim in the
+			// function doc comment above.
+			Assert::invariant(
+				( $counters['annotation'] >= 0 && $counters['transclusion'] >= 0 ) ||
+				( $counters['annotation'] === -1 && $counters['transclusion'] === -1 ),
+				"Invalid counters state: " . json_encode( $counters )
+			);
+			return $counters['annotation'] >= 0;
+		} else {
+			return false;
+		}
 	}
 
 	/**
@@ -106,7 +128,7 @@ class BasePageBundle implements JsonCodecable {
 			parsoid: $this->parsoid,
 			mw: $this->mw,
 			counters: $this->counters,
-			version: $this->version,
+			contentVersion: $this->contentVersion,
 			headers: $this->headers,
 			contentmodel: $this->contentmodel,
 		);
@@ -127,7 +149,7 @@ class BasePageBundle implements JsonCodecable {
 			parsoid: $this->parsoid,
 			mw: $this->mw,
 			counters: $this->counters,
-			version: $this->version,
+			contentVersion: $this->contentVersion,
 			headers: $this->headers,
 			contentmodel: $this->contentmodel,
 		);
@@ -141,7 +163,7 @@ class BasePageBundle implements JsonCodecable {
 			parsoid: $this->parsoid,
 			mw: $this->mw,
 			counters: $this->counters,
-			version: $this->version,
+			contentVersion: $this->contentVersion,
 			headers: $this->headers,
 			contentmodel: $this->contentmodel,
 		);
@@ -163,7 +185,7 @@ class BasePageBundle implements JsonCodecable {
 		return $this->parsoid !== null ||
 			$this->mw !== null ||
 			$this->counters !== null ||
-			$this->version !== null ||
+			$this->contentVersion !== null ||
 			$this->headers !== null ||
 			$this->contentmodel !== null;
 	}
@@ -176,7 +198,7 @@ class BasePageBundle implements JsonCodecable {
 			'parsoid' => $this->parsoid,
 			'mw' => $this->mw,
 			'counters' => $this->counters,
-			'version' => $this->version,
+			'contentVersion' => $this->contentVersion,
 			'headers' => $this->headers,
 			'contentmodel' => $this->contentmodel,
 		];
@@ -197,8 +219,9 @@ class BasePageBundle implements JsonCodecable {
 			parsoid: $json['parsoid'] ?? null,
 			mw: $json['mw'] ?? null,
 			counters: $json['counters'] ?? null,
-			// Forward compatibility with Parsoid >= 0.24
-			version: $json['version'] ?? $json['contentVersion'] ?? null,
+			// Retain b/c for older cached content that had pagebundles
+			// serialized with 'version' as the property name.
+			contentVersion: $json['version'] ?? $json['contentVersion'] ?? null,
 			headers: $json['headers'] ?? null,
 			contentmodel: $json['contentmodel'] ?? null
 		);

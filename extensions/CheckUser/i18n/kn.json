@@ -2,14 +2,12 @@
 	"@metadata": {
 		"authors": [
 			"HPNadig",
-			"Nayvik",
-			"Srf123"
+			"Nayvik"
 		]
 	},
 	"checkuser": "ಸದಸ್ಯನನ್ನು ಚೆಕ್ ಮಾಡಿ",
 	"checkuser-reason": "ಕಾರಣ:",
 	"checkuser-all": "ಎಲ್ಲಾ",
-	"checkuser-filter-title": "ಶೋಧಕಗಳು",
 	"checkuser-search": "ಹುಡುಕು",
 	"checkuser-search-submit": "ಹುಡುಕು"
 }

@@ -6,7 +6,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "parserhook",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"SpecialPages": {
 		"CategoryTree": {
@@ -86,6 +86,7 @@
 				"CategoryTree.CategoryCache",
 				"CategoryTree.CategoryTreeFactory",
 				"MainConfig",
+				"TitleFactory",
 				"TitleFormatter"
 			]
 		},
@@ -102,7 +103,7 @@
 		"ParserFirstCallInit": "default",
 		"OutputPageRenderCategoryLink": "default",
 		"CategoryViewer::doCategoryQuery": "default",
-		"CategoryViewer::generateLink": "default"
+		"CategoryViewerGenerateLink": "default"
 	},
 	"config": {
 		"CategoryTreeMaxChildren": {
@@ -116,9 +117,9 @@
 		},
 		"CategoryTreeMaxDepth": {
 			"value": {
-				"10": 1,
-				"20": 1,
-				"0": 2
+				"pages": 1,
+				"all": 1,
+				"categories": 2
 			},
 			"merge_strategy": "array_plus"
 		},
@@ -132,10 +133,10 @@
 			"value": true
 		},
 		"CategoryTreeOmitNamespace": {
-			"value": 20
+			"value": "categories"
 		},
 		"CategoryTreeDefaultMode": {
-			"value": 0
+			"value": "categories"
 		},
 		"CategoryTreeDefaultOptions": {
 			"value": {
@@ -147,7 +148,7 @@
 			}
 		},
 		"CategoryTreeCategoryPageMode": {
-			"value": 0
+			"value": "categories"
 		},
 		"CategoryTreeCategoryPageOptions": {
 			"value": {
@@ -162,8 +163,8 @@
 		},
 		"CategoryTreeSidebarOptions": {
 			"value": {
-				"mode": 0,
-				"hideprefix": 20,
+				"mode": "categories",
+				"hideprefix": "categories",
 				"showcount": false,
 				"hideroot": true,
 				"namespaces": false,
@@ -172,8 +173,8 @@
 		},
 		"CategoryTreePageCategoryOptions": {
 			"value": {
-				"mode": 100,
-				"hideprefix": 20,
+				"mode": "parents",
+				"hideprefix": "categories",
 				"showcount": false,
 				"hideroot": false,
 				"namespaces": false,
@@ -181,9 +182,6 @@
 			}
 		}
 	},
-	"TrackingCategories": [
-		"categorytree-deprecation-category"
-	],
 	"ServiceWiringFiles": [
 		"includes/ServiceWiring.php"
 	],

@@ -2,12 +2,12 @@
 	"@metadata": {
 		"authors": [
 			"Chrumps",
+			"PanWor",
 			"Rail",
 			"Railfail536",
 			"Sp5uhe",
 			"WTM",
-			"Woytecr",
-			"PanWor"
+			"Woytecr"
 		]
 	},
 	"loginnotify-desc": "Powiadamiaj użytkowników o podejrzanych próbach logowania z nieznanych urządzeń i/lub adresów IP",

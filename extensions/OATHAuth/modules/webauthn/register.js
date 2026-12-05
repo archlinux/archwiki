@@ -13,10 +13,7 @@ $( () => {
 				passkeyMode: passkeyMode
 			} ).then(
 				() => {
-					window.location.href = mw.util.getUrl(
-						'Special:OATHManage',
-						{ addsuccess: credential.friendlyName }
-					);
+					window.location.href = mw.util.getUrl( 'Special:OATHManage' );
 				},
 				( error ) => {
 					if ( error === 'webauthn-reauthenticate' ) {

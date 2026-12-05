@@ -36,7 +36,10 @@ module.exports = function (
 	windowObject
 ) {
 	const mobileFrontendSecureEnclave = require( './mobileFrontendSecureEnclave.js' );
+	const RiskScoreCollector = require( '../RiskScoreCollector.js' );
 	const { loadHCaptcha } = require( '../utils.js' );
+
+	let alreadyAutoSubmittedForKnownError = false;
 
 	const hCaptchaPanelTemplate =
 		`<div id="h-captcha-container">
@@ -54,7 +57,8 @@ module.exports = function (
 		}
 	}
 
-	if ( config.HCaptchaEnabledInMobileFrontend ) {
+	if ( config.HCaptchaEnabledInMobileFrontend &&
+		mw.config.get( 'wgConfirmEditCaptchaNeededForGenericEdit' ) === 'hcaptcha' ) {
 		mw.hook( 'mobileFrontend.sourceEditor.getDefaultOptions' ).add( ( e ) => {
 			const newDefaults = Object.assign(
 				{},
@@ -90,6 +94,23 @@ module.exports = function (
 			// will retry loading via loadHCaptcha().
 			loadHCaptcha( windowObject, interfaceName ).catch( () => {} );
 		} );
+		mw.hook( 'mobileFrontend.blockMessageDrawer.onShow' ).add( () => {
+			// Called when the MobileFrontend opens the BlockMessageDrawer after
+			// clicking on the edit button. The case when the Permission Error
+			// page is shown after navigating directly with action=submit (which
+			// shows an error page instead of the drawer) is handled the same
+			// way as in the Desktop editor.
+			const blockedIpEditingScoreCollectionSiteKey = mw.config.get(
+				'wgHCaptchaBlockedIpEditingScoreCollectionSiteKey'
+			);
+
+			if ( blockedIpEditingScoreCollectionSiteKey ) {
+				RiskScoreCollector.collectRiskScoreForBlockedUser(
+					windowObject,
+					blockedIpEditingScoreCollectionSiteKey
+				);
+			}
+		} );
 	}
 
 	/** @type {Object|null} */
@@ -98,6 +119,7 @@ module.exports = function (
 
 		mw.hook( 'mobileFrontend.sourceEditor.saveBegin' ).add( ( e ) => {
 			hookPayload = e;
+			alreadyAutoSubmittedForKnownError = false;
 
 			// Skip early captcha when wgConfirmEditForceShowCaptcha is set: the save
 			// will fail with a forceshowcaptcha error and handleCaptcha will show
@@ -149,25 +171,21 @@ module.exports = function (
 			}
 
 			const knownErrors = [ 'missing-token', 'sitekey-mismatch', 'forceshowcaptcha' ];
-			if ( details.error !== null && !knownErrors.includes( details.error ) ) {
-				const normalizedError = typeof details.error === 'string' ? details.error : 'unknown';
-				mw.log.warn( 'ConfirmEdit: unhandled hCaptcha error in handleCaptcha:', normalizedError );
-				mw.errorLogger.logError(
-					new Error( `Unhandled hCaptcha error in handleCaptcha: ${ normalizedError }` ),
-					'error.confirmEdit.hcaptcha'
-				);
-				// Show the error in the captcha panel by stopping the save flow and
-				// rendering an error message there, since both mw.notify
-				// and #error-notice-container are not visible
-				payload.stop();
-				payload.setTemplate(
-					'captcha-panel',
-					'<div class="mw-message-box mw-message-box-error">' +
-						mw.html.escape( mw.message( 'hcaptcha-generic-error' ).text() ) +
-					'</div>',
-					{}
-				);
-				return;
+			if ( details.error !== null ) {
+				const errorKnown = knownErrors.includes( details.error );
+				if ( !errorKnown || alreadyAutoSubmittedForKnownError ) {
+					payload.abort( mw.html.escape( mw.message( 'hcaptcha-generic-error' ).text() ) );
+					if ( !errorKnown ) {
+						const normalizedError = typeof details.error === 'string' ? details.error : 'unknown';
+						mw.log.warn( 'ConfirmEdit: unhandled hCaptcha error in handleCaptcha:', normalizedError );
+						mw.errorLogger.logError(
+							new Error( `Unhandled hCaptcha error in handleCaptcha: ${ normalizedError }` ),
+							'error.confirmEdit.hcaptcha'
+						);
+					}
+					return;
+				}
+				alreadyAutoSubmittedForKnownError = true;
 			}
 
 			hookPayload = payload;
@@ -187,12 +205,31 @@ module.exports = function (
 				() => {
 					$el.find( '#h-captcha-container' ).show();
 
-					loadHCaptcha( windowObject, interfaceName ).then(
-						() => mobileFrontendSecureEnclave(
-							windowObject,
-							interfaceName
-						)
-					);
+					// Only execute hCaptcha if it's needed for the edit or if the user is now
+					// interacting with the form again after an error is returned.
+					// This allows the privacy policy to load for dynamically triggered
+					// hCaptcha instances (eg. AbuseFilter) without actually running hCaptcha
+					// before the user can acknowledge the policy with further interaction.
+					// The acknowledgement lives on the overlay element, so a new
+					// editor session shows the policy again before hCaptcha may load.
+					if (
+						mw.config.get( 'wgConfirmEditCaptchaNeededForGenericEdit' ) === 'hcaptcha' ||
+						$el.data( 'hCaptchaPolicyShown' ) === true
+					) {
+						loadHCaptcha( windowObject, interfaceName ).then(
+							() => mobileFrontendSecureEnclave(
+								windowObject,
+								interfaceName
+							)
+						);
+					} else {
+						$el.data( 'hCaptchaPolicyShown', true );
+
+						// Forcibly show the privacy policy, which has been rendered by now
+						payload.abort( mw.message( 'hcaptcha-force-show-captcha-edit' ).parse() );
+						const $captchaPanel = $el.find( '.overlay-content .panels .captcha-panel' );
+						$captchaPanel.removeClass( 'hidden' );
+					}
 				}
 			);
 		}

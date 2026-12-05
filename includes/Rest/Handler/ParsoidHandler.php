@@ -9,7 +9,6 @@ namespace MediaWiki\Rest\Handler;
 
 use Composer\Semver\Semver;
 use InvalidArgumentException;
-use Liuggio\StatsdClient\Factory\StatsdDataFactoryInterface;
 use LogicException;
 use MediaWiki\Content\WikitextContent;
 use MediaWiki\Context\RequestContext;
@@ -19,9 +18,11 @@ use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Page\PageIdentity;
 use MediaWiki\Page\ProperPageIdentity;
+use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Parser\Parsoid\Config\SiteConfig;
+use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Rest\Handler;
 use MediaWiki\Rest\Handler\Helper\HtmlInputTransformHelper;
@@ -67,16 +68,7 @@ use Wikimedia\Parsoid\Utils\Timing;
  */
 abstract class ParsoidHandler extends Handler {
 
-	private RevisionLookup $revisionLookup;
-	protected SiteConfig $siteConfig;
-	protected PageConfigFactory $pageConfigFactory;
-	protected DataAccess $dataAccess;
-
-	/** @var ExtensionRegistry */
-	protected $extensionRegistry;
-
-	/** @var ?StatsdDataFactoryInterface A statistics aggregator */
-	protected $metrics;
+	protected readonly ExtensionRegistry $extensionRegistry;
 
 	/** @var array */
 	private $requestAttributes;
@@ -88,22 +80,19 @@ abstract class ParsoidHandler extends Handler {
 			$services->getRevisionLookup(),
 			$services->getParsoidSiteConfig(),
 			$services->getParsoidPageConfigFactory(),
-			$services->getParsoidDataAccess()
+			$services->getParsoidDataAccess(),
+			$services->getPageBundleParserOutputConverter(),
 		);
 	}
 
 	public function __construct(
-		RevisionLookup $revisionLookup,
-		SiteConfig $siteConfig,
-		PageConfigFactory $pageConfigFactory,
-		DataAccess $dataAccess
+		private readonly RevisionLookup $revisionLookup,
+		protected readonly SiteConfig $siteConfig,
+		protected readonly PageConfigFactory $pageConfigFactory,
+		protected readonly DataAccess $dataAccess,
+		private readonly PageBundleParserOutputConverter $pageBundleParserOutputConverter,
 	) {
-		$this->revisionLookup = $revisionLookup;
-		$this->siteConfig = $siteConfig;
-		$this->pageConfigFactory = $pageConfigFactory;
-		$this->dataAccess = $dataAccess;
 		$this->extensionRegistry = ExtensionRegistry::getInstance();
-		$this->metrics = $siteConfig->metrics();
 	}
 
 	public function getSupportedRequestTypes(): array {
@@ -546,18 +535,27 @@ abstract class ParsoidHandler extends Handler {
 		$checkAuthority = $format !== ParsoidFormatHelper::FORMAT_HTML
 			&& $format !== ParsoidFormatHelper::FORMAT_PAGEBUNDLE;
 
+		// Note: Parsoid by design isn't supposed to use the user
+		// context right now, and all user state is expected to be
+		// introduced as a post-parse transform.  So although we pass a
+		// User here, it only currently affects the output in obscure
+		// corner cases; see PageConfigFactory::create() for more.
+		$parserOptions = ParserOptions::newFromUser( $user );
+		$parserOptions->setUseParsoid();
+		if ( $pagelanguageOverride ) {
+			$parserOptions->setTargetLanguage(
+				MediaWikiServices::getInstance()->getLanguageFactory()
+					->getLanguage( $pagelanguageOverride )
+			);
+		}
+
 		try {
-			// Note: Parsoid by design isn't supposed to use the user
-			// context right now, and all user state is expected to be
-			// introduced as a post-parse transform.  So although we pass a
-			// User here, it only currently affects the output in obscure
-			// corner cases; see PageConfigFactory::create() for more.
 			// @phan-suppress-next-line PhanUndeclaredMethod method defined in subtype
 			$pageConfig = $this->pageConfigFactory->createFromParserOptions(
-				ParserOptions::newFromUser( $user ),
+				$parserOptions,
 				$title,
 				$revisionRecord ?? $revId,
-				$pagelanguageOverride,
+				null,
 				$ensureAccessibleContent,
 				$checkAuthority
 			);
@@ -767,13 +765,17 @@ abstract class ParsoidHandler extends Handler {
 				);
 			}
 
+			if ( $attribs['body_only'] ) {
+				$pb->html = Parser::extractBody( $pb->html );
+			}
+
 			$response = $this->getResponseFactory()->createJson( $pb->responseData() );
 			$helper->putHeaders( $response, false );
 
 			ParsoidFormatHelper::setContentType(
 				$response,
 				ParsoidFormatHelper::FORMAT_PAGEBUNDLE,
-				$pb->version
+				$pb->getContentVersion()
 			);
 		} else {
 			$out = $helper->getHtml();
@@ -782,7 +784,17 @@ abstract class ParsoidHandler extends Handler {
 			// Once the OutputTransform framework lands, we might revisit this.
 
 			$response = $this->getResponseFactory()->create();
-			$response->getBody()->write( $out->getRawText() );
+			if ( $attribs['body_only'] ) {
+				// body_only must yield body-only output. getContentHolderText()
+				// lazily strips a full-document wrapper, so it both honors
+				// body_only and keeps fixing the variant-conversion case (which
+				// re-wraps the fragment into a full document).
+				$response->getBody()->write( $out->getContentHolderText() );
+			} else {
+				// The 'edit' flavor is a full document (with inline data-parsoid
+				// attributes); emit it from the page bundle.
+				$response->getBody()->write( $helper->getPageBundle()->html );
+			}
 
 			$helper->putHeaders( $response, true );
 
@@ -912,10 +924,6 @@ abstract class ParsoidHandler extends Handler {
 		$attribs['envOptions']['inputContentVersion'] = $vOriginal;
 		'@phan-var array<string,array|string> $attribs'; // @var array<string,array|string> $attribs
 
-		$this->metrics->increment(
-			'pb2pb.original.version.' . $attribs['envOptions']['inputContentVersion']
-		);
-
 		if ( !empty( $opts['updates'] ) ) {
 			// FIXME: Handling missing revisions uniformly for all update types
 			// is not probably the right thing to do but probably okay for now.
@@ -974,7 +982,7 @@ abstract class ParsoidHandler extends Handler {
 
 			$response = $this->getResponseFactory()->createJson( $pb->responseData() );
 			ParsoidFormatHelper::setContentType(
-				$response, ParsoidFormatHelper::FORMAT_PAGEBUNDLE, $pb->version
+				$response, ParsoidFormatHelper::FORMAT_PAGEBUNDLE, $pb->getContentVersion()
 			);
 			return $response;
 			// Ensure we only reuse from semantically similar content versions.
@@ -1016,7 +1024,7 @@ abstract class ParsoidHandler extends Handler {
 
 		$response = $this->getResponseFactory()->createJson( $out->responseData() );
 		ParsoidFormatHelper::setContentType(
-			$response, ParsoidFormatHelper::FORMAT_PAGEBUNDLE, $out->version
+			$response, ParsoidFormatHelper::FORMAT_PAGEBUNDLE, $out->getContentVersion()
 		);
 		return $response;
 	}
@@ -1060,14 +1068,20 @@ abstract class ParsoidHandler extends Handler {
 		$languageVariantConverter = MediaWikiServices::getInstance()
 			->getHtmlTransformFactory()
 			->getLanguageVariantConverter( $pageIdentity );
-		$languageVariantConverter->setPageConfig( $pageConfig );
 		$httpContentLanguage = $attribs['pagelanguage' ] ?? null;
 		if ( $httpContentLanguage ) {
 			$languageVariantConverter->setPageLanguageOverride( $httpContentLanguage );
 		}
-
+		// Convert PageBundle to ParserOutput
+		$parserOutput = $this->pageBundleParserOutputConverter->parserOutputFromPageBundle(
+			$pb,
+			isParsoidContent: true,
+			title: $pageIdentity,
+		);
 		try {
-			$out = $languageVariantConverter->convertPageBundleVariant( $pb, $target, $source );
+			$parserOutput = $languageVariantConverter->convertParserOutputVariant(
+				$parserOutput, $target, $source,
+			);
 		} catch ( InvalidArgumentException $e ) {
 			throw new LocalizedHttpException(
 				new MessageValue( "rest-unsupported-language-conversion", [ $source ?? '(unspecified)', $target ] ),
@@ -1075,10 +1089,15 @@ abstract class ParsoidHandler extends Handler {
 				[ 'reason' => $e->getMessage() ]
 			);
 		}
+		$out = $this->pageBundleParserOutputConverter->htmlPageBundleFromParserOutput(
+			$parserOutput, bodyOnly: false,
+		);
+		$out->headers['vary'] ??= 'Accept-Language';
 
 		$response = $this->getResponseFactory()->createJson( $out->responseData() );
+		$response->addHeader( 'Vary', 'Accept-Language' );
 		ParsoidFormatHelper::setContentType(
-			$response, ParsoidFormatHelper::FORMAT_PAGEBUNDLE, $out->version
+			$response, ParsoidFormatHelper::FORMAT_PAGEBUNDLE, $out->getContentVersion()
 		);
 		return $response;
 	}

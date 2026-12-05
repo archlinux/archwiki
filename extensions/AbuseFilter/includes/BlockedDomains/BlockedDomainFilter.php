@@ -27,10 +27,10 @@ use MediaWiki\Logging\LogPage;
 use MediaWiki\Logging\ManualLogEntry;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;
+use MediaWiki\Page\PageReference;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Status\Status;
-use MediaWiki\Title\Title;
-use MediaWiki\User\User;
+use MediaWiki\User\UserIdentity;
 
 /**
  * Filters blocked domains
@@ -40,12 +40,13 @@ use MediaWiki\User\User;
 class BlockedDomainFilter implements IBlockedDomainFilter {
 	public function __construct(
 		private readonly VariablesManager $variablesManager,
-		private readonly IBlockedDomainStorage $blockedDomainStorage
+		private readonly IBlockedDomainStorage $blockedDomainStorage,
+		private readonly ?GlobalBlockedDomainLookup $globalBlockedDomainLookup = null
 	) {
 	}
 
 	/** @inheritDoc */
-	public function filter( VariableHolder $vars, User $user, Title $title ): Status {
+	public function filter( VariableHolder $vars, UserIdentity $user, PageReference $title ): Status {
 		// whether the feature is enabled is checked in ServiceWiring
 
 		$status = Status::newGood();
@@ -82,6 +83,9 @@ class BlockedDomainFilter implements IBlockedDomainFilter {
 			return $status;
 		}
 		$blockedDomains = $this->blockedDomainStorage->loadComputed();
+		if ( $this->globalBlockedDomainLookup ) {
+			$blockedDomains += $this->globalBlockedDomainLookup->loadComputed();
+		}
 		$blockedDomainsAdded = array_intersect_key( $addedDomains, $blockedDomains );
 		if ( !$blockedDomainsAdded ) {
 			return $status;
@@ -101,11 +105,11 @@ class BlockedDomainFilter implements IBlockedDomainFilter {
 	/**
 	 * Logs the filter hit to Special:Log
 	 *
-	 * @param User $user
-	 * @param Title $title
+	 * @param UserIdentity $user
+	 * @param PageReference $title
 	 * @param string $blockedDomain The blocked domain the user attempted to add
 	 */
-	private function logFilterHit( User $user, Title $title, string $blockedDomain ) {
+	private function logFilterHit( UserIdentity $user, PageReference $title, string $blockedDomain ) {
 		$logEntry = new ManualLogEntry( 'abusefilterblockeddomainhit', 'hit' );
 		$logEntry->setPerformer( $user );
 		$logEntry->setTarget( $title );

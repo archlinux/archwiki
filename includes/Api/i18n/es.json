@@ -1,6 +1,7 @@
 {
 	"@metadata": {
 		"authors": [
+			"-jem-",
 			"-sasha-",
 			"2axterix2",
 			"Adjen",
@@ -67,8 +68,7 @@
 			"Theklan",
 			"Tiberius1701",
 			"Whovian Biologist",
-			"YoViajo",
-			"-jem-"
+			"YoViajo"
 		]
 	},
 	"apihelp-main-param-action": "Qué acción se realizará.",

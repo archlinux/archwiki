@@ -606,11 +606,7 @@ abstract class QueryPage extends SpecialPage {
 	}
 
 	/**
-	 * Fetch the results from the configured external source
-	 *
-	 * The source returns a JSON list of rows. Each row needs qc_namespace,
-	 * qc_title and qc_value, and every qc_* field is returned without its
-	 * prefix (qc_to_title becomes to_title).
+	 * Run the query and return the result
 	 *
 	 * @return IResultWrapper
 	 */
@@ -665,15 +661,11 @@ abstract class QueryPage extends SpecialPage {
 				}
 			}
 
-			// Map every qc_* field to a row field without the prefix, so that pages
-			// with more fields (e.g. qc_to_title for querycachetwo) get them too.
-			$fields = [];
-			foreach ( $row as $field => $value ) {
-				if ( str_starts_with( $field, 'qc_' ) ) {
-					$fields[substr( $field, 3 )] = $value;
-				}
-			}
-			$result[] = (object)$fields;
+			$result[] = (object)[
+				'namespace' => $row['qc_namespace'],
+				'title' => $row['qc_title'],
+				'value' => $row['qc_value']
+			];
 		}
 
 		return new FakeResultWrapper( $result );
@@ -1070,5 +1062,7 @@ abstract class QueryPage extends SpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( QueryPage::class, 'QueryPage' );
+// @codeCoverageIgnoreEnd

@@ -49,6 +49,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "이 문서에는 닫히지 않은 서식 태그가 여러 개 있습니다",
 	"linter-category-obsolete-tag": "구식의 HTML 태그",
 	"linter-category-obsolete-tag-desc": "이 문서들은 구식의 HTML 태그를 사용합니다.",
+	"linter-category-pre-expansion": "틀이 위키텍스트 형식 pre 확장 기능 태그 내부에서 사용됨",
+	"linter-category-pre-expansion-desc": "이 문서들은 틀을 확장하는, 위키텍스트 형식의 pre 확장 기능 태그를 사용합니다.",
 	"linter-category-pwrap-bug-workaround": "문단 래핑 버그 우회 처리",
 	"linter-category-pwrap-bug-workaround-desc": "이 문서들은 우회 처리가 가능한 문단 래핑 버그가 있습니다.",
 	"linter-category-self-closed-tag": "스스로 닫는 태그",
@@ -127,5 +129,6 @@
 	"category-by-template": "린트 오류를 포함한 끼워넣은 문서: $1",
 	"category-by-template-view": "이 린트 오류가 있는 끼워넣은 문서를 봅니다.",
 	"category-by-template-desc": "이 문서들의 끼워넣은 문서에는 '''[[Special:LintErrors/$1|$1]]''' 린트 오류가 포함되어 있습니다. 일부 끼워넣은 문서는 끼워넣은 문서의 출처 자체가 아니라 끼워넣은 문서에 전달된 매개변수 때문에 이 목록에 표시될 수 있습니다.",
-	"linter-template-errors-index-desc": "린트 오류가 포함된 문서의 끼워넣기의 목록입니다. ''일부 끼워넣기는 끼워넣기 출처 자체가 아닌 끼워넣기에 전달된 인수 때문에 이 목록에 나타날 수 있습니다.''"
+	"linter-template-errors-index-desc": "린트 오류가 포함된 문서의 끼워넣기의 목록입니다. ''일부 끼워넣기는 끼워넣기 출처 자체가 아닌 끼워넣기에 전달된 인수 때문에 이 목록에 나타날 수 있습니다.''",
+	"linter-template-errors-pages-link": "문서"
 }

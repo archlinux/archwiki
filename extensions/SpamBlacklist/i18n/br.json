@@ -1,9 +1,9 @@
 {
 	"@metadata": {
 		"authors": [
+			"Ar choler",
 			"Fulup",
-			"Huñvreüs",
-			"Ar choler"
+			"Huñvreüs"
 		]
 	},
 	"spam-blacklist": "  #<!-- leave this line exactly as it is --> <pre>\n# Stanket e vo an URLoù diavaez a glot gant ar roll-mañ ma vezont ouzhpennet en ur bajenn.\n# Ne sell ar roll-mañ nemet ouzh ar wiki-mañ ; sellit ivez ouzh al listenn zu hollek.\n# Aze emañ an teuliadur: https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:SpamBlacklist\n#\n# Setu doare an ereadur :\n#  * Pep tra adalek un arouezenn \"#\" betek dibenn al linenn zo un evezhiadenn\n#  * Kement linenn anc'houllo zo un darnad eztaol reoliek na gloto nemet gant an ostizien el liammoù gourskrid\n\n #</pre> <!-- leave this line exactly as it is -->",

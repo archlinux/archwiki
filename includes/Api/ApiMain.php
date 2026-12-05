@@ -94,6 +94,9 @@ class ApiMain extends ApiBase {
 		],
 		'logout' => [
 			'class' => ApiLogout::class,
+			'services' => [
+				'SessionManager',
+			],
 		],
 		'createaccount' => [
 			'class' => ApiAMCreateAccount::class,
@@ -113,18 +116,21 @@ class ApiMain extends ApiBase {
 			'class' => ApiRemoveAuthenticationData::class,
 			'services' => [
 				'AuthManager',
+				'SessionManager',
 			],
 		],
 		'changeauthenticationdata' => [
 			'class' => ApiChangeAuthenticationData::class,
 			'services' => [
 				'AuthManager',
+				'SessionManager',
 			],
 		],
 		'removeauthenticationdata' => [
 			'class' => ApiRemoveAuthenticationData::class,
 			'services' => [
 				'AuthManager',
+				'SessionManager',
 			],
 		],
 		'resetpassword' => [
@@ -364,6 +370,7 @@ class ApiMain extends ApiBase {
 				'RedirectLookup',
 				'TempUserCreator',
 				'UserFactory',
+				'ShadowPageLoader',
 			]
 		],
 		'upload' => [
@@ -411,6 +418,7 @@ class ApiMain extends ApiBase {
 			'class' => ApiImport::class,
 			'services' => [
 				'WikiImporterFactory',
+				'PermissionManager',
 			]
 		],
 		'clearhasmsg' => [
@@ -503,12 +511,6 @@ class ApiMain extends ApiBase {
 		],
 		'jsonfm' => [
 			'class' => ApiFormatJson::class,
-		],
-		'php' => [
-			'class' => ApiFormatPhp::class,
-		],
-		'phpfm' => [
-			'class' => ApiFormatPhp::class,
 		],
 		'xml' => [
 			'class' => ApiFormatXml::class,
@@ -646,6 +648,7 @@ class ApiMain extends ApiBase {
 			$derivativeContext->setLanguage( $code );
 			if ( !$this->mInternalMode ) {
 				// phpcs:disable MediaWiki.Usage.ExtendClassUsage.FunctionVarUsage
+				// phpcs:ignore MediaWiki.Usage.DeprecatedGlobalVariables.Deprecated$wgLang
 				global $wgLang;
 				$wgLang = $derivativeContext->getLanguage();
 				RequestContext::getMain()->setLanguage( $wgLang );
@@ -778,7 +781,7 @@ class ApiMain extends ApiBase {
 	}
 
 	/**
-	 * Get the API module object. Only works after executeAction()
+	 * Get the API module object. Only works after initModule().
 	 *
 	 * @return ApiBase
 	 */
@@ -872,7 +875,7 @@ class ApiMain extends ApiBase {
 		$this->mCacheMode = $mode;
 	}
 
-	/** @inheritDoc */
+	/** @return string */
 	public function getCacheMode() {
 		return $this->mCacheMode;
 	}
@@ -943,26 +946,26 @@ class ApiMain extends ApiBase {
 		$obLevel = ob_get_level();
 		ob_start();
 
-		$t = microtime( true );
+		$t = ConvertibleTimestamp::hrtime();
 		$isError = false;
 		try {
 			$this->executeAction();
-			$runTime = microtime( true ) - $t;
+			$runTime = ( ConvertibleTimestamp::hrtime() - $t ) / 1e9;
 			$this->logRequest( $runTime );
 
 			$this->statsFactory->getTiming( 'api_executeTiming_seconds' )
 				->setLabel( 'module', $this->mModule->getModuleName() )
-				->observe( 1000 * $runTime );
+				->observeSeconds( $runTime );
 
 			if ( !$this->mModule || $this->mModule->getModuleName() !== 'query' ) {
 				// Skip query module metrics; we will record them in the query module itself.
-				$this->recordUnifiedMetrics( $runTime );
+				$this->recordUnifiedMetrics();
 			}
 		} catch ( Throwable $e ) {
 			// If executeAction threw before the time was set, reset it
-			$runTime ??= microtime( true ) - $t;
+			$runTime ??= ( ConvertibleTimestamp::hrtime() - $t ) / 1e9;
 			$this->handleException( $e, $runTime );
-			$this->logRequest( microtime( true ) - $t, $e );
+			$this->logRequest( ( ConvertibleTimestamp::hrtime() - $t ) / 1e9, $e );
 			$isError = true;
 		}
 
@@ -1052,7 +1055,6 @@ class ApiMain extends ApiBase {
 		if ( !$this->mModule || $this->mModule->getModuleName() !== 'query' ) {
 			// Skip query module metrics; we will record them in the query module itself.
 			$this->recordUnifiedMetrics(
-				$latency,
 				[
 					'status' => implode( '_', $errCodes ), // Failure codes
 				]
@@ -1596,20 +1598,46 @@ class ApiMain extends ApiBase {
 		$this->addRequestedFields();
 
 		$params = $this->extractRequestParams();
-		$this->mAction = $params['action'];
+		$action = $params['action'];
+
+		if ( $this->mAction !== null && $this->mAction !== $action ) {
+			throw new UnexpectedValueException(
+				"Params specify action module $action, but already initialized module $this->mAction"
+			);
+		}
+
+		$this->mAction = $action;
 
 		return $params;
 	}
 
 	/**
-	 * Set up the module for response
-	 * @return ApiBase The module that will handle this action
+	 * Create the module to be executed.
+	 * Calls to this method with the same $action are idempotent.
+	 * Calling this method with different values for $action will fail.
+	 *
+	 * @internal for use by API frameworks
+	 *
+	 * @param string $action The name of the module to create
+	 *
+	 * @return ApiBase
 	 * @throws ApiUsageException
 	 */
-	protected function setupModule() {
-		// Instantiate the module requested by the user
-		$module = $this->mModuleMgr->getModule( $this->mAction, 'action' );
-		if ( $module === null ) {
+	public function initModule( string $action ): ApiBase {
+		if ( $this->mAction !== null && $this->mAction !== $action ) {
+			throw new UnexpectedValueException(
+				"Trying to initialize action module $action, but already initialized module $this->mAction"
+			);
+		}
+
+		if ( $this->mModule !== null ) {
+			return $this->mModule;
+		}
+
+		$this->mAction = $action;
+
+		$this->mModule = $this->mModuleMgr->getModule( $this->mAction, 'action' );
+		if ( $this->mModule === null ) {
 			// Probably can't happen
 			// @codeCoverageIgnoreStart
 			$this->dieWithError(
@@ -1618,6 +1646,18 @@ class ApiMain extends ApiBase {
 			);
 			// @codeCoverageIgnoreEnd
 		}
+
+		return $this->mModule;
+	}
+
+	/**
+	 * Set up the module for response.
+	 * Only works after setupExecuteAction().
+	 * @return ApiBase The module that will handle this action
+	 * @throws ApiUsageException
+	 */
+	protected function setupModule() {
+		$module = $this->initModule( $this->mAction );
 		$moduleParams = $module->extractRequestParams();
 
 		// Check token, if necessary
@@ -1988,6 +2028,13 @@ class ApiMain extends ApiBase {
 					null, null, 413
 				);
 			}
+			if ( array_intersect_key(
+				array_diff_assoc( $request->getPostValues(), $request->getQueryValuesOnly() ),
+					$request->getQueryValuesOnly() ) ) {
+				$this->dieWithError(
+					[ 'apierror-invalidpostparams' ], null, null, 400
+				);
+			}
 		}
 
 		// See if custom printer is used
@@ -2112,7 +2159,7 @@ class ApiMain extends ApiBase {
 		];
 
 		// If set, these headers will be logged in http.request_headers.
-		$httpRequestHeadersToLog = [ 'accept-language', 'referer', 'user-agent', 'content-type' ];
+		$httpRequestHeadersToLog = [ 'accept-language', 'referer', 'user-agent', 'api-user-agent', 'content-type' ];
 		foreach ( $httpRequestHeadersToLog as $header ) {
 			if ( $request->getHeader( $header ) ) {
 				// Set the header in http.request_headers

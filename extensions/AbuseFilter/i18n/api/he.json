@@ -4,7 +4,8 @@
 			"Amire80",
 			"Esh77",
 			"Guycn2",
-			"ערן"
+			"ערן",
+			"A100Star"
 		]
 	},
 	"apihelp-abusefiltercheckmatch-summary": "בדיקה האם מסנן השחתות מתאים לערכת משתנים, לעריכה או לפעולה שנרשמה ביומן ההשחתות.",
@@ -29,9 +30,11 @@
 	"apihelp-query+abusefilters-summary": "הצגת פרטים על מסנני השחתות.",
 	"apihelp-query+abusefilters-param-startid": "מזהה המסנן שהמנייה תתחיל ממנו.",
 	"apihelp-query+abusefilters-param-endid": "מזהה המסנן שבו תסתיים המנייה.",
+	"apihelp-query+abusefilters-paramvalue-dir-ascending": "הצגת רשימת המסננים בסדר עולה.",
+	"apihelp-query+abusefilters-paramvalue-dir-descending": "הצגת רשימת המסננים בסדר יורד.",
 	"apihelp-query+abusefilters-param-show": "הצגת מסננים שמתאימים לאמות המידה האלו.",
 	"apihelp-query+abusefilters-param-limit": "המספר המרבי של מסננים שיירשמו.",
-	"apihelp-query+abusefilters-param-prop": "אילו מאפיינים לקבל.",
+	"apihelp-query+abusefilters-param-prop": "אילו פריטי מידע לכלול:",
 	"apihelp-query+abusefilters-example-1": "רשימת מסננים ציבוריים מופעלים",
 	"apihelp-query+abusefilters-example-2": "הצגת פרטים מסוימים על מסננים",
 	"apihelp-query+abuselog-summary": "הצגת אירועים שנתפסו על־ידי אחד ממסנני ההשחתות.",

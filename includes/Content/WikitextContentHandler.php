@@ -23,6 +23,7 @@ use MediaWiki\Search\SearchEngine;
 use MediaWiki\Search\SearchIndexField;
 use MediaWiki\Title\Title;
 use MediaWiki\Title\TitleFactory;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 use Wikimedia\UUID\GlobalIdGenerator;
 
 /**
@@ -333,6 +334,7 @@ class WikitextContentHandler extends TextContentHandler {
 		'@phan-var WikitextContent $content';
 		$title = $this->titleFactory->newFromPageReference( $cpoParams->getPage() );
 		$parserOptions = $cpoParams->getParserOptions();
+		$revision = $cpoParams->getRevision();
 		$revId = $cpoParams->getRevId();
 
 		[ $redir, $contentWithoutRedirect ] = $this->extractRedirectTargetAndText( $content );
@@ -354,11 +356,11 @@ class WikitextContentHandler extends TextContentHandler {
 			$extraArgs = [];
 		}
 
-		$time = -microtime( true );
+		$parseStart = ConvertibleTimestamp::hrtime();
 
 		$parserOutput = $parser
-			->parse( $text, $title, $parserOptions, true, true, $revId, ...$extraArgs );
-		$time += microtime( true );
+			->parse( $text, $title, $parserOptions, true, true, $revision ?? $revId, ...$extraArgs );
+		$time = ( ConvertibleTimestamp::hrtime() - $parseStart ) / 1e9;
 
 		// Timing hack
 		if ( $time > 3 ) {
@@ -394,7 +396,7 @@ class WikitextContentHandler extends TextContentHandler {
 				);
 				$parserOutput->addModuleStyles( [ 'mediawiki.action.view.redirectPage' ] );
 			} else {
-				$parserOutput->setRawText( null );
+				$parserOutput->setContentHolderText( null );
 			}
 		}
 

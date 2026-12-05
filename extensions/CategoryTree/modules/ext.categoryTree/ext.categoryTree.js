@@ -86,8 +86,15 @@ function handleNode( e ) {
 function attachHandler( $content ) {
 	$content.find( '.CategoryTreeToggle' )
 		.on( 'click', handleNode )
+		.on( 'keydown', ( e ) => {
+			if ( e.key === 'Enter' || e.key === ' ' ) {
+				e.preventDefault();
+				handleNode.call( e.currentTarget, e );
+			}
+		} )
 		.attr( {
 			role: 'button',
+			tabindex: 0,
 			title: function () {
 				return mw.msg(
 					$( this ).attr( 'aria-expanded' ) === 'false' ?
@@ -164,8 +171,13 @@ function loadChildren( $link, $children ) {
 		let $data;
 		if ( data === '' ) {
 			$data = $( '<i>' ).addClass( 'CategoryTreeNotice' )
-				// eslint-disable-next-line mediawiki/msg-doc
+
 				.text( mw.msg( {
+					categories: 'categorytree-no-subcategories',
+					pages: 'categorytree-no-pages',
+					parents: 'categorytree-no-parent-categories',
+					// Numeric values used before MediaWiki 1.47, which may
+					// still occur in parser cached HTML
 					0: 'categorytree-no-subcategories',
 					10: 'categorytree-no-pages',
 					100: 'categorytree-no-parent-categories'

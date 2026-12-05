@@ -2,46 +2,52 @@
 
 namespace MediaWiki\Tests\Integration\Block;
 
+use MediaWiki\Block\BlockUser;
 use MediaWiki\Block\BlockUserFactory;
 use MediaWiki\Block\DatabaseBlock;
 use MediaWiki\Block\Restriction\PageRestriction;
+use MediaWiki\Logging\LogEntryBase;
 use MediaWiki\MainConfigNames;
+use MediaWiki\Permissions\Authority;
 use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
+use MediaWiki\Title\Title;
 use MediaWiki\User\User;
+use MediaWiki\User\UserIdentity;
 use MediaWikiIntegrationTestCase;
+use Wikimedia\Rdbms\SelectQueryBuilder;
 
 /**
  * @group Blocking
  * @group Database
+ * @covers \MediaWiki\Block\BlockUser
  */
 class BlockUserTest extends MediaWikiIntegrationTestCase {
 	use MockAuthorityTrait;
 
-	private User $user;
+	private User $target;
+	private Authority $performer;
 	private BlockUserFactory $blockUserFactory;
 
 	protected function setUp(): void {
 		parent::setUp();
 
 		// Prepare users
-		$this->user = $this->getTestUser()->getUser();
+		$this->target = $this->getTestUser()->getUser();
+		$this->performer = $this->getTestUser( [ 'sysop', 'suppress' ] )->getAuthority();
 
 		// Prepare factory
 		$this->blockUserFactory = $this->getServiceContainer()->getBlockUserFactory();
 	}
 
-	/**
-	 * @covers \MediaWiki\Block\BlockUser::placeBlock
-	 */
 	public function testValidTarget() {
 		$status = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$this->mockRegisteredUltimateAuthority(),
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test block'
 		)->placeBlock();
 		$this->assertStatusGood( $status );
-		$block = $this->user->getBlock();
+		$block = $this->target->getBlock();
 		$this->assertSame( 'test block', $block->getReasonComment()->text );
 		$this->assertInstanceOf( DatabaseBlock::class, $block );
 		$this->assertFalse( $block->getHideName() );
@@ -49,15 +55,81 @@ class BlockUserTest extends MediaWikiIntegrationTestCase {
 		$this->assertTrue( $block->isUsertalkEditAllowed() );
 		$this->assertFalse( $block->isEmailBlocked() );
 		$this->assertTrue( $block->isAutoblocking() );
+
+		$this->assertBlockLog( 'block', 'block', $this->performer->getUser(), $block );
 	}
 
-	/**
-	 * @covers \MediaWiki\Block\BlockUser::placeBlock
-	 */
+	private function assertBlockLog(
+		string $expectedLogType,
+		string $expectedLogAction,
+		UserIdentity $performer,
+		DatabaseBlock $block,
+		array $expectedBlockFlags = [],
+		array $blockRestrictions = [],
+		int $logDeletedFlags = 0
+	): void {
+		$actualBlockId = $block->getId();
+
+		// Get the most recent log for this block ID (reblocks use the same block ID
+		// and for this test we should assume the caller wants to test the just
+		// inserted block)
+		$associatedLoggingId = $this->getDb()->newSelectQueryBuilder()
+			->select( 'log_id' )
+			->from( 'logging' )
+			->where( [
+				'log_params ' . $this->getDb()->buildLike(
+					$this->getDb()->anyString(),
+					'"blockId";i:' . $actualBlockId . ';',
+					$this->getDb()->anyString()
+				),
+			] )
+			->orderBy( 'log_id', SelectQueryBuilder::SORT_DESC )
+			->caller( __METHOD__ )
+			->fetchField();
+		$this->assertNotFalse( $associatedLoggingId, 'Could not find logging row for the provided block' );
+
+		$this->newSelectQueryBuilder()
+			->select( [
+				'log_type', 'log_action', 'log_title', 'log_namespace', 'comment_text', 'actor_name', 'log_deleted',
+			] )
+			->from( 'logging' )
+			->join( 'comment', null, 'log_comment_id = comment_id' )
+			->join( 'actor', null, 'log_actor = actor_id' )
+			->where( [ 'log_id' => $associatedLoggingId ] )
+			->caller( __METHOD__ )
+			->assertRowValue( [
+				$expectedLogType,
+				$expectedLogAction,
+				Title::newFromText( $block->getTargetUserIdentity()->getName() )->getDBkey(),
+				NS_USER,
+				$block->getReasonComment()->text,
+				$performer->getName(),
+				$logDeletedFlags
+			] );
+
+		$actualLogParams = $this->newSelectQueryBuilder()
+			->select( [ 'log_params' ] )
+			->from( 'logging' )
+			->where( [ 'log_id' => $associatedLoggingId ] )
+			->caller( __METHOD__ )
+			->fetchField();
+		$expectedLogParams = [
+			'5::duration' => $block->getExpiry(),
+			'6::flags' => implode( ',', $expectedBlockFlags ),
+			'sitewide' => $block->isSitewide(),
+			'blockId' => $block->getId(),
+		];
+		if ( $blockRestrictions ) {
+			$expectedLogParams['7::restrictions'] = $blockRestrictions;
+		}
+
+		$this->assertArrayEquals( $expectedLogParams, LogEntryBase::extractParams( $actualLogParams ), false, true );
+	}
+
 	public function testHideUser() {
 		$status = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$this->getTestUser( [ 'sysop', 'suppress' ] )->getUser(),
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test hideuser',
 			[
@@ -65,42 +137,66 @@ class BlockUserTest extends MediaWikiIntegrationTestCase {
 			]
 		)->placeBlock();
 		$this->assertStatusGood( $status );
-		$block = $this->user->getBlock();
+		$block = $this->target->getBlock();
 		$this->assertInstanceOf( DatabaseBlock::class, $block );
 		$this->assertSame( 'test hideuser', $block->getReasonComment()->text );
 		$this->assertTrue( $block->getHideName() );
+		$this->assertTrue( $block->getHideBlock() );
+
+		$this->assertBlockLog( 'suppress', 'block', $this->performer->getUser(), $block, [ 'hiddenname' ] );
 	}
 
-	/**
-	 * @covers \MediaWiki\Block\BlockUser::placeBlock
-	 */
+	public function testHideBlock(): void {
+		$status = $this->blockUserFactory->newBlockUser(
+			$this->target,
+			$this->performer,
+			'infinity',
+			'test hideblock',
+			[ 'isHideBlock' => true ]
+		)->placeBlock();
+		$this->assertStatusGood( $status );
+		$block = $this->target->getBlock();
+		$this->assertInstanceOf( DatabaseBlock::class, $block );
+		$this->assertSame( 'test hideblock', $block->getReasonComment()->text );
+		$this->assertTrue( $block->getHideBlock() );
+		$this->assertFalse( $block->getHideName() );
+
+		$this->assertBlockLog( 'suppress', 'block', $this->performer->getUser(), $block, [ 'hiddenblock' ] );
+	}
+
 	public function testExistingPage() {
 		$this->getExistingTestPage( 'Existing Page' );
 		$pageRestriction = PageRestriction::class;
 		$page = $pageRestriction::newFromTitle( 'Existing Page' );
 		$status = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$this->getTestUser( [ 'sysop', 'suppress' ] )->getUser(),
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test existingpage',
 			[],
 			[ $page ]
 		)->placeBlock();
 		$this->assertStatusGood( $status );
-		$block = $this->user->getBlock();
+		$block = $this->target->getBlock();
 		$this->assertInstanceOf( DatabaseBlock::class, $block );
 		$this->assertSame( 'test existingpage', $block->getReasonComment()->text );
+
+		$this->assertBlockLog(
+			'block',
+			'block',
+			$this->performer->getUser(),
+			$block,
+			[],
+			[ 'pages' => [ 'Existing Page' ] ]
+		);
 	}
 
-	/**
-	 * @covers \MediaWiki\Block\BlockUser::placeBlock
-	 */
 	public function testNonexistentPage() {
 		$pageRestriction = PageRestriction::class;
 		$page = $pageRestriction::newFromTitle( 'nonexistent' );
 		$status = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$this->getTestUser( [ 'sysop', 'suppress' ] )->getUser(),
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test nonexistentpage',
 			[],
@@ -109,53 +205,51 @@ class BlockUserTest extends MediaWikiIntegrationTestCase {
 		$this->assertStatusError( 'cant-block-nonexistent-page', $status );
 	}
 
-	/**
-	 * @covers \MediaWiki\Block\BlockUser::placeBlockInternal
-	 */
 	public function testReblock() {
 		$blockStatus = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$this->mockRegisteredUltimateAuthority(),
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test block'
 		)->placeBlockUnsafe();
 		$this->assertStatusGood( $blockStatus );
-		$priorBlock = $this->user->getBlock();
+		$priorBlock = $this->target->getBlock();
 		$this->assertInstanceOf( DatabaseBlock::class, $priorBlock );
 		$this->assertSame( 'test block', $priorBlock->getReasonComment()->text );
 
 		$blockId = $priorBlock->getId();
 
+		$this->assertBlockLog( 'block', 'block', $this->performer->getUser(), $priorBlock );
+
 		$reblockStatus = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$this->mockAnonUltimateAuthority(),
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test reblock'
-		)->placeBlockUnsafe( /*reblock=*/false );
+		)->placeBlockUnsafe();
 		$this->assertStatusError( 'ipb_already_blocked', $reblockStatus );
 
-		$this->user->clearInstanceCache();
-		$block = $this->user->getBlock();
+		$this->target->clearInstanceCache();
+		$block = $this->target->getBlock();
 		$this->assertInstanceOf( DatabaseBlock::class, $block );
 		$this->assertSame( $blockId, $block->getId() );
 
 		$reblockStatus = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$this->mockRegisteredUltimateAuthority(),
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test reblock'
-		)->placeBlockUnsafe( /*reblock=*/true );
+		)->placeBlockUnsafe( BlockUser::CONFLICT_REBLOCK );
 		$this->assertStatusGood( $reblockStatus );
 
-		$this->user->clearInstanceCache();
-		$block = $this->user->getBlock();
+		$this->target->clearInstanceCache();
+		$block = $this->target->getBlock();
 		$this->assertInstanceOf( DatabaseBlock::class, $block );
 		$this->assertSame( 'test reblock', $block->getReasonComment()->text );
+
+		$this->assertBlockLog( 'block', 'reblock', $this->performer->getUser(), $block );
 	}
 
-	/**
-	 * @covers \MediaWiki\Block\BlockUser::placeBlockInternal
-	 */
 	public function testPostHook() {
 		$hookBlock = false;
 		$hookPriorBlock = false;
@@ -170,13 +264,13 @@ class BlockUserTest extends MediaWikiIntegrationTestCase {
 		);
 
 		$blockStatus = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$this->mockRegisteredUltimateAuthority(),
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test block'
 		)->placeBlockUnsafe();
 		$this->assertStatusGood( $blockStatus );
-		$priorBlock = $this->user->getBlock();
+		$priorBlock = $this->target->getBlock();
 		$this->assertInstanceOf( DatabaseBlock::class, $priorBlock );
 		$this->assertSame( $priorBlock->getId(), $hookBlock->getId() );
 		$this->assertNull( $hookPriorBlock );
@@ -184,27 +278,24 @@ class BlockUserTest extends MediaWikiIntegrationTestCase {
 		$hookBlock = false;
 		$hookPriorBlock = false;
 		$reblockStatus = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$this->mockRegisteredUltimateAuthority(),
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test reblock'
-		)->placeBlockUnsafe( /*reblock=*/true );
+		)->placeBlockUnsafe( BlockUser::CONFLICT_REBLOCK );
 		$this->assertStatusGood( $reblockStatus );
 
-		$this->user->clearInstanceCache();
-		$newBlock = $this->user->getBlock();
+		$this->target->clearInstanceCache();
+		$newBlock = $this->target->getBlock();
 		$this->assertInstanceOf( DatabaseBlock::class, $newBlock );
 		$this->assertSame( $newBlock->getId(), $hookBlock->getId() );
 		$this->assertSame( $priorBlock->getId(), $hookPriorBlock->getId() );
 	}
 
-	/**
-	 * @covers \MediaWiki\Block\BlockUser::placeBlockInternal
-	 */
 	public function testIPBlockAllowedAutoblockPreserved() {
 		$blockStatus = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$this->mockRegisteredUltimateAuthority(),
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test block with autoblocking',
 			[ 'isAutoblocking' => true ]
@@ -230,7 +321,7 @@ class BlockUserTest extends MediaWikiIntegrationTestCase {
 
 		$IPBlockStatus = $this->blockUserFactory->newBlockUser(
 			$target,
-			$this->mockRegisteredUltimateAuthority(),
+			$this->performer,
 			'infinity',
 			'test IP block'
 		)->placeBlockUnsafe();
@@ -247,20 +338,17 @@ class BlockUserTest extends MediaWikiIntegrationTestCase {
 		$this->assertContains( $IPBlock->getId(), $blockIds );
 	}
 
-	/**
-	 * @covers \MediaWiki\Block\BlockUser::placeBlockUnsafe
-	 */
 	public function testTooManyContribs() {
 		// Set the contrib limit to zero so that it fails with one edit
 		$this->overrideConfigValue( MainConfigNames::HideUserContribLimit, 0 );
 		// Reset the stored instance
 		$this->blockUserFactory = $this->getServiceContainer()->getBlockUserFactory();
 		// Make the edit
-		$this->editPage( 'BlockUserTest', 'test', '', NS_MAIN, $this->user );
+		$this->editPage( 'BlockUserTest', 'test', '', NS_MAIN, $this->target );
 		// Try to block the user with the hideuser option
 		$blockStatus = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$this->getTestUser( [ 'sysop', 'suppress' ] )->getUser(),
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test block',
 			[ 'isHideUser' => true ]
@@ -268,18 +356,14 @@ class BlockUserTest extends MediaWikiIntegrationTestCase {
 		$this->assertStatusError( 'ipb_hide_invalid', $blockStatus );
 	}
 
-	/**
-	 * @covers \MediaWiki\Block\BlockUser::placeBlockUnsafe
-	 */
 	public function testUpdateWithTooManyContribs() {
 		$this->overrideConfigValue( MainConfigNames::HideUserContribLimit, 0 );
 		$this->blockUserFactory = $this->getServiceContainer()->getBlockUserFactory();
-		$this->editPage( 'BlockUserTest', 'test', '', NS_MAIN, $this->user );
-		$performer = $this->getTestUser( [ 'sysop', 'suppress' ] )->getUser();
+		$this->editPage( 'BlockUserTest', 'test', '', NS_MAIN, $this->target );
 		// Make a regular block, without the hideuser option
 		$blockStatus = $this->blockUserFactory->newBlockUser(
-			$this->user,
-			$performer,
+			$this->target,
+			$this->performer,
 			'infinity',
 			'test block'
 		)->placeBlockUnsafe();
@@ -289,12 +373,34 @@ class BlockUserTest extends MediaWikiIntegrationTestCase {
 		// fail due to the edit
 		$blockStatus = $this->blockUserFactory->newUpdateBlock(
 			$blockStatus->value,
-			$performer,
+			$this->performer,
 			'infinity',
 			'test block',
 			[ 'isHideUser' => true ]
 		)->placeBlockUnsafe();
 		$this->assertStatusError( 'ipb_hide_invalid', $blockStatus );
+	}
+
+	public function testPlaceBlockForHideUserWhenUserCannotHideUsers(): void {
+		$blockStatus = $this->blockUserFactory->newBlockUser(
+			$this->target,
+			$this->mockRegisteredAuthorityWithoutPermissions( [ 'hideuser' ] ),
+			'infinity',
+			'test block',
+			[ 'isHideUser' => true ]
+		)->placeBlock();
+		$this->assertStatusError( 'badaccess-group0', $blockStatus );
+	}
+
+	public function testPlaceBlockForHideBlockWhenUserCannotHideUsers(): void {
+		$blockStatus = $this->blockUserFactory->newBlockUser(
+			$this->target,
+			$this->mockRegisteredAuthorityWithoutPermissions( [ 'hideuser' ] ),
+			'infinity',
+			'test block',
+			[ 'isHideBlock' => true ]
+		)->placeBlock();
+		$this->assertStatusError( 'badaccess-group0', $blockStatus );
 	}
 
 }

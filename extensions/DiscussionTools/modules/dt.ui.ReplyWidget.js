@@ -248,7 +248,7 @@ function ReplyWidget( commentController, commentDetails, config ) {
 	this.cancelButton.connect( this, { click: 'tryTeardown' } );
 	this.$element.on( 'keydown', this.onKeyDown.bind( this ) );
 	this.beforeUnloadHandler = this.onBeforeUnload.bind( this );
-	this.unloadHandler = this.onUnload.bind( this );
+	this.pageHideHandler = this.onPageHide.bind( this );
 	this.onWatchToggleHandler = this.onWatchToggle.bind( this );
 	this.advancedToggle.connect( this, { click: 'onAdvancedToggleClick' } );
 	this.editSummaryInput.connect( this, { change: 'onEditSummaryChange' } );
@@ -290,7 +290,7 @@ function ReplyWidget( commentController, commentDetails, config ) {
 		this.anonWarning = new OO.ui.MessageWidget( {
 			classes: [ 'ext-discussiontools-ui-replyWidget-anonWarning' ],
 			type: 'warning',
-			// eslint-disable-next-line mediawiki/msg-doc
+
 			label: mw.message( msg )
 				.params( [
 					mw.util.getUrl( 'Special:Userlogin', returnTo ),
@@ -687,6 +687,8 @@ ReplyWidget.prototype.setup = function ( data ) {
 
 	mw.hook( 'wikipage.watchlistChange' ).add( this.onWatchToggleHandler );
 
+	this.setInitialCaptcha();
+
 	return this;
 };
 
@@ -933,7 +935,7 @@ ReplyWidget.prototype.onFirstChange = function () {
  */
 ReplyWidget.prototype.bindBeforeUnloadHandler = function () {
 	$( window ).on( 'beforeunload', this.beforeUnloadHandler );
-	$( window ).on( 'unload', this.unloadHandler );
+	$( window ).on( 'pagehide', this.pageHideHandler );
 };
 
 /**
@@ -943,7 +945,7 @@ ReplyWidget.prototype.bindBeforeUnloadHandler = function () {
  */
 ReplyWidget.prototype.unbindBeforeUnloadHandler = function () {
 	$( window ).off( 'beforeunload', this.beforeUnloadHandler );
-	$( window ).off( 'unload', this.unloadHandler );
+	$( window ).off( 'pagehide', this.pageHideHandler );
 };
 
 /**
@@ -961,12 +963,14 @@ ReplyWidget.prototype.onBeforeUnload = function ( e ) {
 };
 
 /**
- * Respond to unload event.
+ * Respond to pagehide event.
+ *
+ * Use pagehide, not unload: browsers can skip unload handlers.
  *
  * @private
  * @param {jQuery.Event} e Event
  */
-ReplyWidget.prototype.onUnload = function () {
+ReplyWidget.prototype.onPageHide = function () {
 	mw.track( 'editAttemptStep', {
 		action: 'abort',
 		type: this.isEmpty() ? 'nochange' : 'abandon',
@@ -1117,36 +1121,162 @@ ReplyWidget.prototype.setSaveErrorMessage = function ( code, data ) {
 };
 
 /**
- * Clear the captcha input
+ * Clear the CAPTCHA shown in the reply widget
+ *
+ * @internal
  */
 ReplyWidget.prototype.clearCaptcha = function () {
 	if ( this.captchaMessage ) {
 		this.captchaMessage.$element.detach();
 	}
-	this.captchaInput = undefined;
+	this.captchaWidget = undefined;
 };
 
 /**
- * Set the captcha input
+ * Creates and displays a CAPTCHA after a save fails due to needing to complete a CAPTCHA
  *
+ * @internal
  * @param {Object} captchaData Captcha data
  */
-ReplyWidget.prototype.setCaptcha = function ( captchaData ) {
-	this.captchaInput = new mw.libs.confirmEdit.CaptchaInputWidget( captchaData );
-	// Save when pressing 'Enter' in captcha field as it is single line.
-	this.captchaInput.on( 'enter', () => {
-		this.emit( 'reply' );
-	} );
+ReplyWidget.prototype.setSaveFailureCaptcha = function ( captchaData ) {
+	if ( !this.captchaWidget ) {
+		const $captchaContainer = $( '<div>' );
 
+		this.setUpCaptchaMessage( $captchaContainer );
+
+		this.captchaWidget = new mw.libs.confirmEdit.CaptchaWidget( {
+			container: $captchaContainer[ 0 ], interfaceName: 'discussiontools'
+		} );
+	}
+
+	this.captchaWidget.updateForFailure( captchaData )
+		.then(
+			( shouldAutomaticallyResubmit ) => this.captchaWidget.renderCaptcha()
+				.then( () => shouldAutomaticallyResubmit )
+		)
+		.then( ( shouldAutomaticallyResubmit ) => {
+			this.showCaptchaMessage();
+			if ( shouldAutomaticallyResubmit ) {
+				this.onReplyClick();
+			}
+		} ).catch( ( error ) => {
+			this.showCaptchaError( error );
+		} );
+};
+
+/**
+ * Update or create a CAPTCHA for the provided DiscussionTools edit failure.
+ *
+ * This method should be called for every failed attempt to make an edit
+ * using DiscussionTools, even if the failure was not a related to the
+ * CAPTCHA
+ *
+ * @param {Object} [captchaData] If the failure was due to a CAPTCHA failure,
+ *   then this should be the value of the `captcha` key in the API response
+ * @return {void}
+ */
+ReplyWidget.prototype.updateCaptchaForFailure = function ( captchaData ) {
+	if ( captchaData ) {
+		this.setSaveFailureCaptcha( captchaData );
+	} else if ( this.captchaWidget ) {
+		this.captchaWidget.updateForFailure();
+	}
+};
+
+/**
+ * Creates the CAPTCHA OOUI message widget which is initially hidden
+ *
+ * @internal
+ * @param {jQuery} $captchaContainer
+ */
+ReplyWidget.prototype.setUpCaptchaMessage = function ( $captchaContainer ) {
 	this.captchaMessage = new OO.ui.MessageWidget( {
 		type: 'notice',
-		label: this.captchaInput.$element,
+		label: $captchaContainer,
 		classes: [ 'ext-discussiontools-ui-replyWidget-captcha' ]
 	} );
-	this.captchaMessage.$element.insertAfter( this.$preview );
 
-	this.captchaInput.focus();
-	this.captchaInput.scrollElementIntoView();
+	// Hide initially to avoid a content flash if the type of CAPTCHA renders async
+	this.captchaMessage.toggle( false );
+	this.captchaMessage.$element.insertAfter( this.$preview );
+};
+
+/**
+ * Shows the CAPTCHA message widget and scrolls it into the view of the user
+ *
+ * @internal
+ */
+ReplyWidget.prototype.showCaptchaMessage = function () {
+	this.captchaMessage.toggle( true );
+
+	const captchaInputField = this.captchaWidget.getInputField();
+	if ( captchaInputField ) {
+		// Save when pressing 'Enter' in captcha field as it is single line.
+		const $captchaInputElement = $( captchaInputField ).find( 'input' );
+		$captchaInputElement.on( 'keydown', ( e ) => {
+			if ( e.which === OO.ui.Keys.ENTER ) {
+				this.onReplyClick();
+			}
+		} );
+
+		$captchaInputElement.trigger( 'focus' );
+		OO.ui.Element.static.scrollIntoView( captchaInputField );
+	} else {
+		OO.ui.Element.static.scrollIntoView( this.captchaMessage.$element[ 0 ] );
+	}
+};
+
+/**
+ * Replaces the CAPTCHA with an error message indicating that the CAPTCHA widget
+ * did not render correctly. This also clears the CAPTCHA widget.
+ *
+ * @internal
+ * @param {string} error The error to display (which is HTML escaped)
+ */
+ReplyWidget.prototype.showCaptchaError = function ( error ) {
+	this.captchaMessage.$label.html( $( '<span>' ).text( error ) );
+	this.captchaWidget = undefined;
+	this.captchaMessage.toggle( true );
+	OO.ui.Element.static.scrollIntoView( this.captchaMessage.$element[ 0 ] );
+
+	const loggedError = new Error( 'Unable to show CAPTCHA in DiscussionTools' );
+	/* eslint-disable camelcase */
+	loggedError.error_context = { error: error };
+	/* eslint-enable camelcase */
+	mw.errorLogger.logError( loggedError, 'error.discussiontools' );
+};
+
+/**
+ * Creates and displays a CAPTCHA when the widget is first loaded.
+ *
+ * This method is a no-op unless all the following apply:
+ * * The user needs to complete a CAPTCHA to make any edit to the current page
+ * * The type of CAPTCHA needed to be completed can be shown before the first edit attempt
+ */
+ReplyWidget.prototype.setInitialCaptcha = function () {
+	if ( !mw.libs || !mw.libs.confirmEdit || !mw.libs.confirmEdit.CaptchaWidget ) {
+		return;
+	}
+
+	// Only hCaptcha currently supports being rendered without a save failure first
+	const neededCaptcha = mw.libs.confirmEdit.CaptchaWidget.static.captchaNeededForEdit();
+	if ( neededCaptcha !== 'hcaptcha' ) {
+		return;
+	}
+
+	const $captchaContainer = $( '<div>' );
+
+	this.setUpCaptchaMessage( $captchaContainer );
+
+	this.captchaWidget = new mw.libs.confirmEdit.CaptchaWidget( {
+		container: $captchaContainer[ 0 ], interfaceName: 'discussiontools', type: neededCaptcha
+	} );
+
+	this.captchaWidget.renderCaptcha().then( () => {
+		this.showCaptchaMessage();
+	} ).catch( ( error ) => {
+		this.showCaptchaError( error );
+	} );
 };
 
 /**

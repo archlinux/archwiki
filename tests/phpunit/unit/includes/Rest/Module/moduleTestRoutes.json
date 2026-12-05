@@ -6,6 +6,20 @@
 		"title": "test",
 		"version": "1.0"
 	},
+	"externalDocs": {
+		"description": "Test docs",
+		"url": "https://example.com/docs"
+	},
+	"tags": [
+		{
+			"name": "Foo",
+			"description": "Foo operations"
+		},
+		{
+			"name": "Bar",
+			"description": "Bar operations"
+		}
+	],
 	"paths": {
 		"/ModuleTest/HELLO/{name}": {
 			"get": {
@@ -16,11 +30,32 @@
 		},
 		"/ModuleTest/hello/{name}": {
 			"get": {
+				"operationId": "getHelloName",
 				"summary": "hello summary",
 				"x-i18n-description": "rest-endpoint-desc-mock-desc",
 				"handler": {
 					"class": "MediaWiki\\Tests\\Rest\\Handler\\HelloHandler",
 					"hello": "hi!"
+				}
+			}
+		},
+		"/ModuleTest/do-action": {
+			"get": {
+				"handler": {
+					"adapter": {
+						"type": "action",
+						"action": "move"
+					}
+				}
+			}
+		},
+		"/ModuleTest/get-item/{name}": {
+			"get": {
+				"handler": {
+					"adapter": {
+						"type": "item",
+						"list": "users"
+					}
 				}
 			}
 		},

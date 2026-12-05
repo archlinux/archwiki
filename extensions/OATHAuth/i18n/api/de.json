@@ -2,9 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"Hwboehm",
-			"Inkowik",
-			"Metalhead64",
-			"Umherirrender"
+			"Metalhead64"
 		]
 	},
 	"apihelp-query+oath-summary": "Überprüft, ob für einen Benutzer die Zwei-Faktor-Authentifizierung (OATH) aktiviert ist.",

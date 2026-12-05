@@ -2,10 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"Gomoko",
-			"Thibaut120094",
-			"Urhixidur",
-			"Verdy p",
-			"Wladek92"
+			"Verdy p"
 		]
 	},
 	"apihelp-query+oath-summary": "Vérifie si l’authentification à deux facteurs (OATH) est activée chez un utilisateur.",

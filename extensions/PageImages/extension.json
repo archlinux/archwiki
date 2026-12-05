@@ -6,7 +6,7 @@
 	"license-name": "WTFPL",
 	"type": "api",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"APIPropModules": {
 		"pageimages": {
@@ -44,7 +44,7 @@
 			"class": "PageImages\\PageImages",
 			"services": [
 				"MainConfig",
-				"DBLoadBalancerFactory",
+				"ConnectionProvider",
 				"RepoGroup",
 				"UrlUtils",
 				"UserOptionsLookup"

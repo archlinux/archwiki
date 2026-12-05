@@ -13,7 +13,6 @@ use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\HookContainer\HookRunner;
 use MediaWiki\Json\JsonCodec;
 use MediaWiki\Page\PageIdentity;
-use MediaWiki\Page\WikiPage;
 use MediaWiki\Page\WikiPageFactory;
 use MediaWiki\Parser\ParserOutputFlags;
 use MediaWiki\Revision\SlotRecord;
@@ -22,9 +21,9 @@ use MediaWiki\User\UserEditTracker;
 use MediaWiki\User\UserFactory;
 use MediaWiki\User\UserIdentity;
 use Psr\Log\LoggerInterface;
+use Wikimedia\LockManager\ILockManager;
 use Wikimedia\ObjectCache\BagOStuff;
 use Wikimedia\Rdbms\IConnectionProvider;
-use Wikimedia\ScopedCallback;
 use Wikimedia\Stats\StatsFactory;
 use Wikimedia\Timestamp\TimestampFormat as TS;
 
@@ -65,7 +64,8 @@ class PageEditStash {
 	// As this is a short term stash (5 minutes) preservation
 	// across upgrades is not expected/guaranteed so long as
 	// CURRENT_FORMAT_VERSION is bumped.
-	public const OTHER_FORMAT_VERSIONS = [];
+	// Forward-compatibility with v4 (Ieb8f2cf716a6577ac113f67a6375b16cf36e7767)
+	public const OTHER_FORMAT_VERSIONS = [ 4 ];
 
 	/**
 	 * @param BagOStuff $cache
@@ -76,6 +76,7 @@ class PageEditStash {
 	 * @param UserFactory $userFactory
 	 * @param WikiPageFactory $wikiPageFactory
 	 * @param JsonCodec $jsonCodec
+	 * @param ILockManager $lockManager
 	 * @param HookContainer $hookContainer
 	 * @param int $initiator Class INITIATOR__* constant
 	 */
@@ -88,6 +89,7 @@ class PageEditStash {
 		private UserFactory $userFactory,
 		private WikiPageFactory $wikiPageFactory,
 		private JsonCodec $jsonCodec,
+		private ILockManager $lockManager,
 		HookContainer $hookContainer,
 		private readonly int $initiator,
 	) {
@@ -95,47 +97,30 @@ class PageEditStash {
 	}
 
 	/**
-	 * @param PageUpdater $pageUpdater (a WikiPage instance is also supported but deprecated)
+	 * @param PageUpdater $pageUpdater
 	 * @param Content $content Edit content
 	 * @param UserIdentity $user
 	 * @param string $summary Edit summary
 	 * @return string Class ERROR_* constant
 	 */
-	public function parseAndCache( $pageUpdater, Content $content, UserIdentity $user, string $summary ) {
+	public function parseAndCache( PageUpdater $pageUpdater, Content $content, UserIdentity $user, string $summary ) {
 		$logger = $this->logger;
-
-		if ( $pageUpdater instanceof WikiPage ) {
-			wfDeprecated( __METHOD__ . ' with WikiPage instance', '1.42' );
-			$pageUpdater = $pageUpdater->newPageUpdater( $user );
-		}
 
 		$page = $pageUpdater->getPage();
 		$contentHash = $this->getContentHash( $content );
 		$key = $this->getStashKey( $page, $contentHash, $user );
-		$fname = __METHOD__;
+		$unlocker = $this->lockManager->scopedLock( $key );
 
-		// Use the primary DB to allow for fast blocking locks on the "save path" where this
-		// value might actually be used to complete a page edit. If the edit submission request
-		// happens before this edit stash requests finishes, then the submission will block until
-		// the stash request finishes parsing. For the lock acquisition below, there is not much
-		// need to duplicate parsing of the same content/user/summary bundle, so try to avoid
-		// blocking at all here.
-		$dbw = $this->dbProvider->getPrimaryDatabase();
-		if ( !$dbw->lock( $key, $fname, 0 ) ) {
+		if ( !$unlocker ) {
 			// De-duplicate requests on the same key
 			return self::ERROR_BUSY;
 		}
-		/** @noinspection PhpUnusedLocalVariableInspection */
-		$unlocker = new ScopedCallback( static function () use ( $dbw, $key, $fname ) {
-			$dbw->unlock( $key, $fname );
-		} );
 
 		$cutoffTime = time() - self::PRESUME_FRESH_TTL_SEC;
 
 		// Reuse any freshly built matching edit stash cache
 		$editInfo = $this->getStashValue( $key );
 		// Forward and backward compatibility
-		// @phan-suppress-next-line PhanEmptyForeach
 		foreach ( self::OTHER_FORMAT_VERSIONS as $other_version ) {
 			if ( $editInfo !== false ) {
 				break;
@@ -258,7 +243,6 @@ class PageEditStash {
 
 		$editInfo = $this->getAndWaitForStashValue( $key );
 		// Forward and backward compatibility
-		// @phan-suppress-next-line PhanEmptyForeach
 		foreach ( self::OTHER_FORMAT_VERSIONS as $other_version ) {
 			if ( $editInfo !== false ) {
 				break;
@@ -364,10 +348,9 @@ class PageEditStash {
 
 			// We ignore user aborts and keep parsing. Block on any prior parsing
 			// so as to use its results and make use of the time spent parsing.
-			$dbw = $this->dbProvider->getPrimaryDatabase();
-			if ( $dbw->lock( $key, __METHOD__, 30 ) ) {
+			if ( $this->lockManager->lockKey( $key, 30 ) ) {
 				$editInfo = $this->getStashValue( $key );
-				$dbw->unlock( $key, __METHOD__ );
+				$this->lockManager->unlockKey( $key );
 			}
 
 			$timer->stop();

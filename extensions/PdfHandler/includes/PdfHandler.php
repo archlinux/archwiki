@@ -23,6 +23,7 @@ namespace MediaWiki\Extension\PdfHandler;
 use MediaWiki\Config\Config;
 use MediaWiki\Context\IContextSource;
 use MediaWiki\FileRepo\File\File;
+use MediaWiki\FileRepo\File\LocalFile;
 use MediaWiki\Media\ImageHandler;
 use MediaWiki\Media\MediaHandlerState;
 use MediaWiki\Media\MediaTransformError;
@@ -64,6 +65,11 @@ class PdfHandler extends ImageHandler {
 	 * Key for getHandlerState for dimension info
 	 */
 	private const STATE_DIMENSION_INFO = 'pdfDimensionInfo';
+
+	/**
+	 * Cache key prefix for dimension info
+	 */
+	public const DIMENSIONS_CACHE_KEY = 'file-pdf-dimensions';
 
 	private readonly Config $config;
 
@@ -277,10 +283,16 @@ class PdfHandler extends ImageHandler {
 	 * @param string $path
 	 * @return PdfImage
 	 */
-	private function getPdfImage( $state, $path ) {
+	private function getPdfImage( $state, $path ): PdfImage {
 		$pdfImg = $state->getHandlerState( self::STATE_PDF_IMAGE );
 		if ( !$pdfImg ) {
-			$pdfImg = new PdfImage( $path, $this->config );
+			// Only LocalFile is safe to pass by reference: stash and unregistered
+			// files are not at the public-zone virtual URL (or have no repo at all)
+			// TODO: Passing $state here as a File reference goes against MediaHandlerState
+			// being intentionally flat; PdfImage only needs it to reach the shellbox storage
+			// URL via File::addToShellboxCommand(). Revisit once there's a cleaner way to
+			// expose that URL without smuggling the File object through handler state.
+			$pdfImg = new PdfImage( $path, $this->config, $state instanceof LocalFile ? $state : null );
 			$state->setHandlerState( self::STATE_PDF_IMAGE, $pdfImg );
 		}
 		return $pdfImg;
@@ -320,9 +332,30 @@ class PdfHandler extends ImageHandler {
 
 	/** @inheritDoc */
 	public function isFileMetadataValid( $image ) {
-		$data = $image->getMetadataItems( [ 'mergedMetadata', 'pages' ] );
-		if ( !isset( $data['pages'] ) ) {
+		$data = $image->getMetadataItems( [ 'mergedMetadata', 'pages', 'Pages', 'error' ] );
+
+		// Permanent extraction failure recorded by PdfImage::retrieveMetaData().
+		// Treat as good so LocalFile does not keep re-extracting a broken file.
+		if ( isset( $data['error'] ) ) {
+			return self::METADATA_GOOD;
+		}
+
+		if ( !isset( $data['pages'] ) || !isset( $data['Pages'] ) ) {
 			return self::METADATA_BAD;
+		}
+
+		$pageCount = (int)$data['Pages'];
+		if ( $pageCount < 1 ) {
+			return self::METADATA_BAD;
+		}
+
+		// Incomplete or zero-size page lists leave Multipage/MediaViewer with
+		// 0x0 dimensions (T420341). Ask for a refresh when metadata updates run.
+		for ( $i = 1; $i <= $pageCount; $i++ ) {
+			$size = PdfImage::getPageSize( $data, $i );
+			if ( !$size || $size['width'] < 1 || $size['height'] < 1 ) {
+				return self::METADATA_COMPATIBLE;
+			}
 		}
 
 		if ( !isset( $data['mergedMetadata'] ) ) {
@@ -404,7 +437,7 @@ class PdfHandler extends ImageHandler {
 		if ( !$info ) {
 			$cache = MediaWikiServices::getInstance()->getMainWANObjectCache();
 			$info = $cache->getWithSetCallback(
-				$cache->makeKey( 'file-pdf-dimensions', $file->getSha1() ),
+				$cache->makeKey( self::DIMENSIONS_CACHE_KEY, $file->getSha1() ),
 				$cache::TTL_MONTH,
 				static function () use ( $file ) {
 					$data = $file->getMetadataItems( PdfImage::ITEMS_FOR_PAGE_SIZE );

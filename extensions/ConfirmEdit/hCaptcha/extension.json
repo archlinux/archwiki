@@ -15,5 +15,20 @@
 			]
 		}
 	},
+	"RestRoutes": [
+		{
+			"path": "/confirmedit/v0/hcaptcha/blocktoken",
+			"method": "POST",
+			"class": "MediaWiki\\Extension\\ConfirmEdit\\Api\\Rest\\Handler\\PostHCaptchaTokenForBlockHandler",
+			"services": [
+				"MainConfig",
+				"HookContainer",
+				"UserFactory",
+				"ConfirmEditHCaptchaBlocksLookup",
+				"TitleFactory",
+				"ConfirmEditHCaptchaRiskScoreCrawlerFilter"
+			]
+		}
+	],
 	"manifest_version": 2
 }

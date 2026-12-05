@@ -1,8 +1,8 @@
 {
 	"@metadata": {
 		"authors": [
-			"Tacsipacsi",
-			"Dj"
+			"Dj",
+			"Tacsipacsi"
 		]
 	},
 	"apihelp-fancycaptchareload-summary": "Új FancyCaptcha lekérése.",

@@ -79,5 +79,7 @@
 	"vector-night-mode-issue-reporting-link-notification": "البلاغ راه وصل !",
 	"vector-night-mode-issue-reporting-preload-title": "غلطه $1 ف المظهر الحامق",
 	"vector-night-mode-issue-reporting-preload-content": "<!--\nتعليمات\nمادابيك اوصف كيف تخلي ألوان المظهر الحامق قراءه ويكيبيديا صعبه.\nمادابيك اذكر قسم المقاله الذي لقيت فيه المشكل.\n\n-->\n'''وصف المشكل'''",
-	"vector-night-mode-beta-tag": "(بيتا)"
+	"vector-night-mode-beta-tag": "(بيتا)",
+	"vector-pin-element-aria-label": "حول $1 للقائمه الجانبيه",
+	"vector-unpin-element-aria-label": "خبي $1"
 }

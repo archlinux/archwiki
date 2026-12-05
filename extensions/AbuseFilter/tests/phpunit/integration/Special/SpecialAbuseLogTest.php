@@ -26,11 +26,13 @@ use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Tests\Specials\SpecialPageTestBase;
 use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
+use MediaWiki\User\User;
 use MediaWiki\User\UserIdentity;
 use stdClass;
 use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 /**
+ * @covers \MediaWiki\Extension\AbuseFilter\AbuseLogConditionFactory
  * @covers \MediaWiki\Extension\AbuseFilter\Hooks\Handlers\ToolLinksHandler
  * @covers \MediaWiki\Extension\AbuseFilter\Special\SpecialAbuseLog
  * @covers \MediaWiki\Extension\AbuseFilter\Pager\AbuseLogPager
@@ -45,7 +47,6 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 	private Authority $authorityCannotUseProtectedVar;
 	private Authority $authorityCanUseProtectedVar;
 	private static Authority $authorityCanRevealTempAccountIPs;
-	private static Authority $authorityCanRevealTempAccountIPsAndUseProtectedVar;
 	private static Authority $authorityNoRights;
 	/**
 	 * This property should not be set directly. Use ::setFilterIdsForTearDown.
@@ -91,15 +92,6 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 			$this->getTestUser()->getUserIdentity(),
 			[
 				'checkuser-temporary-account-no-preference'
-			]
-		);
-
-		// Create an authority who can reveal IPs of temporary accounts and see the hits of protected filters
-		self::$authorityCanRevealTempAccountIPsAndUseProtectedVar = $this->mockUserAuthorityWithPermissions(
-			$this->getTestUser()->getUserIdentity(),
-			[
-				'checkuser-temporary-account-no-preference',
-				'abusefilter-access-protected-vars',
 			]
 		);
 
@@ -237,6 +229,12 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 			: $this->getServiceContainer()->getUserFactory()->newFromName( 'NonAttachedUser ' . __FUNCTION__ );
 		$this->assertSame( $isUserAttached, $account->isRegistered() );
 		$accountName = $account->getName();
+
+		// Force getId() to return 0 to simulate a historical log entry written before
+		// the account existed (later the account was created with the same username)
+		$account = $this->createMock( User::class );
+		$account->method( 'getId' )->willReturn( 0 );
+		$account->method( 'getName' )->willReturn( $accountName );
 
 		$loginSpecialPage = SpecialPage::getTitleFor( 'Userlogin' );
 		AbuseFilterServices::getAbuseLoggerFactory()->newLogger(
@@ -387,12 +385,11 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 
 		$this->verifySearchFormFieldsValid( $html, $this->authorityCannotUseProtectedVar );
 
-		// Verify that only the hits of the public filter are displayed. The hits of the protected filter
-		// are hidden completely, because the user lacks access to protected variables.
-		$this->assertSame( 0, substr_count( $html, '(abusefilter-log-entry' ) );
+		// Verify that both log entries are displayed, but that no extended details can be seen because the user
+		// lacks access to the log and filter.
+		$this->assertSame( 2, substr_count( $html, '(abusefilter-log-entry' ) );
+		// 3 public hits
 		$this->assertSame( 4, substr_count( $html, '(abusefilter-log-detailedentry-meta' ) );
-		$this->assertStringNotContainsString( 'Filter with protected variables', $html );
-		$this->assertStringNotContainsString( 'Special:AbuseFilter/1"', $html );
 
 		// Verify some contents of the log line
 		$this->assertStringContainsString( '(abusefilter-log-noactions', $html );
@@ -457,9 +454,7 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 		[ $html ] = $this->executeSpecialPage(
 			'1', null, null, $this->authorityCannotUseProtectedVar
 		);
-		// A hit of a protected filter looks like a missing entry for a user without access
-		$this->assertStringContainsString( '(abusefilter-log-nonexistent', $html );
-		$this->assertStringNotContainsString( '(abusefilter-log-cannot-see-details', $html );
+		$this->assertStringContainsString( '(abusefilter-log-cannot-see-details', $html );
 	}
 
 	public function testShowDetailsWhenFilterSuppressed() {
@@ -533,9 +528,7 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 			$this->authorityCanUseProtectedVar
 		);
 
-		// A hit of a suppressed filter looks like a missing entry for a user who cannot see suppressed filters
-		$this->assertStringContainsString( '(abusefilter-log-nonexistent', $html );
-		$this->assertStringNotContainsString( '(abusefilter-log-cannot-see-details', $html );
+		$this->assertStringContainsString( '(abusefilter-log-cannot-see-details', $html );
 	}
 
 	public function testShowDetailsWhenUserLacksAccessToProtectedVariableValues() {
@@ -576,9 +569,9 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 		);
 
 		// Verify that even though the Filter details could not be fetched, the filter is still considered
-		// protected (through assuming the most strict restrictions), so the entry looks like a missing one.
+		// protected (through assuming the most strict restrictions).
 		$this->assertStringContainsString(
-			'(abusefilter-log-nonexistent)',
+			'(abusefilter-log-cannot-see-details)',
 			$html,
 			'Missing protected filter access error.'
 		);
@@ -614,15 +607,9 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 	public static function provideIPLookups() {
 		return [
 			'IP with temp account results, user with rights' => [
-				'performer' => static fn () => self::$authorityCanRevealTempAccountIPsAndUseProtectedVar,
-				'target' => '1.2.3.4',
-				'expectedResultCount' => 2,
-				'tempAccountsKnown' => true,
-			],
-			'IP with temp account results of a protected filter, user without access to protected variables' => [
 				'performer' => static fn () => self::$authorityCanRevealTempAccountIPs,
 				'target' => '1.2.3.4',
-				'expectedResultCount' => 0,
+				'expectedResultCount' => 2,
 				'tempAccountsKnown' => true,
 			],
 			'IP with temp account results, user with rights, temp accounts unknown' => [
@@ -632,7 +619,7 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 				'tempAccountsKnown' => false,
 			],
 			'IP range with temp account results, user with rights' => [
-				'performer' => static fn () => self::$authorityCanRevealTempAccountIPsAndUseProtectedVar,
+				'performer' => static fn () => self::$authorityCanRevealTempAccountIPs,
 				'target' => '1.2.3.0/16',
 				'expectedResultCount' => 2,
 				'tempAccountsKnown' => true,

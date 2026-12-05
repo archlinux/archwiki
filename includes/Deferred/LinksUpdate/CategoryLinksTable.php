@@ -22,7 +22,7 @@ use MediaWiki\Storage\NameTableStore;
 use MediaWiki\Title\NamespaceInfo;
 use MediaWiki\Title\Title;
 use Wikimedia\ObjectCache\WANObjectCache;
-use Wikimedia\Rdbms\ILoadBalancer;
+use Wikimedia\Rdbms\ILBFactory;
 
 /**
  * categorylinks
@@ -35,14 +35,14 @@ use Wikimedia\Rdbms\ILoadBalancer;
  */
 class CategoryLinksTable extends TitleLinksTable {
 	/**
-	 * @var array Associative array of new links, with the category name in the
-	 *   key. The value is a list consisting of the sort key prefix and the sort
-	 *   key.
+	 * @var array<string,array{0: string, 1: string}> Associative array of new links, with the
+	 *  category name in the key. The value is a list consisting of the sort key prefix and the sort
+	 *  key.
 	 */
 	private $newLinks = [];
 
 	/**
-	 * @var array|null Associative array of existing links, or null if it has
+	 * @var array<string,string>|null Associative array of existing links, or null if it has
 	 *   not been loaded yet
 	 */
 	private $existingLinks;
@@ -85,10 +85,10 @@ class CategoryLinksTable extends TitleLinksTable {
 	 * @param LanguageConverterFactory $converterFactory
 	 * @param NamespaceInfo $namespaceInfo
 	 * @param WikiPageFactory $wikiPageFactory
-	 * @param ILoadBalancer $loadBalancer
+	 * @param ILBFactory $lbFactory
 	 * @param WANObjectCache $WANObjectCache
 	 * @param Config $config
-	 * @param JobqueueGroup $jobQueueGroup
+	 * @param JobQueueGroup $jobQueueGroup
 	 * @param HookContainer $hookContainer
 	 * @param Collation $collation
 	 * @param string $collationName
@@ -99,10 +99,10 @@ class CategoryLinksTable extends TitleLinksTable {
 		LanguageConverterFactory $converterFactory,
 		NamespaceInfo $namespaceInfo,
 		WikiPageFactory $wikiPageFactory,
-		ILoadBalancer $loadBalancer,
+		ILBFactory $lbFactory,
 		WANObjectCache $WANObjectCache,
 		Config $config,
-		JobqueueGroup $jobQueueGroup,
+		JobQueueGroup $jobQueueGroup,
 		HookContainer $hookContainer,
 		Collation $collation,
 		$collationName,
@@ -119,13 +119,19 @@ class CategoryLinksTable extends TitleLinksTable {
 		$this->tableName = $tableName;
 		$this->isTempTable = $isTempTable;
 
+		// Get the actual database domain ID from a connection to the virtual domain
+		$dbr = $lbFactory->getReplicaDatabase( self::VIRTUAL_DOMAIN );
+		$dbDomain = $dbr->getDomainID();
+
 		$this->collationNameStore = new NameTableStore(
-			$loadBalancer,
+			$lbFactory->getLoadBalancer( self::VIRTUAL_DOMAIN ),
 			$WANObjectCache,
 			LoggerFactory::getInstance( 'SecondaryDataUpdate' ),
 			'collation',
 			'collation_id',
-			'collation_name'
+			'collation_name',
+			null,
+			$dbDomain
 		);
 	}
 
@@ -165,7 +171,7 @@ class CategoryLinksTable extends TitleLinksTable {
 			$targetTitle = Title::castFromLinkTarget( $targetTitle );
 			$this->languageConverter->findVariantLink( $name, $targetTitle, true );
 			// Ignore the returned text, DB key should be used for links (T328477).
-			$name = $targetTitle->getDBKey();
+			$name = $targetTitle->getDBkey();
 
 			// Treat custom sort keys as a prefix, so that if multiple
 			// things are forced to sort as '*' or something, they'll
@@ -210,7 +216,7 @@ class CategoryLinksTable extends TitleLinksTable {
 	 * Get the new link IDs. The link ID is a list with the name in the first
 	 * element and the sort key prefix in the second element.
 	 *
-	 * @return iterable<array>
+	 * @return iterable<array{0: string, 1: string}>
 	 */
 	protected function getNewLinkIDs() {
 		foreach ( $this->newLinks as $name => [ $prefix, ] ) {
@@ -237,7 +243,7 @@ class CategoryLinksTable extends TitleLinksTable {
 	 * Get the existing links as an associative array, with the category name
 	 * in the key and the sort key prefix in the value.
 	 *
-	 * @return array
+	 * @return array<string,string>
 	 */
 	private function getExistingLinks() {
 		if ( $this->existingLinks === null ) {

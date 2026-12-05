@@ -2,11 +2,11 @@
 	"@metadata": {
 		"authors": [
 			"Fadia",
-			"Umar Asiya",
-			"Yaw tuba",
-			"Zakaria Tunsung",
 			"Muhaideen Faiz Brichini",
-			"Uthman salma"
+			"Umar Asiya",
+			"Uthman salma",
+			"Yaw tuba",
+			"Zakaria Tunsung"
 		]
 	},
 	"pagecategories": "{{PLURAL:$1|Lombori kaŋa|Lomboe mine}}",
@@ -218,16 +218,11 @@
 	"userlogin-resetpassword-link": "E yiinhee e pawsɛdi be?",
 	"userlogin-helplink2": "Somma ka n kpɛ kyɛ",
 	"userlogin-loggedin-heading": "Kpɛ awa nɩnjaala",
-	"createacct-emailoptional": "Email adiresi (a ba i kparaama)",
 	"createacct-email-ph": "Eŋ e Email adiresi",
 	"createacct-realname": "Yo mɩŋa",
 	"createacct-reason": "Ananso",
 	"createacct-reason-ph": "Boŋ vɩŋ ɩŋ maana kpɛji jaala",
 	"createacct-submit": "Maale e akaunt",
-	"createacct-benefit-heading": "{{SITENAME}} noba maŋ maale o aŋa fooŋ",
-	"createacct-benefit-text1": "$2 {{PLURAL:$1|maali sεʋ|maali sɛʋrɩ}}",
-	"createacct-benefit-text2": "$2 {{PLURAL:$1|lεɩrɩ |lεɩra}}",
-	"createacct-benefit-text3": "$2 pampana {{PLURAL:$1|cheεha|cheεhɩbʋ}}",
 	"userlogin-authpopup-loggingin-title": "Kpɛɩbʋ",
 	"userlogin-authpopup-retry": "La ɩ nyɩ",
 	"userlogin-authpopup-cancel": "Ŋmaakuu bahi",

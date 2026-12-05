@@ -10,7 +10,7 @@
 	"descriptionmsg": "linter-desc",
 	"type": "specialpage",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"AutoloadClasses": {
 		"MediaWiki\\Linter\\Maintenance\\MigrateNamespace": "maintenance/migrateNamespace.php",
@@ -38,6 +38,7 @@
 				"WikiPageFactory",
 				"ParserOutputAccess",
 				"Linter.CategoryManager",
+				"TitleParser",
 				"Linter.TotalsLookup",
 				"Linter.Database",
 				"MainConfig"
@@ -290,6 +291,12 @@
 					"dbid": 27,
 					"enabled": true,
 					"priority": "high"
+				},
+				"pre-expansion": {
+					"dbid": 28,
+					"enabled": true,
+					"priority": "low",
+					"no-params": true
 				}
 			}
 		},

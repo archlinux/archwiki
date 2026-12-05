@@ -3,7 +3,7 @@
 	"name": "ConfirmEdit",
 	"version": "1.6.0",
 	"author": [
-		"Brion Vibber",
+		"Brooke Vibber",
 		"Florian Schmidt",
 		"Sam Reed",
 		"..."
@@ -13,7 +13,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "antispam",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"GroupPermissions": {
 		"*": {
@@ -44,7 +44,12 @@
 		"MediaWiki\\Extension\\ConfirmEdit\\Hooks::confirmEditSetup"
 	],
 	"SpecialPages": {
-		"Captcha": "MediaWiki\\Extension\\ConfirmEdit\\Specials\\SpecialCaptcha"
+		"Captcha": {
+			"class": "MediaWiki\\Extension\\ConfirmEdit\\Specials\\SpecialCaptcha",
+			"services": [
+				"ConfirmEditCaptchaFactory"
+			]
+		}
 	},
 	"MessagesDirs": {
 		"ConfirmEdit": [
@@ -67,8 +72,14 @@
 			"styles": "ext.confirmEdit.editPreview.ipwhitelist.styles.css"
 		},
 		"ext.confirmEdit.visualEditor": {
-			"scripts": "ve-confirmedit/ve.init.mw.CaptchaSaveErrorHandler.js",
-			"dependencies": "ext.confirmEdit.CaptchaInputWidget"
+			"packageFiles": [
+				"ve-confirmedit/init.js",
+				"ve-confirmedit/ve.init.mw.CaptchaSaveErrorHandler.js"
+			],
+			"dependencies": [
+				"ext.confirmEdit.CaptchaWidget",
+				"oojs-ui-core"
+			]
 		},
 		"ext.confirmEdit.simpleCaptcha": {
 			"styles": "ext.confirmEdit.simpleCaptcha.css"
@@ -89,30 +100,58 @@
 		"ConfirmEditHooks": {
 			"class": "MediaWiki\\Extension\\ConfirmEdit\\Hooks",
 			"services": [
-				"MainWANObjectCache"
+				"MainWANObjectCache",
+				"ConfirmEditCaptchaFactory"
 			]
 		},
 		"AbuseFilterHooks": {
 			"class": "MediaWiki\\Extension\\ConfirmEdit\\AbuseFilterHooks",
 			"services": [
-				"MainConfig"
+				"MainConfig",
+				"HookContainer",
+				"ConfirmEditCaptchaFactory",
+				"UserFactory"
 			]
 		},
 		"RLRegisterModulesHandler": {
 			"class": "MediaWiki\\Extension\\ConfirmEdit\\Hooks\\Handlers\\RLRegisterModulesHandler",
 			"services": [
-				"ConfirmEditLoadedCaptchasProvider"
+				"ConfirmEditLoadedCaptchasProvider",
+				"ExtensionRegistry"
 			]
 		},
 		"MakeGlobalVariablesScriptHookHandler": {
 			"class": "MediaWiki\\Extension\\ConfirmEdit\\Hooks\\Handlers\\MakeGlobalVariablesScriptHookHandler",
 			"services": [
 				"ExtensionRegistry",
-				"MainConfig"
+				"MainConfig",
+				"ConfirmEditCaptchaFactory"
 			],
 			"optional_services": [
 				"VisualEditor.VisualEditorAvailabilityLookup",
 				"MobileFrontend.Context"
+			]
+		},
+		"BeforePageDisplayHookHandler": {
+			"class": "MediaWiki\\Extension\\ConfirmEdit\\Hooks\\Handlers\\BeforePageDisplayHookHandler",
+			"services": [
+				"MainConfig",
+				"ConfirmEditCaptchaFactory",
+				"ConfirmEditHCaptchaBlocksLookup",
+				"HookContainer",
+				"ConfirmEditHCaptchaRiskScoreCrawlerFilter"
+			]
+		},
+		"UserGetRightsHookHandler": {
+			"class": "MediaWiki\\Extension\\ConfirmEdit\\Hooks\\Handlers\\UserGetRightsHookHandler",
+			"services": [
+				"MainConfig"
+			]
+		},
+		"ActionModifyFormFieldsHookHandler": {
+			"class": "MediaWiki\\Extension\\ConfirmEdit\\Hooks\\Handlers\\ActionModifyFormFieldsHookHandler",
+			"services": [
+				"ConfirmEditCaptchaFactory"
 			]
 		}
 	},
@@ -121,24 +160,28 @@
 		"EmailUserForm": "ConfirmEditHooks",
 		"EmailUser": "ConfirmEditHooks",
 		"PageSaveComplete": "ConfirmEditHooks",
+		"UserGetRights": "UserGetRightsHookHandler",
 		"TitleReadWhitelist": "ConfirmEditHooks",
 		"AlternateEditPreview": "ConfirmEditHooks",
-		"ResourceLoaderRegisterModules": [
-			"ConfirmEditHooks",
-			"RLRegisterModulesHandler"
-		],
+		"ResourceLoaderRegisterModules": "RLRegisterModulesHandler",
 		"MakeGlobalVariablesScript": "MakeGlobalVariablesScriptHookHandler",
+		"ActionModifyFormFields": "ActionModifyFormFieldsHookHandler",
 		"EditPage::showEditForm:fields": "ConfirmEditHooks",
 		"EditFilterMergedContent": "ConfirmEditHooks",
 		"APIGetAllowedParams": "ConfirmEditHooks",
 		"AuthChangeFormFields": "ConfirmEditHooks",
-		"AbuseFilterCustomActions": "AbuseFilterHooks"
+		"AbuseFilterCustomActions": "AbuseFilterHooks",
+		"BeforePageDisplay": "BeforePageDisplayHookHandler"
 	},
 	"AuthManagerAutoConfig": {
 		"preauth": {
 			"CaptchaPreAuthenticationProvider": {
 				"class": "MediaWiki\\Extension\\ConfirmEdit\\Auth\\CaptchaPreAuthenticationProvider",
-				"sort": 10
+				"sort": 10,
+				"services": [
+					"ConfirmEditLoginAttemptCounterFactory",
+					"ConfirmEditCaptchaFactory"
+				]
 			}
 		}
 	},
@@ -205,10 +248,6 @@
 			"description": "Additional regexes to check for. Use full regexes; can match things other than URLs such as junk edits. If the new version matches one and the old version doesn't, show the captcha screen.",
 			"value": []
 		},
-		"CaptchaAbuseFilterCaptchaConsequenceTTL": {
-			"description": "Used to customize the amount of time (in seconds) in which further user actions will require solving a captcha once an abuse filter triggers the showcaptcha consequence.",
-			"value": 120
-		},
 		"ConfirmEditEnabledAbuseFilterCustomActions": {
 			"description": "Feature flag to toggle list of available custom actions to enable in AbuseFilter. See AbuseFilterHooks::onAbuseFilterCustomActions.",
 			"value": []
@@ -220,6 +259,14 @@
 		"HCaptchaSiteKey": {
 			"description": "Sitekey from hCaptcha (requires creating an account)",
 			"value": ""
+		},
+		"HCaptchaBlockedIpEditingScoreCollectionSiteKey": {
+			"description": "Passive mode sitekey from hCaptcha, used to collect a risk score for IP/range-blocked users on edit pages without showing a captcha challenge. This setting has no effect unless both HCaptchaEnterprise and HCaptchaSecureEnclave are enabled. Leave it as null to disable this feature.",
+			"value": null
+		},
+		"HCaptchaBlockedIpEditingScoreSkipUserAgents": {
+			"description": "List of PCRE patterns (each including delimiters, e.g. \"/ExampleBot/i\") matched against the request's User-Agent header. When a blocked user's request matches any pattern, hCaptcha risk-score collection is skipped (no passive widget session and no score event) across the desktop, VisualEditor and MobileFrontend edit surfaces. Intended to exclude self-identifying crawlers that view or follow edit links without intending to edit. The patterns are typically supplied via private configuration; defaults to an empty list (no exclusions).",
+			"value": []
 		},
 		"HCaptchaSecretKey": {
 			"description": "Secret key from hCaptcha (requires creating an account)",
@@ -241,6 +288,10 @@
 			"description": "Whether the provided sitekey is for hCaptcha Enterprise features. See https://www.hcaptcha.com/#enterprise-features",
 			"value": false
 		},
+		"HCaptchaCustomThemeSupported": {
+			"description": "Whether all the configured sitekeys support hCaptcha custom themes (a Pro/Enterprise feature). When enabled, or when $wgHCaptchaEnterprise is true, ConfirmEdit's custom dark theme is used in dark mode; otherwise it falls back to hCaptcha's built-in 'dark' theme. See https://docs.hcaptcha.com/custom_themes",
+			"value": false
+		},
 		"HCaptchaEnabledInMobileFrontend": {
 			"description": "Whether to enable HCaptcha for the MobileFrontend",
 			"value": false
@@ -250,11 +301,12 @@
 			"value": false
 		},
 		"HCaptchaCSPRules": {
-			"description": "Urls to add to the Content Security Policies (CSP) for hcaptcha.com and *.hcaptcha.com to a page when loading a hCaptcha",
+			"description": "Urls to add to the Content Security Policies (CSP) of a page when loading a hCaptcha. Defaults to the public hCaptcha hosts; set this explicitly when hCaptcha is served from somewhere else, such as through a proxy.",
 			"value": [
 				"https://hcaptcha.com",
 				"https://*.hcaptcha.com"
-			]
+			],
+			"merge_strategy": "provide_default"
 		},
 		"HCaptchaSecureEnclave": {
 			"description": "Whether to use hCaptcha's Secure Enclave mode. If enabled, then $wgHCaptchaEnterprise must be true (because it is an Enterprise feature). You will need to modify $wgHCaptchaApiUrl as appropriate, such as to use https://js.hcaptcha.com/1/secure-api.js and make rendering explicit - See https://docs.hcaptcha.com/enterprise/secure_enclave",
@@ -276,25 +328,13 @@
 			"description": "Threshold to use for evaluating the number of failed SiteVerify calls to $wgHCaptchaVerifyUrl within a 1 minute period. If there are more errors accumulated than $wgHCaptchaEnterpriseHealthCheckSiteVerifyErrorThreshold in a 1 minute period, then the service is considered to be unhealthy and a failover mode is enabled.",
 			"value": 5
 		},
-		"HCaptchaEnterpriseHealthCheckApiUrlErrorThreshold": {
-			"description": "Threshold to use for evaluating the number of failed API URL checks within a rolling window. If there are more errors accumulated than $wgHCaptchaEnterpriseHealthCheckApiUrlErrorThreshold, then the service is considered to be unhealthy and a failover mode is enabled.",
-			"value": 3
-		},
 		"HCaptchaEnterpriseHealthCheckFailoverDuration": {
 			"description": "Duration in seconds that hCaptcha is considered unavailable after a health check failure. During this period, the fallback captcha is used and no further health checks are performed.",
 			"value": 600
 		},
-		"HCaptchaEnterpriseHealthCheckApiUrlRetryCount": {
-			"description": "Number of retries after the initial API URL health check attempt fails. Each retry is preceded by a delay of $wgHCaptchaEnterpriseHealthCheckApiUrlRetryDelayMs milliseconds. Set to 0 to disable retries.",
-			"value": 2
-		},
-		"HCaptchaEnterpriseHealthCheckApiUrlRetryDelayMs": {
-			"description": "Milliseconds to sleep before each retry of the API URL health check. This delay helps avoid false failures from sub-second network blips.",
-			"value": 200
-		},
-		"HCaptchaVisualEditorOnLoadIntegrationEnabled": {
-			"description": "Whether the VisualEditor 'onload' integration should be enabled. 'onload' means that hCaptcha is rendered as soon as the user opens the save dialog and not in response to an error indicating a missing captcha. This is a temporary configuration value for use while the integration is not fully ready to use.",
-			"value": false
+		"SkipCaptchaMinimumEditCount": {
+			"description": "Minimum number of edits before skipcaptcha rights take effect.",
+			"value": 0
 		}
 	},
 	"ServiceWiringFiles": [
@@ -314,24 +354,51 @@
 				30,
 				60
 			]
+		},
+		"post-hcaptcha-token": {
+			"ip": [
+				15,
+				60
+			],
+			"newbie": [
+				15,
+				60
+			],
+			"user": [
+				30,
+				60
+			]
 		}
 	},
 	"QUnitTestModule": {
-		"localBasePath": "tests/qunit/ext.confirmEdit.hCaptcha/",
-		"remoteExtPath": "ConfirmEdit/tests/qunit/ext.confirmEdit.hCaptcha/",
+		"localBasePath": "tests/qunit/",
+		"remoteExtPath": "ConfirmEdit/tests/qunit/",
 		"scripts": [
-			"secureEnclave.test.js",
-			"ErrorWidget.test.js",
-			"mobileFrontend/initMobileFrontend.test.js",
-			"mobileFrontend/mobileFrontendSecureEnclave.test.js",
-			"ProgressIndicatorWidget.test.js",
-			"utils.test.js",
-			"ve/ve.init.mw.HCaptchaSaveErrorHandler.test.js",
-			"ve/ve.init.mw.HCaptchaOnLoadHandler.test.js"
+			"ext.confirmEdit.hCaptcha/init.test.js",
+			"ext.confirmEdit.hCaptcha/secureEnclave.test.js",
+			"ext.confirmEdit.hCaptcha/ErrorWidget.test.js",
+			"ext.confirmEdit.hCaptcha/RiskScoreCollector.test.js",
+			"ext.confirmEdit.hCaptcha/mobileFrontend/initMobileFrontend.test.js",
+			"ext.confirmEdit.hCaptcha/mobileFrontend/mobileFrontendSecureEnclave.test.js",
+			"ext.confirmEdit.hCaptcha/ProgressIndicatorWidget.test.js",
+			"ext.confirmEdit.hCaptcha/theme.test.js",
+			"ext.confirmEdit.hCaptcha/utils.test.js",
+			"ext.confirmEdit.hCaptcha/ve/ve.init.mw.HCaptchaSaveErrorHandler.test.js",
+			"ext.confirmEdit.hCaptcha/ve/ve.init.mw.HCaptchaOnLoadHandler.test.js",
+			"ext.confirmEdit.hCaptcha/ve/ve.init.mw.HCaptchaCollectRiskScore.test.js",
+			"ext.confirmEdit.hCaptcha/ve/ve.init.mw.HCaptcha.test.js",
+			"ext.confirmEdit.CaptchaWidget/ext.confirmEdit.CaptchaWidget.test.js",
+			"ext.confirmEdit.visualEditor/ve.init.mw.CaptchaSaveErrorHandler.test.js"
 		],
 		"dependencies": [
-			"ext.confirmEdit.hCaptcha"
+			"ext.confirmEdit.hCaptcha",
+			"ext.confirmEdit.CaptchaWidget",
+			"ext.confirmEdit.visualEditor"
 		]
+	},
+	"TestAutoloadClasses": {
+		"MediaWiki\\Extension\\ConfirmEdit\\Tests\\Integration\\CaptchaTestHelperTrait": "tests/phpunit/integration/CaptchaTestHelperTrait.php",
+		"MediaWiki\\Extension\\ConfirmEdit\\Tests\\Integration\\HCaptchaBlockMockTrait": "tests/phpunit/integration/HCaptchaBlockMockTrait.php"
 	},
 	"manifest_version": 2
 }

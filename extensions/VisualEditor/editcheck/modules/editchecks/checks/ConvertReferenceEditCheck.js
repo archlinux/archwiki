@@ -26,7 +26,8 @@ OO.inheritClass( mw.editcheck.ConvertReferenceEditCheck, mw.editcheck.BaseEditCh
 
 mw.editcheck.ConvertReferenceEditCheck.static.defaultConfig = ve.extendObject( {}, mw.editcheck.ConvertReferenceEditCheck.super.static.defaultConfig, {
 	showAsCheck: false,
-	strict: 'url-only'
+	strict: 'url-only',
+	forbiddenExtensions: [ 'pdf' ]
 } );
 
 mw.editcheck.ConvertReferenceEditCheck.static.title = OO.ui.deferMsg( 'editcheck-convertreference-title' );
@@ -59,7 +60,16 @@ mw.editcheck.ConvertReferenceEditCheck.prototype.onDocumentChange = function ( s
 		seenIndexes[ index ] = true;
 		const referenceNode = node.getInternalItem();
 		const href = ve.ui.CitoidReferenceContextItem.static.getConvertibleHref( referenceNode );
-		if ( href ) {
+		if ( href && this.isUrlAllowed( href ) ) {
+			// A bare numbered external link (<ref>[https://example.com]</ref>) is just a
+			// single link with no other content to lose, so it's safe to convert under
+			// any strictness level. It turns into
+			// `{paragraph}{mwNumberedExternalLink}{/mwNumberedExternalLink}{/paragraph}`.
+			if ( referenceNode.getRange().getLength() === 4 &&
+				ve.getProp( referenceNode, 'children', 0, 'children', 0 ) instanceof ve.dm.MWNumberedExternalLinkNode
+			) {
+				return node.getOuterRange();
+			}
 			switch ( this.config.strict ) {
 				case 'url-only': {
 					// Restrict this further than the context item does: require that the contents
@@ -67,18 +77,10 @@ mw.editcheck.ConvertReferenceEditCheck.prototype.onDocumentChange = function ( s
 					// i.e. <ref>https://example.com</ref>
 					const referenceRange = referenceNode.getRange();
 					const protocols = ve.init.platform.getUnanchoredExternalLinkUrlProtocolsRegExp().source;
-					const urlPattern = new RegExp( protocols + '\\S+', 'ig' );
+					const urlPattern = new RegExp( `^${ protocols }\\S+$`, 'i' );
 					const text = documentModel.data.getText( false, referenceRange );
 					if ( urlPattern.test( text ) ) {
 						return node.getOuterRange();
-					}
-					// Also catch <ref>[https:///example.com]</ref>
-					// This turns into `{ref}{paragraph}{mwnumberedexternallink}{/}{/}{/}`
-					if ( referenceRange.getLength() === 4 ) {
-						const contentNode = ve.getProp( referenceNode, 'children', 0, 'children', 0 );
-						if ( contentNode instanceof ve.dm.MWNumberedExternalLinkNode ) {
-							return node.getOuterRange();
-						}
 					}
 					break;
 				}
@@ -107,6 +109,22 @@ mw.editcheck.ConvertReferenceEditCheck.prototype.onDocumentChange = function ( s
 	) );
 };
 
+mw.editcheck.ConvertReferenceEditCheck.prototype.isUrlAllowed = function ( href ) {
+	if ( !this.config.forbiddenExtensions || this.config.forbiddenExtensions.length === 0 ) {
+		return true;
+	}
+	try {
+		const url = new URL( href );
+		const pathsegments = url.pathname.split( '.' );
+		return !this.config.forbiddenExtensions.includes(
+			pathsegments[ pathsegments.length - 1 ].toLowerCase()
+		);
+	} catch ( e ) {
+		// This is essentially passing it on to Citoid to give a real fetch a try
+		return true;
+	}
+};
+
 mw.editcheck.ConvertReferenceEditCheck.prototype.act = function ( choice, action, surface ) {
 	if ( choice === 'convert' ) {
 		action.fragments[ 0 ].select();
@@ -114,6 +132,7 @@ mw.editcheck.ConvertReferenceEditCheck.prototype.act = function ( choice, action
 		const href = ve.ui.CitoidReferenceContextItem.static.getConvertibleHref( node.getInternalItem() );
 		const citoidAction = ve.ui.actionFactory.create( 'citoid', surface );
 		citoidAction.open( { replace: true, lookup: href } );
+		action.intendComplete();
 		return;
 	}
 

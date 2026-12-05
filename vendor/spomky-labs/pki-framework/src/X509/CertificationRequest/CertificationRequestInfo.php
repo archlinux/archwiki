@@ -39,6 +39,7 @@ final class CertificationRequestInfo
     private ?Attributes $attributes = null;
 
     /**
+     * @param Name $subject Subject
      * @param PublicKeyInfo $subjectPKInfo Public key info
      */
     private function __construct(
@@ -69,8 +70,6 @@ final class CertificationRequestInfo
         }
         $subject = Name::fromASN1($seq->at(1)->asSequence());
         $pkinfo = PublicKeyInfo::fromASN1($seq->at(2)->asSequence());
-        // attributes is the last field: anything else past subjectPKInfo would be carried along unread
-        $seq->assertTaggedFields('CertificationRequestInfo', 3, 0);
         $obj = self::create($subject, $pkinfo);
         if ($seq->hasTagged(0)) {
             $obj = $obj->withAttributes(
@@ -143,7 +142,9 @@ final class CertificationRequestInfo
     public function withExtensionRequest(Extensions $extensions): self
     {
         $obj = clone $this;
-        $obj->attributes ??= Attributes::create();
+        if (! isset($obj->attributes)) {
+            $obj->attributes = Attributes::create();
+        }
         $obj->attributes = $obj->attributes->withUnique(
             Attribute::fromAttributeValues(ExtensionRequestValue::create($extensions))
         );

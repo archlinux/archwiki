@@ -91,6 +91,7 @@
 	"discussiontools-pageframe-latestcomment-notopic": "ความเห็นล่าสุด: $1 โดย $2",
 	"discussiontools-pagetitle-newtopic": "เริ่มหัวข้อใหม่ใน $1",
 	"discussiontools-pagetitle-reply": "กำลังตอบกลับ $1",
+	"discussiontools-permalink-button": "คัดลอกลิงก์",
 	"discussiontools-permalink-comment-copied": "คัดลอกลิงก์ความเห็นไปยังคลิปบอร์ดแล้ว",
 	"discussiontools-postedit-confirmation-published": "ความเห็นของคุณได้เผยแพร่แล้ว",
 	"discussiontools-postedit-confirmation-topicadded": "เพิ่มหัวข้อของคุณแล้ว",

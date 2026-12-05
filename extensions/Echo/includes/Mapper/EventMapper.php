@@ -3,6 +3,7 @@
 namespace MediaWiki\Extension\Notifications\Mapper;
 
 use InvalidArgumentException;
+use MediaWiki\Extension\Notifications\DbDomains;
 use MediaWiki\Extension\Notifications\Model\Event;
 use MediaWiki\User\UserIdentity;
 
@@ -19,7 +20,7 @@ class EventMapper extends AbstractMapper {
 	 * @return int
 	 */
 	public function insert( Event $event ) {
-		$dbw = $this->dbFactory->getEchoDb( DB_PRIMARY );
+		$dbw = $this->getPrimaryDb();
 
 		$row = $event->toDbArray();
 
@@ -47,7 +48,7 @@ class EventMapper extends AbstractMapper {
 	 * @return Event|false False if it wouldn't load/unserialize
 	 */
 	public function fetchById( $id, $fromPrimary = false ) {
-		$db = $fromPrimary ? $this->dbFactory->getEchoDb( DB_PRIMARY ) : $this->dbFactory->getEchoDb( DB_REPLICA );
+		$db = $fromPrimary ? $this->getPrimaryDb() : $this->getReplicaDb();
 
 		$row = $db->newSelectQueryBuilder()
 			->select( Event::selectFields() )
@@ -57,7 +58,7 @@ class EventMapper extends AbstractMapper {
 			->fetchRow();
 
 		// If the row was not found, fall back on the primary database if it makes sense to do so
-		if ( !$row && !$fromPrimary && $this->dbFactory->canRetryPrimary() ) {
+		if ( !$row && !$fromPrimary && DbDomains::canRetryPrimary() ) {
 			return $this->fetchById( $id, true );
 		} elseif ( !$row ) {
 			throw new InvalidArgumentException( "No Event found with ID: $id" );
@@ -71,7 +72,7 @@ class EventMapper extends AbstractMapper {
 	 * @param bool $deleted
 	 */
 	public function toggleDeleted( array $eventIds, $deleted ) {
-		$dbw = $this->dbFactory->getEchoDb( DB_PRIMARY );
+		$dbw = $this->getPrimaryDb();
 
 		$selectDeleted = $deleted ? 0 : 1;
 		$setDeleted = $deleted ? 1 : 0;
@@ -89,21 +90,53 @@ class EventMapper extends AbstractMapper {
 	}
 
 	/**
+	 * Delete events and the associated target page rows.
+	 *
+	 * This does not check if notifications still refer to the events.
+	 * Use {@link NotificationMapper::deleteByEventIds()} to delete those first.
+	 *
+	 * @since 1.47
+	 * @param int[] $eventIds
+	 */
+	public function deleteEvents( array $eventIds ): void {
+		if ( !$eventIds ) {
+			return;
+		}
+
+		$dbw = $this->getPrimaryDb();
+		$dbw->newDeleteQueryBuilder()
+			->deleteFrom( 'echo_event' )
+			->where( [ 'event_id' => $eventIds ] )
+			->caller( __METHOD__ )
+			->execute();
+		$dbw->newDeleteQueryBuilder()
+			->deleteFrom( 'echo_target_page' )
+			->where( [ 'etp_event' => $eventIds ] )
+			->caller( __METHOD__ )
+			->execute();
+	}
+
+	/**
 	 * Fetch events associated with a page
 	 *
 	 * @param int $pageId
+	 * @param string|null $eventType If not `null`, only return events of this type
 	 * @return Event[] Events
 	 */
-	public function fetchByPage( $pageId ) {
+	public function fetchByPage( int $pageId, ?string $eventType = null ): array {
 		$events = [];
 		$seenEventIds = [];
-		$dbr = $this->dbFactory->getEchoDb( DB_REPLICA );
+		$dbr = $this->getReplicaDb();
 
 		// From echo_event
+		$echoEventConds = [ 'event_page_id' => $pageId ];
+		if ( $eventType !== null ) {
+			$echoEventConds['event_type'] = $eventType;
+		}
 		$res = $dbr->newSelectQueryBuilder()
 			->select( Event::selectFields() )
 			->from( 'echo_event' )
-			->where( [ 'event_page_id' => $pageId ] )
+			->where( $echoEventConds )
 			->caller( __METHOD__ )
 			->fetchResultSet();
 		foreach ( $res as $row ) {
@@ -113,18 +146,21 @@ class EventMapper extends AbstractMapper {
 		}
 
 		// From echo_target_page
-		$conds = [ 'etp_page' => $pageId ];
+		$echoTargetPageConds = [ 'etp_page' => $pageId ];
 		if ( $seenEventIds ) {
 			// Some events have both a title and target page(s).
 			// Skip the events that were already found in the echo_event table (the query above).
-			$conds[] = $dbr->expr( 'event_id', '!=', $seenEventIds );
+			$echoTargetPageConds[] = $dbr->expr( 'event_id', '!=', $seenEventIds );
+		}
+		if ( $eventType !== null ) {
+			$echoTargetPageConds['event_type'] = $eventType;
 		}
 		$res = $dbr->newSelectQueryBuilder()
 			->select( Event::selectFields() )
 			->distinct()
 			->from( 'echo_event' )
 			->join( 'echo_target_page', null, 'event_id=etp_event' )
-			->where( $conds )
+			->where( $echoTargetPageConds )
 			->caller( __METHOD__ )
 			->fetchResultSet();
 		foreach ( $res as $row ) {
@@ -140,7 +176,7 @@ class EventMapper extends AbstractMapper {
 	 * @param int $pageId
 	 * @return int[] Event IDs
 	 */
-	public function fetchIdsByPage( $pageId ) {
+	public function fetchIdsByPage( int $pageId ): array {
 		$events = $this->fetchByPage( $pageId );
 		$eventIds = array_map(
 			static function ( Event $event ) {
@@ -159,7 +195,7 @@ class EventMapper extends AbstractMapper {
 	 * @return Event[]
 	 */
 	public function fetchUnreadByUserAndPage( UserIdentity $user, $pageId ) {
-		$dbr = $this->dbFactory->getEchoDb( DB_REPLICA );
+		$dbr = $this->getReplicaDb();
 		$fields = array_merge( Event::selectFields(), [ 'notification_timestamp' ] );
 
 		$res = $dbr->newSelectQueryBuilder()
@@ -201,8 +237,8 @@ class EventMapper extends AbstractMapper {
 	 *  ('echo_notification' or 'echo_email_batch')
 	 */
 	public function deleteOrphanedEvents( array $eventIds, $ignoreUserId = null, $ignoreUserTable = null ) {
-		$dbw = $this->dbFactory->getEchoDb( DB_PRIMARY );
-		$dbr = $this->dbFactory->getEchoDb( DB_REPLICA );
+		$dbw = $this->getPrimaryDb();
+		$dbr = $this->getReplicaDb();
 
 		$notifJoinConds = [];
 		$emailJoinConds = [];
@@ -233,16 +269,7 @@ class EventMapper extends AbstractMapper {
 			->caller( __METHOD__ )
 			->fetchFieldValues();
 		if ( $orphanedEventIds ) {
-			$dbw->newDeleteQueryBuilder()
-				->deleteFrom( 'echo_event' )
-				->where( [ 'event_id' => $orphanedEventIds ] )
-				->caller( __METHOD__ )
-				->execute();
-			$dbw->newDeleteQueryBuilder()
-				->deleteFrom( 'echo_target_page' )
-				->where( [ 'etp_event' => $orphanedEventIds ] )
-				->caller( __METHOD__ )
-				->execute();
+			$this->deleteEvents( $orphanedEventIds );
 		}
 	}
 

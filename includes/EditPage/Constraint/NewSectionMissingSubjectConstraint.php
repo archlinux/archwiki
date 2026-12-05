@@ -6,8 +6,8 @@
 
 namespace MediaWiki\EditPage\Constraint;
 
-use MediaWiki\EditPage\EditPageStatus;
-use Wikimedia\Message\MessageValue;
+use MediaWiki\PageEdit\PageEditStatus;
+use Wikimedia\Message\MessageSpecifier;
 
 /**
  * For a new section, do not allow the user to post with an empty subject (section title) unless they choose to
@@ -22,24 +22,24 @@ class NewSectionMissingSubjectConstraint extends EditConstraint {
 		private readonly string $section,
 		private readonly string $subject,
 		private readonly bool $allowBlankSubject,
-		private readonly string $submitButtonLabel,
+		private readonly MessageSpecifier $submitButtonLabel,
 	) {
 	}
 
-	public function checkConstraint(): EditPageStatus {
+	public function checkConstraint(): PageEditStatus {
 		if ( $this->section === 'new' &&
 			!$this->allowBlankSubject &&
 			trim( $this->subject ) === ''
 		) {
-			return EditPageStatus::newGood( self::AS_SUMMARY_NEEDED )
+			return PageEditStatus::newGood( self::AS_SUMMARY_NEEDED )
 				->setOK( false )
 				->warning(
 					'missingcommentheader',
-					MessageValue::new( $this->submitButtonLabel )
+					$this->submitButtonLabel,
 				);
 		}
 
-		return EditPageStatus::newGood();
+		return PageEditStatus::newGood();
 	}
 
 }

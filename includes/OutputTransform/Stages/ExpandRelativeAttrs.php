@@ -12,10 +12,8 @@ use MediaWiki\Title\TitleFormatter;
 use MediaWiki\Utils\UrlUtils;
 use Psr\Log\LoggerInterface;
 use Wikimedia\Parsoid\Config\SiteConfig;
-use Wikimedia\Parsoid\DOM\Document;
 use Wikimedia\Parsoid\DOM\DocumentFragment;
 use Wikimedia\Parsoid\DOM\Element;
-use Wikimedia\Parsoid\Utils\ContentUtils;
 use Wikimedia\Parsoid\Utils\DOMCompat;
 use Wikimedia\Parsoid\Utils\DOMTraverser;
 use Wikimedia\Parsoid\Utils\DOMUtils;
@@ -25,7 +23,6 @@ use Wikimedia\Parsoid\Utils\DOMUtils;
  * @internal
  */
 class ExpandRelativeAttrs extends ContentDOMTransformStage {
-
 	public function __construct(
 		ServiceOptions $options,
 		LoggerInterface $logger,
@@ -35,7 +32,7 @@ class ExpandRelativeAttrs extends ContentDOMTransformStage {
 		// @phan-suppress-next-line PhanUndeclaredTypeParameter, PhanUndeclaredTypeProperty
 		private ?\MobileContext $mobileContext
 	) {
-		parent::__construct( $options, $logger );
+		parent::__construct( $options, $logger, transformBodyOnly: false );
 	}
 
 	public function shouldRun( ParserOutput $po, ParserOptions $popts, array $options = [] ): bool {
@@ -76,7 +73,9 @@ class ExpandRelativeAttrs extends ContentDOMTransformStage {
 		if ( $pageFragmentPrefix && str_starts_with( $href, $pageFragmentPrefix ) ) {
 			$href = substr( $href, strlen( $pageFragmentPrefix ) - 1 );
 		} else {
-			$href = $urlUtils->expand( $baseHref . $href, PROTO_RELATIVE ) ?? false;
+			// Using PROTO_CANONICAL here to work around issues some clients
+			// have with protocol-relative URLs (T431358)
+			$href = $urlUtils->expand( $baseHref . $href, PROTO_CANONICAL ) ?? false;
 		}
 		$node->setAttribute( $attr, $href );
 	}
@@ -95,7 +94,8 @@ class ExpandRelativeAttrs extends ContentDOMTransformStage {
 
 		// Once the ParserCache content has turned over, we can rely exclusively
 		// on extension-data to get base href. Till then, we need the shared state fix.
-		$baseHref = $this->siteConfig->baseURI();
+		$baseHref = $po->getExtensionData( 'core:base-uri' )
+			?? $this->siteConfig->baseURI();
 		// @phan-suppress-next-line PhanUndeclaredClassMethod
 		if ( $this->mobileContext !== null && $this->mobileContext->usingMobileDomain() ) {
 			// @phan-suppress-next-line PhanUndeclaredClassMethod
@@ -114,19 +114,6 @@ class ExpandRelativeAttrs extends ContentDOMTransformStage {
 			return true;
 		} );
 		$traverser->traverse( null, $df );
-
-		// Convert indicators
-		$ownerDoc = $df->ownerDocument;
-		'@phan-var Document $ownerDoc';
-		foreach ( $po->getIndicators() as $name => $html ) {
-			$indicatorFrag = DOMUtils::parseHTMLToFragment( $ownerDoc, $html );
-			$traverser->traverse( null, $indicatorFrag );
-			$po->setIndicator(
-				$name,
-				ContentUtils::toXML( $indicatorFrag, [ 'innerXML' => true ] )
-			);
-		}
-
 		return $df;
 	}
 }

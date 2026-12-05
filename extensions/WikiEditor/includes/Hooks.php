@@ -15,7 +15,7 @@ use MediaWiki\Config\Config;
 use MediaWiki\Content\Content;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\EditPage\EditPage;
-use MediaWiki\Extension\ConfirmEdit\Hooks as ConfirmEditHooks;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Extension\EventLogging\EventLogging;
 use MediaWiki\Hook\EditPage__attemptSave_afterHook;
 use MediaWiki\Hook\EditPage__attemptSaveHook;
@@ -36,10 +36,12 @@ use MediaWiki\RecentChanges\RecentChange;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Request\WebRequest;
 use MediaWiki\ResourceLoader as RL;
+use MediaWiki\ResourceLoader\Context;
 use MediaWiki\Status\Status;
 use MediaWiki\User\Options\UserOptionsLookup;
 use MediaWiki\User\User;
 use MediaWiki\User\UserEditTracker;
+use MediaWiki\User\UserGroupManager;
 use MediaWiki\Utils\MWCryptRand;
 use MediaWiki\WikiMap\WikiMap;
 use MobileContext;
@@ -68,8 +70,10 @@ class Hooks implements
 		private readonly FormatterFactory $formatterFactory,
 		private readonly Config $config,
 		private readonly UserEditTracker $userEditTracker,
+		private readonly UserGroupManager $userGroupManager,
 		private readonly UserOptionsLookup $userOptionsLookup,
 		private readonly ?MobileContext $mobileContext,
+		private readonly ?CaptchaFactory $captchaFactory,
 	) {
 	}
 
@@ -131,6 +135,38 @@ class Hooks implements
 		$context = $article->getContext();
 		$shouldOversample = WikimediaEventsHooks::shouldSchemaEditAttemptStepOversample( $context );
 
+		$data = $this->buildEditAttemptStepEventData( $action, $article, !$inSample, $data );
+
+		if ( !$inSample && !$shouldOversample ) {
+			return;
+		}
+
+		EventLogging::submit(
+			'eventlogging_EditAttemptStep',
+			[
+				'$schema' => '/analytics/legacy/editattemptstep/2.2.0',
+				'event' => $data,
+			]
+		);
+	}
+
+	/**
+	 * Build the EditAttemptStep event payload. Extracted from doEventLogging so
+	 * tests can exercise it without hitting the MW_PHPUNIT_TEST early-return.
+	 *
+	 * @param string $action
+	 * @param Article $article
+	 * @param bool $isOversample
+	 * @param array $extra
+	 * @return array
+	 */
+	protected function buildEditAttemptStepEventData(
+		string $action,
+		Article $article,
+		bool $isOversample,
+		array $extra = []
+	): array {
+		$context = $article->getContext();
 		$user = $context->getUser();
 		$page = $article->getPage();
 		$title = $article->getTitle();
@@ -140,7 +176,7 @@ class Hooks implements
 		$data = [
 			'action' => $action,
 			'version' => 1,
-			'is_oversample' => !$inSample,
+			'is_oversample' => $isOversample,
 			'editor_interface' => 'wikitext',
 			// @todo FIXME for other than 'desktop'. T249944
 			'platform' => 'desktop',
@@ -152,28 +188,19 @@ class Hooks implements
 			'user_id' => $user->getId(),
 			'user_is_temp' => $user->isTemp(),
 			'user_editcount' => $this->userEditTracker->getUserEditCount( $user ) ?: 0,
+			'user_groups' => $this->userGroupManager->getUserEffectiveGroups( $user ),
 			'mw_version' => MW_VERSION,
 			'skin' => $skin ? $skin->getSkinName() : null,
 			'is_bot' => $user->isRegistered() && $user->isBot(),
 			'is_anon' => $user->isAnon(),
 			'wiki' => WikiMap::getCurrentWikiId(),
-		] + $data;
+		] + $extra;
 
 		if ( $user->isAnon() ) {
 			$data['user_class'] = 'IP';
 		}
 
-		if ( !$inSample && !$shouldOversample ) {
-			return;
-		}
-
-		EventLogging::submit(
-			'eventlogging_EditAttemptStep',
-			[
-				'$schema' => '/analytics/legacy/editattemptstep/2.0.2',
-				'event' => $data,
-			]
-		);
+		return $data;
 	}
 
 	/**
@@ -237,7 +264,7 @@ class Hooks implements
 	 * @param OutputPage $outputPage object.
 	 */
 	public function onEditPage__showEditForm_initial( $editPage, $outputPage ) {
-		if ( $editPage->contentModel !== CONTENT_MODEL_WIKITEXT ) {
+		if ( !in_array( $editPage->contentModel, static::getRealtimePreviewContentModels() ) ) {
 			return;
 		}
 
@@ -364,30 +391,24 @@ class Hooks implements
 
 	/**
 	 * @param RL\Context $context
-	 * @param Config $config
 	 * @return array
 	 */
-	public static function getModuleData( RL\Context $context, Config $config ): array {
+	public static function getModuleData( RL\Context $context ): array {
 		return [
 			// expose magic words for use by the wikieditor toolbar
 			'magicWords' => self::getMagicWords(),
 			'signature' => self::getSignatureMessage( $context ),
-			'realtimeDebounce' => $config->get( 'WikiEditorRealtimePreviewDebounce' ),
-			'realtimeDisableDuration' => $config->get( 'WikiEditorRealtimeDisableDuration' ),
 		];
 	}
 
 	/**
 	 * @param RL\Context $context
-	 * @param Config $config
 	 * @return array
 	 */
-	public static function getModuleDataSummary( RL\Context $context, Config $config ): array {
+	public static function getModuleDataSummary( RL\Context $context ): array {
 		return [
 			'magicWords' => self::getMagicWords(),
 			'signature' => self::getSignatureMessage( $context, true ),
-			'realtimeDebounce' => $config->get( 'WikiEditorRealtimePreviewDebounce' ),
-			'realtimeDisableDuration' => $config->get( 'WikiEditorRealtimeDisableDuration' ),
 		];
 	}
 
@@ -529,11 +550,9 @@ class Hooks implements
 
 				$wikiPage = $editPage->getArticle()->getPage();
 
-				if ( $this->extensionRegistry->isLoaded( 'ConfirmEdit' ) ) {
+				if ( $this->extensionRegistry->isLoaded( 'ConfirmEdit' ) && $this->captchaFactory ) {
 					$key = CacheKeyHelper::getKeyForPage( $wikiPage );
-					$captcha = ConfirmEditHooks::getInstance(
-						ConfirmEditHooks::getCaptchaTriggerActionFromTitle( $article->getTitle() )
-					);
+					$captcha = $this->captchaFactory->getGlobalInstanceFromContext( $article->getContext() );
 					$activatedCaptchas = $captcha->getActivatedCaptchas();
 					if ( isset( $activatedCaptchas[$key] ) ) {
 						// TODO: :(
@@ -606,5 +625,27 @@ class Hooks implements
 		if ( $request->getRawVal( 'wikieditorUsed' ) === 'yes' ) {
 			$recentChange->addTags( 'wikieditor' );
 		}
+	}
+
+	/**
+	 * @param Context $context
+	 * @param Config $config
+	 * @return array
+	 */
+	public static function getRealtimePreviewConfig( RL\Context $context, Config $config ): array {
+		return [
+			'contentModels' => static::getRealtimePreviewContentModels(),
+			'realtimeDebounce' => $config->get( 'WikiEditorRealtimePreviewDebounce' ),
+			'realtimeDisableDuration' => $config->get( 'WikiEditorRealtimeDisableDuration' ),
+		];
+	}
+
+	private static function getRealtimePreviewContentModels(): array {
+		return [
+			CONTENT_MODEL_WIKITEXT,
+			...ExtensionRegistry::getInstance()->getAttribute(
+				'WikiEditorRealtimePreviewContentModels'
+			)
+		];
 	}
 }

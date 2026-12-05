@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 /**
  * cf https://github.com/web-auth/webauthn-lib/blob/5.3.9/src/Denormalizer/WebauthnSerializerFactory.php
@@ -12,8 +13,6 @@
  *
  * @license MIT
  */
-
-declare( strict_types = 1 );
 
 namespace MediaWiki\Extension\OATHAuth;
 

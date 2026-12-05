@@ -4,8 +4,8 @@
 			"Af420",
 			"Ahmed-Najib-Biabani-Ibrahimkhel",
 			"Amjad Khan",
-			"شاه زمان پټان",
-			"باران"
+			"باران",
+			"شاه زمان پټان"
 		]
 	},
 	"skinname-vector": "وېکټور ورېشون (۲۰۱۰)",
@@ -86,5 +86,7 @@
 	"vector-night-mode-issue-reporting-link-notification": "راپور ترلاسه شو!",
 	"vector-night-mode-issue-reporting-preload-title": "$1 تياره ونگ‌ډول تېروتنه",
 	"vector-night-mode-issue-reporting-preload-content": "<!--\nلارښوونې\nمهرباني وکړئ، سپيناوی ورکړئ، چې څنگه تياره ونگ‌ډول د ويکيپېډيا لوستل ستونزمنوي.\nمهرباني وکړئ، د ليکنې هغه برخه پکې ورگډې کړئ، چې دا ستونزه مو پکې وموندله.\n-->\n'''ستونزې سپيناوی'''",
-	"vector-night-mode-beta-tag": "(ازمېښتي)"
+	"vector-night-mode-beta-tag": "(ازمېښتي)",
+	"vector-pin-element-aria-label": "$1 څنگپټې ته لېږدول",
+	"vector-unpin-element-aria-label": "$1 پټول"
 }

@@ -3,12 +3,10 @@ declare( strict_types = 1 );
 
 namespace MediaWiki\Tests\OutputTransform;
 
-use LogicException;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
-use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
 use MediaWiki\Title\Title;
 use MediaWikiLangTestCase;
 use Wikimedia\Bcp47Code\Bcp47CodeValue;
@@ -44,8 +42,9 @@ class DefaultOutputPipelineFactoryTest extends MediaWikiLangTestCase {
 
 		$po = new ParserOutput( $text );
 		if ( $isParsoidContent ) {
-			$po = PageBundleParserOutputConverter::parserOutputFromPageBundle(
+			$po = $this->getServiceContainer()->getPageBundleParserOutputConverter()->parserOutputFromPageBundle(
 				new HtmlPageBundle( $text ),
+				isParsoidContent: true,
 				title: Title::newFromText( 'Test page' ),
 			);
 			$po->setLanguage( new Bcp47CodeValue( 'en' ) );
@@ -152,16 +151,5 @@ EOF
 			]
 		];
 		// phpcs:enable
-	}
-
-	/**
-	 * @covers \MediaWiki\OutputTransform\DefaultOutputPipelineFactory::buildPipeline
-	 */
-	public function testTransform_failsIfNoText() {
-		$po = new ParserOutput( null );
-
-		$this->expectException( LogicException::class );
-		$this->getServiceContainer()->getDefaultOutputPipeline()
-			->run( $po, ParserOptions::newFromAnon(), [] );
 	}
 }

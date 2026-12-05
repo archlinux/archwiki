@@ -10,7 +10,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Extinde miniaturile la o dimensiune mai mare într-o interfață pe tot ecranul",
-	"multimediaviewer-optin-pref": "Activează <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Vizualizatorul multimedia]</span>",
 	"multimediaviewer-file-page": "Du-te la pagina asociată fișierului",
 	"multimediaviewer-repository-local": "Mai multe detalii",
 	"multimediaviewer-datetime-created": "Creată: $1",
@@ -20,8 +19,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 și $2",
 	"multimediaviewer-metadata-error": "Nu s-au putut încărca detaliile imaginii (eroare: $1).",
 	"multimediaviewer-thumbnail-error": "Din păcate fișierul nu poate fi afișat",
-	"multimediaviewer-thumbnail-error-description": "Se pare că a apărut o eroare tehnică. Puteți să $1 dacă aceasta persistă. Eroare: $2",
-	"multimediaviewer-thumbnail-error-retry": "reîncercați",
 	"multimediaviewer-license-cc-pd": "Domeniu public",
 	"multimediaviewer-license-pd": "Domeniu public",
 	"multimediaviewer-license-default": "Vezi licența",
@@ -101,14 +98,5 @@
 	"multimediaviewer-reuse-warning-noattribution": "Acest fișier nu are informații despre atribuire.",
 	"multimediaviewer-reuse-warning-generic": "Verificați [$1 detaliile sale] înainte de a îl utiliza.",
 	"multimediaviewer-attr-plain": "Simplu",
-	"multimediaviewer-disable-confirmation-header": "Ați dezactivat Vizualizatorul multimedia",
-	"multimediaviewer-disable-confirmation-text": "Data viitoare când veți face clic pe o miniatură la $1, veți accesa direct detaliile fișierului.",
-	"multimediaviewer-enable-dialog-header": "Activați Vizualizatorul multimedia?",
-	"multimediaviewer-enable-text-header": "Activează această opțiune de vizualizare multimedia în mod implicit pentru toate fișierele.",
-	"multimediaviewer-enable-submit-button": "Activează Vizualizatorul multimedia",
-	"multimediaviewer-enable-confirmation-header": "Ați activat Vizualizatorul multimedia pentru toate fișierele",
-	"multimediaviewer-enable-confirmation-text": "Data viitoare când veți face clic pe o miniatură la $1, se va lansa Vizualizatorul multimedia.",
-	"multimediaviewer-enable-alert": "Vizualizatorul multimedia este acum dezactivat",
-	"multimediaviewer-disable-info-title": "Ați dezactivat Vizualizatorul multimedia",
-	"multimediaviewer-disable-info": "Puteți vizualiza în continuare fișiere individuale cu Vizualizatorul multimedia."
+	"multimediaviewer-optin-pref": "Activează <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Vizualizatorul multimedia]</span>"
 }

@@ -2,7 +2,6 @@
 
 namespace GuzzleHttp\Handler;
 
-use GuzzleHttp\Psr7;
 use GuzzleHttp\Utils;
 
 /**
@@ -49,41 +48,13 @@ final class HeaderProcessor
             throw new \RuntimeException('HTTP status code is invalid');
         }
 
-        $lines = [];
-        $folds = [];
-        $foldable = false;
         foreach ($headers as $header) {
-            if ($header === '' || $header[0] === ' ' || $header[0] === "\t") {
-                if (!$foldable) {
-                    throw new \RuntimeException('HTTP header line is invalid');
-                }
-
-                $continuation = \trim($header, " \t");
-                if ($continuation !== '') {
-                    $folds[\count($lines) - 1][] = $continuation;
-                }
-
-                continue;
-            }
-
-            // A field name is a token; whitespace before the colon is tolerated.
-            if (\preg_match('/^([a-zA-Z0-9\'`#$%&*+.^_|~!-]+)[ \t]*:/', $header, $matches) !== 1) {
+            if (\strpos($header, ':') === false) {
                 throw new \RuntimeException('HTTP header line is invalid');
             }
-
-            // The transport frames the body without the folded part of these.
-            $name = Psr7\Utils::asciiToLower($matches[1]);
-            $foldable = $name !== 'content-length' && $name !== 'transfer-encoding';
-            $lines[] = $header;
         }
 
-        // An obsolete line fold is replaced with a single space. Each line is
-        // joined once so that many folds take linear time.
-        foreach ($folds as $index => $continuations) {
-            $lines[$index] = \rtrim($lines[$index], " \t").' '.\implode(' ', $continuations);
-        }
-
-        return [$version, (int) $status, $parts[2] ?? null, Utils::headersFromLines($lines)];
+        return [$version, (int) $status, $parts[2] ?? null, Utils::headersFromLines($headers)];
     }
 
     public static function isStatusLineCandidate(string $line): bool
@@ -116,13 +87,7 @@ final class HeaderProcessor
         $lastStatusLine = 0;
 
         foreach ($headers as $index => $line) {
-            if ($index > 0 && self::isStatusLineCandidate($line)) {
-                // Only an interim response or a leading empty line is followed by
-                // another header block.
-                if ($headers[$lastStatusLine] !== '' && \preg_match('/^HTTP\/[0-9]+(?:\.[0-9]+)? (?:100|10[2-9]|1[1-9][0-9])(?: |$)/iD', $headers[$lastStatusLine]) !== 1) {
-                    throw new \RuntimeException('HTTP header line is invalid');
-                }
-
+            if (self::isStatusLineCandidate($line)) {
                 $lastStatusLine = $index;
             }
         }

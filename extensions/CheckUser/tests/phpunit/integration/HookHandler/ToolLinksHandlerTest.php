@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\HookHandler;
 
 use MediaWiki\Context\RequestContext;
@@ -132,12 +134,11 @@ class ToolLinksHandlerTest extends MediaWikiIntegrationTestCase {
 
 		$mockPermissionManager = $this->createMock( PermissionManager::class );
 		$mockPermissionManager->method( 'userHasRight' )
-			->willReturnMap( [
-				[ $user, 'checkuser-temporary-account-no-preference', $hasNoPreferenceRight ],
-				[ $user, 'checkuser-temporary-account', $hasBasicRight ],
-				[ $user, 'checkuser', false ],
-				[ $user, 'checkuser-log', false ],
-			] );
+			->willReturnCallback( static fn ( $user, $right ) => match ( $right ) {
+				'checkuser-temporary-account-no-preference' => $hasNoPreferenceRight,
+				'checkuser-temporary-account' => $hasBasicRight,
+				default => false,
+			} );
 
 		$mockUserOptionsLookup = $this->createMock( UserOptionsLookup::class );
 		$mockUserOptionsLookup->method( 'getOption' )
@@ -271,10 +272,11 @@ class ToolLinksHandlerTest extends MediaWikiIntegrationTestCase {
 
 		$mockPermissionManager = $this->createMock( PermissionManager::class );
 		$mockPermissionManager->method( 'userHasRight' )
-			->willReturnMap( [
-				[ $mockPerformingUser, 'checkuser-temporary-account-no-preference', true ],
-				[ $mockPerformingUser, 'deletedhistory', $canSeeDeleted ],
-			] );
+			->willReturnCallback( static fn ( $user, $right ) => match ( $right ) {
+				'checkuser-temporary-account-no-preference' => true,
+				'deletedhistory' => $canSeeDeleted,
+				default => false,
+			} );
 
 		$services = $this->getServiceContainer();
 		$hookHandler = new ToolLinksHandler(
@@ -563,7 +565,7 @@ class ToolLinksHandlerTest extends MediaWikiIntegrationTestCase {
 			->willReturnCallback( function ( $text ) {
 				$this->assertStringContainsString(
 					'checkuser-ip-contributions-special-ip-contributions-button-mobile',
-					$text,
+					(string)$text,
 					'The mobile view subtitle was not added'
 				);
 			} );
@@ -580,7 +582,10 @@ class ToolLinksHandlerTest extends MediaWikiIntegrationTestCase {
 
 		$mockPermissionManager = $this->createMock( PermissionManager::class );
 		$mockPermissionManager->method( 'userHasRight' )
-			->willReturnMap( [ [ $user, 'checkuser-temporary-account-no-preference', true ] ] );
+			->willReturnCallback( static fn ( $user, $right ) => match ( $right ) {
+				'checkuser-temporary-account-no-preference' => true,
+				'default' => false,
+			} );
 
 		$services = $this->getServiceContainer();
 		$hookHandler = new ToolLinksHandler(
@@ -775,7 +780,7 @@ class ToolLinksHandlerTest extends MediaWikiIntegrationTestCase {
 				SpecialPage::getTitleFor( 'SuggestedInvestigations' ),
 				wfMessage( 'checkuser-suggestedinvestigations-contributions-tool-link' )->text(),
 				[ 'class' => 'mw-contributions-link-suggested-investigations' ],
-				[ 'username' => $userPageTitle, 'hideCasesWithNoUserEdits' => 0 ]
+				[ 'username' => $userPageTitle, 'editAndBlockFilter' => 'none', 'queueView' => 'all' ]
 			)
 			->willReturn( 'Suggested Investigations mocked link' );
 

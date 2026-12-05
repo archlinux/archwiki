@@ -13,7 +13,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Išplėsti labiau miniatiūras esant pilno dydžio vartotojo aplinkai.",
-	"multimediaviewer-optin-pref": "Įjungti <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About nuotraukų peržvalgos programą]</span>",
 	"multimediaviewer-file-page": "Eiti į atitinkamą rinkmenos puslapį",
 	"multimediaviewer-repository-local": "Plačiau",
 	"multimediaviewer-datetime-created": "Sukurta: $1",
@@ -24,8 +23,6 @@
 	"multimediaviewer-metadata-error": "Nepavyksta įkelti vaizdo duomenų (klaida: $1)",
 	"multimediaviewer-file-not-found-error": "Atsiprašome, failas $1 negali būti rodomas, nes jo nėra dabartiniame puslapyje.",
 	"multimediaviewer-thumbnail-error": "Atsiprašome, negalima parodyti failo",
-	"multimediaviewer-thumbnail-error-description": "Atrodo, kad iškilo techninė problema. Galite $1, jei tai tęsiasi. Klaida: $2",
-	"multimediaviewer-thumbnail-error-retry": "bandyti dar kartą",
 	"multimediaviewer-license-cc-by-1.0": "CC BY 1.0",
 	"multimediaviewer-license-cc-sa-1.0": "CC SA 1.0",
 	"multimediaviewer-license-cc-by-sa-1.0": "CC BY-SA 1.0",
@@ -118,14 +115,5 @@
 	"multimediaviewer-reuse-warning-generic": "Prieš naudodami patikrinkite [$1 informaciją].",
 	"multimediaviewer-attr-plain": "Paprastas",
 	"multimediaviewer-attr-html": "HTML",
-	"multimediaviewer-disable-confirmation-header": "Jūs išjungėte nuotraukų peržiūros įrankį",
-	"multimediaviewer-disable-confirmation-text": "Kitąsyk kai paspausite ant miniatiūros $1 svetainėje, jus nukreips tiesiai į vaizdo aprašymo puslapį.",
-	"multimediaviewer-enable-dialog-header": "Įjungti nuotraukų peržvalgos įrankį?",
-	"multimediaviewer-enable-text-header": "Įjungti šį nuotraukų peržiūros įrankį pagal nutylėjimą visoms rinkmenoms.",
-	"multimediaviewer-enable-submit-button": "Įjungti nuotraukų peržiūros įrankį",
-	"multimediaviewer-enable-confirmation-header": "Išjungėte nuotraukų peržvalgos įrankį visų atmainų rinkmenoms",
-	"multimediaviewer-enable-confirmation-text": "Kitąsyk, kai paspausite ant miniatiūros $1 svetainėje, bus naudojamas nuotraukų peržvalgos įrankis.",
-	"multimediaviewer-enable-alert": "Nuotraukų peržvalgos įrankis dabar išjungtas",
-	"multimediaviewer-disable-info-title": "Jūs išjungėte nuotraukų peržiūros įrankį",
-	"multimediaviewer-disable-info": "Jūs vis dar galite peržiūrėti atskirus vaizdus su nuotraukų peržvalgos įrankiu"
+	"multimediaviewer-optin-pref": "Įjungti <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About nuotraukų peržvalgos programą]</span>"
 }

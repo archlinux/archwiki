@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * @license GPL-2.0-or-later
  *
@@ -7,8 +8,12 @@
 
 namespace MediaWiki\Extension\OATHAuth\Tests\Integration;
 
+use MediaWiki\Extension\OATHAuth\Enforce2FA\Mandatory2FAChecker;
+use MediaWiki\Extension\OATHAuth\Key\RecoveryCode;
+use MediaWiki\Extension\OATHAuth\Key\RecoveryCodeKeys;
 use MediaWiki\Extension\OATHAuth\Key\TOTPKey;
 use MediaWiki\Extension\OATHAuth\Key\WebAuthnKey;
+use MediaWiki\Extension\OATHAuth\Module\RecoveryCodes;
 use MediaWiki\Extension\OATHAuth\Module\TOTP;
 use MediaWiki\Extension\OATHAuth\Module\WebAuthn;
 use MediaWiki\Extension\OATHAuth\OATHAuthServices;
@@ -29,7 +34,7 @@ use Wikimedia\Rdbms\IConnectionProvider;
  * @covers \MediaWiki\Extension\OATHAuth\OATHUser
  */
 class OATHUserRepositoryTest extends MediaWikiIntegrationTestCase {
-	private function createUserRepo( User $user, $centralId = 12345 ) {
+	private function createUserRepo( User $user, $centralId = 12345, bool $attached = true ) {
 		$dbProvider = $this->createMock( IConnectionProvider::class );
 		$dbProvider->method( 'getPrimaryDatabase' )->with( 'virtual-oathauth' )->willReturn( $this->getDb() );
 		$dbProvider->method( 'getReplicaDatabase' )->with( 'virtual-oathauth' )->willReturn( $this->getDb() );
@@ -39,7 +44,10 @@ class OATHUserRepositoryTest extends MediaWikiIntegrationTestCase {
 		$lookup = $this->createMock( CentralIdLookup::class );
 		$lookup->method( 'centralIdFromLocalUser' )
 			->with( $user )
-			->willReturn( $centralId );
+			->willReturn( $attached ? $centralId : 0 );
+		$lookup->method( 'lookupOwnedUserNames' )
+			->with( [ $user->getName() => 0 ] )
+			->willReturn( [ $user->getName() => $centralId ] );
 		$lookup->method( 'localUserFromCentralId' )
 			->with( $centralId )
 			->willReturn( $user );
@@ -48,12 +56,15 @@ class OATHUserRepositoryTest extends MediaWikiIntegrationTestCase {
 
 		$logger = $this->createMock( LoggerInterface::class );
 
+		$checker = $this->createMock( Mandatory2FAChecker::class );
+
 		return new OATHUserRepository(
 			$dbProvider,
 			new EmptyBagOStuff(),
 			$moduleRegistry,
 			$lookupFactory,
-			$logger
+			$logger,
+			$checker,
 		);
 	}
 
@@ -143,7 +154,7 @@ class OATHUserRepositoryTest extends MediaWikiIntegrationTestCase {
 		$this->assertNull( $repository->findByUser( $user )->getUserHandle() );
 
 		// Adding a WebAuthn key generates a new User Handle and sets it
-		$webauthnModule = $moduleRegistry->getModuleByKey( WebAuthn::MODULE_ID );
+		$webauthnModule = $moduleRegistry->getModuleByKey( WebAuthn::MODULE_NAME );
 		$generatedUserHandle = random_bytes( 64 );
 		$keyData = $this->randomWebauthnKey( $generatedUserHandle );
 		/** @var WebAuthnKey $key */
@@ -202,5 +213,86 @@ class OATHUserRepositoryTest extends MediaWikiIntegrationTestCase {
 		);
 
 		$this->assertTrue( $repository->userHas2FAEnabled( $user ) );
+	}
+
+	public function testUserHas2FAEnabled_unattachedOwnedUser() {
+		// The local account does not exist yet, but the central user owns the name (T445326)
+		$user = $this->getTestUser()->getUser();
+		$attachedRepository = $this->createUserRepo( $user, 12345 );
+		$unattachedRepository = $this->createUserRepo( $user, 12345, false );
+
+		$this->assertFalse( $unattachedRepository->userHas2FAEnabled( $user ) );
+
+		$moduleRegistry = OATHAuthServices::getInstance( $this->getServiceContainer() )->getModuleRegistry();
+		$attachedRepository->createKey(
+			$attachedRepository->findByUser( $user ),
+			$moduleRegistry->getModuleByKey( TOTP::MODULE_NAME ),
+			TOTPKey::newFromRandom()->jsonSerialize(),
+			'127.0.0.1'
+		);
+
+		$this->assertTrue( $unattachedRepository->userHas2FAEnabled( $user ) );
+	}
+
+	public function testInitialCodeDeletion(): void {
+		$user = $this->getTestUser()->getUser();
+		$repository = $this->createUserRepo( $user );
+		$moduleRegistry = OATHAuthServices::getInstance( $this->getServiceContainer() )->getModuleRegistry();
+
+		$oathUser = $repository->findByUser( $user );
+
+		// Create a recovery codes key with a mix of regular and initial codes
+		$expiry = time() + 30 * 86_400;
+		$recoveryCodesModule = $moduleRegistry->getModuleByKey( RecoveryCodes::MODULE_NAME );
+		$recoveryCodeKeys = new RecoveryCodeKeys(
+			null,
+			null,
+			null,
+			[
+				RecoveryCode::newFromPlaintext( 'regularcode1' ),
+				RecoveryCode::newFromPlaintext( 'regularcode2' ),
+				RecoveryCode::newFromPlaintext( 'initialcode1', [ 'initial' => true, 'expiry' => $expiry ] ),
+				RecoveryCode::newFromPlaintext( 'initialcode2', [ 'initial' => true, 'expiry' => $expiry ] ),
+			]
+		);
+		$repository->createKey(
+			$oathUser,
+			$recoveryCodesModule,
+			$recoveryCodeKeys->jsonSerialize(),
+			'127.0.0.1'
+		);
+
+		// Sanity check: both regular and initial codes are present
+		/** @var RecoveryCodeKeys $storedRecoveryCodeKeys */
+		$storedRecoveryCodeKeys = $oathUser->getKeysForModule( RecoveryCodes::MODULE_NAME )[0];
+		$this->assertArrayEquals(
+			[ 'regularcode1', 'regularcode2', 'initialcode1', 'initialcode2' ],
+			$storedRecoveryCodeKeys->getRecoveryCodeKeys()
+		);
+
+		// Creating a TOTP key (the user's first non-special key) should delete the initial codes
+		$totpModule = $moduleRegistry->getModuleByKey( TOTP::MODULE_NAME );
+		$repository->createKey(
+			$oathUser,
+			$totpModule,
+			TOTPKey::newFromRandom()->jsonSerialize(),
+			'127.0.0.1'
+		);
+
+		/** @var RecoveryCodeKeys $updatedRecoveryCodeKeys */
+		$updatedRecoveryCodeKeys = $oathUser->getKeysForModule( RecoveryCodes::MODULE_NAME )[0];
+		$this->assertArrayEquals(
+			[ 'regularcode1', 'regularcode2' ],
+			$updatedRecoveryCodeKeys->getRecoveryCodeKeys()
+		);
+
+		// The change should have been persisted to the database as well
+		$reloadedOathUser = $repository->findByUser( $user );
+		/** @var RecoveryCodeKeys $reloadedRecoveryCodeKeys */
+		$reloadedRecoveryCodeKeys = $reloadedOathUser->getKeysForModule( RecoveryCodes::MODULE_NAME )[0];
+		$this->assertArrayEquals(
+			[ 'regularcode1', 'regularcode2' ],
+			$reloadedRecoveryCodeKeys->getRecoveryCodeKeys()
+		);
 	}
 }

@@ -6,8 +6,8 @@ use MediaWiki\EditPage\EditPage;
 use MediaWiki\Extension\SpamBlacklist\BaseBlacklist;
 use MediaWiki\Extension\SpamBlacklist\SpamBlacklist;
 use MediaWiki\Logging\LogEntryBase;
-use MediaWiki\MediaWikiServices;
 use MediaWiki\Page\Article;
+use MediaWiki\Page\PageReferenceValue;
 use MediaWiki\RecentChanges\RecentChange;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Request\FauxRequest;
@@ -80,7 +80,7 @@ class SpamBlacklistTest extends MediaWikiIntegrationTestCase {
 	public function testSpamTempAccounts( $links, $expected ) {
 		$this->enableAutoCreateTempUser();
 		$this->prepareGlobals();
-		$tempUserCreator = MediaWikiServices::getInstance()->getTempUserCreator();
+		$tempUserCreator = $this->getServiceContainer()->getTempUserCreator();
 		$user = $tempUserCreator->create(
 			null,
 			new FauxRequest()
@@ -150,11 +150,11 @@ class SpamBlacklistTest extends MediaWikiIntegrationTestCase {
 		$articleContext->setUser( $this->getTestUser()->getUser() );
 
 		$article = new Article( $title );
+		$article->setContext( $articleContext );
 		$ep = new EditPage( $article );
 		$ep->setContextTitle( $title );
-		$ep->getContext()->setUser( $articleContext->getUser() );
 
-		$ep->importFormData( $req );
+		$ep->importFormData();
 
 		$status = $ep->attemptSave( $result );
 
@@ -170,8 +170,8 @@ class SpamBlacklistTest extends MediaWikiIntegrationTestCase {
 		$this->overrideConfigValue( 'LogSpamBlacklistHits', false );
 
 		$this->spamFilter->logFilterHit(
-			$this->getTestUser()->getUser(),
-			Title::newFromText( 'Test' ),
+			$this->getTestUser()->getUserIdentity(),
+			PageReferenceValue::localReference( NS_MAIN, 'Test' ),
 			'https://test.com'
 		);
 
@@ -224,7 +224,7 @@ class SpamBlacklistTest extends MediaWikiIntegrationTestCase {
 		$performer = $this->getTestUser()->getUser();
 		$this->spamFilter->logFilterHit(
 			$performer,
-			Title::newFromText( 'Test' ),
+			PageReferenceValue::localReference( NS_MAIN, 'Test' ),
 			'https://test.com'
 		);
 
@@ -272,7 +272,7 @@ class SpamBlacklistTest extends MediaWikiIntegrationTestCase {
 		// create spam filter
 		$this->spamFilter = new SpamBlacklist;
 
-		MediaWikiServices::getInstance()->getMessageCache()->enable();
+		$this->getServiceContainer()->getMessageCache()->enable();
 		$this->insertPage( 'MediaWiki:Spam-blacklist', implode( "\n", $this->blacklist ) );
 		$this->insertPage( 'MediaWiki:Spam-whitelist', implode( "\n", $this->whitelist ) );
 
@@ -283,7 +283,7 @@ class SpamBlacklistTest extends MediaWikiIntegrationTestCase {
 	}
 
 	protected function tearDown(): void {
-		MediaWikiServices::getInstance()->getMessageCache()->disable();
+		$this->getServiceContainer()->getMessageCache()->disable();
 		parent::tearDown();
 	}
 }

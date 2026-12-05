@@ -5,7 +5,6 @@
 		]
 	},
 	"multimediaviewer-desc": "ପୂରା ସ୍କ୍ରିନରେ ଥମ୍ବନେଲକୁ ବଡ଼ ଆକାର କରିଦିଅନ୍ତୁ ।",
-	"multimediaviewer-optin-pref": "ନୂଆ ମିଡ଼ିଆ ଦେଖିବା ସକ୍ରିୟ କରନ୍ତୁ",
 	"multimediaviewer-file-page": "ଏଥି ସମ୍ବନ୍ଧିତ ଫାଇଲ ପୃଷ୍ଠାକୁ ଯାଆନ୍ତୁ",
 	"multimediaviewer-repository-local": "ଅଧିକ ଜାଣନ୍ତୁ",
 	"multimediaviewer-datetime-created": "$1ରେ ତିଆରି ହେଲା",
@@ -46,5 +45,6 @@
 	"multimediaviewer-description-page-button-text": "ସବିଶେଷ",
 	"multimediaviewer-description-page-popup-text": "$1 ବାବଦରେ ଅଧିକ ସବିଶେଷ",
 	"multimediaviewer-commons-subtitle": "ଖୋଲା ମିଡ଼ିଆ ଭଣ୍ଡାରଟିଏ",
-	"multimediaviewer-view-expanded": "ବଡ଼କରି ଦେଖାଇବେ"
+	"multimediaviewer-view-expanded": "ବଡ଼କରି ଦେଖାଇବେ",
+	"multimediaviewer-optin-pref": "ନୂଆ ମିଡ଼ିଆ ଦେଖିବା ସକ୍ରିୟ କରନ୍ତୁ"
 }

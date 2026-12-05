@@ -1,6 +1,4 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * @private
  */
@@ -28,9 +26,12 @@ class Less_Tree_Url extends Less_Tree implements Less_Tree_HasValueProperty {
 		$this->value = $visitor->visitObj( $this->value );
 	}
 
-	public function genCSS( ?Less_Environment $context, $output ) {
+	/**
+	 * @see Less_Tree::genCSS
+	 */
+	public function genCSS( $output ) {
 		$output->add( 'url(' );
-		$this->value->genCSS( $context, $output );
+		$this->value->genCSS( $output );
 		$output->add( ')' );
 	}
 

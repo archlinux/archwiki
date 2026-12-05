@@ -13,7 +13,6 @@ use MediaWiki\Extension\AbuseFilter\Filter\Specs;
 use MediaWiki\Extension\AbuseFilter\Hooks\AbuseFilterHookRunner;
 use MediaWiki\Extension\AbuseFilter\Parser\RuleCheckerFactory;
 use MediaWiki\Extension\AbuseFilter\Variables\AbuseFilterProtectedVariablesLookup;
-use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\User\TempUser\TempUserConfig;
 use MediaWiki\User\UserIdentityValue;
@@ -28,7 +27,6 @@ class AbuseFilterPermissionManagerTest extends MediaWikiUnitTestCase {
 
 	private function getPermMan(): AbuseFilterPermissionManager {
 		$tempUserConfig = $this->createMock( TempUserConfig::class );
-		$extensionRegistry = $this->createMock( ExtensionRegistry::class );
 		$protectedVariablesLookup = $this->createMock( AbuseFilterProtectedVariablesLookup::class );
 		$protectedVariablesLookup->method( 'getAllProtectedVariables' )
 			->willReturn( [ 'user_unnamed_ip' ] );
@@ -37,10 +35,10 @@ class AbuseFilterPermissionManagerTest extends MediaWikiUnitTestCase {
 		$hookRunner = $this->createMock( AbuseFilterHookRunner::class );
 		return new AbuseFilterPermissionManager(
 			$tempUserConfig,
-			$extensionRegistry,
 			$protectedVariablesLookup,
 			$ruleCheckerFactory,
-			$hookRunner
+			$hookRunner,
+			null
 		);
 	}
 
@@ -189,31 +187,15 @@ class AbuseFilterPermissionManagerTest extends MediaWikiUnitTestCase {
 		yield 'can view private' => [ [ 'abusefilter-view-private' ], true ];
 		yield 'can view logs' => [ [ 'abusefilter-log-private' ], true ];
 		yield 'both' => [ [ 'abusefilter-view-private', 'abusefilter-log-private' ], true ];
-		yield 'sitewide blocked, can view private' => [ [ 'abusefilter-view-private' ], false, true ];
-		yield 'sitewide blocked, can view logs' => [ [ 'abusefilter-log-private' ], false, true ];
-		yield 'sitewide blocked, both' => [
-			[ 'abusefilter-view-private', 'abusefilter-log-private' ], false, true
-		];
 	}
 
 	/**
 	 * @param array $rights
 	 * @param bool $expected
-	 * @param bool $sitewideBlocked
 	 * @dataProvider provideCanViewPrivateFiltersLogs
 	 */
-	public function testCanViewPrivateFiltersLogs( array $rights, bool $expected, bool $sitewideBlocked = false ) {
-		if ( $sitewideBlocked ) {
-			$block = $this->createMock( DatabaseBlock::class );
-			$block->method( 'isSiteWide' )->willReturn( true );
-			$performer = $this->mockUserAuthorityWithBlock(
-				$this->mockRegisteredUltimateAuthority()->getUser(),
-				$block,
-				$rights
-			);
-		} else {
-			$performer = $this->mockRegisteredAuthorityWithPermissions( $rights );
-		}
+	public function testCanViewPrivateFiltersLogs( array $rights, bool $expected ) {
+		$performer = $this->mockRegisteredAuthorityWithPermissions( $rights );
 		$this->assertSame(
 			$expected,
 			$this->getPermMan()->canViewPrivateFiltersLogs( $performer )

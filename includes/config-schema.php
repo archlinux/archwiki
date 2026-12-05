@@ -46,6 +46,7 @@ return [
 			'UploadStashMaxAge' => 21600,
 			'EnableAsyncUploads' => false,
 			'EnableAsyncUploadsByURL' => false,
+			'EnableChunkedUploads' => false,
 			'UploadMaintenance' => false,
 			'IllegalFileChars' => ':\\/\\\\',
 			'DeletedDirectory' => false,
@@ -78,6 +79,7 @@ return [
 			'FetchCommonsDescriptions' => false,
 			'SharedUploadDBname' => false,
 			'SharedUploadDBprefix' => '',
+			'SharedUploadDBschema' => null,
 			'CacheSharedUploads' => true,
 			'ForeignUploadTargets' => [
 				'local',
@@ -108,6 +110,7 @@ return [
 			],
 			'LockManagers' => [
 			],
+			'DefaultLockManager' => null,
 			'ShowEXIF' => null,
 			'UpdateCompatibleMetadata' => false,
 			'AllowCopyUploads' => false,
@@ -199,7 +202,7 @@ return [
 			],
 			'MediaHandlers' => [
 			],
-			'NativeImageLazyLoading' => false,
+			'NativeImageLazyLoading' => true,
 			'ParserTestMediaHandlers' => [
 				'image/jpeg' => 'MockBitmapHandler',
 				'image/png' => 'MockBitmapHandler',
@@ -230,7 +233,7 @@ return [
 				'ImageMagick' => '$path/convert -background "#ffffff00" $input -thumbnail $widthx$height\\! PNG:$output',
 				'inkscape' => '$path/inkscape -w $width -o $output $input',
 				'batik' => 'java -Djava.awt.headless=true -jar $path/batik-rasterizer.jar -w $width -d $output $input',
-				'rsvg' => '$path/rsvg-convert -w $width -h $height -o $output $input',
+				'rsvg' => '$path/rsvg-convert -w $width -h $height -l $lang -o $output $input',
 				'ImagickExt' => [
 					'SvgHandler::rasterizeImagickExt',
 				],
@@ -244,6 +247,11 @@ return [
 			'MediaInTargetLanguage' => true,
 			'MaxImageArea' => 12500000,
 			'MaxAnimatedGifArea' => 12500000,
+			'MaxAnimatedWebPArea' => 12500000,
+			'WebPThumbnailType' => [
+				'webp',
+				'image/webp',
+			],
 			'TiffThumbnailType' => [
 			],
 			'ThumbnailEpoch' => '20030516000000',
@@ -318,7 +326,6 @@ return [
 				6,
 			],
 			'ThumbnailSteps' => null,
-			'ThumbnailStepsRatio' => null,
 			'ThumbnailBuckets' => null,
 			'ThumbnailMinimumBucketDistance' => 50,
 			'UploadThumbnailRenderMap' => [
@@ -404,6 +411,8 @@ return [
 			'MaxExecutionTimeForExpensiveQueries' => 0,
 			'VirtualDomainsMapping' => [
 			],
+			'RemoteVirtualDomainsMapping' => [
+			],
 			'FileSchemaMigrationStage' => 3,
 			'ExternalLinksDomainGaps' => [
 			],
@@ -426,6 +435,7 @@ return [
 						'MainConfig',
 						'ParserFactory',
 						'UserOptionsLookup',
+						'CodeHighlighter',
 					],
 				],
 				'json' => [
@@ -441,6 +451,7 @@ return [
 						'MainConfig',
 						'ParserFactory',
 						'UserOptionsLookup',
+						'CodeHighlighter',
 					],
 				],
 				'vue' => [
@@ -448,6 +459,7 @@ return [
 					'services' => [
 						'MainConfig',
 						'ParserFactory',
+						'CodeHighlighter',
 					],
 				],
 				'text' => 'MediaWiki\\Content\\TextContentHandler',
@@ -540,9 +552,9 @@ return [
 			'ParsoidCacheConfig' => [
 				'StashType' => null,
 				'StashDuration' => 86400,
-				'WarmParsoidParserCache' => false,
 			],
 			'ParsoidSelectiveUpdateSampleRate' => 0,
+			'SplitParsoidParserCache' => false,
 			'ParserCacheFilterConfig' => [
 				'pcache' => [
 					'default' => [
@@ -571,7 +583,6 @@ return [
 			'ParserCacheAsyncRefreshJobs' => true,
 			'OldRevisionParserCacheExpireTime' => 3600,
 			'ObjectCacheSessionExpiry' => 3600,
-			'PHPSessionHandling' => 'warn',
 			'SuspiciousIpExpiry' => false,
 			'SessionPbkdf2Iterations' => 10001,
 			'UseSessionCookieJwt' => false,
@@ -613,7 +624,6 @@ return [
 			'CdnMaxageStale' => 10,
 			'CdnReboundPurgeDelay' => 0,
 			'CdnMaxageSubstitute' => 60,
-			'ForcedRawSMaxage' => 300,
 			'CdnServers' => [
 			],
 			'CdnServersNoPurge' => [
@@ -696,6 +706,9 @@ return [
 						'lang' => 'en',
 					],
 				],
+			],
+			'EnableSectionShare' => false,
+			'PageShareSkinsEnabled' => [
 			],
 			'UseCombinedLoginLink' => false,
 			'Edititis' => false,
@@ -844,7 +857,6 @@ return [
 				'useSelser' => true,
 			],
 			'ParsoidExperimentalParserFunctionOutput' => false,
-			'UseLegacyMediaStyles' => false,
 			'RawHtml' => false,
 			'ExternalLinkTarget' => false,
 			'NoFollowLinks' => true,
@@ -970,6 +982,14 @@ return [
 						'class' => 'MediaWiki\\Auth\\ThrottlePreAuthenticationProvider',
 						'sort' => 0,
 					],
+					'MediaWiki\\Auth\\PreviouslyRenamedAccountPreAuthenticationProvider' => [
+						'class' => 'MediaWiki\\Auth\\PreviouslyRenamedAccountPreAuthenticationProvider',
+						'services' => [
+							'ConnectionProvider',
+							'UserFactory',
+						],
+						'sort' => 0,
+					],
 				],
 				'primaryauth' => [
 					'MediaWiki\\Auth\\TemporaryPasswordPrimaryAuthenticationProvider' => [
@@ -1019,9 +1039,6 @@ return [
 			'RememberMe' => 'choose',
 			'ReauthenticateTime' => [
 				'default' => 3600,
-			],
-			'AllowSecuritySensitiveOperationIfCannotReauthenticate' => [
-				'default' => true,
 			],
 			'ChangeCredentialsBlacklist' => [
 				'MediaWiki\\Auth\\TemporaryPasswordAuthenticationRequest',
@@ -1237,6 +1254,7 @@ return [
 			'GroupPermissions' => [
 				'*' => [
 					'createaccount' => true,
+					'autocreateaccount' => true,
 					'read' => true,
 					'edit' => true,
 					'createpage' => true,
@@ -1269,7 +1287,7 @@ return [
 					'viewmywatchlist' => true,
 					'editmywatchlist' => true,
 					'createwithcontentmodel' => true,
-					'userrights-limited' => true,
+					'logout' => true,
 				],
 				'autoconfirmed' => [
 					'autoconfirmed' => true,
@@ -1287,6 +1305,7 @@ return [
 				'sysop' => [
 					'block' => true,
 					'createaccount' => true,
+					'createpreviouslyrenamedaccount' => true,
 					'delete' => true,
 					'bigdelete' => true,
 					'deletedhistory' => true,
@@ -1391,6 +1410,7 @@ return [
 			],
 			'NamespaceProtection' => [
 			],
+			'RestrictUserPageEditing' => false,
 			'NonincludableNamespaces' => [
 			],
 			'AutoConfirmAge' => 0,
@@ -1820,6 +1840,9 @@ return [
 				'mergehistory' => [
 					'mergehistory' => true,
 				],
+				'managesessions' => [
+					'logout' => true,
+				],
 			],
 			'GrantPermissionGroups' => [
 				'basic' => 'hidden',
@@ -1831,7 +1854,7 @@ return [
 				'uploadeditmovefile' => 'file-interaction',
 				'sendemail' => 'email',
 				'viewmywatchlist' => 'watchlist-interaction',
-				'editviewmywatchlist' => 'watchlist-interaction',
+				'editmywatchlist' => 'watchlist-interaction',
 				'editmycssjs' => 'customization',
 				'editmyoptions' => 'customization',
 				'editinterface' => 'administration',
@@ -1848,6 +1871,7 @@ return [
 				'import' => 'administration',
 				'highvolume' => 'high-volume',
 				'privateinfo' => 'private-information',
+				'managesessions' => 'private-information',
 			],
 			'GrantRiskGroups' => [
 				'basic' => 'low',
@@ -1859,7 +1883,7 @@ return [
 				'uploadeditmovefile' => 'low',
 				'sendemail' => 'security',
 				'viewmywatchlist' => 'low',
-				'editviewmywatchlist' => 'low',
+				'editmywatchlist' => 'low',
 				'editmycssjs' => 'security',
 				'editmyoptions' => 'security',
 				'editinterface' => 'vandalism',
@@ -1876,6 +1900,7 @@ return [
 				'import' => 'security',
 				'highvolume' => 'low',
 				'privateinfo' => 'low',
+				'managesessions' => 'low',
 			],
 			'EnableBotPasswords' => true,
 			'BotPasswordsCluster' => false,
@@ -1885,6 +1910,12 @@ return [
 			'JwtPrivateKey' => false,
 			'JwtPublicKey' => false,
 			'AllowUserJs' => false,
+			'ReauthenticateForActions' => [
+				'edituserjs' => 'edituserjscss',
+				'editusercss' => 'edituserjscss',
+				'editsitejs' => 'editsitejscss',
+				'editsitecss' => 'editsitejscss',
+			],
 			'AllowUserCss' => false,
 			'AllowUserCssPrefs' => true,
 			'UseSiteJs' => true,
@@ -1894,6 +1925,7 @@ return [
 			'ApiFrameOptions' => 'DENY',
 			'CSPHeader' => false,
 			'CSPReportOnlyHeader' => false,
+			'CSPUseReportURIDirective' => false,
 			'CSPFalsePositiveUrls' => [
 				'https://3hub.co' => true,
 				'https://morepro.info' => true,
@@ -2001,7 +2033,6 @@ return [
 			'OpenTelemetryConfig' => null,
 			'PageInfoTransclusionLimit' => 50,
 			'EnableJavaScriptTest' => false,
-			'CachePrefix' => false,
 			'DebugToolbar' => false,
 			'ApiClientErrorSampleRate' => 1.0,
 			'DisableTextSearch' => false,
@@ -2113,6 +2144,9 @@ return [
 				'mw-server-side-upload' => true,
 				'mw-ipblock-appeal' => true,
 				'mw-edited-other-users-js' => true,
+				'mw-edited-other-users-css' => true,
+			],
+			'RestrictedTagViewRights' => [
 			],
 			'UnwatchedPageThreshold' => false,
 			'RecentChangesFlags' => [
@@ -2144,6 +2178,7 @@ return [
 				],
 			],
 			'WatchlistExpiry' => false,
+			'EnableWatchstarPopover' => false,
 			'EnableWatchlistLabels' => false,
 			'WatchlistLabelsMaxPerUser' => 100,
 			'WatchlistPurgeRate' => 0.1,
@@ -2238,7 +2273,10 @@ return [
 					],
 				],
 				'clearUserWatchlist' => 'MediaWiki\\Watchlist\\ClearUserWatchlistJob',
-				'watchlistExpiry' => 'MediaWiki\\Watchlist\\WatchlistExpiryJob',
+				'watchlistExpiry' => [
+					'class' => 'MediaWiki\\Watchlist\\WatchlistExpiryJob',
+					'needsPage' => false,
+				],
 				'cdnPurge' => 'MediaWiki\\JobQueue\\Jobs\\CdnPurgeJob',
 				'userGroupExpiry' => 'MediaWiki\\User\\UserGroupExpiryJob',
 				'clearWatchlistNotifications' => 'MediaWiki\\Watchlist\\ClearWatchlistNotificationsJob',
@@ -2246,16 +2284,6 @@ return [
 				'revertedTagUpdate' => 'MediaWiki\\JobQueue\\Jobs\\RevertedTagUpdateJob',
 				'null' => 'MediaWiki\\JobQueue\\Jobs\\NullJob',
 				'userEditCountInit' => 'MediaWiki\\User\\UserEditCountInitJob',
-				'parsoidCachePrewarm' => [
-					'class' => 'MediaWiki\\JobQueue\\Jobs\\ParsoidCachePrewarmJob',
-					'services' => [
-						'ParserOutputAccess',
-						'PageStore',
-						'RevisionLookup',
-						'ParsoidSiteConfig',
-					],
-					'needsPage' => false,
-				],
 				'renameUserTable' => [
 					'class' => 'MediaWiki\\RenameUser\\Job\\RenameUserTableJob',
 					'services' => [
@@ -2670,13 +2698,18 @@ return [
 				'Origin',
 				'User-Agent',
 				'Api-User-Agent',
+				'Promise-Non-Write-API-Action',
 				'Access-Control-Max-Age',
 				'Authorization',
 			],
 			'RestAPIAdditionalRouteFiles' => [
 			],
-			'RestSandboxSpecs' => [
+			'RestLocalModuleTestBaseUrl' => null,
+			'RestModuleOverrides' => [
 			],
+			'RestExternalModules' => [
+			],
+			'RestTermsOfServiceUrl' => null,
 			'MaxShellMemory' => 307200,
 			'MaxShellFileSize' => 102400,
 			'MaxShellTime' => 180,
@@ -2707,17 +2740,6 @@ return [
 			'UpdateRowsPerJob' => 300,
 			'UpdateRowsPerQuery' => 100,
 			'RedirectOnLogin' => null,
-			'VirtualRestConfig' => [
-				'paths' => [
-				],
-				'modules' => [
-				],
-				'global' => [
-					'timeout' => 360,
-					'forwardCookies' => false,
-					'HTTPProxy' => null,
-				],
-			],
 			'EventRelayerConfig' => [
 				'default' => [
 					'class' => 'Wikimedia\\EventRelayer\\EventRelayerNull',
@@ -2747,11 +2769,17 @@ return [
 			],
 			'FeatureShutdown' => [
 			],
-			'CloneArticleParserOutput' => true,
 			'UseLeximorph' => false,
 			'UsePostprocCacheLegacy' => false,
 			'UsePostprocCacheParsoid' => true,
 			'ParserOptionsLogUnsafeSampleRate' => 0,
+			'ReturnExperimentalPFragmentTypes' => [
+			],
+			'UseParsoidLinksUpdate' => null,
+			'UseParsoidMessages' => false,
+			'UseParsoidParser' => true,
+			'SiteLookup' => [
+			],
 		],
 		'type' => [
 			'ConfigRegistry' => 'object',
@@ -2800,11 +2828,19 @@ return [
 				'string',
 			],
 			'SharedUploadDBprefix' => 'string',
+			'SharedUploadDBschema' => [
+				'string',
+				'null',
+			],
 			'CacheSharedUploads' => 'boolean',
 			'ForeignUploadTargets' => 'array',
 			'UploadDialog' => 'object',
 			'FileBackends' => 'object',
 			'LockManagers' => 'array',
+			'DefaultLockManager' => [
+				'string',
+				'null',
+			],
 			'CopyUploadsDomains' => 'array',
 			'CopyUploadTimeout' => [
 				'boolean',
@@ -2834,6 +2870,7 @@ return [
 				'integer',
 				'boolean',
 			],
+			'WebPThumbnailType' => 'array',
 			'TiffThumbnailType' => 'array',
 			'GenerateThumbnailOnParse' => 'boolean',
 			'EnableAutoRotation' => [
@@ -2855,10 +2892,6 @@ return [
 			'ThumbnailNamespaces' => 'array',
 			'ThumbnailSteps' => [
 				'array',
-				'null',
-			],
-			'ThumbnailStepsRatio' => [
-				'number',
 				'null',
 			],
 			'ThumbnailBuckets' => [
@@ -2903,6 +2936,7 @@ return [
 			'LBFactoryConf' => 'object',
 			'LocalDatabases' => 'array',
 			'VirtualDomainsMapping' => 'object',
+			'RemoteVirtualDomainsMapping' => 'object',
 			'FileSchemaMigrationStage' => 'integer',
 			'ExternalLinksDomainGaps' => 'object',
 			'ContentHandlers' => 'object',
@@ -2952,9 +2986,9 @@ return [
 			],
 			'ParsoidCacheConfig' => 'object',
 			'ParsoidSelectiveUpdateSampleRate' => 'integer',
+			'SplitParsoidParserCache' => 'boolean',
 			'ParserCacheFilterConfig' => 'object',
 			'ChronologyProtectorSecret' => 'string',
-			'PHPSessionHandling' => 'string',
 			'SuspiciousIpExpiry' => [
 				'integer',
 				'boolean',
@@ -2984,6 +3018,7 @@ return [
 			'SkipSkins' => 'object',
 			'FragmentMode' => 'array',
 			'FooterIcons' => 'object',
+			'PageShareSkinsEnabled' => 'array',
 			'InterwikiLogoOverride' => 'array',
 			'ResourceModules' => 'object',
 			'ResourceModuleSkinStyles' => 'object',
@@ -3031,7 +3066,6 @@ return [
 			'AuthManagerAutoConfig' => 'object',
 			'RememberMe' => 'string',
 			'ReauthenticateTime' => 'object',
-			'AllowSecuritySensitiveOperationIfCannotReauthenticate' => 'object',
 			'ChangeCredentialsBlacklist' => 'array',
 			'RemoveCredentialsBlacklist' => 'array',
 			'PasswordConfig' => 'object',
@@ -3065,6 +3099,7 @@ return [
 			'CascadingRestrictionLevels' => 'array',
 			'SemiprotectedRestrictionLevels' => 'array',
 			'NamespaceProtection' => 'object',
+			'RestrictUserPageEditing' => 'boolean',
 			'NonincludableNamespaces' => 'object',
 			'Autopromote' => 'object',
 			'AutopromoteOnce' => 'object',
@@ -3105,11 +3140,16 @@ return [
 				'boolean',
 			],
 			'BotPasswordsLimit' => 'integer',
+			'ReauthenticateForActions' => 'object',
 			'CSPHeader' => [
 				'boolean',
 				'object',
 			],
 			'CSPReportOnlyHeader' => [
+				'boolean',
+				'object',
+			],
+			'CSPUseReportURIDirective' => [
 				'boolean',
 				'object',
 			],
@@ -3163,8 +3203,10 @@ return [
 			'FeedClasses' => 'object',
 			'AdvertisedFeedTypes' => 'array',
 			'SoftwareTags' => 'object',
+			'RestrictedTagViewRights' => 'object',
 			'RecentChangesFlags' => 'object',
 			'WatchlistExpiry' => 'boolean',
+			'EnableWatchstarPopover' => 'boolean',
 			'EnableWatchlistLabels' => 'boolean',
 			'WatchlistLabelsMaxPerUser' => 'integer',
 			'WatchlistPurgeRate' => 'number',
@@ -3219,7 +3261,16 @@ return [
 			'CrossSiteAJAXdomainExceptions' => 'object',
 			'AllowedCorsHeaders' => 'array',
 			'RestAPIAdditionalRouteFiles' => 'array',
-			'RestSandboxSpecs' => 'object',
+			'RestLocalModuleTestBaseUrl' => [
+				'string',
+				'null',
+			],
+			'RestModuleOverrides' => 'object',
+			'RestExternalModules' => 'object',
+			'RestTermsOfServiceUrl' => [
+				'string',
+				'null',
+			],
 			'ShellRestrictionMethod' => [
 				'string',
 				'boolean',
@@ -3247,7 +3298,6 @@ return [
 				'boolean',
 			],
 			'GenerateReqIDFormat' => 'string',
-			'VirtualRestConfig' => 'object',
 			'EventRelayerConfig' => 'object',
 			'Pingback' => 'boolean',
 			'OriginTrials' => 'array',
@@ -3267,13 +3317,24 @@ return [
 			'EnableProtectionIndicators' => 'boolean',
 			'OutputPipelineStages' => 'object',
 			'FeatureShutdown' => 'array',
-			'CloneArticleParserOutput' => 'boolean',
 			'UseLeximorph' => 'boolean',
 			'UsePostprocCacheLegacy' => 'boolean',
 			'UsePostprocCacheParsoid' => 'boolean',
 			'ParserOptionsLogUnsafeSampleRate' => 'integer',
+			'ReturnExperimentalPFragmentTypes' => 'array',
+			'UseParsoidLinksUpdate' => [
+				'boolean',
+				'null',
+			],
+			'UseParsoidMessages' => [
+				'boolean',
+				'null',
+			],
+			'UseParsoidParser' => 'boolean',
+			'SiteLookup' => 'object',
 		],
 		'mergeStrategy' => [
+			'WebPThumbnailType' => 'replace',
 			'TiffThumbnailType' => 'replace',
 			'LBFactoryConf' => 'replace',
 			'InterwikiCache' => 'replace',
@@ -3288,7 +3349,8 @@ return [
 			'MWLoggerDefaultSpi' => 'replace',
 			'Profiler' => 'replace',
 			'Hooks' => 'array_merge_recursive',
-			'VirtualRestConfig' => 'array_plus_2d',
+			'RestModuleOverrides' => 'array_replace_recursive',
+			'RestExternalModules' => 'array_replace_recursive',
 		],
 		'dynamicDefault' => [
 			'UsePathInfo' => [
@@ -3528,9 +3590,6 @@ return [
 				],
 			],
 		],
-		'PHPSessionHandling' => [
-			'deprecated' => 'since 1.45 Integration with PHP session handling will be removed in the future',
-		],
 		'RawHtmlMessages' => [
 			'items' => [
 				'type' => 'string',
@@ -3546,12 +3605,10 @@ return [
 		],
 		'ReauthenticateTime' => [
 			'additionalProperties' => [
-				'type' => 'integer',
-			],
-		],
-		'AllowSecuritySensitiveOperationIfCannotReauthenticate' => [
-			'additionalProperties' => [
-				'type' => 'boolean',
+				'type' => [
+					'integer',
+					'array',
+				],
 			],
 		],
 		'ChangeCredentialsBlacklist' => [
@@ -3646,12 +3703,18 @@ return [
 				'expiry' => [
 					'type' => 'int',
 				],
+				'skipRedirects' => [
+					'type' => 'bool',
+				],
 			],
 		],
 		'SoftwareTags' => [
 			'additionalProperties' => [
 				'type' => 'boolean',
 			],
+		],
+		'UseCopyrightUpload' => [
+			'deprecated' => 'since 1.47 This feature is being removed.',
 		],
 		'JobBackoffThrottling' => [
 			'additionalProperties' => [
@@ -3682,24 +3745,59 @@ return [
 				'type' => 'integer',
 			],
 		],
-		'RestSandboxSpecs' => [
+		'RestModuleOverrides' => [
 			'additionalProperties' => [
 				'type' => 'object',
 				'properties' => [
-					'url' => [
-						'type' => 'string',
-						'format' => 'url',
-					],
-					'name' => [
+					'availability' => [
 						'type' => 'string',
 					],
-					'file' => [
-						'type' => 'string',
+					'groups' => [
+						'type' => 'array',
 					],
-					'msg' => [
-						'type' => 'string',
-						'description' => 'a message key',
+				],
+			],
+		],
+		'RestExternalModules' => [
+			'additionalProperties' => [
+				'type' => 'object',
+				'properties' => [
+					'info' => [
+						'type' => 'object',
+						'properties' => [
+							'version' => [
+								'type' => 'string',
+							],
+							'title' => [
+								'type' => 'string',
+							],
+							'x-i18n-title' => [
+								'type' => 'string',
+							],
+							'description' => [
+								'type' => 'string',
+							],
+							'x-i18n-description' => [
+								'type' => 'string',
+							],
+						],
+						'required' => [
+							'version',
+						],
 					],
+					'base' => [
+						'type' => 'string',
+						'format' => 'uri',
+					],
+					'spec' => [
+						'type' => 'string',
+						'format' => 'uri',
+					],
+				],
+				'required' => [
+					'info',
+					'base',
+					'spec',
 				],
 			],
 		],

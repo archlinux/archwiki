@@ -12,10 +12,10 @@ final class StringStream implements Stream
 {
     private int $offset = 0;
 
-    private int $length;
+    private readonly int $length;
 
     public function __construct(
-        private string $data
+        private readonly string $data
     ) {
         $this->length = strlen($data);
     }

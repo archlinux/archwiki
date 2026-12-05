@@ -8,8 +8,8 @@ use MediaWiki\Linker\LinkTarget;
 use MediaWiki\Revision\RevisionLookup;
 use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Title\Title;
+use Wikimedia\ArrayUtils\ArrayUtils;
 use Wikimedia\ObjectCache\WANObjectCache;
-use Wikimedia\Rdbms\Database;
 use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\IExpression;
 use Wikimedia\Rdbms\LikeValue;
@@ -43,9 +43,7 @@ class MediaWikiGadgetsJsonRepo extends GadgetRepo {
 		$titles = $this->wanCache->getWithSetCallback(
 			$key,
 			WANObjectCache::TTL_DAY,
-			static function ( $oldValue, &$ttl, array &$setOpts ) use ( $fname, $dbr ) {
-				$setOpts += Database::getCacheSetOptions( $dbr );
-
+			static function () use ( $fname, $dbr ) {
 				return $dbr->newSelectQueryBuilder()
 					->select( 'page_title' )
 					->from( 'page' )
@@ -138,8 +136,7 @@ class MediaWikiGadgetsJsonRepo extends GadgetRepo {
 		$gadget = $this->wanCache->getWithSetCallback(
 			$key,
 			WANObjectCache::TTL_DAY,
-			function ( $old, &$ttl, array &$setOpts ) use ( $id ) {
-				$setOpts += Database::getCacheSetOptions( $this->dbProvider->getReplicaDatabase() );
+			function ( $old, &$ttl ) use ( $id ) {
 				$title = $this->getGadgetDefinitionTitle( $id );
 				if ( !$title ) {
 					$ttl = WANObjectCache::TTL_UNCACHEABLE;
@@ -161,7 +158,7 @@ class MediaWikiGadgetsJsonRepo extends GadgetRepo {
 
 				$handler = $content->getContentHandler();
 				'@phan-var \MediaWiki\Extension\Gadgets\Content\GadgetDefinitionContentHandler $handler';
-				$data = wfArrayPlus2d( $content->getAssocArray(), $handler->getDefaultMetadata() );
+				$data = ArrayUtils::arrayPlus2d( $content->getAssocArray(), $handler->getDefaultMetadata() );
 				return Gadget::serializeDefinition( $id, $data );
 			},
 			[

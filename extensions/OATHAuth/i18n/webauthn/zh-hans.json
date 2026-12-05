@@ -13,7 +13,7 @@
 	"oathauth-webauthn-javascript-required": "您的浏览器必须启用JavaScript才能使用安全密钥。",
 	"oathauth-webauthn-ui-login-prompt": "请使用您的安全密钥或按照浏览器中的说明进行操作。",
 	"oathauth-webauthn-ui-add-key": "添加密钥",
-	"oathauth-webauthn-error-browser-unsupported": "此浏览器不支持安全密钥认证，或不适用于本网站。请尝试使用其他浏览器。 [https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support 阅读更多]",
+	"oathauth-webauthn-error-browser-unsupported": "此浏览器不支持安全密钥认证，或不适用于本网站。请尝试使用其他浏览器。 [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support 阅读更多]",
 	"oathauth-webauthn-error-browser-unsupported-console": "此浏览器不支持安全密钥认证，或不适用于此网站。",
 	"oathauth-webauthn-error-auth-generic": "身份验证过程被中断。请重新开始身份验证过程。",
 	"oathauth-webauthn-error-reg-generic": "无法验证您的密钥。请重新开始注册过程。",
@@ -38,5 +38,9 @@
 	"oathauth-webauthn-credential-label": "用户凭证",
 	"oathauth-webauthn-credential-help": "基于身份验证数据的用户凭证",
 	"oathauth-webauthn-add-security-key": "添加安全密钥",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "使用安全密钥或通行密钥"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "使用安全密钥或通行密钥",
+	"oathauth-webauthn-login-passkey-button": "使用通行密钥登录",
+	"oathauth-webauthn-reauth-passkey-button": "使用通行密钥继续",
+	"oathauth-webauthn-reauth-security-key-button": "使用安全密钥继续",
+	"oathauth-webauthn-deprecated-key": "此密钥不安全，请勿使用。请尝试使用其他密钥。"
 }

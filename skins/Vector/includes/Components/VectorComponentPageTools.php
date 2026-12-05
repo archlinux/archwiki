@@ -22,10 +22,21 @@ class VectorComponentPageTools implements VectorComponent {
 	/** @var string */
 	private const ACTIONS_ID = 'p-cactions';
 
+	/** @var string */
+	private const VIEWS_ID = 'p-views';
+
+	/**
+	 * @param array $menus
+	 * @param MessageLocalizer $localizer
+	 * @param FeatureManager $featureManager
+	 * @param bool $hasCollapsibleElements whether the more menu contains collapsible elements
+	 *  that are revealed at lower resolutions
+	 */
 	public function __construct(
 		private readonly array $menus,
 		private readonly MessageLocalizer $localizer,
 		FeatureManager $featureManager,
+		private readonly bool $hasCollapsibleElements = false
 	) {
 		$this->isPinned = $featureManager->isFeatureEnabled( Constants::FEATURE_PAGE_TOOLS_PINNED );
 		$this->pinnableHeader = new VectorComponentPinnableHeader(
@@ -34,26 +45,62 @@ class VectorComponentPageTools implements VectorComponent {
 			// Name
 			self::ID,
 			// Feature name
-			'page-tools-pinned'
+			'page-tools-pinned',
+			'vector-unpin-element-aria-label',
+			'vector-pin-element-aria-label'
 		);
 	}
 
 	/**
-	 * Revises the labels of the p-tb and p-cactions menus.
+	 * Revise the p-tb, p-cactions, and p-views menus.
 	 */
 	private function getMenus(): array {
-		return array_map( function ( $menu ) {
+		$pageToolsMenus = [];
+		$viewsMenuData = [];
+		$collapsibleClass = $this->hasCollapsibleElements ? ' vector-has-collapsible-items' : '';
+		foreach ( $this->menus as $menu ) {
 			switch ( $menu['id'] ?? '' ) {
 				case self::TOOLBOX_ID:
+					// Update the label.
 					$menu['label'] = $this->localizer->msg( 'vector-page-tools-general-label' )->text();
+					$pageToolsMenus[] = $menu;
 					break;
 				case self::ACTIONS_ID:
-					$menu['label'] = $this->localizer->msg( 'vector-page-tools-actions-label' )->text();
+					$menuComponent = new VectorComponentMenu( [
+						'id' => $menu['id'],
+						'class' => ( $menu['class'] ?? '' ) .
+							// [T432149] This ensures that views is displayed on lower resolutions
+							// (even if .emptyPortlet present). Do not remove!
+							$collapsibleClass,
+						'label' => $this->localizer->msg( 'vector-page-tools-actions-label' )->text(),
+						'array-list-items' => $menu['array-items'],
+						'html-after-portal' => $menu['html-after-portal'] ?? '',
+					] );
+					$pageToolsMenus[] = $menuComponent->getTemplateData();
+					break;
+				case self::VIEWS_ID:
+					$menuComponent = new VectorComponentMenu( [
+						'id' => $menu['id'],
+						'class' => $menu['class'] ?? '',
+						'array-list-items' => $menu['array-items'],
+					], [
+						'collapsible' => true
+					] );
+					$viewsMenuData = $menuComponent->getTemplateData();
+					break;
+				default:
+					if ( isset( $menu['id'] ) ) {
+						$pageToolsMenus[] = $menu;
+					}
 					break;
 			}
-
-			return $menu;
-		}, $this->menus );
+		}
+		// Combine views and actions menus
+		$pageToolsMenus[0]['array-list-items'] = array_merge(
+			$viewsMenuData['array-list-items'] ?? [],
+			$pageToolsMenus[0]['array-list-items'] ?? []
+		);
+		return $pageToolsMenus;
 	}
 
 	/**

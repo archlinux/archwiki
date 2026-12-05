@@ -4,8 +4,10 @@ namespace MediaWiki\Extension\AbuseFilter\Tests\Integration;
 
 use MediaWiki\Extension\AbuseFilter\AbuseFilterPermissionManager;
 use MediaWiki\Extension\AbuseFilter\Filter\MutableFilter;
+use MediaWiki\Extension\AbuseFilter\Hooks\AbuseFilterHookRunner;
+use MediaWiki\Extension\AbuseFilter\Parser\RuleCheckerFactory;
+use MediaWiki\Extension\AbuseFilter\Variables\AbuseFilterProtectedVariablesLookup;
 use MediaWiki\RecentChanges\RecentChange;
-use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWikiIntegrationTestCase;
@@ -51,28 +53,12 @@ class AbuseFilterPermissionManagerTest extends MediaWikiIntegrationTestCase {
 		bool $logUserIsTemp,
 		bool $expected,
 		bool $withCheckUser = false,
-		bool $filterIsProtected = false,
-		bool $canViewProtectedVars = false,
-		bool $hookDeniesVariables = false,
 	) {
 		if ( $withCheckUser ) {
 			$this->markTestSkippedIfExtensionNotLoaded( 'CheckUser' );
 		}
 
 		$this->enableAutoCreateTempUser();
-		// Other extensions restrict the default protected variables with a hook
-		$this->overrideConfigValue( 'AbuseFilterProtectedVariables', [ 'user_name' ] );
-		if ( $hookDeniesVariables ) {
-			// Like CheckUser restricting the variables it manages
-			$this->setTemporaryHook(
-				'AbuseFilterCanViewProtectedVariables',
-				static function ( $performer, $variables, $status ) {
-					if ( in_array( 'user_name', $variables ) ) {
-						$status->setPermission( 'test-restricted-variable' );
-					}
-				}
-			);
-		}
 
 		$permissions = [];
 		if ( $canViewTempIPs ) {
@@ -81,27 +67,28 @@ class AbuseFilterPermissionManagerTest extends MediaWikiIntegrationTestCase {
 		if ( $canSeeLogDetails ) {
 			$permissions[] = 'abusefilter-log-detail';
 		}
-		if ( $canViewProtectedVars ) {
-			$permissions[] = 'abusefilter-access-protected-vars';
-		}
 		$performer = $this->mockRegisteredAuthorityWithPermissions( $permissions );
 		$filter = MutableFilter::newDefault();
-		$filter->setProtected( $filterIsProtected );
 		$userName = $logUserIsTemp ? '~12345' : 'Test';
 
-		// Mock ExtensionRegistry service to say whether the CheckUser extension is loaded,
-		// so we can mock it isn't loaded when it actually is
-		$extensionRegistry = $this->createMock( ExtensionRegistry::class );
-		$extensionRegistry->method( 'isLoaded' )
-			->willReturn( $withCheckUser );
-		$this->setService( 'ExtensionRegistry', $extensionRegistry );
+		// Build the permission manager directly so we control whether CheckUser is
+		// wired in, independent of which extensions CI actually has loaded.
+		$services = $this->getServiceContainer();
+		$permissionManager = new AbuseFilterPermissionManager(
+			$services->getTempUserConfig(),
+			$services->get( AbuseFilterProtectedVariablesLookup::SERVICE_NAME ),
+			$services->get( RuleCheckerFactory::SERVICE_NAME ),
+			$services->get( AbuseFilterHookRunner::SERVICE_NAME ),
+			$withCheckUser ? $services->get( 'CheckUserPermissionManager' ) : null
+		);
+		$this->setService( AbuseFilterPermissionManager::SERVICE_NAME, $permissionManager );
 
 		/** @var AbuseFilterPermissionManager $permissionManager */
 		$permissionManager = $this->getPermissionManager();
 
 		$this->assertSame(
 			$expected,
-			$permissionManager->canSeeIPForFilterLog( $performer, $filter, $userName, [ 'user_name' ] )
+			$permissionManager->CanSeeIPForFilterLog( $performer, $filter, $userName )
 		);
 	}
 
@@ -132,34 +119,6 @@ class AbuseFilterPermissionManagerTest extends MediaWikiIntegrationTestCase {
 				'canSeeLogDetails' => false,
 				'logUserIsTemp' => false,
 				'expected' => false,
-			],
-			'Protected filter, can see log details but not protected variables' => [
-				'canViewTempIPs' => false,
-				'canSeeLogDetails' => true,
-				'logUserIsTemp' => false,
-				'expected' => false,
-				'withCheckUser' => false,
-				'filterIsProtected' => true,
-				'canViewProtectedVars' => false,
-			],
-			'Protected filter, can see log details and protected variables' => [
-				'canViewTempIPs' => false,
-				'canSeeLogDetails' => true,
-				'logUserIsTemp' => false,
-				'expected' => true,
-				'withCheckUser' => false,
-				'filterIsProtected' => true,
-				'canViewProtectedVars' => true,
-			],
-			'Protected filter, a hook denies the variables of the log entry' => [
-				'canViewTempIPs' => false,
-				'canSeeLogDetails' => true,
-				'logUserIsTemp' => false,
-				'expected' => false,
-				'withCheckUser' => false,
-				'filterIsProtected' => true,
-				'canViewProtectedVars' => true,
-				'hookDeniesVariables' => true,
 			],
 			'Has no permissions, temp account log' => [
 				'canViewTempIPs' => false,

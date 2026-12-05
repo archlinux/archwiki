@@ -93,6 +93,7 @@ class BotPasswordSessionProviderTest extends MediaWikiIntegrationTestCase {
 			new MultiConfig( [ $this->config, $this->getServiceContainer()->getMainConfig() ] ),
 			new NullLogger,
 			$this->getServiceContainer()->getCentralIdLookup(),
+			$this->getServiceContainer()->getCentralIdLookupFactory()->getLocalLookup(),
 			$this->getServiceContainer()->getHookContainer(),
 			$this->getServiceContainer()->getObjectFactory(),
 			$this->getServiceContainer()->getProxyLookup(),
@@ -838,7 +839,6 @@ class BotPasswordSessionProviderTest extends MediaWikiIntegrationTestCase {
 			$hookContainer,
 			10
 		);
-		TestingAccessWrapper::newFromObject( $backend )->usePhpSessionHandling = false;
 
 		// Logged-in user, no remember
 		$backend->setRememberUser( false );

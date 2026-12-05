@@ -24,14 +24,15 @@
 		"Brooke Vibber",
 		"Eric Gardner",
 		"Kimberly Sarabia",
-		"Marco Fossati"
+		"Marco Fossati",
+		"Lauralyn Watson"
 	],
 	"url": "https://www.mediawiki.org/wiki/Extension:MultimediaViewer",
 	"descriptionmsg": "multimediaviewer-desc",
 	"license-name": "GPL-2.0-or-later",
 	"type": "other",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"MessagesDirs": {
 		"MultimediaViewer": [
@@ -44,8 +45,8 @@
 	"AutoloadNamespaces": {
 		"MediaWiki\\Extension\\MultimediaViewer\\": "includes/"
 	},
-	"AutoloadClasses": {
-		"MediaWiki\\Extension\\MultimediaViewer\\ThumbExtractor": "includes/ThumbExtractor.php"
+	"TestAutoloadNamespaces": {
+		"MediaWiki\\Extension\\MultimediaViewer\\Tests\\": "tests/phpunit/"
 	},
 	"ResourceModules": {
 		"mmv": {
@@ -53,9 +54,7 @@
 				{
 					"name": "mmv/config.json",
 					"config": {
-						"useThumbnailGuessing": "MediaViewerUseThumbnailGuessing",
 						"thumbnailBucketSizes": "MediaViewerThumbnailBucketSizes",
-						"imageQueryParameter": "MediaViewerImageQueryParameter",
 						"recordVirtualViewBeaconURI": "MediaViewerRecordVirtualViewBeaconURI",
 						"extensions": "MediaViewerExtensions"
 					}
@@ -68,7 +67,6 @@
 				"mmv/ui/mmv.ui.canvas.js",
 				"mmv/ui/mmv.ui.canvasButtons.js",
 				"mmv/ui/mmv.ui.permission.js",
-				"mmv/ui/mmv.ui.progressBar.js",
 				"mmv/ui/mmv.ui.stripeButtons.js",
 				"mmv/ui/mmv.ui.truncatableTextField.js",
 				"mmv/ui/mmv.ui.metadataPanel.js",
@@ -80,7 +78,6 @@
 				"mmv/ui/mmv.ui.canvas.less",
 				"mmv/ui/mmv.ui.canvasButtons.less",
 				"mmv/ui/mmv.ui.permission.less",
-				"mmv/ui/mmv.ui.progressBar.less",
 				"mmv/ui/mmv.ui.stripeButtons.less",
 				"mmv/ui/mmv.ui.truncatableTextField.less",
 				"mmv/ui/mmv.ui.metadataPanel.less",
@@ -92,7 +89,6 @@
 				"mediawiki.Title",
 				"mediawiki.jqueryMsg",
 				"mediawiki.router",
-				"mediawiki.storage",
 				"mediawiki.user",
 				"mediawiki.util",
 				"mmv.bootstrap",
@@ -103,18 +99,7 @@
 				"license-header",
 				"multimediaviewer-current-image-number",
 				"multimediaviewer-file-page",
-				"multimediaviewer-enable-alert",
-				"multimediaviewer-disable-confirmation-header",
-				"multimediaviewer-disable-confirmation-text",
-				"multimediaviewer-enable-dialog-header",
-				"multimediaviewer-enable-text-header",
-				"multimediaviewer-enable-submit-button",
-				"multimediaviewer-enable-confirmation-header",
-				"multimediaviewer-enable-confirmation-text",
 				"multimediaviewer-file-not-found-error",
-				"multimediaviewer-thumbnail-error",
-				"multimediaviewer-thumbnail-error-description",
-				"multimediaviewer-thumbnail-error-retry",
 				"multimediaviewer-download-link",
 				"multimediaviewer-reuse-link",
 				"multimediaviewer-close-popup-text",
@@ -193,14 +178,18 @@
 			"codexComponents": [
 				"CdxButton",
 				"CdxDialog",
-				"CdxProgressBar",
 				"CdxSelect",
 				"CdxTabs",
-				"CdxTextInput"
+				"CdxTextInput",
+				"CdxToast"
 			]
 		},
 		"mmv.ui.reuse": {
 			"packageFiles": [
+				{
+					"name": "mmv.ui.reuse/config.json",
+					"callback": "MediaWiki\\Extension\\MultimediaViewer\\Hooks::getCommonConfig"
+				},
 				"mmv.ui.reuse/index.js",
 				"mmv.ui.reuse/mmv.ui.reuse.dialog.js",
 				"mmv.ui.reuse/mmv.ui.download.dialog.js",
@@ -220,6 +209,7 @@
 				"mediawiki.widgets"
 			],
 			"messages": [
+				"multimediaviewer-carousel-label",
 				"multimediaviewer-copy-button",
 				"multimediaviewer-default-embed-dimensions",
 				"multimediaviewer-original-embed-dimensions",
@@ -272,35 +262,68 @@
 			"localBasePath": "resources/mmv.carousel",
 			"remoteExtPath": "MultimediaViewer/resources/mmv.carousel",
 			"packageFiles": [
-				"carousel.js"
+				"carousel.js",
+				"instrument.js",
+				"App.vue",
+				"Detail.vue",
+				"FocusTrap.vue",
+				{
+					"name": "icons.json",
+					"callback": "MediaWiki\\ResourceLoader\\CodexModule::getIcons",
+					"callbackParam": [
+						"cdxIconClose",
+						"cdxIconArrowDown",
+						"cdxIconFullscreen"
+					]
+				}
 			],
 			"dependencies": [
+				"mediawiki.router",
+				"mediawiki.storage",
+				"mediawiki.Title",
 				"mmv.bootstrap",
-				"mediawiki.router"
+				"vue",
+				"@wikimedia/codex"
+			],
+			"messages": [
+				"multimediaviewer-carousel-dialog-close-button-label",
+				"multimediaviewer-carousel-dialog-scroll-button-label",
+				"multimediaviewer-carousel-dialog-view-button-label",
+				"multimediaviewer-carousel-dialog-scroll-error"
 			]
 		},
 		"mmv.carousel.styles": {
+			"class": "MediaWiki\\ResourceLoader\\CodexModule",
+			"codexStyleOnly": true,
+			"codexComponents": [
+				"CdxButton"
+			],
 			"localBasePath": "resources/mmv.carousel.styles",
 			"remoteExtPath": "MultimediaViewer/resources/mmv.carousel.styles",
 			"styles": [
 				"carousel.less"
 			]
 		},
-		"mmv.ui.beta": {
+		"mmv.ui.vue": {
 			"packageFiles": [
-				"mmv.ui.beta/init.js",
-				"mmv.ui.beta/BetaViewer.js",
-				"mmv.ui.beta/App.vue",
-				"mmv.ui.beta/LightboxHeader.vue",
-				"mmv.ui.beta/LightboxImage.vue",
-				"mmv.ui.beta/LightboxCaption.vue",
-				"mmv.ui.beta/LightboxNav.vue",
-				"mmv.ui.beta/thumbnailGuessing.js",
-				"mmv.ui.beta/useFocusTrap.js",
+				"mmv.ui.vue/init.js",
+				"mmv.ui.vue/VueMultimediaViewer.js",
+				"mmv.ui.vue/App.vue",
+				"mmv.ui.vue/LightboxHeader.vue",
+				"mmv.ui.vue/LightboxImage.vue",
+				"mmv.ui.vue/LightboxCaption.vue",
+				"mmv.ui.vue/LightboxNav.vue",
+				"mmv.ui.vue/LightboxError.vue",
+				"mmv.ui.vue/thumbnailGuessing.js",
+				"mmv.ui.vue/useFocusTrap.js",
 				{
-					"name": "mmv.ui.beta/icons.json",
+					"name": "mmv.ui.vue/icons.json",
 					"callback": "MediaWiki\\ResourceLoader\\CodexModule::getIcons",
-					"callbackParam": [ "cdxIconClose", "cdxIconPrevious", "cdxIconNext" ]
+					"callbackParam": [
+						"cdxIconClose",
+						"cdxIconPrevious",
+						"cdxIconNext"
+					]
 				}
 			],
 			"dependencies": [
@@ -311,7 +334,8 @@
 				"mediawiki.router",
 				"mediawiki.Title",
 				"mediawiki.util",
-				"mediawiki.api"
+				"mediawiki.api",
+				"mediawiki.language"
 			],
 			"messages": [
 				"multimediaviewer-close-popup-text",
@@ -319,7 +343,8 @@
 				"multimediaviewer-prev-image-alt-text",
 				"multimediaviewer-current-image-number",
 				"multimediaviewer-file-page",
-				"multimediaviewer-description-page-button-text"
+				"multimediaviewer-description-page-button-text",
+				"multimediaviewer-dialog-label"
 			]
 		},
 		"mmv.common": {
@@ -330,16 +355,12 @@
 					"callback": "MediaWiki\\Extension\\MultimediaViewer\\Hooks::getCommonConfig"
 				},
 				"mmv.common/mmv.HtmlUtils.js",
+				"mmv.common/mmv.notifyTitleNotFound.js",
 				"mmv.common/mmv.ThumbnailWidthCalculator.js",
 				"mmv.common/model/mmv.model.ThumbnailWidth.js",
 				"mmv.common/model/mmv.model.License.js",
 				"mmv.common/model/mmv.model.Image.js",
-				"mmv.common/model/mmv.model.Thumbnail.js",
-				"mmv.common/provider/mmv.provider.Api.js",
-				"mmv.common/provider/mmv.provider.GuessedThumbnailInfo.js",
-				"mmv.common/provider/mmv.provider.Image.js",
-				"mmv.common/provider/mmv.provider.ImageInfo.js",
-				"mmv.common/provider/mmv.provider.ThumbnailInfo.js"
+				"mmv.common/provider/mmv.provider.ImageInfo.js"
 			],
 			"dependencies": [
 				"mediawiki.api",
@@ -347,6 +368,11 @@
 			]
 		},
 		"mmv.bootstrap": {
+			"class": "MediaWiki\\ResourceLoader\\CodexModule",
+			"codexStyleOnly": true,
+			"codexComponents": [
+				"CdxProgressBar"
+			],
 			"packageFiles": [
 				{
 					"name": "mmv.bootstrap/config.json",
@@ -363,19 +389,18 @@
 				"mmv.bootstrap/mmv.bootstrap.less"
 			],
 			"dependencies": [
-				"mmv.codex",
 				"mediawiki.api",
 				"mediawiki.router",
 				"mediawiki.Title",
-				"mediawiki.user",
-				"mediawiki.storage"
+				"mediawiki.user"
 			],
 			"messages": [
 				"multimediaviewer-loading",
 				"multimediaviewer-view-expanded",
 				"multimediaviewer-view-config",
-				"multimediaviewer-disable-info-title",
-				"multimediaviewer-disable-info"
+				"multimediaviewer-file-not-found-error",
+				"multimediaviewer-thumbnail-error",
+				"multimediaviewer-thumbnail-error-refresh-button"
 			]
 		}
 	},
@@ -384,43 +409,38 @@
 		"remoteExtPath": "MultimediaViewer/resources"
 	},
 	"QUnitTestModule": {
-		"localBasePath": "",
-		"remoteExtPath": "MultimediaViewer",
+		"localBasePath": "tests/qunit",
+		"remoteExtPath": "MultimediaViewer/tests/qunit",
 		"packageFiles": [
-			"tests/qunit/mmv/index.js",
-			"tests/qunit/mmv/mmv.bootstrap.test.js",
-			"tests/qunit/mmv/mmv.test.js",
-			"tests/qunit/mmv/mmv.lightboxinterface.test.js",
-			"tests/qunit/mmv/mmv.lightboximage.test.js",
-			"tests/qunit/mmv/mmv.ThumbnailWidthCalculator.test.js",
-			"tests/qunit/mmv/mmv.EmbedFileFormatter.test.js",
-			"tests/qunit/mmv/mmv.Config.test.js",
-			"tests/qunit/mmv/mmv.HtmlUtils.test.js",
-			"tests/qunit/mmv/logging/mmv.logging.ViewLogger.test.js",
-			"tests/qunit/mmv/model/mmv.model.test.js",
-			"tests/qunit/mmv/model/mmv.model.License.test.js",
-			"tests/qunit/mmv/model/mmv.model.Image.test.js",
-			"tests/qunit/mmv/provider/mmv.provider.Api.test.js",
-			"tests/qunit/mmv/provider/mmv.provider.ImageInfo.test.js",
-			"tests/qunit/mmv/provider/mmv.provider.ThumbnailInfo.test.js",
-			"tests/qunit/mmv/provider/mmv.provider.GuessedThumbnailInfo.test.js",
-			"tests/qunit/mmv/provider/mmv.provider.Image.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.canvas.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.canvasButtons.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.description.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.download.pane.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.metadataPanel.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.metadataPanelScroller.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.progressBar.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.permission.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.stripeButtons.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.reuse.dialog.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.reuse.embed.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.reuse.share.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.reuse.utils.test.js",
-			"tests/qunit/mmv/ui/mmv.ui.truncatableTextField.test.js",
-			"tests/qunit/mmv/mmv.testhelpers.js"
+			"mmv/index.js",
+			"mmv/mmv.testhelpers.js",
+			"mmv/mmv.bootstrap.test.js",
+			"mmv/mmv.test.js",
+			"mmv/mmv.lightboxinterface.test.js",
+			"mmv/mmv.lightboximage.test.js",
+			"mmv/mmv.ThumbnailWidthCalculator.test.js",
+			"mmv/mmv.EmbedFileFormatter.test.js",
+			"mmv/mmv.Config.test.js",
+			"mmv/mmv.HtmlUtils.test.js",
+			"mmv/logging/mmv.logging.ViewLogger.test.js",
+			"mmv/model/mmv.model.test.js",
+			"mmv/model/mmv.model.License.test.js",
+			"mmv/model/mmv.model.Image.test.js",
+			"mmv/provider/mmv.provider.ImageInfo.test.js",
+			"mmv/ui/mmv.ui.test.js",
+			"mmv/ui/mmv.ui.canvas.test.js",
+			"mmv/ui/mmv.ui.canvasButtons.test.js",
+			"mmv/ui/mmv.ui.description.test.js",
+			"mmv/ui/mmv.ui.download.pane.test.js",
+			"mmv/ui/mmv.ui.metadataPanel.test.js",
+			"mmv/ui/mmv.ui.metadataPanelScroller.test.js",
+			"mmv/ui/mmv.ui.permission.test.js",
+			"mmv/ui/mmv.ui.stripeButtons.test.js",
+			"mmv/ui/mmv.ui.reuse.dialog.test.js",
+			"mmv/ui/mmv.ui.reuse.embed.test.js",
+			"mmv/ui/mmv.ui.reuse.share.test.js",
+			"mmv/ui/mmv.ui.reuse.utils.test.js",
+			"mmv/ui/mmv.ui.truncatableTextField.test.js"
 		],
 		"dependencies": [
 			"mmv.carousel",
@@ -432,13 +452,15 @@
 	},
 	"Hooks": {
 		"UserGetDefaultOptions": "main",
-		"GetPreferences": "main",
 		"BeforePageDisplay": "main",
 		"CategoryPageView": "main",
 		"GetDoubleUnderscoreIDs": "main",
 		"ResourceLoaderGetConfigVars": "main",
 		"MakeGlobalVariablesScript": "main",
-		"ThumbnailBeforeProduceHTML": "main"
+		"GetPreferences": "main",
+		"ThumbnailBeforeProduceHTML": "main",
+		"OutputPageParserOutput": "main",
+		"GetBetaFeaturePreferences": "betafeatures"
 	},
 	"HookHandlers": {
 		"main": {
@@ -447,10 +469,16 @@
 				"MainConfig",
 				"SpecialPageFactory",
 				"UserOptionsLookup",
-				"PageProps"
+				"ExtensionRegistry"
 			],
 			"optional_services": [
 				"MobileFrontend.Context"
+			]
+		},
+		"betafeatures": {
+			"class": "MediaWiki\\Extension\\MultimediaViewer\\BetaFeatureHookHandler",
+			"services": [
+				"MainConfig"
 			]
 		}
 	},
@@ -475,21 +503,25 @@
 				"xcf": "default"
 			}
 		},
-		"MediaViewerUseThumbnailGuessing": {
-			"description": "When this is enabled, MediaViewer will try to guess image URLs instead of making an imageinfo API to get them from the server. This speeds up image loading, but will result in 404s when $wgGenerateThumbnailOnParse (so the thumbnails are only generated as a result of the API request). MediaViewer will catch such 404 errors and fall back to the API request, but depending on how the site is set up, the 404 might get cached, or redirected, causing the image load to fail. The safe way to use URL guessing is with a 404 handler: https://www.mediawiki.org/wiki/Manual:Thumb.php#404_Handler",
-			"value": false
-		},
 		"MediaViewerThumbnailBucketSizes": {
 			"description": "Array of preselected widths used to generate thumbnail URLs to avoid arbitrary size requests (see also wgUploadThumbnailRenderMap).",
 			"value": [
-				320,
-				800,
-				1024,
+				500,
+				960,
 				1280,
 				1920,
-				2560,
-				2880
+				3840
 			],
+			"merge_strategy": "provide_default"
+		},
+		"MediaViewerDownloadSizes": {
+			"description": "Array of preselected widths used to generate download URLs, widths need to be in $wgThumbnailSteps if used.",
+			"value": {
+				"small": 500,
+				"medium": 1280,
+				"large": 1920,
+				"xl": 3840
+			},
 			"merge_strategy": "provide_default"
 		},
 		"MediaViewerEnableByDefault": {
@@ -500,16 +532,16 @@
 			"description": "Overrides $wgMediaViewerEnableByDefault for anonymous users. If set to null, will fall back to value of $wgMediaViewerEnableByDefault",
 			"value": null
 		},
-		"MediaViewerImageQueryParameter": {
-			"description": "If set, adds a query parameter to image requests made by Media Viewer",
-			"value": false
-		},
 		"MediaViewerRecordVirtualViewBeaconURI": {
 			"description": "If set, records a virtual view via the provided beacon URI.",
 			"value": false
 		},
 		"MediaViewerMobileCarousel": {
-			"description": "Enables the mobile carousel module for MultimediaViewer.",
+			"description": "Enables the mobile image carousel sitewide for qualifying article pages in MobileFrontend (production rollout). Takes precedence over the opt-in beta feature (see MediaViewerBetaFeature): where this is on, the carousel is shown to everyone and the beta opt-in is suppressed.",
+			"value": false
+		},
+		"MediaViewerDesktopVue": {
+			"description": "If true, the Vue-based viewer is used on the desktop site.",
 			"value": false
 		},
 		"MediaViewerExcludedImageSelectors": {
@@ -518,6 +550,12 @@
 				".clade",
 				".navbox",
 				".noprint",
+				".nomobile",
+				".infobox-signature",
+				".references",
+				".notpageimage",
+				"a.mw-file-description[href*=\":Status_iucn\"]",
+				"a.mw-file-description[href*=\":Status_TNC\"]",
 				"a.mw-file-description[href$=\":No_photo.svg\"]",
 				"a.mw-file-description[href$=\":No-photo.svg\"]",
 				"a.mw-file-description[href$=\":No-image.png\"]",
@@ -548,7 +586,24 @@
 				"a.mw-file-description[href$=\":Noantimage.svg\"]",
 				"a.mw-file-description[href$=\":Nosnail.png\"]"
 			]
+		},
+		"MediaViewerBetaFeature": {
+			"description": "Offers the mobile image carousel as an opt-in Beta feature preference, for previewing it ahead of a sitewide rollout. Only takes effect where MediaViewerMobileCarousel is off; the sitewide flag takes precedence and suppresses the opt-in.",
+			"value": false
 		}
 	},
+	"ParsoidModules": [
+		{
+			"name": "MultimediaViewer",
+			"domProcessors": [
+				{
+					"class": "MediaWiki\\Extension\\MultimediaViewer\\CarouselDomProcessor",
+					"services": [
+						"MainConfig"
+					]
+				}
+			]
+		}
+	],
 	"manifest_version": 2
 }

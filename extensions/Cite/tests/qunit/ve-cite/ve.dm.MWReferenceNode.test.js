@@ -5,57 +5,63 @@
 
 	QUnit.module( 've.dm.MWReferenceNode (Cite)', ve.test.utils.newMwEnvironment() );
 
+	const sharedMainKey = 'literal/main';
+	const subKey = 'literal/sub';
+	const subRefWithContentUsed = { attributes: {
+		contentsUsed: true,
+		listGroup: '',
+		listKey: subKey,
+		listIndex: 2,
+		mainListKey: sharedMainKey,
+		mainListIndex: 0
+	} };
 	const fixtures = {
 		shouldAvoidContentOverride: [
 			{
 				msg: 'Content not used in current node',
-				dataElement: { attributes: { contentsUsed: false, listGroup: '', listKey: 'literal/main' } },
-				nodeReuses: [],
+				dataElement: { attributes: { contentsUsed: false, listGroup: '', listKey: sharedMainKey } },
+				nodesInGroup: [],
 				expected: false
 			},
 			{
 				msg: 'Content used in current node and no other node before',
-				dataElement: { attributes: { contentsUsed: true, listGroup: '', listKey: 'literal/main' } },
-				nodeReuses: [ { attributes: { contentsUsed: false, listGroup: '', listKey: 'literal/main' } } ],
+				dataElement: { attributes: { contentsUsed: true, listGroup: '', listKey: sharedMainKey } },
+				nodesInGroup: [ { attributes: { contentsUsed: false, listGroup: '', listKey: sharedMainKey } } ],
 				expected: false
 			},
 			{
 				msg: 'Content used in current node and another node before',
-				dataElement: { attributes: { contentsUsed: true, listGroup: '', listKey: 'literal/main' } },
-				nodeReuses: [
+				dataElement: { attributes: { contentsUsed: true, listGroup: '', listKey: sharedMainKey } },
+				nodesInGroup: [
 					{
-						attributes: { contentsUsed: true, listGroup: '', listKey: 'literal/main' },
+						attributes: { contentsUsed: true, listGroup: '', listKey: sharedMainKey },
 						originalDomElementsHash: 'foo'
 					},
-					{ attributes: { contentsUsed: true, listGroup: '', listKey: 'literal/main' } }
+					{ attributes: { contentsUsed: true, listGroup: '', listKey: sharedMainKey } }
 				],
 				expected: true
 			},
 			{
-				msg: 'Sub-ref defaulting to false',
-				dataElement: { attributes: {
-					contentsUsed: true,
-					listGroup: '',
-					listKey: 'literal/main',
-					mainListKey: 'auto/0',
-					mainListIndex: 0
-				} },
-				nodeReuses: [
+				msg: 'Content used in current sub-ref and in a unrelated main ref before',
+				dataElement: subRefWithContentUsed,
+				nodesInGroup: [
 					{
-						attributes: { contentsUsed: true, listGroup: '', listKey: 'literal/main' },
-						originalDomElementsHash: 'foo'
+						attributes: { contentsUsed: true, listGroup: '', listKey: 'literal/solomain', listIndex: 5 }
 					},
-					{
-						attributes: {
-							contentsUsed: true,
-							listGroup: '',
-							listKey: 'literal/main',
-							mainListKey: 'auto/0',
-							mainListIndex: 0
-						}
-					}
+					subRefWithContentUsed
 				],
 				expected: false
+			},
+			{
+				msg: 'Main content used in current sub-ref and in a main ref before',
+				dataElement: subRefWithContentUsed,
+				nodesInGroup: [
+					{
+						attributes: { contentsUsed: true, listGroup: '', listKey: sharedMainKey, listIndex: 0 }
+					},
+					subRefWithContentUsed
+				],
+				expected: true
 			}
 		],
 		shouldGetMainContent: [
@@ -161,13 +167,17 @@
 
 	QUnit.test( 'shouldAvoidContentOverride', ( assert ) => {
 		fixtures.shouldAvoidContentOverride.forEach( ( caseItem ) => {
-			const nodeReuses = caseItem.nodeReuses.map(
-				( element ) => new ve.dm.MWReferenceNode( element )
-			);
+			const nodeGroup = new ve.dm.InternalListNodeGroup();
+			caseItem.nodesInGroup.forEach( ( element ) => {
+				nodeGroup.appendNode(
+					element.attributes.listKey,
+					new ve.dm.MWReferenceNode( element )
+				);
+			} );
 			assert.strictEqual(
 				MWReferenceNode.static.shouldAvoidContentOverride(
 					caseItem.dataElement,
-					nodeReuses
+					nodeGroup
 				),
 				caseItem.expected,
 				caseItem.msg
@@ -256,22 +266,76 @@
 	} );
 
 	QUnit.test( 'remapInternalListIndexes', ( assert ) => {
-		const dataElement = { attributes: { listIndex: 'old', listKey: 'auto/' } };
-		const mapping = { old: 'new' };
-		const internalList = { getNextUniqueNumber: () => 7 };
-		MWReferenceNode.static.remapInternalListIndexes( dataElement, mapping, internalList );
-		assert.deepEqual( dataElement.attributes, { listIndex: 'new', listKey: 'auto/7' } );
+		const dataElement = { attributes: {
+			listIndex: 'oldIndex', listKey: 'auto/', mainListIndex: 'oldMainIndex'
+		} };
+		const listIndexMap = { oldIndex: 'newIndex', oldMainIndex: 'newMainIndex' };
+		const internalListMock = { getNextUniqueNumber: () => 7 };
+
+		MWReferenceNode.static.remapInternalListIndexes(
+			dataElement,
+			listIndexMap,
+			internalListMock
+		);
+
+		assert.deepEqual(
+			dataElement.attributes,
+			{ listIndex: 'newIndex', listKey: 'auto/7', mainListIndex: 'newMainIndex' },
+			'Maps the listIndex and mainListIndex according to the mapping'
+		);
 	} );
 
 	QUnit.test( 'remapInternalListKeys', ( assert ) => {
-		const dataElement = { attributes: { listKey: 'k' } };
-		const internalList = {
-			getNodeGroup: () => ( {
-				getAllReuses: ( key ) => ( { k: [] }[ key ] )
-			} )
+		const mainRefNode = new ve.dm.Node( { attributes: {
+			listKey: 'literal/mainKey'
+		} } );
+		const subRefNode = new ve.dm.Node( { attributes: {
+			listKey: 'auto/0',
+			mainListKey: 'literal/subMainKey'
+		} } );
+		const nodeGroup = new ve.dm.InternalListNodeGroup();
+		nodeGroup.appendNode( 'literal/mainKey', mainRefNode );
+		nodeGroup.appendNode( 'auto/0', subRefNode );
+
+		const internalListMock = {
+			getNodeGroup: () => nodeGroup
 		};
-		MWReferenceNode.static.remapInternalListKeys( dataElement, internalList );
-		assert.strictEqual( dataElement.attributes.listKey, 'k2' );
+
+		let dataElement = { attributes: { listKey: 'literal/otherKey' } };
+		MWReferenceNode.static.remapInternalListKeys( dataElement, internalListMock );
+		assert.strictEqual(
+			dataElement.attributes.listKey,
+			'literal/otherKey',
+			'No deduplication if key not used'
+		);
+
+		dataElement = { attributes: { listKey: 'literal/mainKey' } };
+		MWReferenceNode.static.remapInternalListKeys( dataElement, internalListMock );
+		assert.strictEqual(
+			dataElement.attributes.listKey,
+			'literal/mainKey2',
+			'Deduplicates listKey if found on an exising main node'
+		);
+
+		dataElement = { attributes: { listKey: 'literal/subMainKey' } };
+		MWReferenceNode.static.remapInternalListKeys( dataElement, internalListMock );
+		assert.strictEqual(
+			dataElement.attributes.listKey,
+			'literal/subMainKey2',
+			'Deduplicates listKey if found on an exising sub-ref node'
+		);
+
+		dataElement = { attributes: {
+			listKey: 'auto/1',
+			mainListKey: 'literal/subMainKey',
+			mainListIndex: 0
+		} };
+		MWReferenceNode.static.remapInternalListKeys( dataElement, internalListMock );
+		assert.strictEqual(
+			dataElement.attributes.mainListKey,
+			'literal/subMainKey2',
+			'Deduplicates mainListKey if found on an exising sub-ref node'
+		);
 	} );
 
 	QUnit.test( 'getGroup', ( assert ) => {
@@ -289,12 +353,58 @@
 		assert.true( isFinite( clone.originalDomElementsHash ) );
 	} );
 
-	QUnit.test( 'getHashObject', ( assert ) => {
-		const dataElement = { type: 'T', attributes: { listGroup: 'L' } };
-		assert.deepEqual( MWReferenceNode.static.getHashObject( dataElement ), dataElement );
-		// FIXME: Shouldn't this behave different?
-		assert.deepEqual( MWReferenceNode.static.getInstanceHashObject( dataElement ),
-			dataElement );
+	QUnit.test( 'getHashObject and getInstanceHashObject', ( assert ) => {
+		const refData = { type: 'ref', attributes: {
+			listGroup: '',
+			listKey: 'auto/0',
+			listIndex: 0
+		} };
+		const refDataSameGroup = { type: 'ref', attributes: {
+			listGroup: '',
+			listKey: 'auto/1',
+			listIndex: 1
+		} };
+		const refDataOtherGroup = { type: 'ref', attributes: {
+			listGroup: 'other',
+			listKey: 'auto/0',
+			listIndex: 3
+		} };
+
+		assert.deepEqual(
+			MWReferenceNode.static.getHashObject( refData ),
+			MWReferenceNode.static.getHashObject( refData ),
+			'refs with identical data result in indentical hashes'
+		);
+
+		assert.deepEqual(
+			MWReferenceNode.static.getHashObject( refData ),
+			MWReferenceNode.static.getHashObject( refDataSameGroup ),
+			'refs with different data but the same group result in indentical hashes'
+		);
+
+		assert.notDeepEqual(
+			MWReferenceNode.static.getHashObject( refData ),
+			MWReferenceNode.static.getHashObject( refDataOtherGroup ),
+			'refs with different groups result in different hashes'
+		);
+
+		assert.deepEqual(
+			MWReferenceNode.static.getInstanceHashObject( refData ),
+			MWReferenceNode.static.getInstanceHashObject( refData ),
+			'refs with identical data result in indentical instance object hashes'
+		);
+
+		assert.notDeepEqual(
+			MWReferenceNode.static.getInstanceHashObject( refData ),
+			MWReferenceNode.static.getInstanceHashObject( refDataSameGroup ),
+			'refs with different data but the same group result in different instance object hashes'
+		);
+
+		assert.notDeepEqual(
+			MWReferenceNode.static.getInstanceHashObject( refData ),
+			MWReferenceNode.static.getInstanceHashObject( refDataOtherGroup ),
+			'refs with different data  result in different instance object hashes'
+		);
 	} );
 
 	QUnit.test( 'describeChange', ( assert ) => {
@@ -310,20 +420,5 @@
 			}
 			assert.strictEqual( msg, expected );
 		}
-	} );
-
-	QUnit.test( 'copySyntheticRefIntoReferencesList', ( assert ) => {
-		const doc = ve.dm.citeExample.createExampleDocument( 'references' );
-		const nodeGroup = doc.getInternalList().getNodeGroup( 'mwReference/' );
-		const key = 'literal/bar';
-		const ref = nodeGroup.getFirstNode( key );
-		const surface = new ve.dm.Surface( doc );
-
-		assert.strictEqual( nodeGroup.getAllReuses( key ).length, 2 );
-
-		ref.copySyntheticRefIntoReferencesList( surface );
-		assert.strictEqual( nodeGroup.getAllReuses( key ).length, 3 );
-		const newRef = nodeGroup.getAllReuses( key )[ 2 ];
-		assert.strictEqual( ve.getProp( newRef.getAttributes(), 'mw', 'isSyntheticMainRef' ), true );
 	} );
 }

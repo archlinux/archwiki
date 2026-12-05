@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * Copyright (C) 2022 Kunal Mehta <legoktm@debian.org>
  *
@@ -7,80 +8,66 @@
 
 namespace MediaWiki\Extension\OATHAuth\Notifications;
 
-use MediaWiki\Extension\Notifications\Model\Event;
 use MediaWiki\Extension\OATHAuth\OATHUser;
+use MediaWiki\MediaWikiServices;
+use MediaWiki\Notification\Notification;
 use MediaWiki\Notification\RecipientSet;
-use MediaWiki\Registration\ExtensionRegistry;
+use MediaWiki\Notification\Types\AgentNotification;
+use MediaWiki\Notification\Types\WikiNotification;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\User\UserIdentity;
 
 /**
- * Manages logic for configuring and sending out notifications with Echo
+ * Manages logic for configuring and sending out notifications via the core NotificationService
  */
 class Manager {
 
 	/**
-	 * Whether Echo is installed and can be used
-	 */
-	private static function isEnabled(): bool {
-		return ExtensionRegistry::getInstance()->isLoaded( 'Echo' );
-	}
-
-	/**
-	 * Send a notification that 2FA has been disabled
+	 * Send a notification that a 2FA factor has been disabled
 	 *
 	 * @param OATHUser $oUser
 	 * @param bool $self Whether they disabled it themselves
 	 */
 	public static function notifyDisabled( OATHUser $oUser, bool $self ): void {
-		if ( !self::isEnabled() ) {
-			return;
-		}
-		Event::create( [
+		$user = $oUser->getUser();
+		MediaWikiServices::getInstance()->getNotificationService()->notify(
 			// message used: notification-header-oathauth-disable
-			'type' => 'oathauth-disable',
-			'title' => SpecialPage::getTitleFor( 'Preferences' ),
-			'agent' => $oUser->getUser(),
-			'extra' => [
+			new WikiNotification( 'oathauth-disable', SpecialPage::getTitleFor( 'Preferences' ), $user, [
 				'self' => $self,
 				'activeDevices' => count( $oUser->getNonSpecialKeys() ),
-			]
-		] );
+			] ),
+			new RecipientSet( $user )
+		);
 	}
 
 	/**
-	 * Send a notification that 2FA has been enabled
+	 * Send a notification that 2FA (first factor) has been enabled
 	 */
 	public static function notifyEnabled( OATHUser $oUser ): void {
-		if ( !self::isEnabled() ) {
-			return;
-		}
-		Event::create( [
+		$user = $oUser->getUser();
+		MediaWikiServices::getInstance()->getNotificationService()->notify(
 			// message used: notification-header-oathauth-enable
-			'type' => 'oathauth-enable',
-			'title' => SpecialPage::getTitleFor( 'Preferences' ),
-			'agent' => $oUser->getUser(),
-			'extra' => [
+			new WikiNotification( 'oathauth-enable', SpecialPage::getTitleFor( 'Preferences' ), $user, [
 				'activeDevices' => count( $oUser->getNonSpecialKeys() ),
-			],
-		] );
+			] ),
+			new RecipientSet( $user )
+		);
 	}
 
 	/**
 	 * Send a notification that the user's recovery codes have been regenerated
 	 */
 	public static function notifyRecoveryCodesRegenerated( OATHUser $oUser ): void {
-		if ( !self::isEnabled() ) {
-			// @codeCoverageIgnoreStart
-			return;
-			// @codeCoverageIgnoreEnd
-		}
-		Event::create( [
+		$user = $oUser->getUser();
+		MediaWikiServices::getInstance()->getNotificationService()->notify(
 			// message used: notification-header-oathauth-recoverycodes-regenerated
-			'type' => 'oathauth-recoverycodes-regenerated',
-			'title' => SpecialPage::getTitleFor( 'OATHManage' ),
-			'agent' => $oUser->getUser(),
-		] );
+			new WikiNotification(
+				'oathauth-recoverycodes-regenerated',
+				SpecialPage::getTitleFor( 'OATHManage' ),
+				$user
+			),
+			new RecipientSet( $user )
+		);
 	}
 
 	/**
@@ -89,36 +76,49 @@ class Manager {
 	public static function notifyRecoveryTokensRemaining(
 		OATHUser $oUser, int $tokenCount, int $generatedCount
 	): void {
-		if ( !self::isEnabled() ) {
-			return;
-		}
-		Event::create( [
+		$user = $oUser->getUser();
+		MediaWikiServices::getInstance()->getNotificationService()->notify(
 			// message used: notification-header-oathauth-recoverycodes-count
-			'type' => 'oathauth-recoverycodes-count',
-			'agent' => $oUser->getUser(),
-			'extra' => [
+			new AgentNotification( 'oathauth-recoverycodes-count', $user, [
 				'codeCount' => $tokenCount,
 				'generatedCount' => $generatedCount,
-			],
-		] );
+			] ),
+			new RecipientSet( $user )
+		);
 	}
 
 	/**
-	 * Sends a notification that the user had additional recovery tokens generated for them
+	 * Sends a notification that the user had additional temporary recovery tokens generated for them
 	 */
-	public static function notifyRecoveryTokensGeneratedForUser(
+	public static function notifyTemporaryRecoveryTokensGeneratedForUser(
 		UserIdentity $targetUser,
 		int $tokenCount
 	): void {
-		if ( !self::isEnabled() ) {
-			return;
-		}
-		Event::create( [
+		MediaWikiServices::getInstance()->getNotificationService()->notify(
 			// message used: notification-header-oathauth-recoverycodes-generated-for-user
-			'type' => 'oathauth-recoverycodes-generated-for-user',
-			'extra' => [
+			new Notification( 'oathauth-recoverycodes-generated-for-user', [
 				'codeCount' => $tokenCount
-			],
-		], new RecipientSet( $targetUser ) );
+			] ),
+			new RecipientSet( $targetUser )
+		);
+	}
+
+	/**
+	 * Sends a notification that the user needs to enable 2FA on this wiki
+	 */
+	public static function notify2FARequiredForUser(
+		UserIdentity $targetUser,
+		string $date,
+	): void {
+		MediaWikiServices::getInstance()->getNotificationService()->notify(
+			// message used: notification-header-oathauth-twofactor-required
+			new WikiNotification(
+				'oathauth-twofactor-required',
+				SpecialPage::getTitleFor( 'OATHManage' ),
+				$targetUser,
+				[ 'dateRequired' => $date ]
+			),
+			new RecipientSet( $targetUser )
+		);
 	}
 }

@@ -45,6 +45,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "Disse sider har flere ikke-lukkede formateringstags",
 	"linter-category-obsolete-tag": "Udgået HTML-tags",
 	"linter-category-obsolete-tag-desc": "Disse sider bruger forældede HTML-tags.",
+	"linter-category-pre-expansion": "En skabelon bruges inde i et wikitext-format pre-udvidelsestag",
+	"linter-category-pre-expansion-desc": "Disse sider har et wikitext-format før udvidelsestag-udvidelsesskabeloner.",
 	"linter-category-pwrap-bug-workaround": "Løsning om fejl i afsnitombrydning",
 	"linter-category-pwrap-bug-workaround-desc": "Disse sider har en fejl i afsnitombrydning, som der kan rettes mod.",
 	"linter-category-self-closed-tag": "Selvlukkende tags",
@@ -123,5 +125,6 @@
 	"category-by-template": "Transklusioner, der indeholder lint-fejl: $1",
 	"category-by-template-view": "Se transklusioner, der indeholder disse lint-fejl.",
 	"category-by-template-desc": "Transklusioner på disse sider indeholder '''[[Special:LintErrors/$1|$1]]''' lint-fejl. ''Bemærk, at nogle transklusioner kan blive vist på denne liste på grund af de argumenter, der er sendt til transklusionen, og ikke transklusionskilden.''",
-	"linter-template-errors-index-desc": "Dette er lister over transklusioner af sider, der indeholder lint-fejl. ''Bemærk, at nogle transklusioner kan vises på disse lister på grund af de argumenter, der er sendt til transklusionen, og ikke transklusionskilden.''"
+	"linter-template-errors-index-desc": "Dette er lister over transklusioner af sider, der indeholder lint-fejl. ''Bemærk, at nogle transklusioner kan vises på disse lister på grund af de argumenter, der er sendt til transklusionen, og ikke transklusionskilden.''",
+	"linter-template-errors-pages-link": "sider"
 }

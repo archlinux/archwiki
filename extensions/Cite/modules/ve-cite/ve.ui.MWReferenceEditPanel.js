@@ -29,11 +29,6 @@ ve.ui.MWReferenceEditPanel = function VeUiMWReferenceEditPanel( config ) {
 	// Properties
 	/**
 	 * @private
-	 * @member {ve.dm.MWDocumentReferences|null}
-	 */
-	this.docRefs = null;
-	/**
-	 * @private
 	 * @member {ve.dm.InternalList|null}
 	 */
 	this.internalList = null;
@@ -113,6 +108,7 @@ ve.ui.MWReferenceEditPanel = function VeUiMWReferenceEditPanel( config ) {
 	this.changeAllCheckboxFieldset = new OO.ui.FieldLayout( this.changeAllCheckbox, {
 		align: 'inline'
 	} );
+	this.changeAllCheckboxFieldset.$element.addClass( 've-ui-mwReferenceDialog-changeAll' );
 	this.changeAllCheckboxFieldset.toggle( false );
 
 	this.helpLink = new OO.ui.LabelWidget( {
@@ -232,8 +228,8 @@ ve.ui.MWReferenceEditPanel.static.getImportRules = function () {
 				blacklist: ve.extendObject(
 					{
 						// Nested references are impossible
-						mwReference: true,
-						mwReferencesList: true,
+						[ ve.dm.MWReferenceNode.static.name ]: true,
+						[ ve.dm.MWReferencesListNode.static.name ]: true,
 						// Lists and tables are actually possible in wikitext with a leading
 						// line break but we prevent creating these with the UI
 						list: true,
@@ -267,8 +263,7 @@ ve.ui.MWReferenceEditPanel.static.getImportRules = function () {
  */
 ve.ui.MWReferenceEditPanel.prototype.setInternalList = function ( internalList ) {
 	this.internalList = internalList;
-	this.docRefs = ve.dm.MWDocumentReferences.static.refsForDoc( internalList.getDocument() );
-	this.referenceGroupInput.populateMenu( this.docRefs.getListGroupNames() );
+	this.referenceGroupInput.populateMenu( internalList.getListGroupNames() );
 };
 
 /**
@@ -282,9 +277,8 @@ ve.ui.MWReferenceEditPanel.prototype.setReferenceForEditing = function ( ref ) {
 		'cite-ve-dialog-reference-editing-add-details' :
 		'cite-ve-dialog-reference-editing-edit-details'
 	) );
-	// Note: listGroup is only available after a (possibly new) ref has been registered via
-	// ve.dm.MWReferenceModel.insertInternalItem
-	const groupRefs = this.docRefs.getGroupRefs( ref.getGroup() );
+	const nodeGroup = this.internalList.getNodeGroup( ref.getListGroup() );
+	const groupRefs = ve.dm.MWGroupReferences.static.makeGroupRefs( nodeGroup );
 
 	this.totalReuseCount = groupRefs.getTotalUsageCount( ref.getListIndex() );
 	if ( this.subRefMode ) {
@@ -381,7 +375,7 @@ ve.ui.MWReferenceEditPanel.prototype.updatePreview = function () {
 						// Extra <span> needed because the RTL CSS uses scaleX() as well
 						.append( $( '<span>' ) ),
 					$( '<span>' )
-						.addClass( 've-ui-mwReferenceContextItem-muted' )
+						.addClass( 've-ui-mwReference-placeholder' )
 						.text( ve.msg( 'cite-ve-dialog-reference-editing-details-placeholder' ) )
 				)
 			);

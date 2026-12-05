@@ -6,9 +6,9 @@
 
 namespace MediaWiki\EditPage\Constraint;
 
-use MediaWiki\EditPage\EditPageStatus;
 use MediaWiki\EditPage\SpamChecker;
-use MediaWiki\Title\Title;
+use MediaWiki\Page\PageReference;
+use MediaWiki\PageEdit\PageEditStatus;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -29,7 +29,7 @@ class SpamRegexConstraint extends EditConstraint {
 	 * @param ?string $sectionHeading
 	 * @param string $text
 	 * @param string $reqIP for logging hits
-	 * @param Title $title for logging hits
+	 * @param PageReference $page for logging hits
 	 */
 	public function __construct(
 		private readonly LoggerInterface $logger,
@@ -38,11 +38,11 @@ class SpamRegexConstraint extends EditConstraint {
 		private readonly ?string $sectionHeading,
 		private readonly string $text,
 		private readonly string $reqIP,
-		private readonly Title $title,
+		private readonly PageReference $page,
 	) {
 	}
 
-	public function checkConstraint(): EditPageStatus {
+	public function checkConstraint(): PageEditStatus {
 		$match = $this->spamChecker->checkSummary( $this->summary );
 		if ( $match === false && $this->sectionHeading !== null ) {
 			// If the section isn't new, the $this->sectionHeading is null
@@ -59,15 +59,15 @@ class SpamRegexConstraint extends EditConstraint {
 				'{ip} spam regex hit [[{title}]]: "{match}"',
 				[
 					'ip' => $this->reqIP,
-					'title' => $this->title->getPrefixedDBkey(),
+					'title' => $this->page,
 					'match' => $match
 				]
 			);
-			return EditPageStatus::newFatal( 'spamprotectionmatch', $match )
+			return PageEditStatus::newFatal( 'spamprotectionmatch', $match )
 				->setValue( self::AS_SPAM_ERROR );
 		}
 
-		return EditPageStatus::newGood();
+		return PageEditStatus::newGood();
 	}
 
 	public function getMatch(): string {

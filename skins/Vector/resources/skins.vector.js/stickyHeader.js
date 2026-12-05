@@ -424,8 +424,8 @@ function prepareUserLinksDropdown( userLinksDropdown ) {
 	// Remove portlet links added by gadgets using mw.util.addPortletLink, T291426
 	removeNodes( userLinksDropdownClone.querySelectorAll( '.mw-list-item-js' ) );
 	removeClassFromNodes(
-		userLinksDropdownClone.querySelectorAll( '.user-links-collapsible-item' ),
-		'user-links-collapsible-item'
+		userLinksDropdownClone.querySelectorAll( '.vector-menu-item--collapsible' ),
+		'vector-menu-item--collapsible'
 	);
 	// Prevents user menu from being focusable, T290201
 	const userLinksDropdownCheckbox = userLinksDropdownClone.querySelector( 'input' );
@@ -501,9 +501,8 @@ function makeStickyHeaderFunctional(
 		document.body.classList.remove( STICKY_HEADER_VISIBLE_CLASS );
 		stickyObserver.unobserve( stickyIntersection );
 	};
-	// When VectorPromoteAddTopic is set, #ca-addsection is the link itself
 	/** @type {HTMLElement|null} */
-	const addSection = document.querySelector( '#ca-addsection a' ) || document.querySelector( 'a#ca-addsection' );
+	const addSection = document.querySelector( 'a#ca-addsection' );
 
 	prepareEditIcons(
 		header,

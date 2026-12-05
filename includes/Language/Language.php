@@ -65,8 +65,7 @@ use Wikimedia\Timestamp\TimestampFormat as TS;
 class Language implements Bcp47Code {
 	use DebugInfoTrait;
 
-	/** @var string */
-	public $mCode;
+	public string $mCode;
 
 	/**
 	 * @deprecated since 1.35, use LocalisationCache with custom language config
@@ -104,58 +103,13 @@ class Language implements Bcp47Code {
 	private $transformData = [];
 
 	/**
-	 * @var NamespaceInfo
-	 * @noVarDump
-	 */
-	private $namespaceInfo;
-
-	/**
-	 * @var LocalisationCache
-	 * @noVarDump
-	 */
-	private $localisationCache;
-
-	/**
-	 * @var LanguageNameUtils
-	 * @noVarDump
-	 */
-	private $langNameUtils;
-
-	/**
-	 * @var LanguageFallback
-	 * @noVarDump
-	 */
-	private $langFallback;
-
-	/**
 	 * @var array[]|null
 	 * @noVarDump
 	 */
 	private $grammarTransformCache;
 
-	/**
-	 * @var LanguageConverterFactory
-	 * @noVarDump
-	 */
-	private $converterFactory;
-
-	/**
-	 * @var HookContainer
-	 * @noVarDump
-	 */
-	private $hookContainer;
-
-	/**
-	 * @var HookRunner
-	 * @noVarDump
-	 */
-	private $hookRunner;
-
-	/**
-	 * @var Config
-	 * @noVarDump
-	 */
-	private $config;
+	/** @noVarDump */
+	private HookRunner $hookRunner;
 
 	/**
 	 * @var array|null
@@ -339,23 +293,25 @@ class Language implements Bcp47Code {
 	 */
 	public function __construct(
 		string $code,
-		NamespaceInfo $namespaceInfo,
-		LocalisationCache $localisationCache,
-		LanguageNameUtils $langNameUtils,
-		LanguageFallback $langFallback,
-		LanguageConverterFactory $converterFactory,
-		HookContainer $hookContainer,
-		Config $config
+		/** @noVarDump */
+		private readonly NamespaceInfo $namespaceInfo,
+		/** @noVarDump */
+		private LocalisationCache $localisationCache,
+		/** @noVarDump */
+		private readonly LanguageNameUtils $langNameUtils,
+		/** @noVarDump */
+		private readonly LanguageFallback $langFallback,
+		/** @noVarDump */
+		private readonly LanguageConverterFactory $converterFactory,
+		/** @noVarDump */
+		private readonly HookContainer $hookContainer,
+		/** @noVarDump */
+		private readonly Config $config,
+		/** @noVarDump */
+		private readonly LeximorphFactory $leximorphFactory,
 	) {
 		$this->mCode = $code;
-		$this->namespaceInfo = $namespaceInfo;
-		$this->localisationCache = $localisationCache;
-		$this->langNameUtils = $langNameUtils;
-		$this->langFallback = $langFallback;
-		$this->converterFactory = $converterFactory;
-		$this->hookContainer = $hookContainer;
 		$this->hookRunner = new HookRunner( $hookContainer );
-		$this->config = $config;
 	}
 
 	/**
@@ -2025,6 +1981,8 @@ class Language implements Bcp47Code {
 	 * as used by the client-side mediawiki.DateFormatter.
 	 *
 	 * @param string $format
+	 * @param array $options Optional options array. If 'includeRange' is set to true,
+	 *   the returned array will include a 'rangePattern' key.
 	 * @return array An associative array with the following keys:
 	 *   - pattern: A string with parameters surrounded by braces, like {year},
 	 *     where the parameter names are those returned by Intl.DateTimeFormat.formatToParts(),
@@ -2034,8 +1992,9 @@ class Language implements Bcp47Code {
 	 *     - mwMonthAbbrev:  The abbreviated month name message text
 	 *   - locale: A fixed locale to override the default one
 	 *   - options: Associative options to pass to the Intl.DateTimeFormat constructor
+	 *   - rangePattern: Only included if 'includeRange' option is set to true
 	 */
-	private function convertDateFormatToJs( $format ) {
+	private function convertDateFormatToJs( $format, $options = [] ) {
 		// CLDR calendar IDs by format code
 		$calendars = [
 			'j' => 'hebrew',
@@ -2374,11 +2333,40 @@ class Language implements Bcp47Code {
 		}
 		$mwOpts['options'] = $intlOpts;
 		$mwOpts['pattern'] = $s;
+		if ( isset( $options['includeRange'] ) && $options['includeRange'] ) {
+			$mwOpts['rangePattern'] = $this->convertJsRangePattern( $s );
+		}
 		if ( $unsupported ) {
 			$mwOpts['error'] = 'Unsupported format code(s): ' .
 				implode( ', ', $unsupported );
 		}
 		return $mwOpts;
+	}
+
+	/**
+	 * Generate a client-side range pattern by duplicating tokens for start
+	 * and end dates, joined with an en-dash separator.
+	 *
+	 * @param string $pattern
+	 * @return string
+	 */
+	private function convertJsRangePattern( $pattern ) {
+		if ( $pattern === '' ) {
+			return '';
+		}
+
+		$start = preg_replace_callback(
+			'/\{(\w+)}/',
+			static fn ( $matches ) => '{' . $matches[1] . '1}',
+			$pattern
+		);
+		$end = preg_replace_callback(
+			'/\{(\w+)}/',
+			static fn ( $matches ) => '{' . $matches[1] . '2}',
+			$pattern
+		);
+
+		return "{$start} – {$end}";
 	}
 
 	/**
@@ -2656,7 +2644,7 @@ class Language implements Bcp47Code {
 		$segments = [];
 
 		foreach ( $intervals as $name => $length ) {
-			$value = floor( $seconds / $length );
+			$value = (int)( $seconds / $length );
 
 			if ( $value > 0 || ( $name == $smallestInterval && !$segments ) ) {
 				$seconds -= $value * $length;
@@ -3249,20 +3237,34 @@ class Language implements Bcp47Code {
 	}
 
 	/**
-	 * Get the first character of a string.
+	 * Get the first logical "character" of a string.
+	 *
+	 * This is used for the section headers of categories. The
+	 * first "character" might not actually be the first character
+	 * of the string. Hangul will be broken apart and in some cases
+	 * it will be the first grapheme cluster instead of first
+	 * unicode character.
 	 *
 	 * @param string $s
 	 * @return string
 	 */
 	public function firstChar( $s ) {
 		$firstChar = mb_substr( $s, 0, 1 );
-
-		if ( $firstChar === '' || strlen( $firstChar ) != 3 ) {
+		if ( $firstChar === '' || strlen( $firstChar ) < 3 ) {
 			return $firstChar;
 		}
 
-		// Break down Hangul syllables to grab the first jamo
 		$code = mb_ord( $firstChar );
+		// If emoji, include combining characters.
+		if (
+			( $code >= 0x2600 && $code <= 0x27BF ) ||
+			( $code >= 0x1F1E6 && $code <= 0x1F1FF ) ||
+			( $code >= 0x1F300 && $code <= 0x1FAFF )
+		) {
+			return grapheme_substr( $s, 0, 1 );
+		}
+
+		// Otherwise, break down Hangul syllables to grab the first jamo
 		if ( $code < 0xac00 || $code >= 0xd7a4 ) {
 			return $firstChar;
 		} elseif ( $code < 0xb098 ) {
@@ -3487,9 +3489,12 @@ class Language implements Bcp47Code {
 	}
 
 	/**
-	 * Get special page names, as an associative array
-	 *   canonical name => array of valid names, including aliases
-	 * @return array<string,string[]>
+	 * Get all aliases for all special pages. Includes aliases from the fallback localisation(s).
+	 * These always include the aliases from MessagesEn.php. May contain duplicates. The first
+	 * listed alias is the default special page name users see.
+	 *
+	 * @return array<string,list<string>> Maps canonical identifiers to lists of aliases, where the
+	 *  first is the default name
 	 */
 	public function getSpecialPageAliases() {
 		// Cache aliases because it may be slow to load them
@@ -3746,6 +3751,8 @@ class Language implements Bcp47Code {
 	 * @param string[] $list
 	 * @param-taint $list tainted
 	 * @return string
+	 * @return-taint none Pretend that no part of the return value is HTML-escaped, even though we
+	 *   escape the glue messages just-in-case, to avoid SecurityCheck-DoubleEscaped warnings
 	 */
 	public function listToText( array $list ) {
 		$itemCount = count( $list );
@@ -3772,6 +3779,8 @@ class Language implements Bcp47Code {
 	 * @param string[] $list Array of strings to put in a comma list
 	 * @param-taint $list tainted
 	 * @return string
+	 * @return-taint none Pretend that no part of the return value is HTML-escaped, even though we
+	 *   escape the glue messages just-in-case, to avoid SecurityCheck-DoubleEscaped warnings
 	 */
 	public function commaList( array $list ): string {
 		return implode(
@@ -3786,6 +3795,8 @@ class Language implements Bcp47Code {
 	 * @param string[] $list Array of strings to put in a semicolon list
 	 * @param-taint $list tainted
 	 * @return string
+	 * @return-taint none Pretend that no part of the return value is HTML-escaped, even though we
+	 *   escape the glue messages just-in-case, to avoid SecurityCheck-DoubleEscaped warnings
 	 */
 	public function semicolonList( array $list ): string {
 		return implode(
@@ -3799,6 +3810,8 @@ class Language implements Bcp47Code {
 	 * @param string[] $list Array of strings to put in a pipe list
 	 * @param-taint $list tainted
 	 * @return string
+	 * @return-taint none Pretend that no part of the return value is HTML-escaped, even though we
+	 *   escape the glue messages just-in-case, to avoid SecurityCheck-DoubleEscaped warnings
 	 */
 	public function pipeList( array $list ): string {
 		return implode(
@@ -4137,6 +4150,11 @@ class Language implements Bcp47Code {
 			return $grammarForms[$this->getCode()][$case][$word];
 		}
 
+		$manager = $this->leximorphFactory->getManager( $this );
+		if ( $manager ) {
+			return $manager->getGrammar()->process( $word, $case, $grammarForms );
+		}
+
 		$grammarTransformations = $this->getGrammarTransformations();
 
 		if ( isset( $grammarTransformations[$case] ) ) {
@@ -4203,6 +4221,11 @@ class Language implements Bcp47Code {
 	 * @since 1.28
 	 */
 	public function getGrammarTransformations() {
+		$provider = $this->leximorphFactory->getProvider( $this );
+		if ( $provider ) {
+			return $provider->getGrammarTransformationsProvider()->getTransformations();
+		}
+
 		global $IP;
 		if ( $this->grammarTransformCache !== null ) {
 			return $this->grammarTransformCache;
@@ -4243,6 +4266,12 @@ class Language implements Bcp47Code {
 		if ( !count( $forms ) ) {
 			return '';
 		}
+
+		$manager = $this->leximorphFactory->getManager( $this );
+		if ( $manager ) {
+			return $manager->getGender()->process( $gender, $forms );
+		}
+
 		$forms = $this->preConvertPlural( $forms, 2 );
 		if ( $gender === 'male' ) {
 			return $forms[0];
@@ -4269,6 +4298,11 @@ class Language implements Bcp47Code {
 	 * @return string Correct form of plural for $count in this language
 	 */
 	public function convertPlural( $count, $forms ) {
+		$manager = $this->leximorphFactory->getManager( $this );
+		if ( $manager ) {
+			return $manager->getPlural()->process( $count, $forms );
+		}
+
 		// Handle explicit n=pluralform cases
 		$forms = $this->handleExplicitPluralForms( $count, $forms );
 		if ( is_string( $forms ) ) {
@@ -4334,6 +4368,11 @@ class Language implements Bcp47Code {
 	 * @since 1.43
 	 */
 	public function getFormalityIndex(): int {
+		$provider = $this->leximorphFactory->getProvider( $this );
+		if ( $provider ) {
+			return $provider->getFormalityIndexProvider()->getFormalityIndex();
+		}
+
 		return $this->localisationCache->getItem( $this->mCode, 'formalityIndex' ) ?? 0;
 	}
 
@@ -4360,6 +4399,11 @@ class Language implements Bcp47Code {
 	 * @return string Text, wrapped in LRE...PDF or RLE...PDF or nothing
 	 */
 	public function embedBidi( $text = '' ) {
+		$manager = $this->leximorphFactory->getManager( $this );
+		if ( $manager ) {
+			return $manager->getBidi()->process( $text );
+		}
+
 		$dir = self::strongDirFromContent( $text );
 		if ( $dir === 'ltr' ) {
 			// Wrap in LEFT-TO-RIGHT EMBEDDING ... POP DIRECTIONAL FORMATTING
@@ -4382,14 +4426,9 @@ class Language implements Bcp47Code {
 	 *     suggestions
 	 * @return array<string,string>
 	 */
-	public function getBlockDurations( $includeOther = true ): array {
-		$msg = $this->msg( 'ipboptions' )->text();
-
-		if ( $msg == '-' ) {
-			return [];
-		}
-
-		$a = XmlSelect::parseOptionsMessage( $msg );
+	public function getBlockDurations( bool $includeOther = true ): array {
+		$msg = $this->msg( 'ipboptions' );
+		$a = $msg->isDisabled() ? [] : XmlSelect::parseOptionsMessage( $msg->text() );
 
 		if ( $a && $includeOther ) {
 			// If options exist, add other to the end instead of the beginning (which
@@ -4408,6 +4447,7 @@ class Language implements Bcp47Code {
 	 * match up with it.
 	 *
 	 * @param string $str The validated block duration in English
+	 * @param-taint $str tainted
 	 * @param UserIdentity|null $user User to use timezone from or null for the context user
 	 * @param int $now Current timestamp, for formatting relative block durations
 	 * @return string Somehow translated block duration
@@ -4883,6 +4923,11 @@ class Language implements Bcp47Code {
 	 * @return array<int,string> Associative array with plural form, and plural rule as key-value pairs
 	 */
 	public function getCompiledPluralRules() {
+		$provider = $this->leximorphFactory->getProvider( $this );
+		if ( $provider ) {
+			return $provider->getPluralProvider()->getCompiledPluralRules();
+		}
+
 		$pluralRules =
 			$this->localisationCache->getItem( strtolower( $this->mCode ), 'compiledPluralRules' );
 		if ( !$pluralRules ) {
@@ -4927,6 +4972,11 @@ class Language implements Bcp47Code {
 	 * @return array<int,string> Associative array with plural form number and plural rule type as key-value pairs
 	 */
 	public function getPluralRuleTypes() {
+		$provider = $this->leximorphFactory->getProvider( $this );
+		if ( $provider ) {
+			return $provider->getPluralProvider()->getPluralRuleTypes();
+		}
+
 		$pluralRuleTypes =
 			$this->localisationCache->getItem( strtolower( $this->mCode ), 'pluralRuleTypes' );
 		if ( !$pluralRuleTypes ) {
@@ -4949,6 +4999,11 @@ class Language implements Bcp47Code {
 	 * @return int The index number of the plural rule
 	 */
 	public function getPluralRuleIndexNumber( $number ) {
+		$provider = $this->leximorphFactory->getProvider( $this );
+		if ( $provider ) {
+			return $provider->getPluralProvider()->getPluralRuleIndexNumber( $number );
+		}
+
 		$pluralRules = $this->getCompiledPluralRules();
 		return Evaluator::evaluateCompiled( $number, $pluralRules );
 	}
@@ -4963,6 +5018,11 @@ class Language implements Bcp47Code {
 	 * @return string The name of the plural rule type, e.g., one, two, few, many
 	 */
 	public function getPluralRuleType( $number ) {
+		$provider = $this->leximorphFactory->getProvider( $this );
+		if ( $provider ) {
+			return $provider->getPluralProvider()->getPluralRuleType( $number );
+		}
+
 		$index = $this->getPluralRuleIndexNumber( $number );
 		$pluralRuleTypes = $this->getPluralRuleTypes();
 		return $pluralRuleTypes[$index] ?? 'other';
@@ -5022,7 +5082,7 @@ class Language implements Bcp47Code {
 
 	/**
 	 * @internal For DateFormatterConfig
-	 * @return array
+	 * @return array<string,array>
 	 */
 	public function getJsDateFormats() {
 		$jsLcFormats = $this->localisationCache->getItem( $this->mCode, 'jsDateFormats' );
@@ -5062,7 +5122,9 @@ class Language implements Bcp47Code {
 				}
 
 				$jsFormat = $this->convertDateFormatToJs(
-					$this->getDateFormatString( $resolvedType, $resolvedStyle ) );
+					$this->getDateFormatString( $resolvedType, $resolvedStyle ),
+					[ 'includeRange' => true ]
+				);
 				if ( isset( $jsLcFormats[$resolvedKey] ) ) {
 					$results[$key] = array_merge_recursive( $jsFormat, $jsLcFormats[$resolvedKey] );
 				} else {

@@ -32,6 +32,7 @@ use MediaWiki\User\ExternalUserNames;
 use MediaWiki\User\UserIdentityValue;
 use Wikimedia\Assert\Assert;
 use Wikimedia\HtmlArmor\HtmlArmor;
+use Wikimedia\Parsoid\Core\LinkTarget as ParsoidLinkTarget;
 use Wikimedia\Rdbms\SelectQueryBuilder;
 use Wikimedia\RemexHtml\Serializer\SerializerNode;
 
@@ -144,10 +145,10 @@ class Linker {
 	 * @return-taint escaped
 	 */
 	public static function linkKnown(
-		$target, $html = null, $customAttribs = [],
-		$query = [], $options = [ 'known' ]
+		$target, $html = null, $customAttribs = [], $query = [], $options = [ 'known' ]
 	) {
-		return self::link( $target, $html, $customAttribs, $query, $options );
+		wfDeprecated( __METHOD__, '1.28' ); // since 1.47
+		return self::getLinkRenderer( $options )->makeKnownLink( $target, $html, $customAttribs, $query );
 	}
 
 	/**
@@ -340,6 +341,7 @@ class Linker {
 		$classes = [];
 		if (
 			!isset( $handlerParams['width'] ) &&
+			!isset( $handlerParams['height'] ) &&
 			!isset( $frameParams['manualthumb'] ) &&
 			!isset( $frameParams['framed'] )
 		) {
@@ -459,8 +461,11 @@ class Linker {
 			$params += [
 				'img-class' => 'mw-file-element',
 			];
-
-			if ( isset( $frameParams['upright'] ) ) {
+			if (
+				isset( $frameParams['upright'] ) &&
+				in_array( 'mw-default-size', $classes, true ) &&
+				isset( $frameParams['frameless'] )
+			) {
 				$params['img-class'] .= ' mw-file-upright';
 				$params['style'] = '--mw-file-upright: ' . $frameParams['upright'];
 			}
@@ -567,7 +572,7 @@ class Linker {
 			$frameParams['manualthumb'] = $manualthumb;
 		} elseif ( $framed ) {
 			$frameParams['framed'] = true;
-		} elseif ( !isset( $params['width'] ) ) {
+		} elseif ( !isset( $params['width'] ) && !isset( $params['height'] ) ) {
 			$classes[] = 'mw-default-size';
 		}
 		return self::makeThumbLink2(
@@ -746,7 +751,10 @@ class Linker {
 			$params += [
 				'img-class' => 'mw-file-element',
 			];
-			if ( isset( $frameParams['upright'] ) ) {
+			if (
+				isset( $frameParams['upright'] ) &&
+				in_array( 'mw-default-size', $classes, true )
+			) {
 				$params['img-class'] .= ' mw-file-upright';
 				$params['style'] = '--mw-file-upright: ' . $frameParams['upright'];
 			}
@@ -799,11 +807,6 @@ class Linker {
 			if ( isset( $hp['height'] ) ) {
 				$hp20['height'] = $hp['height'] * 2;
 			}
-			// Doubling a huge size overflows to a float that can't be cast back to int (T446412).
-			// A float compares to PHP_INT_MAX as 2^63, so >= catches that value too.
-			if ( $hp20['width'] >= PHP_INT_MAX || ( $hp20['height'] ?? 0 ) >= PHP_INT_MAX ) {
-				return;
-			}
 			$thumb20 = $file->transform( $hp20 );
 			if ( $thumb20 && !$thumb20->isError() && $thumb20->getUrl() !== $thumb->getUrl() ) {
 				$thumb->responsiveUrls['2'] = $thumb20->getUrl();
@@ -815,9 +818,12 @@ class Linker {
 	 * Make a "broken" link to an image
 	 *
 	 * @since 1.16.3
-	 * @param LinkTarget $title
+	 * @param ParsoidLinkTarget $title
 	 * @param string $label Link label (plain text)
 	 * @param string $query Query string
+	 *   This parameter was deprecated in 1.47 and will be ignored in
+	 *   a future release. For forward compatibility pass an empty string
+	 *   if needed.
 	 * @param string $unused1 Unused parameter kept for b/c
 	 * @param string $unused2 Unused parameter kept for b/c
 	 * @param bool $time A file of a certain timestamp was requested
@@ -829,9 +835,12 @@ class Linker {
 		$title, $label = '', $query = '', $unused1 = '', $unused2 = '',
 		$time = false, array $handlerParams = [], bool $currentExists = false
 	) {
-		if ( !$title instanceof LinkTarget ) {
-			wfWarn( __METHOD__ . ': Requires $title to be a LinkTarget object.' );
+		if ( !$title instanceof ParsoidLinkTarget ) {
+			wfDeprecatedMsg( __METHOD__ . ': Requires $title to be a LinkTarget object', '1.47' );
 			return "<!-- ERROR -->" . htmlspecialchars( $label );
+		}
+		if ( $query !== '' ) {
+			wfDeprecated( __METHOD__ . ' with non-empty query parameter', '1.47' );
 		}
 
 		$title = Title::newFromLinkTarget( $title );
@@ -890,16 +899,20 @@ class Linker {
 	 * Get the URL to upload a certain file
 	 *
 	 * @since 1.16.3
-	 * @param LinkTarget $destFile LinkTarget object of the file to upload
+	 * @param ParsoidLinkTarget $destFile LinkTarget object of the file to upload
 	 * @param string $query Urlencoded query string to prepend
+	 *   (deprecated since 1.47)
+	 * @param bool $prefixedURL Return a prefixed URL instead of a local URL
+	 *   (since 1.47)
 	 * @return string Urlencoded URL
 	 */
-	public static function getUploadUrl( $destFile, $query = '' ) {
+	public static function getUploadUrl( ParsoidLinkTarget $destFile, string $query = '', bool $prefixedURL = false ) {
 		$mainConfig = MediaWikiServices::getInstance()->getMainConfig();
 		$uploadMissingFileUrl = $mainConfig->get( MainConfigNames::UploadMissingFileUrl );
 		$uploadNavigationUrl = $mainConfig->get( MainConfigNames::UploadNavigationUrl );
 		$q = 'wpDestFile=' . Title::newFromLinkTarget( $destFile )->getPartialURL();
 		if ( $query != '' ) {
+			wfDeprecated( __METHOD__ . ' with $query parameter', '1.47' );
 			$q .= '&' . $query;
 		}
 
@@ -913,6 +926,9 @@ class Linker {
 
 		$upload = SpecialPage::getTitleFor( 'Upload' );
 
+		if ( $prefixedURL ) {
+			return './' . $upload->getPrefixedURL( $q );
+		}
 		return $upload->getLocalURL( $q );
 	}
 
@@ -1007,9 +1023,9 @@ class Linker {
 			$key = strtolower( $name );
 		}
 
-		return self::linkKnown(
+		return self::getLinkRenderer()->makeKnownLink(
 			SpecialPage::getTitleFor( $name, $subpage ),
-			wfMessage( $key )->escaped(),
+			wfMessage( $key )->plain(),
 			[],
 			$getParams
 		);
@@ -1413,8 +1429,10 @@ class Linker {
 			},
 			static function ( SerializerNode $node ): SerializerNode {
 				$urlUtils = MediaWikiServices::getInstance()->getUrlUtils();
-				$node->attrs['href'] =
-					$urlUtils->expand( $node->attrs['href'], PROTO_RELATIVE ) ?? false;
+				$href = $urlUtils->expand( $node->attrs['href'], PROTO_RELATIVE );
+				if ( $href !== null ) {
+					$node->attrs['href'] = $href;
+				}
 				return $node;
 			}
 		);
@@ -1777,6 +1795,7 @@ class Linker {
 	 */
 	private static function getContextFromMain() {
 		$context = RequestContext::getMain();
+		// TODO: Why is this here?
 		$context = new DerivativeContext( $context );
 		return $context;
 	}
@@ -1838,7 +1857,10 @@ class Linker {
 		return $tooltip;
 	}
 
-	/** @var (string|false)[] */
+	/**
+	 * @internal For Linker::accesskey, exposed for MediaWikiIntegrationTestCase
+	 * @var (string|false)[]
+	 */
 	public static $accesskeycache;
 
 	/**
@@ -1854,13 +1876,16 @@ class Linker {
 	 *   escape), or false for no accesskey attribute
 	 */
 	public static function accesskey( $name, $localizer = null ) {
+		// Optimization: Reduce from 79 to 35 fetches
+		// Vector fetches most accesskeys 2x and "search" 6x (April 2026).
+		// This cache was added in 2010 (r78995), and worthwhile even with message preload (r52503).
+		//
+		// NOTE: This assumes calls won't differ by context (i.e. wiki database, and user language).
 		if ( !isset( self::$accesskeycache[$name] ) ) {
-			if ( !$localizer ) {
-				$localizer = self::getContextFromMain();
-			}
+			$localizer ??= RequestContext::getMain();
 			$msg = $localizer->msg( "accesskey-$name" );
-			// Set a default accesskey for subject namespace tabs if an
-			// accesskey has not been defined. See T22126
+			// T22126: For custom namespaces, ensure a default
+			// Talk pages have their default in SkinTemplate::buildContentNavigationUrlsInternal.
 			if ( !$msg->exists() && str_starts_with( $name, 'ca-nstab-' ) ) {
 				$msg = $localizer->msg( 'accesskey-ca-nstab' );
 			}

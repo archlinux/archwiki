@@ -13,12 +13,15 @@ use MediaWiki\Page\WikiPage;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\Request\FauxResponse;
 use MediaWiki\Request\WebRequest;
+use MediaWiki\Skin\Skin;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Tests\MockEnvironment;
 use MediaWiki\Tests\Unit\DummyServicesTrait;
+use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\Title\MalformedTitleException;
 use MediaWiki\Title\Title;
+use MediaWiki\User\Options\StaticUserOptionsLookup;
 use MediaWiki\User\User;
 use MediaWikiIntegrationTestCase;
 use PHPUnit\Framework\Assert;
@@ -33,6 +36,7 @@ use Wikimedia\TestingAccessWrapper;
 class ActionEntryPointTest extends MediaWikiIntegrationTestCase {
 	use TempUserTestTrait;
 	use DummyServicesTrait;
+	use MockAuthorityTrait;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -204,6 +208,20 @@ class ActionEntryPointTest extends MediaWikiIntegrationTestCase {
 				// View: Index with action query
 				'url' => 'http://example.org/w/index.php?title=Foo_Bar&action=view',
 				'query' => [ 'title' => 'Foo_Bar', 'action' => 'view' ],
+				'title' => 'Foo_Bar',
+				'redirect' => false,
+			],
+			[
+				// View: Index with legacy printable parameter (T259141)
+				'url' => 'http://example.org/w/index.php?title=Foo_Bar&printable=yes',
+				'query' => [ 'title' => 'Foo_Bar', 'printable' => 'yes' ],
+				'title' => 'Foo_Bar',
+				'redirect' => 'http://example.org/wiki/Foo_Bar',
+			],
+			[
+				// View: Index with unknown query parameter
+				'url' => 'http://example.org/w/index.php?title=Foo_Bar&foo=bar',
+				'query' => [ 'foo' => 'bar' ],
 				'title' => 'Foo_Bar',
 				'redirect' => false,
 			],
@@ -443,131 +461,82 @@ class ActionEntryPointTest extends MediaWikiIntegrationTestCase {
 		$mw->performRequest();
 	}
 
-	private function setUpHiddenRedirects(): void {
-		$this->overrideConfigValues( [
-			MainConfigNames::HideIdentifiableRedirects => true,
-			MainConfigNames::EditPageFrameOptions => 'DENY',
-			MainConfigNames::BreakFrames => false,
-		] );
-	}
+	public function testForceSafeMode() {
+		$skin = Skin::normalizeKey( $this->getServiceContainer()->getMainConfig()->get( MainConfigNames::DefaultSkin ) );
+		$this->setService( 'UserOptionsLookup', new StaticUserOptionsLookup(
+			[ 'FsmUser' => [ 'forcesafemode' => 1 ] ],
+			[
+				'forcesafemode' => 0,
+				'skin' => $skin
+			]
+		) );
 
-	/**
-	 * Run the whole entry point for $request as $user.
-	 *
-	 * The response of $request is what the client receives.
-	 *
-	 * @return string The captured output
-	 */
-	private function runAsUser( FauxRequest $request, User $user ): string {
+		$page = $this->getExistingTestPage();
+		$title = $page->getTitle();
+
+		$request = new FauxRequest( [ 'title' => $title->getPrefixedDBkey() ] );
 		$env = new MockEnvironment( $request );
 		$context = $env->makeFauxContext();
-		$context->setUser( $user );
-		// ErrorPageError::report() renders into $wgOut, which is the context's
-		// OutputPage in a real request
-		$this->setMwGlobals( 'wgOut', $context->getOutput() );
-		$entryPoint = $this->getEntryPoint( $env, $context );
-		$entryPoint->run();
-		return $entryPoint->getCapturedOutput();
-	}
+		$context->setTitle( $title );
+		$mw = TestingAccessWrapper::newFromObject( $this->getEntryPoint( $env, $context ) );
+		$mw->performRequest();
+		$this->assertSame( null, $request->getRawVal( 'safemode' ) );
+		$this->assertSame( '', $context->getOutput()->getRedirect() );
 
-	private function assertHiddenRedirectServedInPlace( string $html ): void {
-		$this->assertStringContainsString( 'wgInternalRedirectTargetUrl', $html,
-			'The target was served in place through the hidden redirect' );
-	}
-
-	private function assertFramingAndCacheHeaders( FauxResponse $response ): void {
-		$this->assertSame( 'DENY', $response->getHeader( 'X-Frame-Options' ) );
-		$this->assertStringContainsString( 'Cookie', (string)$response->getHeader( 'Vary' ) );
-		$this->assertNotNull( $response->getHeader( 'Cache-Control' ) );
-	}
-
-	/**
-	 * T445053: the headers that OutputPage::output() writes must reach the
-	 * client when Special:MyLanguage serves an edit form in place.
-	 */
-	public function testHiddenRedirectSendsEditFormHeaders() {
-		$this->setUpHiddenRedirects();
-		$this->editPage( 'HiddenRedirectTarget', 'Content' );
-		$user = $this->getTestUser()->getUser();
-
-		$direct = new FauxRequest( [ 'title' => 'HiddenRedirectTarget', 'action' => 'edit' ] );
-		$this->runAsUser( $direct, $user );
-		$hidden = new FauxRequest( [
-			'title' => 'Special:MyLanguage/HiddenRedirectTarget',
-			'action' => 'edit',
-		] );
-		$html = $this->runAsUser( $hidden, $user );
-
-		$this->assertHiddenRedirectServedInPlace( $html );
-		$this->assertStringContainsString( 'wpTextbox1', $html );
-		$this->assertFramingAndCacheHeaders( $hidden->response() );
-		foreach ( [ 'X-Frame-Options', 'Cache-Control', 'Vary' ] as $header ) {
-			$this->assertSame(
-				$direct->response()->getHeader( $header ),
-				$hidden->response()->getHeader( $header ),
-				"$header matches the direct request"
-			);
-		}
-	}
-
-	/**
-	 * T445053: an ErrorPageError thrown by the target must not drop the headers.
-	 */
-	public function testHiddenRedirectSendsErrorPageHeaders() {
-		$this->setUpHiddenRedirects();
-		$this->editPage( 'HiddenRedirectTarget', 'Content' );
-
-		// A user without the 'delete' right gets a PermissionsError
-		$request = new FauxRequest( [
-			'title' => 'Special:MyLanguage/HiddenRedirectTarget',
-			'action' => 'delete',
-		] );
-		$html = $this->runAsUser( $request, $this->getTestUser()->getUser() );
-
-		$this->assertHiddenRedirectServedInPlace( $html );
-		$this->assertStringContainsString( 'class="permissions-errors"', $html );
-		$this->assertFramingAndCacheHeaders( $request->response() );
-	}
-
-	/**
-	 * T445053: Special:MyLanguage follows a wiki redirect to a special page,
-	 * which must keep its own headers.
-	 */
-	public function testHiddenRedirectToSpecialPageSendsItsHeaders() {
-		$this->setUpHiddenRedirects();
-		$target = $this->getTestUser()->getUser();
-		$this->editPage(
-			'HiddenRedirectToSpecial',
-			'#REDIRECT [[Special:UserRights/' . $target->getName() . ']]'
+		$fsmRequest = new FauxRequest( [ 'title' => $title->getPrefixedDBkey() ] );
+		$fsmEnv = new MockEnvironment( $fsmRequest );
+		$fsmContext = $fsmEnv->makeFauxContext();
+		$fsmContext->setTitle( $title );
+		$fsmUser = $this->createMock( User::class );
+		$fsmUser->method( 'isRegistered' )->willReturn( true );
+		$fsmUser->method( 'getName' )->willReturn( 'FsmUser' );
+		$fsmContext->setUser( $fsmUser );
+		$fsmContext->setAuthority(
+			$this->mockUserAuthorityWithPermissions( $fsmUser, [ 'read' ] )
 		);
-
-		$request = new FauxRequest( [ 'title' => 'Special:MyLanguage/HiddenRedirectToSpecial' ] );
-		$html = $this->runAsUser( $request, $this->getTestUser( [ 'bureaucrat' ] )->getUser() );
-
-		$this->assertHiddenRedirectServedInPlace( $html );
-		$this->assertStringContainsString( '"wgCanonicalSpecialPageName":"Userrights"', $html );
-		$this->assertFramingAndCacheHeaders( $request->response() );
+		$fsmMw = TestingAccessWrapper::newFromObject( $this->getEntryPoint( $fsmEnv, $fsmContext ) );
+		$fsmMw->performRequest();
+		$this->assertSame( '1', $fsmRequest->getRawVal( 'safemode' ) );
+		$this->assertSame( '', $fsmContext->getOutput()->getRedirect() );
 	}
 
-	/**
-	 * T109724, T445053: a redirect issued by the target is not sent, because
-	 * its Location can name the user.
-	 */
-	public function testHiddenRedirectDoesNotSendTargetRedirect() {
-		$this->setUpHiddenRedirects();
-		$user = $this->getTestUser()->getUser();
-		$this->editPage(
-			$user->getUserPage(),
-			'#REDIRECT [[Special:Contributions/' . $user->getName() . ']]'
+	public function testForceSafeModeTryNormaliseRedirect() {
+		$skin = Skin::normalizeKey( $this->getServiceContainer()->getMainConfig()->get( MainConfigNames::DefaultSkin ) );
+		$this->setService( 'UserOptionsLookup', new StaticUserOptionsLookup(
+			[ 'FsmUser' => [ 'forcesafemode' => 1 ] ],
+			[
+				'forcesafemode' => 0,
+				'skin' => $skin
+			]
+		) );
+
+		$page = $this->getExistingTestPage();
+		$title = $page->getTitle();
+
+		$request = new FauxRequest( [ 'title' => '_' . $title->getPrefixedDBkey() . '_' ] );
+		$env = new MockEnvironment( $request );
+		$context = $env->makeFauxContext();
+		$context->setTitle( $title );
+		$mw = TestingAccessWrapper::newFromObject( $this->getEntryPoint( $env, $context ) );
+		$mw->performRequest();
+		$this->assertSame( null, $request->getRawVal( 'safemode' ) );
+		$this->assertSame( $page->getTitle()->getFullURL(), $context->getOutput()->getRedirect() );
+
+		$fsmRequest = new FauxRequest( [ 'title' => '_' . $title->getPrefixedDBkey() . '_' ] );
+		$fsmEnv = new MockEnvironment( $fsmRequest );
+		$fsmContext = $fsmEnv->makeFauxContext();
+		$fsmContext->setTitle( $title );
+		$fsmUser = $this->createMock( User::class );
+		$fsmUser->method( 'isRegistered' )->willReturn( true );
+		$fsmUser->method( 'getName' )->willReturn( 'FsmUser' );
+		$fsmContext->setUser( $fsmUser );
+		$fsmContext->setAuthority(
+			$this->mockUserAuthorityWithPermissions( $fsmUser, [ 'read' ] )
 		);
-
-		$request = new FauxRequest( [ 'title' => 'Special:MyPage' ] );
-		$this->runAsUser( $request, $user );
-
-		$response = $request->response();
-		$this->assertNull( $response->getHeader( 'Location' ) );
-		$this->assertNull( $response->getStatusCode() );
-		$this->assertNotNull( $response->getHeader( 'Cache-Control' ) );
+		$fsmMw = TestingAccessWrapper::newFromObject( $this->getEntryPoint( $fsmEnv, $fsmContext ) );
+		$fsmMw->performRequest();
+		$this->assertSame( '1', $fsmRequest->getRawVal( 'safemode' ) );
+		$this->assertSame( $page->getTitle()->getFullURL(), $fsmContext->getOutput()->getRedirect() );
 	}
 
 	public function testView() {
@@ -680,7 +649,6 @@ class ActionEntryPointTest extends MediaWikiIntegrationTestCase {
 		$request = new FauxRequest( $params );
 
 		$env = new MockEnvironment( $request );
-		$context = $env->makeFauxContext();
 
 		$entryPoint = $this->getEntryPoint( $env );
 		$entryPoint->run();

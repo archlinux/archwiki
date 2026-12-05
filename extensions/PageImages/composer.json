@@ -1,6 +1,16 @@
 {
+	"name": "mediawiki/page-images",
+	"type": "mediawiki-extension",
+	"description": "Collects information about images used on page",
+	"keywords": [
+		"wiki",
+		"MediaWiki",
+		"extension"
+	],
+	"homepage": "https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:PageImages",
+	"license": "WTFPL",
 	"require-dev": {
-		"mediawiki/mediawiki-codesniffer": "51.0.1",
+		"mediawiki/mediawiki-codesniffer": "52.0.0",
 		"mediawiki/mediawiki-phan-config": "0.20.0",
 		"mediawiki/minus-x": "2.0.1",
 		"php-parallel-lint/php-console-highlighter": "1.0.0",

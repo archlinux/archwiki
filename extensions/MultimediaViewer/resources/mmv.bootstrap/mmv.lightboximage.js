@@ -91,6 +91,26 @@ class LightboxImage {
 		 */
 		this.originalHeight = parseInt( $( thumb ).attr( 'data-file-height' ), 10 );
 	}
+
+	/**
+	 * Parses the handler-specific thumbnail parameter (multilingual SVG `lang`, PDF `page`,
+	 * or paged TIFF `lossy`-prefixed `page`) from the sample thumbnail URL, if present.
+	 *
+	 * @return {{name: string, value: string, urlParam: string}|null} `name`/`value` are the
+	 *  handler parameter (e.g. `lang`/`de`), `urlParam` is the width-less `iiurlparam` string
+	 *  (e.g. `langde`, or `lossy-page1` for paged TIFFs).
+	 */
+	getUrlParam() {
+		// The trailing `-<n>px` width only anchors the match; it is dropped from `urlParam`.
+		// The optional leading `lossy`/`lossless` captures PagedTiffHandler's compression flag,
+		// which it requires as part of its iiurlparam string (unlike plain PDF `page` params).
+		const match = this.src && this.src.match( /\/(?:(lossy|lossless)-)?(lang|page)([\d\-a-z]+)-\d+px-/ );
+		if ( !match ) {
+			return null;
+		}
+		const prefix = match[ 1 ] ? match[ 1 ] + '-' : '';
+		return { name: match[ 2 ], value: match[ 3 ], urlParam: prefix + match[ 2 ] + match[ 3 ] };
+	}
 }
 
 module.exports = LightboxImage;

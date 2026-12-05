@@ -52,6 +52,7 @@ class FileRepo {
 	public const DELETE_SOURCE = 1;
 	public const OVERWRITE = 2;
 	public const OVERWRITE_SAME = 4;
+	/** @deprecated Since 1.47; unused */
 	public const SKIP_LOCKING = 8;
 
 	public const NAME_AND_TIME_ONLY = 1;
@@ -219,8 +220,7 @@ class FileRepo {
 		}
 
 		$this->url = $info['url'] ?? false; // a subclass may set the URL (e.g. ForeignAPIRepo)
-		$defaultThumbUrl = $this->url ? $this->url . '/thumb' : false;
-		$this->thumbUrl = $info['thumbUrl'] ?? $defaultThumbUrl;
+		$this->thumbUrl = $info['thumbUrl'] ?? ( $this->url ? $this->url . '/thumb' : false );
 		$this->hashLevels = $info['hashLevels'] ?? 2;
 		$this->deletedHashLevels = $info['deletedHashLevels'] ?? $this->hashLevels;
 		$this->transformVia404 = !empty( $info['transformVia404'] );
@@ -255,9 +255,19 @@ class FileRepo {
 	}
 
 	/**
-	 * Get an explanatory message if this repo is read-only.
-	 * This checks if an administrator disabled writes to the backend.
+	 * FileRepo is responsible for locking since there can be both file objects and metadata
 	 *
+	 * @since 1.47
+	 * @return array<string,mixed> Options for {@link FileBackend::doOperations()}
+	 */
+	protected function getBackendOperationOptions(): array {
+		return [];
+	}
+
+	/**
+	 * Get an explanatory message if this repo is read-only.
+	 *
+	 * @see FileBackend::getReadOnlyReason
 	 * @return string|false Returns false if the repo is not read-only
 	 */
 	public function getReadOnlyReason() {
@@ -908,7 +918,6 @@ class FileRepo {
 	 *   self::OVERWRITE         Overwrite an existing destination file instead of failing
 	 *   self::OVERWRITE_SAME    Overwrite the file if the destination exists and has the
 	 *                           same contents as the source
-	 *   self::SKIP_LOCKING      Skip any file locking when doing the store
 	 * @return Status
 	 */
 	public function store( $srcPath, $dstZone, $dstRel, $flags = 0 ) {
@@ -932,7 +941,6 @@ class FileRepo {
 	 *   self::OVERWRITE         Overwrite an existing destination file instead of failing
 	 *   self::OVERWRITE_SAME    Overwrite the file if the destination exists and has the
 	 *                           same contents as the source
-	 *   self::SKIP_LOCKING      Skip any file locking when doing the store
 	 * @return Status
 	 */
 	public function storeBatch( array $triplets, $flags = 0 ) {
@@ -985,10 +993,9 @@ class FileRepo {
 		}
 
 		// Execute the store operation for each triplet
-		$opts = [ 'force' => true ];
-		if ( $flags & self::SKIP_LOCKING ) {
-			$opts['nonLocking'] = true;
-		}
+		$opts = $this->getBackendOperationOptions();
+		// Attempt each operation regardless of others failing
+		$opts['force'] = true;
 
 		return $status->merge( $backend->doOperations( $operations, $opts ) );
 	}
@@ -1000,7 +1007,6 @@ class FileRepo {
 	 *
 	 * @param string[] $files List of files to delete
 	 * @param int $flags Bitwise combination of the following flags:
-	 *   self::SKIP_LOCKING      Skip any file locking when doing the deletions
 	 * @return Status
 	 */
 	public function cleanupBatch( array $files, $flags = 0 ) {
@@ -1020,11 +1026,10 @@ class FileRepo {
 			}
 			$operations[] = [ 'op' => 'delete', 'src' => $path ];
 		}
-		// Actually delete files from storage...
-		$opts = [ 'force' => true ];
-		if ( $flags & self::SKIP_LOCKING ) {
-			$opts['nonLocking'] = true;
-		}
+
+		$opts = $this->getBackendOperationOptions();
+		// Attempt each operation regardless of others failing
+		$opts['force'] = true;
 
 		return $status->merge( $this->backend->doOperations( $operations, $opts ) );
 	}
@@ -1361,7 +1366,8 @@ class FileRepo {
 		}
 
 		// Execute the operations for each triplet
-		$status->merge( $backend->doOperations( $operations ) );
+		$opts = $this->getBackendOperationOptions();
+		$status->merge( $backend->doOperations( $operations, $opts ) );
 		// Find out which files were archived...
 		foreach ( $ntuples as $i => $ntuple ) {
 			[ , , $archiveRel ] = $ntuple;
@@ -1524,10 +1530,12 @@ class FileRepo {
 			];
 		}
 
-		// Move the files by execute the operations for each pair.
+		$opts = $this->getBackendOperationOptions();
+		// Move the files by executing the operations for each pair.
 		// We're now committed to returning an OK result, which will
 		// lead to the files being moved in the DB also.
-		$opts = [ 'force' => true ];
+		$opts['force'] = true;
+
 		return $status->merge( $backend->doOperations( $operations, $opts ) );
 	}
 

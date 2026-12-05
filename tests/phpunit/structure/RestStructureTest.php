@@ -7,16 +7,19 @@ use MediaWiki\HookContainer\StaticHookRegistry;
 use MediaWiki\Language\Language;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;
+use MediaWiki\Message\TextFormatter;
 use MediaWiki\ParamValidator\TypeDef\ArrayDef;
 use MediaWiki\Permissions\SimpleAuthority;
+use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Request\WebRequest;
 use MediaWiki\Rest\CorsUtils;
 use MediaWiki\Rest\EntryPoint;
 use MediaWiki\Rest\Handler;
+use MediaWiki\Rest\JsonLocalizer;
+use MediaWiki\Rest\Module\AudienceDesignation;
 use MediaWiki\Rest\Module\ModuleManager;
 use MediaWiki\Rest\PathTemplateMatcher\PathMatcher;
 use MediaWiki\Rest\RequestData;
-use MediaWiki\Rest\ResponseFactory;
 use MediaWiki\Rest\Router;
 use MediaWiki\Rest\Validator\Validator;
 use MediaWiki\Session\Session;
@@ -57,8 +60,14 @@ class RestStructureTest extends MediaWikiIntegrationTestCase {
 		'https://www.mediawiki.org/schema/mwapi-1.1#' =>
 			MW_INSTALL_PATH . '/docs/rest/mwapi-1.1.json',
 
+		'https://www.mediawiki.org/schema/mwapi-1.2#' =>
+			MW_INSTALL_PATH . '/docs/rest/mwapi-1.2.json',
+
 		'https://www.mediawiki.org/schema/discovery-1.0#' =>
 			MW_INSTALL_PATH . '/docs/rest/discovery-1.0.json',
+
+		'https://www.mediawiki.org/schema/discovery-1.1#' =>
+			MW_INSTALL_PATH . '/docs/rest/discovery-1.1.json',
 	];
 
 	/** @var ?Router */
@@ -120,13 +129,16 @@ class RestStructureTest extends MediaWikiIntegrationTestCase {
 			$context->method( 'getAuthority' )->willReturn( $authority );
 			$context->method( 'getRequest' )->willReturn( $request );
 
-			$responseFactory = $this->createNoOpMock( ResponseFactory::class, [ 'getFormattedMessage' ] );
-			$responseFactory->method( 'getFormattedMessage' )->willReturn( '' );
-
 			$cors = $this->createNoOpMock( CorsUtils::class );
 
+			$formatters = [ $this->getDummyTextFormatter( true ) ];
 			$this->router = EntryPoint::createRouter(
-				$this->getServiceContainer(), $context, new RequestData(), $responseFactory, $cors
+				$this->getServiceContainer(),
+				$context,
+				new RequestData(),
+				$formatters,
+				false,
+				$cors
 			);
 		}
 		return $this->router;
@@ -270,6 +282,7 @@ class RestStructureTest extends MediaWikiIntegrationTestCase {
 		// REST-specific parameters
 		$ret['allowedKeys'][] = Handler::PARAM_SOURCE;
 		$ret['allowedKeys'][] = Handler::PARAM_DESCRIPTION;
+		$ret['allowedKeys'][] = Handler::PARAM_EXAMPLE;
 		if ( !in_array( $settings[Handler::PARAM_SOURCE] ?? '', Validator::KNOWN_PARAM_SOURCES, true ) ) {
 			$ret['issues'][Handler::PARAM_SOURCE] = "PARAM_SOURCE must be one of " . implode( ', ', Validator::KNOWN_PARAM_SOURCES );
 		}
@@ -352,12 +365,20 @@ class RestStructureTest extends MediaWikiIntegrationTestCase {
 		$conf = $services->getMainConfig();
 		$moduleManager = new ModuleManager(
 			new ServiceOptions( ModuleManager::CONSTRUCTOR_OPTIONS, $conf ),
+			ExtensionRegistry::getInstance()->getAttribute( 'RestModuleFiles' ),
 			$services->getLocalServerObjectCache(),
-			new ResponseFactory( [] ),
+			new JsonLocalizer( new TextFormatter( 'qqx' ) ),
 		);
-		$routeFiles = $moduleManager->getRouteFiles();
+		$files = $moduleManager->getRouteFiles();
+		$files += $moduleManager->getDisabledRouteFiles();
+		$seen = [];
 
-		foreach ( $routeFiles as $file ) {
+		foreach ( $files as $file ) {
+			if ( isset( $seen[$file] ) ) {
+				continue;
+			}
+			$seen[$file] = true;
+
 			$moduleSpec = self::loadJsonData( $file );
 			if ( !isset( $moduleSpec->mwapi ) ) {
 				// old-school flat route file, skip
@@ -380,29 +401,68 @@ class RestStructureTest extends MediaWikiIntegrationTestCase {
 
 		$this->assertMatchesJsonSchema( $schemaFile, $moduleSpec, self::SPEC_FILES );
 
-		$moduleId = $moduleSpec->moduleId;
-		$version = $moduleSpec->info->version;
+		// Modules defined by a module definition file always have an audience designation.
+		$ad = AudienceDesignation::fromModuleId( $moduleSpec->moduleId );
+		$this->assertNotNull( $ad );
+		$this->assertNotSame( AudienceDesignation::NONE, $ad );
 
-		// TODO: Consider allowing other suffixes. If so, the regex would be something like:
-		//  '!^[-_.\w]+/v[0-9]+(?:-beta|alpha|rc)?(?:[0-9+])?$!';
-		$moduleIdRegex = '!^[-_.\w]+/v[0-9]+(?:-beta)?(?:[0-9+])?$!';
-		$this->assertMatchesRegularExpression( $moduleIdRegex, $moduleId );
+		$adStrings = [];
+		foreach ( AudienceDesignation::cases() as $case ) {
+			if ( $case !== AudienceDesignation::NONE ) {
+				$adStrings[] = '-' . $case->value;
+			}
+		}
+		$adStrings = implode( '|', $adStrings );
+		$versionRegex = '!^[0-9]+\.[0-9]+\.[0-9]+(?:' . $adStrings . ')?(?:[0-9]+)?$!';
+		$this->assertMatchesRegularExpression( $versionRegex, $moduleSpec->info->version );
 
-		// TODO: Consider allowing other suffixes. If so, the regex would be something like:
-		//  '!^[0-9]+\.[0-9]+\.[0-9]+(?:-beta|alpha|rc)?(?:[0-9+])?$!'
-		$versionRegex = '!^[0-9]+\.[0-9]+\.[0-9]+(?:-beta)?(?:[0-9+])?$!';
-		$this->assertMatchesRegularExpression( $versionRegex, $version );
+		// JsonLocalizer replaces the plain field with the formatted message rather
+		// than falling back to it, so a message key that does not exist surfaces
+		// in the published spec instead of being silently ignored.
+		foreach ( $this->collectI18nMessageKeys( $moduleSpec ) as $key => $jsonPath ) {
+			$this->assertTrue(
+				Message::newFromKey( $key )->exists(),
+				"Message '$key', referenced by '$jsonPath' in module "
+					. "'{$moduleSpec->moduleId}', must be defined"
+			);
+		}
+	}
+
+	/**
+	 * Collects the message keys referenced by "x-i18n-" prefixed fields anywhere
+	 * in a module definition.
+	 *
+	 * @param mixed $node
+	 * @param string $path Location of $node in the definition, for error messages
+	 *
+	 * @return array<string,string> message key => path it was referenced from
+	 */
+	private function collectI18nMessageKeys( $node, string $path = '' ): array {
+		$keys = [];
+
+		foreach ( (array)$node as $name => $value ) {
+			$childPath = "$path/$name";
+
+			if ( is_object( $value ) || is_array( $value ) ) {
+				$keys += $this->collectI18nMessageKeys( $value, $childPath );
+			} elseif ( is_string( $name ) && str_starts_with( $name, 'x-i18n-' ) ) {
+				$keys[ $value ] = $childPath;
+			}
+		}
+
+		return $keys;
 	}
 
 	public function testGetModuleDescription(): void {
 		static $infoSchema = [ '$ref' =>
-			'https://www.mediawiki.org/schema/discovery-1.0#/definitions/Module'
+			'https://www.mediawiki.org/schema/discovery-1.1#/definitions/Module'
 		];
 
 		$router = $this->getTestRouter();
 		foreach ( $router->getModuleIds() as $moduleName ) {
 			$module = $router->getModule( $moduleName );
 			$info = $module->getModuleDescription();
+			$info['info']['groups'] = $router->getModuleManager()->getModuleInfo( $moduleName )?->getGroups() ?? [];
 
 			$this->assertMatchesJsonSchema( $infoSchema, $info, self::SPEC_FILES, "Module '$moduleName'" );
 		}
@@ -443,7 +503,8 @@ class RestStructureTest extends MediaWikiIntegrationTestCase {
 						continue;
 					}
 
-					$this->assertMatchesJsonSchema( $metaSchema, $responseBodySchema, self::SPEC_FILES, "Module '$moduleName'" );
+					$this->assertMatchesJsonSchema( $metaSchema, $responseBodySchema, self::SPEC_FILES,
+						"Module '$moduleName' for $method $path." );
 				}
 			}
 		}

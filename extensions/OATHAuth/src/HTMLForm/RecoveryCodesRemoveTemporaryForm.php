@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 namespace MediaWiki\Extension\OATHAuth\HTMLForm;
 
@@ -25,7 +26,7 @@ class RecoveryCodesRemoveTemporaryForm extends OATHAuthOOUIHTMLForm {
 		IContextSource $context,
 		OATHAuthModuleRegistry $moduleRegistry
 	) {
-		$key = $module->getInstance( $oathUser );
+		$key = $module->getKeys( $oathUser );
 		if ( $key ) {
 			foreach ( $key->getRecoveryCodes() as $code ) {
 				if ( $code->isPermanent() ) {
@@ -84,7 +85,7 @@ class RecoveryCodesRemoveTemporaryForm extends OATHAuthOOUIHTMLForm {
 	}
 
 	public function onSubmit( array $formData ): Status|bool|array|string {
-		$key = $this->module->getInstance( $this->oathUser );
+		$key = $this->module->getKeys( $this->oathUser );
 		if ( !$key ) {
 			return false;
 		}

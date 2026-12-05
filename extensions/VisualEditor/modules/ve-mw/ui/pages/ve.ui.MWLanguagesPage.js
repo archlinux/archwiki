@@ -9,7 +9,7 @@
  * MediaWiki meta dialog Languages page.
  *
  * @class
- * @extends OO.ui.PageLayout
+ * @extends ve.ui.MWMetaPage
  *
  * @constructor
  * @param {string} name Unique symbolic name of page
@@ -38,7 +38,11 @@ ve.ui.MWLanguagesPage = function VeUiMWLanguagesPage() {
 
 /* Inheritance */
 
-OO.inheritClass( ve.ui.MWLanguagesPage, OO.ui.PageLayout );
+OO.inheritClass( ve.ui.MWLanguagesPage, ve.ui.MWMetaPage );
+
+/* Static Properties */
+
+ve.ui.MWLanguagesPage.static.name = 'languages';
 
 /* Methods */
 
@@ -149,3 +153,7 @@ ve.ui.MWLanguagesPage.prototype.getFieldsets = function () {
 		this.languagesFieldset
 	];
 };
+
+/* Registration */
+
+ve.ui.mwMetaDialogPageFactory.register( ve.ui.MWLanguagesPage );

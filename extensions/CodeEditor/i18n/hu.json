@@ -2,10 +2,10 @@
 	"@metadata": {
 		"authors": [
 			"Dani",
+			"Dj",
 			"Hanna Tardos",
 			"Misibacsi",
-			"Tacsipacsi",
-			"Dj"
+			"Tacsipacsi"
 		]
 	},
 	"codeeditor-desc": "Szintaxiskiemeléssel segített szerkesztés JavaScript- és CSS-lapok szerkesztésekor az [https://ace.c9.io/ Ace szerkesztővel]",

@@ -2,7 +2,7 @@
 	"name": "SyntaxHighlight",
 	"version": "2.0",
 	"author": [
-		"Brion Vibber",
+		"Brooke Vibber",
 		"Tim Starling",
 		"Rob Church",
 		"Niklas Laxström",
@@ -14,7 +14,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "parserhook",
 	"requires": {
-		"MediaWiki": ">= 1.46",
+		"MediaWiki": ">= 1.47.0",
 		"platform": {
 			"ability-shell": true
 		}
@@ -25,8 +25,11 @@
 		]
 	},
 	"AutoloadNamespaces": {
-		"MediaWiki\\SyntaxHighlight\\": "includes/",
-		"MediaWiki\\SyntaxHighlight\\Maintenance\\": "maintenance/"
+		"MediaWiki\\SyntaxHighlight\\": "includes/"
+	},
+	"AutoloadClasses": {
+		"MediaWiki\\SyntaxHighlight\\Maintenance\\UpdateCSS": "maintenance/updateCSS.php",
+		"MediaWiki\\SyntaxHighlight\\Maintenance\\UpdateLexerList": "maintenance/updateLexerList.php"
 	},
 	"TestAutoloadNamespaces": {
 		"MediaWiki\\SyntaxHighlight\\Tests\\": "tests/phpunit/"
@@ -35,11 +38,40 @@
 		"localBasePath": "modules",
 		"remoteExtPath": "SyntaxHighlight_GeSHi/modules"
 	},
+	"CodeHighlightProviders": [
+		{
+			"class": "MediaWiki\\SyntaxHighlight\\SyntaxHighlight",
+			"services": [
+				"MainConfig",
+				"MainWANObjectCache",
+				"SyntaxHighlight.Pygmentize"
+			]
+		}
+	],
 	"ResourceModules": {
 		"ext.pygments": {
-			"class": "MediaWiki\\SyntaxHighlight\\ResourceLoaderPygmentsModule",
 			"styles": [
+				"pygments.generated.css",
 				"pygments.wrapper.less"
+			]
+		},
+		"ext.pygments.view": {
+			"scripts": [
+				"pygments.linenumbers.js",
+				"pygments.links.js",
+				"pygments.copy.js",
+				"pygments.links.code.js"
+			],
+			"styles": [
+				"pygments.copy.less"
+			],
+			"messages": [
+				"syntaxhighlight-button-copy",
+				"syntaxhighlight-button-copied"
+			],
+			"dependencies": [
+				"mediawiki.util",
+				"mediawiki.Title"
 			]
 		},
 		"ext.geshi.visualEditor": {
@@ -81,15 +113,13 @@
 	},
 	"Hooks": {
 		"ParserFirstCallInit": "main",
-		"ContentAlterParserOutput": "main",
-		"ApiFormatHighlight": "main",
-		"SoftwareInfo": "main",
-		"ResourceLoaderRegisterModules": "main"
+		"SoftwareInfo": "main"
 	},
 	"HookHandlers": {
 		"main": {
 			"class": "MediaWiki\\SyntaxHighlight\\Hooks",
 			"services": [
+				"SyntaxHighlight.Pygmentize",
 				"SyntaxHighlight.SyntaxHighlight"
 			]
 		}
@@ -98,9 +128,6 @@
 		"MediaWiki\\SyntaxHighlight\\ParsoidExt"
 	],
 	"attributes": {
-		"SyntaxHighlight": {
-			"Models": {}
-		},
 		"VisualEditor": {
 			"PluginModules": [
 				"ext.geshi.visualEditor"

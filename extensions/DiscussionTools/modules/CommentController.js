@@ -2,6 +2,7 @@ const
 	controller = require( './controller.js' ),
 	modifier = require( './commentparser/modifier.js' ),
 	dtConf = require( './config.json' ),
+	Poller = require( './Poller.js' ),
 	CommentDetails = require( './CommentDetails.js' ),
 	CommentItem = require( './commentparser/CommentItem.js' ),
 	defaultVisual = controller.defaultVisual,
@@ -30,8 +31,14 @@ function CommentController( $pageContainer, threadItem, threadItemSet, storage )
 	this.newComments = [];
 	this.parentRemoved = false;
 	this.oldId = mw.config.get( 'wgRevisionId' );
-	this.pollTimeout = null;
-	this.onVisibilityChangeHandler = this.onVisibilityChange.bind( this );
+	this.poller = null;
+	if ( threadItem instanceof CommentItem && threadItem.getSubscribableHeading() ) {
+		this.poller = new Poller(
+			this.getPollRequest.bind( this ),
+			this.onPollSuccess.bind( this ),
+			{ interval: 5000 }
+		);
+	}
 }
 
 OO.initClass( CommentController );
@@ -231,20 +238,13 @@ CommentController.prototype.setup = function ( options ) {
 
 		// Disable section collapsing on mobile. If the section were collapsed it would be hard to
 		// find your comment again. The "Return to reply" tool is broken by section collapsing as
-		// the reply widget is hidden and therefore not measureable. It's also possible the page is
+		// the reply widget is hidden and therefore not measurable. It's also possible the page is
 		// not long enough to trigger the "Return to reply" tool.
 		$( this.newListItem ).parents( '.collapsible-block' ).prev().addClass( 'collapsible-heading-disabled' );
 	}
 
-	if (
-		this.threadItem instanceof CommentItem &&
-		this.threadItem.getSubscribableHeading()
-	) {
-		// Use the revision ID of the content on the page, not wgCurRevisionId
-		// This means you will more likely get a refresh warning when deliberately
-		// viewing old revisions, which is helpful.
-		this.startPoll();
-		$( document ).on( 'visibilitychange', this.onVisibilityChangeHandler );
+	if ( this.poller ) {
+		this.poller.start();
 	}
 
 	this.replyWidgetPromise.then( ( replyWidget ) => {
@@ -268,92 +268,56 @@ CommentController.prototype.setup = function ( options ) {
 };
 
 /**
- * Handle document visibilitychange events
+ * Get an API request to poll for new comments
  *
- * This allows us to pause polling when the user switches to another tab
+ * @return {jQuery.Promise} API request promise
  */
-CommentController.prototype.onVisibilityChange = function () {
-	if ( document.hidden ) {
-		this.stopPoll();
-	} else if ( !this.pollTimeout ) {
-		this.pollTimeout = setTimeout( this.startPoll.bind( this ), 5000 );
-	}
-};
-
-CommentController.prototype.startPoll = function ( nextDelay ) {
-	nextDelay = nextDelay || 5000;
-
-	if ( !(
-		this.threadItem instanceof CommentItem &&
-		this.threadItem.getSubscribableHeading()
-	) ) {
-		return;
-	}
-
-	const threadItemId = this.threadItem.id;
-	const subscribableHeadingId = this.threadItem.getSubscribableHeading().id;
-	let aborted = false;
-
-	this.pollApiRequest = controller.getApi().get( {
+CommentController.prototype.getPollRequest = function () {
+	return controller.getApi().get( {
 		action: 'discussiontoolscompare',
+		// Use the revision ID of the content on the page, not wgCurRevisionId
+		// This means you will more likely get a refresh warning when deliberately
+		// viewing old revisions, which is helpful.
 		fromrev: this.oldId,
 		totitle: mw.config.get( 'wgRelevantPageName' )
 	} );
-	this.pollApiRequest.then( ( response ) => {
-		function relevantCommentFilter( cmt ) {
-			return cmt.subscribableHeadingId === subscribableHeadingId &&
-				// Ignore posts by yourself, if logged in
-				cmt.author !== mw.user.getName();
-		}
-
-		const result = OO.getProp( response, 'discussiontoolscompare' ) || {};
-		const addedComments = result.addedcomments.filter( relevantCommentFilter );
-		const removedComments = result.removedcomments.filter( relevantCommentFilter );
-
-		if ( addedComments.length || removedComments.length ) {
-			this.updateNewCommentsWarning( addedComments, removedComments );
-		}
-
-		// Parent comment was deleted
-		const isParentRemoved = result.removedcomments.some( ( cmt ) => cmt.id === threadItemId );
-		// Parent comment was deleted then added back (e.g. reverted vandalism)
-		const isParentAdded = result.addedcomments.some( ( cmt ) => cmt.id === threadItemId );
-
-		if ( isParentAdded ) {
-			this.setParentRemoved( false );
-		} else if ( isParentRemoved ) {
-			this.setParentRemoved( true );
-		}
-
-		this.oldId = result.torevid;
-		nextDelay = 5000;
-	}, ( code, data ) => {
-		if ( code === 'http' && data.textStatus === 'abort' ) {
-			aborted = true;
-		} else {
-			// Wait longer next time in case of error
-			nextDelay = nextDelay * 1.5;
-		}
-	} ).always( () => {
-		if ( this.isTornDown || aborted ) {
-			return;
-		}
-		// Stop polling after too many errors
-		if ( nextDelay < 1000 * 60 * 60 ) {
-			this.pollTimeout = setTimeout( this.startPoll.bind( this, nextDelay ), nextDelay );
-		}
-	} );
 };
 
-CommentController.prototype.stopPoll = function () {
-	if ( this.pollTimeout ) {
-		clearTimeout( this.pollTimeout );
-		this.pollTimeout = null;
+/**
+ * Handle successful poll responses
+ *
+ * @param {Object} response API response
+ */
+CommentController.prototype.onPollSuccess = function ( response ) {
+	const threadItemId = this.threadItem.id;
+	const subscribableHeadingId = this.threadItem.getSubscribableHeading().id;
+
+	function relevantCommentFilter( cmt ) {
+		return cmt.subscribableHeadingId === subscribableHeadingId &&
+			// Ignore posts by yourself, if logged in
+			cmt.author !== mw.user.getName();
 	}
-	if ( this.pollApiRequest ) {
-		this.pollApiRequest.abort();
-		this.pollApiRequest = null;
+
+	const result = OO.getProp( response, 'discussiontoolscompare' ) || {};
+	const addedComments = result.addedcomments.filter( relevantCommentFilter );
+	const removedComments = result.removedcomments.filter( relevantCommentFilter );
+
+	if ( addedComments.length || removedComments.length ) {
+		this.updateNewCommentsWarning( addedComments, removedComments );
 	}
+
+	// Parent comment was deleted
+	const isParentRemoved = result.removedcomments.some( ( cmt ) => cmt.id === threadItemId );
+	// Parent comment was deleted then added back (e.g. reverted vandalism)
+	const isParentAdded = result.addedcomments.some( ( cmt ) => cmt.id === threadItemId );
+
+	if ( isParentAdded ) {
+		this.setParentRemoved( false );
+	} else if ( isParentRemoved ) {
+		this.setParentRemoved( true );
+	}
+
+	this.oldId = result.torevid;
 };
 
 /**
@@ -456,8 +420,9 @@ CommentController.prototype.onReplyWidgetTeardown = function ( mode ) {
 		this.newListItem = null;
 	}
 
-	this.stopPoll();
-	$( document ).off( 'visibilitychange', this.onVisibilityChangeHandler );
+	if ( this.poller ) {
+		this.poller.stop();
+	}
 
 	this.isTornDown = true;
 	this.emit( 'teardown', mode );
@@ -470,9 +435,10 @@ CommentController.prototype.onReplyWidgetTeardown = function ( mode ) {
  * @param {string} pageName Title of the page to post on
  * @param {Object} checkboxes Value of the promise returned by controller#getCheckboxesPromise
  * @param {Object} extraParams Extra params to pass to the API
- * @return {Object.<string,string>} API query data
+ * @param {Object} [hookParams] Params added by handlers of discussionToolsExtendSave
+ * @return {Promise<Object.<string,string>>} API query data
  */
-CommentController.prototype.getApiQuery = function ( replyWidget, pageName, checkboxes, extraParams ) {
+CommentController.prototype.getApiQuery = function ( replyWidget, pageName, checkboxes, extraParams, hookParams ) {
 	const threadItem = this.getThreadItem();
 	const sameNameComments = this.threadItemSet.findCommentsByName( threadItem.name );
 
@@ -487,7 +453,7 @@ CommentController.prototype.getApiQuery = function ( replyWidget, pageName, chec
 		tags.push( 'discussiontools-source-enhanced' );
 	}
 
-	const data = Object.assign( {
+	const data = Object.assign( {}, hookParams, {
 		action: 'discussiontoolsedit',
 		paction: 'addcomment',
 		page: pageName,
@@ -510,19 +476,25 @@ CommentController.prototype.getApiQuery = function ( replyWidget, pageName, chec
 		data.html = replyWidget.getValue();
 	}
 
-	const captchaInput = replyWidget.captchaInput;
-	if ( captchaInput ) {
-		data.captchaid = captchaInput.getCaptchaId();
-		data.captchaword = captchaInput.getCaptchaWord();
-	}
-
 	if ( checkboxes.checkboxesByName.wpWatchthis ) {
 		data.watchlist = checkboxes.checkboxesByName.wpWatchthis.isSelected() ?
 			'watch' :
 			'unwatch';
 	}
-
-	return data;
+	/**
+	 * @type {undefined|mw.libs.confirmEdit.CaptchaWidget}
+	 */
+	const captchaWidget = replyWidget.captchaWidget;
+	if ( captchaWidget ) {
+		// Get the CAPTCHA data and append it to the API data to submit. If this fails, then
+		// change the error into a format that could be returned by the API and therefore
+		// understood by mw.Api.getErrorMessage
+		return $.when( captchaWidget.getCaptchaDataForSubmission() )
+			.then( ( captchaData ) => Object.assign( data, captchaData ) )
+			.catch( ( error ) => $.Deferred().reject( error, { error: { info: error } } ) );
+	} else {
+		return $.Deferred().resolve( data ).promise();
+	}
 };
 
 /**
@@ -540,13 +512,20 @@ CommentController.prototype.onReplySubmit = function ( replyWidget, extraParams 
 	mw.track( 'editAttemptStep', { action: 'saveIntent' } );
 	mw.track( 'editAttemptStep', { action: 'saveAttempt' } );
 
-	// TODO: When editing a transcluded page, VE API returning the page HTML is a waste, since we won't use it
-	this.save( replyWidget, replyWidget.pageName, extraParams )
-		.then( null, ( code, data ) => {
-			this.saveFail( replyWidget, code, data );
-		} )
-		.always( () => {
-			replyWidget.setPending( false );
+	// Let other code add data to the save, and wait for it. A handler that fails
+	// shouldn't stop someone replying.
+	new mw.Api().prepareExtensibleApiRequest( 'discussionToolsExtendSave' )
+		.catch( () => ( {} ) )
+		.then( ( hookParams ) => {
+			// TODO: When editing a transcluded page, VE API returning the page HTML is a waste,
+			// since we won't use it
+			this.save( replyWidget, replyWidget.pageName, extraParams, hookParams )
+				.then( null, ( code, data ) => {
+					this.saveFail( replyWidget, code, data );
+				} )
+				.always( () => {
+					replyWidget.setPending( false );
+				} );
 		} );
 };
 
@@ -558,14 +537,16 @@ CommentController.prototype.onReplySubmit = function ( replyWidget, extraParams 
  * @param {Object} data Error data
  */
 CommentController.prototype.saveFail = function ( replyWidget, code, data ) {
-	this.startPoll();
+	if ( this.poller ) {
+		this.poller.start();
+	}
 
 	const captchaData = OO.getProp( data, 'discussiontoolsedit', 'edit', 'captcha' );
 
+	replyWidget.updateCaptchaForFailure( captchaData );
+
 	if ( captchaData ) {
 		code = 'captcha';
-		replyWidget.clearCaptcha();
-		replyWidget.setCaptcha( captchaData );
 	} else {
 		replyWidget.setSaveErrorMessage( code, data );
 	}
@@ -610,87 +591,92 @@ CommentController.prototype.saveFail = function ( replyWidget, code, data ) {
  * @param {ReplyWidget} replyWidget Reply widget
  * @param {string} pageName Page title
  * @param {Object} extraParams Extra params to pass to the API
+ * @param {Object} [hookParams] Params added by handlers of discussionToolsExtendSave
  * @return {jQuery.Promise} Promise which resolves when the save is complete
  */
-CommentController.prototype.save = function ( replyWidget, pageName, extraParams ) {
-	this.stopPoll();
+CommentController.prototype.save = function ( replyWidget, pageName, extraParams, hookParams ) {
+	if ( this.poller ) {
+		this.poller.stop();
+	}
 
 	const threadItem = this.getThreadItem();
 
-	return replyWidget.checkboxesPromise.then( ( checkboxes ) => {
-		const data = this.getApiQuery( replyWidget, pageName, checkboxes, extraParams );
-
-		if (
-			// We're saving the first comment on a page that previously didn't exist.
-			// Don't fetch the new revision's HTML content, because we will reload the whole page.
-			!mw.config.get( 'wgRelevantArticleId' ) ||
-			// We're saving a comment on a different page than the one being viewed.
-			// Don't fetch the new revision's HTML content, because we can't use it anyway.
-			pageName !== mw.config.get( 'wgRelevantPageName' )
-		) {
-			data.nocontent = true;
-		}
-
-		if ( replyWidget.commentDetails.wouldAutoCreate ) {
-			// This means that we might need to redirect to an opaque URL,
-			// so we must set up query parameters we want ahead of time.
-			data.returnto = pageName;
-			const params = new URLSearchParams();
-			params.set( 'dtrepliedto', this.getThreadItem().id );
-			params.set( 'dttempusercreated', '1' );
-			data.returntoquery = params.toString();
-		}
-
-		// No timeout. Huge talk pages can take a long time to save, and falsely reporting an error
-		// could result in duplicate messages if the user retries. (T249071)
-		const defaults = OO.copy( controller.getApi().defaults );
-		defaults.ajax.timeout = 0;
-		const noTimeoutApi = new mw.Api( defaults );
-
-		return mw.libs.ve.targetSaver.postContent(
-			data, { api: noTimeoutApi }
-		).catch( ( code, responseData ) => {
-			if ( code === 'assertanonfailed' ) {
-				// Reattempt the save when something already created a temporary account (T368263)
-				return controller.getApi().get( {
-					meta: 'userinfo'
-				} ).then( ( resp ) => {
-					if ( !resp.query.userinfo.temp ) {
-						// Return the original error response
-						return $.Deferred().reject( code, responseData ).promise();
-					}
-					// Set new parameters and retry
-					data.assert = 'user';
-					data.assertuser = resp.query.userinfo.name;
-					return mw.libs.ve.targetSaver.postContent(
-						data, { api: noTimeoutApi }
-					);
-				} );
-			}
-			return $.Deferred().reject( code, responseData ).promise();
-		} ).catch( ( code, responseData ) => {
-			// Better user-facing error messages
-			if ( code === 'editconflict' ) {
-				return $.Deferred().reject( code, { errors: [ {
-					code: code,
-					html: mw.message( 'discussiontools-error-comment-conflict' ).parse()
-				} ] } ).promise();
-			}
+	return replyWidget.checkboxesPromise.then(
+		( checkboxes ) => this.getApiQuery(
+			replyWidget, pageName, checkboxes, extraParams, hookParams
+		).then( ( data ) => {
 			if (
-				code === 'discussiontools-commentid-notfound' ||
-				code === 'discussiontools-commentname-ambiguous' ||
-				code === 'discussiontools-commentname-notfound'
+				// We're saving the first comment on a page that previously didn't exist.
+				// Don't fetch the new revision's HTML content, because we will reload the whole page.
+				!mw.config.get( 'wgRelevantArticleId' ) ||
+				// We're saving a comment on a different page than the one being viewed.
+				// Don't fetch the new revision's HTML content, because we can't use it anyway.
+				pageName !== mw.config.get( 'wgRelevantPageName' )
 			) {
-				return $.Deferred().reject( code, { errors: [ {
-					code: code,
-					html: mw.message( 'discussiontools-error-comment-disappeared' ).parse()
-				} ] } ).promise();
+				data.nocontent = true;
 			}
-			return $.Deferred().reject( code, responseData ).promise();
-		} ).then( ( responseData ) => {
-			controller.update( responseData, threadItem, pageName, replyWidget );
-		} );
-	} );
+
+			if ( replyWidget.commentDetails.wouldAutoCreate ) {
+				// This means that we might need to redirect to an opaque URL,
+				// so we must set up query parameters we want ahead of time.
+				data.returnto = pageName;
+				const params = new URLSearchParams();
+				params.set( 'dtrepliedto', this.getThreadItem().id );
+				params.set( 'dttempusercreated', '1' );
+				data.returntoquery = params.toString();
+			}
+
+			// No timeout. Huge talk pages can take a long time to save, and falsely reporting an error
+			// could result in duplicate messages if the user retries. (T249071)
+			const defaults = OO.copy( controller.getApi().defaults );
+			defaults.ajax.timeout = 0;
+			const noTimeoutApi = new mw.Api( defaults );
+
+			return mw.libs.ve.targetSaver.postContent(
+				data, { api: noTimeoutApi }
+			).catch( ( code, responseData ) => {
+				if ( code === 'assertanonfailed' ) {
+					// Reattempt the save when something already created a temporary account (T368263)
+					return controller.getApi().get( {
+						meta: 'userinfo'
+					} ).then( ( resp ) => {
+						if ( !resp.query.userinfo.temp ) {
+							// Return the original error response
+							return $.Deferred().reject( code, responseData ).promise();
+						}
+						// Set new parameters and retry
+						data.assert = 'user';
+						data.assertuser = resp.query.userinfo.name;
+						return mw.libs.ve.targetSaver.postContent(
+							data, { api: noTimeoutApi }
+						);
+					} );
+				}
+				return $.Deferred().reject( code, responseData ).promise();
+			} ).catch( ( code, responseData ) => {
+				// Better user-facing error messages
+				if ( code === 'editconflict' ) {
+					return $.Deferred().reject( code, { errors: [ {
+						code: code,
+						html: mw.message( 'discussiontools-error-comment-conflict' ).parse()
+					} ] } ).promise();
+				}
+				if (
+					code === 'discussiontools-commentid-notfound' ||
+					code === 'discussiontools-commentname-ambiguous' ||
+					code === 'discussiontools-commentname-notfound'
+				) {
+					return $.Deferred().reject( code, { errors: [ {
+						code: code,
+						html: mw.message( 'discussiontools-error-comment-disappeared' ).parse()
+					} ] } ).promise();
+				}
+				return $.Deferred().reject( code, responseData ).promise();
+			} ).then( ( responseData ) => {
+				controller.update( responseData, threadItem, pageName, replyWidget );
+			} );
+		} )
+	);
 };
 
 /**

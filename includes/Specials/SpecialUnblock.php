@@ -137,7 +137,8 @@ class SpecialUnblock extends SpecialPage {
 						$targetName,
 					],
 					'showIfEmpty' => false
-				]
+				],
+				$this->getContext()
 			);
 			if ( $logExtract !== '' ) {
 				$form->addPostHtml( $logExtract );
@@ -159,7 +160,8 @@ class SpecialUnblock extends SpecialPage {
 							$targetName,
 						],
 						'showIfEmpty' => false
-					]
+					],
+					$this->getContext()
 				);
 				if ( $logExtract !== '' ) {
 					$form->addPostHtml( $logExtract );
@@ -183,7 +185,7 @@ class SpecialUnblock extends SpecialPage {
 
 	/**
 	 * Get the target and type, given the request and the subpage parameter.
-	 * Several parameters are handled for backwards compatability. 'wpTarget' is
+	 * Several parameters are handled for backwards compatibility. 'wpTarget' is
 	 * prioritized, since it matches the HTML form.
 	 *
 	 * @param string|null $par Subpage parameter
@@ -313,8 +315,10 @@ class SpecialUnblock extends SpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialUnblock::class, 'SpecialUnblock' );
+// @codeCoverageIgnoreEnd

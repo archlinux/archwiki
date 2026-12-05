@@ -1,14 +1,16 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\CheckUser\Pagers;
 
-use MediaWiki\Config\ConfigException;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\CentralAuth\User\CentralAuthUser;
 use MediaWiki\Extension\CheckUser\CheckUser\Pagers\CheckUsernameResultInterface;
 use MediaWiki\Extension\CheckUser\CheckUser\SpecialCheckUser;
 use MediaWiki\Extension\CheckUser\ClientHints\ClientHintsLookupResults;
 use MediaWiki\Extension\CheckUser\ClientHints\ClientHintsReferenceIds;
+use MediaWiki\Extension\CheckUser\Services\CheckUserMultiLockUrlLookup;
 use MediaWiki\Extension\CheckUser\Services\UserAgentClientHintsFormatter;
 use MediaWiki\Extension\CheckUser\Services\UserAgentClientHintsManager;
 use MediaWiki\Extension\CheckUser\Tests\CheckUserClientHintsCommonTestTrait;
@@ -16,12 +18,11 @@ use MediaWiki\Extension\CheckUser\Tests\Integration\CheckUser\Pagers\Mocks\MockT
 use MediaWiki\Output\OutputPage;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\SpecialPage\SpecialPage;
+use MediaWiki\Tests\Unit\HtmlAssertionHelperTrait;
 use MediaWiki\User\UserIdentityValue;
 use MediaWiki\WikiMap\WikiMap;
 use Wikimedia\ArrayUtils\ArrayUtils;
 use Wikimedia\IPUtils;
-use Wikimedia\Parsoid\Core\DOMCompat;
-use Wikimedia\Parsoid\Ext\DOMUtils;
 use Wikimedia\Rdbms\FakeResultWrapper;
 use Wikimedia\Timestamp\ConvertibleTimestamp;
 
@@ -35,6 +36,7 @@ use Wikimedia\Timestamp\ConvertibleTimestamp;
  */
 class CheckUserGetUsersPagerTest extends CheckUserPagerTestBase {
 	use CheckUserClientHintsCommonTestTrait;
+	use HtmlAssertionHelperTrait;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -476,13 +478,48 @@ class CheckUserGetUsersPagerTest extends CheckUserPagerTestBase {
 		);
 	}
 
+	public function testGetBodyWithNumericUsername(): void {
+		// A numeric username becomes an int array key, so getBody() must cast it back to
+		// string before calling formatUserRow() (T429971).
+		$numericUsername = '12345';
+		$timestamp = ConvertibleTimestamp::now();
+		$objectUnderTest = $this->setUpObject();
+		$objectUnderTest->templateParser = new MockTemplateParser();
+		$objectUnderTest->userSets = [
+			'first' => [ $numericUsername => $timestamp ],
+			'last' => [ $numericUsername => $timestamp ],
+			'edits' => [ $numericUsername => 5 ],
+			'ids' => [ $numericUsername => 0 ],
+			'infosets' => [ $numericUsername => [ [ '127.0.0.1', null ] ] ],
+			'agentsets' => [ $numericUsername => [ 'Testing user agent' ] ],
+			'clienthints' => [ $numericUsername => new ClientHintsReferenceIds( [] ) ],
+		];
+		$objectUnderTest->clientHintsLookupResults = new ClientHintsLookupResults( [], [] );
+		$objectUnderTest->mQueryDone = true;
+		$objectUnderTest->mResult = new FakeResultWrapper( [] );
+		// We need to set a title for the RequestContext for HTMLForm.
+		RequestContext::getMain()->setTitle( SpecialPage::getTitleFor( 'CheckUser' ) );
+
+		$objectUnderTest->getBody();
+
+		$this->assertNotNull(
+			$objectUnderTest->templateParser->lastCalledWith,
+			'getBody() should have rendered a row for the numeric username.'
+		);
+		$this->assertSame(
+			$numericUsername,
+			$objectUnderTest->templateParser->lastCalledWith[1]['userText'],
+			'The numeric username should be passed to formatUserRow() as a string.'
+		);
+	}
+
 	/** @dataProvider provideGetQueryInfo */
 	public function testGetQueryInfo( $xfor, $table, $expectedQueryInfo ) {
 		$this->overrideConfigValue( 'CheckUserCIDRLimit', [ 'IPv4' => 16, 'IPv6' => 19 ] );
 		$target = UserIdentityValue::newAnonymous( '127.0.0.1' );
 		// Add the IExpression for the IP target as a string to the expected query info for comparison.
 		$expectedQueryInfo['conds'][] = $this->getServiceContainer()->get( 'CheckUserLookupUtils' )
-			->getIPTargetExpr( $target, $xfor, $table )
+			->getIPTargetExpr( $target->getName(), $xfor, $table )
 			->toSql( $this->getDb() );
 		$this->commonTestGetQueryInfo( $target, $xfor, $table, $expectedQueryInfo );
 	}
@@ -584,34 +621,33 @@ class CheckUserGetUsersPagerTest extends CheckUserPagerTestBase {
 		];
 	}
 
-	public function testGetEndBodyThrowsIfCentralAuthMissingButCheckUserCAMultiLockSet() {
-		// Define $wgCheckUserCAMultiLockSet to anything other than false
-		$this->overrideConfigValue( 'CheckUserCAMultiLock', [] );
-		// Get the object under test and set the extensionRegistry to return false for 'CentralAuth'.
+	public function testGetEndBodyWhenMultiLockUrlLookupReturnsUrl(): void {
+		$mockMultiLockUrlLookup = $this->createMock( CheckUserMultiLockUrlLookup::class );
+		$mockMultiLockUrlLookup->method( 'getMultiLockUrl' )
+			->willReturn( 'https://example.com/wiki/Special:MultiLock' );
+		$this->setService( 'CheckUserMultiLockUrlLookup', $mockMultiLockUrlLookup );
+
 		$objectUnderTest = $this->setUpObject();
-		$mockExtensionRegistry = $this->createMock( ExtensionRegistry::class );
-		$mockExtensionRegistry->method( 'isLoaded' )->with( 'CentralAuth' )->willReturn( false );
-		$objectUnderTest->extensionRegistry = $mockExtensionRegistry;
 		$objectUnderTest->mQueryDone = true;
 		$objectUnderTest->mResult = new FakeResultWrapper( [ [ 'test' ] ] );
-		// Call ::shouldShowBlockFieldset and expect an exception.
-		$this->expectException( ConfigException::class );
-		$objectUnderTest->getEndBody();
-	}
+		RequestContext::getMain()->setTitle( SpecialPage::getTitleFor( 'CheckUser' ) );
+		$this->setUserLang( 'qqx' );
 
-	/**
-	 * Calls DOMCompat::querySelectorAll, expects that it returns one valid Element object and then returns
-	 * the HTML inside that Element.
-	 *
-	 * @param string $html The HTML to search through
-	 * @param string $class The CSS class to search for, excluding the "." character
-	 * @return string The HTML inside the given class
-	 */
-	private function assertAndGetByElementClass( string $html, string $class ): string {
-		$specialPageDocument = DOMUtils::parseHTML( $html );
-		$element = DOMCompat::querySelectorAll( $specialPageDocument, '.' . $class );
-		$this->assertCount( 1, $element, "Could not find only one element with CSS class $class in $html" );
-		return DOMCompat::getInnerHTML( $element[0] );
+		$html = $objectUnderTest->getEndBody();
+		/** @var OutputPage $output */
+		$output = $objectUnderTest->getOutput();
+
+		$this->assertSelectorMatchesOneElement( $html, '.mw-checkuser-massblock' );
+		$this->assertContains(
+			'ext.checkUser',
+			$output->getModules(),
+			'The ext.checkUser module should be added when the user can use Special:MultiLock'
+		);
+		$this->assertArrayContains(
+			[ 'wgCUCAMultiLockCentral' => 'https://example.com/wiki/Special:MultiLock' ],
+			$output->getJsConfigVars(),
+			'The Special:MultiLock URL should be added as a JS config variable'
+		);
 	}
 
 	/** @dataProvider provideGetEndBodyForBlockFieldset */
@@ -685,7 +721,7 @@ class CheckUserGetUsersPagerTest extends CheckUserPagerTestBase {
 		} else {
 			$this->assertStringContainsString( 'mw-checkbox-toggle-controls', $html );
 			$this->assertStringContainsString( '(checkuser-massblock-text', $html );
-			$fieldsetHtml = $this->assertAndGetByElementClass( $html, 'mw-checkuser-massblock' );
+			$fieldsetHtml = $this->assertSelectorMatchesOneElement( $html, '.mw-checkuser-massblock' );
 
 			$this->assertContains( 'ext.checkUser', $output->getModules() );
 		}

@@ -6,7 +6,6 @@ use InvalidArgumentException;
 use Iterator;
 use MediaWiki\Deferred\DeferredUpdates;
 use MediaWiki\Extension\Notifications\AttributeManager;
-use MediaWiki\Extension\Notifications\CachedList;
 use MediaWiki\Extension\Notifications\ContainmentList;
 use MediaWiki\Extension\Notifications\ContainmentSet;
 use MediaWiki\Extension\Notifications\Hooks\HookRunner;
@@ -127,7 +126,6 @@ class NotificationController {
 		$type = $event->getType();
 		$notifyTypes = self::getEventNotifyTypes( $type );
 		$userIds = [];
-		$userIdsCount = 0;
 		$services = MediaWikiServices::getInstance();
 		$hookRunner = new HookRunner( $services->getHookContainer() );
 		$userOptionsLookup = $services->getUserOptionsLookup();
@@ -155,19 +153,15 @@ class NotificationController {
 				self::doNotification( $event, $user, $deliveryType );
 			}
 
-			$userIdsCount++;
 			// Process 1000 users per NotificationDeleteJob
-			if ( $userIdsCount > 1000 ) {
+			if ( count( $userIds ) >= 1000 ) {
 				self::enqueueDeleteJob( $userIds, $event );
 				$userIds = [];
-				$userIdsCount = 0;
 			}
 
 			$stats = $services->getStatsFactory()->withComponent( 'Echo' );
-			// TODO remove copyToStatsdAt once new dashboards are created, T359347
 			$stats->getCounter( 'notifications_total' )
 				->setLabel( 'notification_type', $type )
-				->copyToStatsdAt( [ 'echo.notification.all' ] )
 				->increment();
 		}
 
@@ -219,14 +213,16 @@ class NotificationController {
 		}
 
 		$jobQueueGroup = MediaWikiServices::getInstance()->getJobQueueGroup();
+		$userFactory = MediaWikiServices::getInstance()->getUserFactory();
 		$job = new NotificationDeleteJob(
 			$event->getTitle() ?: Title::newMainPage(),
 			[
 				'userIds' => $userIds,
 			],
-			$jobQueueGroup
+			$jobQueueGroup,
+			$userFactory
 		);
-		$jobQueueGroup->push( $job );
+		$jobQueueGroup->lazyPush( $job );
 	}
 
 	/**
@@ -386,10 +382,11 @@ class NotificationController {
 		}
 		if ( self::$wikiBlacklist === null ) {
 			$clusterCache = MediaWikiServices::getInstance()->getMainWANObjectCache();
-			self::$wikiBlacklist = new CachedList(
+			self::$wikiBlacklist = new OnWikiList(
+				NS_MEDIAWIKI,
+				$wgEchoOnWikiBlacklist,
 				$clusterCache,
-				$clusterCache->makeKey( "echo_on_wiki_blacklist" ),
-				new OnWikiList( NS_MEDIAWIKI, $wgEchoOnWikiBlacklist )
+				$clusterCache->makeKey( "echo_on_wiki_blacklist" )
 			);
 		}
 
@@ -499,6 +496,9 @@ class NotificationController {
 	 * @return Iterator<User>
 	 */
 	public static function getUsersToNotifyForEvent( Event $event ) {
+		$services = MediaWikiServices::getInstance();
+		$tempUserDetailsLookup = $services->getTempUserDetailsLookup();
+
 		$notify = new FilteredSequentialIterator;
 		foreach ( self::evaluateUserCallable( $event, AttributeManager::ATTR_LOCATORS ) as $users ) {
 			$notify->add( $users );
@@ -507,7 +507,7 @@ class NotificationController {
 		// Hook for injecting more users.
 		// @deprecated
 		$users = [];
-		( new HookRunner( MediaWikiServices::getInstance()->getHookContainer() ) )
+		( new HookRunner( $services->getHookContainer() ) )
 			->onEchoGetDefaultNotifiedUsers( $event, $users );
 		if ( $users ) {
 			$notify->add( $users );
@@ -574,6 +574,11 @@ class NotificationController {
 			}
 
 			return true;
+		} );
+
+		// Don't send notifications to expired temporary users
+		$notify->addFilter( static function ( $user ) use ( $tempUserDetailsLookup ) {
+			return !$tempUserDetailsLookup->isExpired( $user );
 		} );
 
 		return $notify->getIterator();

@@ -33,7 +33,7 @@ Antoine Musso <hashar@free.fr>
 Arlo Breault <abreault@wikimedia.org>
 Audrey Tang <audreyt@audreyt.org>
 Brad Jorsch <bjorsch@wikimedia.org>
-Brion Vibber <brion@wikimedia.org>
+Brooke Vibber <bvibber@pobox.com>
 Carl Fürstenberg <azatoth@gmail.com>
 cenarium <cenarium.sysop@gmail.com>
 Chad Horohoe <chadh@wikimedia.org>
@@ -129,6 +129,11 @@ Color Picker
  – MIT license
  – Taufik Nurrohman and other contributors
 
+cyrb53
+ – https://github.com/bryc/code
+ – Public domain (or MIT if needed)
+ – bryc
+
 Diff Match and Patch
  – https://code.google.com/p/google-diff-match-patch/
  – Apache license 2.0
@@ -184,11 +189,6 @@ socket.io-client
  — https://github.com/socketio/socket.io-client
  – MIT License
  – Guillermo Rauch and other contributors
-
-spark-md5
- – https://github.com/satazor/js-spark-md5
- – BSD-3-Clause (dual with WTFv2)
- – André Cruz
 
 Tree Differ
  – https://github.com/tchanders/treeDiffer.js

@@ -13,7 +13,7 @@
 	"manifest_version": 2,
 	"load_composer_autoloader": true,
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"MessagesDirs": {
 		"TemplateStyles": [
@@ -28,7 +28,8 @@
 			"class": "MediaWiki\\Extension\\TemplateStyles\\TemplateStylesContentHandler",
 			"services": [
 				"TrackingCategories",
-				"ConfigFactory"
+				"ConfigFactory",
+				"CodeHighlighter"
 			]
 		}
 	},
@@ -40,11 +41,6 @@
 		"includes/ServiceWiring.php"
 	],
 	"attributes": {
-		"SyntaxHighlight": {
-			"Models": {
-				"sanitized-css": "css"
-			}
-		},
 		"TemplateStyles": {
 			"Namespaces": []
 		},
@@ -59,7 +55,8 @@
 		"ParserFirstCallInit": "main",
 		"ContentHandlerDefaultModelFor": "main",
 		"CodeEditorGetPageLanguage": "codeeditor",
-		"CodeMirrorGetMode": "codemirror"
+		"CodeMirrorGetMode": "codemirror",
+		"ScribuntoExternalLibraries": "scribunto"
 	},
 	"HookHandlers": {
 		"main": {
@@ -70,6 +67,9 @@
 		},
 		"codemirror": {
 			"class": "MediaWiki\\Extension\\TemplateStyles\\CodeMirrorHooks"
+		},
+		"scribunto": {
+			"class": "MediaWiki\\Extension\\TemplateStyles\\ScribuntoHooks"
 		}
 	},
 	"config": {
@@ -113,11 +113,11 @@
 		},
 		"TemplateStylesUseCodeEditor": {
 			"description": "Use CodeEditor when editing TemplateStyles CSS pages.",
-			"value": true
+			"value": false
 		},
 		"TemplateStylesUseCodeMirror": {
 			"description": "Use CodeMirror when editing TemplateStyles CSS pages.",
-			"value": false
+			"value": true
 		},
 		"TemplateStylesAutoParseContent": {
 			"description": "Set this false if you want to manage an entry for 'sanitized-css' in $wgTextModelsToParse manually. If true, an entry will be added to $wgTextModelsToParse automatically if CONTENT_MODEL_CSS is in the array.",

@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\GlobalContributions;
 
 use MediaWiki\Block\DatabaseBlockStore;
@@ -293,7 +295,7 @@ class SpecialGlobalContributions extends ContributionsSpecialPage {
 				$target
 			);
 		} else {
-			return htmlspecialchars( $target );
+			return $target;
 		}
 	}
 }

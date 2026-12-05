@@ -95,14 +95,12 @@ class TestUtils {
 			//     If possible, get rid of it and diff-mark dependency
 			//     on the env object.
 			$mockEnv = new MockEnv( [] );
-			$mockSerializer = new WikitextSerializer( $mockEnv, [] );
+			$mockSerializer = new WikitextSerializer( $mockEnv );
 			$mockState = new SerializerState( $mockSerializer, [ 'selserMode' => false ] );
 			if ( is_string( $domBody ) ) {
 				// Careful about the lifetime of this document
 				$doc = ContentUtils::createAndLoadDocument( $domBody );
 				$domBody = DOMCompat::getBody( $doc );
-			} else {
-				DOMDataUtils::visitAndLoadDataAttribs( $domBody );
 			}
 			( new DOMNormalizer( $mockState ) )->normalize( $domBody );
 			DOMDataUtils::visitAndStoreDataAttribs( $domBody );
@@ -133,6 +131,9 @@ class TestUtils {
 		// Eliminate a source of indeterminacy from leaked strip markers
 		$out = preg_replace( '/UNIQ-.*?-QINU/u', '', $out );
 
+		// FIXME(T415591): Normalize fragments markers leaking into src strings
+		$out = preg_replace( '/fragment:\d+}}/u', 'fragment}}', $out );
+
 		// Normalize COINS ids -- they aren't stable
 		$out = preg_replace( '/\s?id=[\'"]coins_\d+[\'"]/iu', '', $out );
 
@@ -140,7 +141,8 @@ class TestUtils {
 		$out = preg_replace( '/\s?data-overlays=\'[^\']*\'/u', '', $out );
 
 		// unnecessary attributes, we don't need to check these.
-		$unnecessaryAttribs = 'data-parsoid|prefix|about|rev|datatype|inlist|usemap|vocab';
+		// phpcs:ignore Generic.Files.LineLength.TooLong
+		$unnecessaryAttribs = 'data-mw-original-href|data-parsoid|prefix|about|rev|datatype|inlist|usemap|vocab|data-mw-wikitext';
 		if ( $parsoidOnly ) {
 			$unnecessaryAttribs = "/ ($unnecessaryAttribs)=";
 			$out = preg_replace( $unnecessaryAttribs . '\\\\?"[^\"]*\\\\?"/u', '', $out );
@@ -235,6 +237,14 @@ class TestUtils {
 		);
 	}
 
+	private static function newlineBefore( ?Node $node ): bool {
+		return false;
+	}
+
+	private static function newlineAfter( ?Node $node ): bool {
+		return $node && DOMUtils::nodeName( $node ) === 'br';
+	}
+
 	private static function normalizeIEWVisitor(
 		Node $node, array $opts
 	): Node {
@@ -301,15 +311,20 @@ class TestUtils {
 
 		// now add newlines around appropriate nodes.
 		for ( $child = $node->firstChild;  $child; $child = $next ) {
+			$addBoth = self::newlineAround( $child );
+			$addBefore = $addBoth || self::newlineBefore( $child );
+			$addAfter = $addBoth || self::newlineAfter( $child );
 			$prev = $child->previousSibling;
-			$next = $child->nextSibling;
-			if ( self::newlineAround( $child ) ) {
+			if ( $addBefore ) {
 				if ( $prev instanceof Text ) {
 					$prev->data = preg_replace( '/\s*$/uD', "\n", $prev->data, 1 );
 				} else {
 					$prev = $node->ownerDocument->createTextNode( "\n" );
 					$node->insertBefore( $prev, $child );
 				}
+			}
+			$next = $child->nextSibling;
+			if ( $addAfter ) {
 				if ( $next instanceof Text ) {
 					$next->data = preg_replace( '/^\s*/u', "\n", $next->data, 1 );
 				} else {

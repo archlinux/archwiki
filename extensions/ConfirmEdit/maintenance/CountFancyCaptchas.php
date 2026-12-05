@@ -1,4 +1,6 @@
 <?php
+
+declare( strict_types=1 );
 /**
  * Counts the number of fancy captchas remaining.
  *
@@ -34,7 +36,7 @@ require_once "$IP/maintenance/Maintenance.php";
 // @codeCoverageIgnoreEnd
 
 use MediaWiki\Extension\ConfirmEdit\FancyCaptcha\FancyCaptcha;
-use MediaWiki\Extension\ConfirmEdit\Hooks;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Maintenance\Maintenance;
 
 /**
@@ -56,7 +58,9 @@ class CountFancyCaptchas extends Maintenance {
 	}
 
 	public function execute() {
-		$instance = Hooks::getInstance();
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = $this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' );
+		$instance = $captchaFactory->getGlobalInstance();
 		if ( !( $instance instanceof FancyCaptcha ) ) {
 			$this->fatalError( "\$wgCaptchaClass is not FancyCaptcha.\n", 1 );
 		}

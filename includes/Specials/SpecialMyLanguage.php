@@ -31,13 +31,14 @@ class SpecialMyLanguage extends RedirectSpecialArticle {
 		parent::__construct( 'MyLanguage' );
 	}
 
-	/** @inheritDoc */
+	/**
+	 * If the special page is a redirect, then get the Title object it redirects to.
+	 * False otherwise.
+	 *
+	 * @param string|null $subpage
+	 * @return Title
+	 */
 	public function getRedirect( $subpage ) {
-		// T120386, T442575 - disallow raw action
-		if ( strtolower( $this->getRequest()->getRawVal( 'action' ) ?? '' ) === 'raw' ) {
-			return false;
-		}
-
 		$title = $this->findTitle( $subpage );
 		// Go to the main page if given invalid title.
 		if ( !$title ) {
@@ -182,15 +183,12 @@ class SpecialMyLanguage extends RedirectSpecialArticle {
 	public function personallyIdentifiableTarget() {
 		return true;
 	}
-
-	protected function showNoRedirectPage() {
-		$this->getOutput()->setPageTitleMsg( $this->msg( 'errorpagetitle' ) );
-		$this->getOutput()->addHTML( $this->msg( 'special-disallowed-raw-action' )->escaped() );
-	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialMyLanguage::class, 'SpecialMyLanguage' );
+// @codeCoverageIgnoreEnd

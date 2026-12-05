@@ -126,6 +126,9 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 	/** @var string */
 	private static $oldTablePrefix = '';
 
+	private bool $testHasExpectationOnRegexOutput = false;
+	private bool $testHasExpectationOnStringOutput = false;
+
 	/**
 	 * Holds the paths of temporary files/directories created through getNewTempFile,
 	 * and getNewTempDirectory
@@ -547,10 +550,6 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 
 		// TODO: move global state into MediaWikiServices
 		RequestContext::resetMain();
-		if ( session_id() !== '' ) {
-			session_write_close();
-			session_id( '' );
-		}
 
 		$wgRequest = RequestContext::getMain()->getRequest();
 
@@ -560,7 +559,7 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 		// Invalidate any Title objects cached by newFromText() or isMainPage() (T395214).
 		Title::clearCaches();
 
-		// Clear accessKeyCache in case a test changed the language
+		// Clear accessKeyCache in case a test changed the language or message override
 		Linker::$accesskeycache = [];
 	}
 
@@ -684,7 +683,6 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 
 		// T46192 Do not attempt to send a real e-mail
 		$this->setTemporaryHook( 'AlternateUserMailer', static fn () => false );
-		ob_start( 'MediaWikiIntegrationTestCase::wfResetOutputBuffersBarrier' );
 	}
 
 	private function maybeSetupDB(): void {
@@ -741,13 +739,6 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 
 		self::$setupWithoutTeardown = false;
 
-		$status = ob_get_status();
-		if ( isset( $status['name'] ) &&
-			$status['name'] === 'MediaWikiIntegrationTestCase::wfResetOutputBuffersBarrier'
-		) {
-			ob_end_flush();
-		}
-
 		if ( self::needsDB() && $this->db ) {
 			// Clean up open transactions
 			while ( $this->db->trxLevel() > 0 ) {
@@ -788,10 +779,6 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 
 		// TODO: move global state into MediaWikiServices
 		RequestContext::resetMain();
-		if ( session_id() !== '' ) {
-			session_write_close();
-			session_id( '' );
-		}
 		$wgRequest = RequestContext::getMain()->getRequest();
 		ProfilingContext::destroySingleton();
 
@@ -813,6 +800,9 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 			$tablesUsed = array_diff( $tablesUsed, static::$dbDataOnceTables );
 			self::resetDB( $this->db, $tablesUsed );
 		}
+
+		$this->testHasExpectationOnRegexOutput = false;
+		$this->testHasExpectationOnStringOutput = false;
 
 		self::restoreMwServices();
 		$this->localServices = null;
@@ -838,10 +828,9 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 	/**
 	 * Gets the service container to be used with integration tests.
 	 *
-	 * @return MediaWikiServices
 	 * @since 1.36
 	 */
-	protected function getServiceContainer() {
+	protected function getServiceContainer(): MediaWikiServices {
 		if ( !$this->localServices ) {
 			throw new LogicException( __METHOD__ . ' must be called after MediaWikiIntegrationTestCase::run()' );
 		}
@@ -1363,6 +1352,7 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 
 		$oldConfigFactory = self::$originalServices->getConfigFactory();
 		$oldLoadBalancerFactory = self::$originalServices->getDBLoadBalancerFactory();
+		$oldLoadBalancerFactoryConfig = self::$originalServices->getDBLoadBalancerFactoryConfig();
 
 		$originalConfig = self::$originalServices->getBootstrapConfig();
 		$testConfig = new MultiConfig( [ $configOverrides, $originalConfig ] );
@@ -1407,6 +1397,13 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 			'DBLoadBalancerFactory',
 			static function ( MediaWikiServices $services ) use ( $oldLoadBalancerFactory ) {
 				return $oldLoadBalancerFactory;
+			}
+		);
+		$newServices->resetServiceForTesting( 'DBLoadBalancerFactoryConfig' );
+		$newServices->redefineService(
+			'DBLoadBalancerFactoryConfig',
+			static function ( MediaWikiServices $services ) use ( $oldLoadBalancerFactoryConfig ) {
+				return $oldLoadBalancerFactoryConfig;
 			}
 		);
 
@@ -1578,7 +1575,7 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 			// Remember for restoreLoggers()
 			$this->loggers[$channel] ??= $prev;
 		} else {
-			throw new LogicException( __METHOD__ . ': cannot set logger for ' . get_class( $provider ) );
+			throw new LogicException( "Cannot set logger for '$channel' via " . get_class( $provider ) );
 		}
 	}
 
@@ -1665,7 +1662,7 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 	 * @param string $text Page's content
 	 * @param int|null $namespace Namespace id (name cannot already contain namespace)
 	 * @param User|null $user If null, static::getTestSysop()->getUser() is used.
-	 * @return array Title object and page id
+	 * @return array{title: Title, id: int}
 	 */
 	protected function insertPage(
 		$title,
@@ -2325,6 +2322,7 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 	 * This method requires database support, which can be enabled with "@group Database".
 	 *
 	 * @since 1.20
+	 * @deprecated Since 1.47 Use $this->newSelectQueryBuilder()->...->assertResultSet() instead
 	 *
 	 * @param string|array $table The table(s) to query
 	 * @param string|array $fields The columns to include in the result (and to sort by)
@@ -2336,6 +2334,7 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 	protected function assertSelect(
 		$table, $fields, $condition, array $expectedRows, array $options = [], array $join_conds = []
 	) {
+		wfDeprecated( __METHOD__, '1.47' );
 		if ( !self::needsDB() ) {
 			throw new LogicException( 'When testing database state, the test must use @group Database.' );
 		}
@@ -2393,6 +2392,7 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 	 * Values are compared with strict equality.
 	 *
 	 * @since 1.35
+	 * @deprecated Since 1.47 Use $this->assertArrayContains() instead
 	 *
 	 * @param array $expected
 	 * @param array $actual
@@ -2403,6 +2403,7 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 		array $actual,
 		$message = ''
 	) {
+		wfDeprecated( __METHOD__, '1.47' );
 		$this->assertArrayContains( $expected, $actual, $message );
 	}
 
@@ -2553,16 +2554,6 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 		if ( !ExtensionRegistry::getInstance()->isLoaded( $extensionName ) ) {
 			$this->markTestSkipped( "Extension $extensionName is required for this test" );
 		}
-	}
-
-	/**
-	 * Used as a marker to prevent wfResetOutputBuffers from breaking PHPUnit.
-	 *
-	 * @param string $buffer
-	 * @return string
-	 */
-	public static function wfResetOutputBuffersBarrier( $buffer ) {
-		return $buffer;
 	}
 
 	/**
@@ -2806,5 +2797,36 @@ abstract class MediaWikiIntegrationTestCase extends PHPUnit\Framework\TestCase {
 
 	protected function addEndOfRunTestWarning( string $message ): void {
 		$this->warningsToPrint[] = $message;
+	}
+
+	/** @inheritDoc */
+	public function expectOutputRegex( string $expectedRegex ): void {
+		// This is necessary to avoid maintenance script tests silently not validating the output (T427952)
+		if ( $this->testHasExpectationOnStringOutput ) {
+			throw new LogicException( 'Cannot use both ::expectOutputRegex and ::expectOutputString together' );
+		}
+		$this->testHasExpectationOnRegexOutput = true;
+		parent::expectOutputRegex( $expectedRegex );
+	}
+
+	/** @inheritDoc */
+	public function expectOutputString( string $expectedString ): void {
+		// This is necessary to avoid maintenance script tests silently not validating the output (T427952)
+		if ( $this->testHasExpectationOnRegexOutput ) {
+			throw new LogicException( 'Cannot use both ::expectOutputRegex and ::expectOutputString together' );
+		}
+		$this->testHasExpectationOnStringOutput = true;
+		parent::expectOutputString( $expectedString );
+	}
+
+	/**
+	 * Returns whether the test has expectations on output.
+	 *
+	 * @stable to call
+	 */
+	public function hasExpectationOnOutput(): bool {
+		// If hasExpectationOnOutput is removed, we can use the properties that detect and fail if
+		// ::expectOutputString and ::expectOutputRegex are both called
+		return parent::hasExpectationOnOutput();
 	}
 }

@@ -225,7 +225,7 @@ class MediaWikiUnitTestCaseTest extends MediaWikiUnitTestCase {
 		string $html,
 		string $selector,
 		string|null $expectedException,
-		?string $expectedHtml = null
+		string|null $expectedHtml = null
 	) {
 		if ( $expectedException !== null ) {
 			$this->expectException( $expectedException );
@@ -241,7 +241,7 @@ class MediaWikiUnitTestCaseTest extends MediaWikiUnitTestCase {
 		string $html,
 		string $selector,
 		string|null $expectedException,
-		?string $expectedHtml = null
+		string|null $expectedHtml = null
 	) {
 		$document = DOMUtils::parseHTML( $html );
 		if ( $expectedException !== null ) {

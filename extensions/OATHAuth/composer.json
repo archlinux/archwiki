@@ -1,14 +1,14 @@
 {
 	"require": {
-		"christian-riesen/base32": "^1.4.0",
+		"christian-riesen/base32": "^2.0.1",
 		"endroid/qr-code": "6.0.9",
-		"jakobo/hotp-php": "2.0.0",
+		"jakobo/hotp-php": "2.2.0",
 		"okvpn/clock-lts": "^1.0.0",
 		"psr/http-message": "^2.0",
 		"web-auth/webauthn-lib": "^5.3.13"
 	},
 	"require-dev": {
-		"mediawiki/mediawiki-codesniffer": "51.0.1",
+		"mediawiki/mediawiki-codesniffer": "52.0.0",
 		"mediawiki/mediawiki-phan-config": "0.20.0",
 		"mediawiki/minus-x": "2.0.1",
 		"php-parallel-lint/php-console-highlighter": "1.0.0",

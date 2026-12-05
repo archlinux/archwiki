@@ -72,5 +72,7 @@
 	"vector-night-mode-issue-reporting-link-label": "अन्धकारपकारे दोसं आरोचेहि",
 	"vector-night-mode-issue-reporting-link-notification": "आरोचनं पटिग्गहितं!",
 	"vector-night-mode-issue-reporting-preload-title": "$1 अन्धकारपकारदोसो",
-	"vector-night-mode-issue-reporting-preload-content": "<!--\nआणानि\nअन्धकारपकारे वण्णानि येन पकारेन वीकीपीदीया वाचेतुं दुक्खितानि करोन्ति। तं आरोचेहि॥\nयस्मिं विभागे दोसो दिट्ठो। तं विभागं अन्तोकरोहि॥\n-->\n'''दोसपरिवेदनं'''"
+	"vector-night-mode-issue-reporting-preload-content": "<!--\nआणानि\nअन्धकारपकारे वण्णानि येन पकारेन वीकीपीदीया वाचेतुं दुक्खितानि करोन्ति। तं आरोचेहि॥\nयस्मिं विभागे दोसो दिट्ठो। तं विभागं अन्तोकरोहि॥\n-->\n'''दोसपरिवेदनं'''",
+	"vector-pin-element-aria-label": "$1 निय्यामेहि पस्सविसयं",
+	"vector-unpin-element-aria-label": "$1 अन्तरधापेहि"
 }

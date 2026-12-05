@@ -30,7 +30,8 @@ const mockComponents = {
 			'thanksReceived', 'thanksSent', 'activeBlocks', 'pastBlocks',
 			'localEdits', 'localEditsReverted', 'newArticles', 'checks',
 			'lastChecked', 'activeWikis', 'recentLocalEdits', 'totalLocalEdits',
-			'ipRevealCount', 'hasIpRevealInfo', 'suggestedInvestigationsCaseCount'
+			'ipRevealCount', 'hasIpRevealInfo', 'suggestedInvestigationsCaseCount',
+			'abuseFilterHits', 'hasCheckUserData'
 		]
 	}
 };
@@ -61,7 +62,9 @@ const sampleUserData = {
 		enwiki: 'https://en.wikipedia.org',
 		dewiki: 'https://de.wikipedia.org'
 	},
-	suggestedInvestigationsCaseCount: 3
+	suggestedInvestigationsCaseCount: 3,
+	abuseFilterHitCount: 12,
+	hasCheckUserData: true
 };
 
 let server;
@@ -221,6 +224,30 @@ QUnit.test( 'renders card view when API call succeeds', ( assert ) => {
 	} );
 } );
 
+QUnit.test( 'sends the openedFrom prop with the API call (T435585)', ( assert ) => {
+	let requestBody = null;
+	server.respond( ( request ) => {
+		if ( request.url.endsWith( '/checkuser/v0/userinfo?uselang=en' ) ) {
+			requestBody = JSON.parse( request.requestBody );
+			request.respond(
+				200,
+				{ 'Content-Type': 'application/json' },
+				JSON.stringify( sampleUserData )
+			);
+		}
+	} );
+
+	mountComponent( { openedFrom: 'rc' } );
+
+	return waitFor( () => requestBody !== null ).then( () => {
+		assert.strictEqual(
+			requestBody.openedFrom,
+			'rc',
+			'Request body should contain the type of the place which the card is opened from'
+		);
+	} );
+} );
+
 QUnit.test( 'sets suggestedInvestigationsCaseCount from API response', ( assert ) => {
 	let userInfoCardApiCalled = false;
 	server.respond( ( request ) => {
@@ -244,6 +271,60 @@ QUnit.test( 'sets suggestedInvestigationsCaseCount from API response', ( assert 
 			wrapper.vm.userCard.suggestedInvestigationsCaseCount,
 			3,
 			'suggestedInvestigationsCaseCount is set from API response'
+		);
+	} );
+} );
+
+QUnit.test( 'sets hasCheckUserData from API response', ( assert ) => {
+	let userInfoCardApiCalled = false;
+	server.respond( ( request ) => {
+		if ( request.url.endsWith( '/checkuser/v0/userinfo?uselang=en' ) ) {
+			request.respond(
+				200,
+				{ 'Content-Type': 'application/json' },
+				JSON.stringify( sampleUserData )
+			);
+			userInfoCardApiCalled = true;
+		}
+	} );
+
+	const wrapper = mountComponent();
+
+	return waitFor( () => {
+		const loadingView = wrapper.findComponent( mockComponents.UserCardLoadingView );
+		return userInfoCardApiCalled && !loadingView.exists();
+	} ).then( () => {
+		assert.true(
+			wrapper.vm.userCard.hasCheckUserData,
+			'hasCheckUserData is set from API response'
+		);
+	} );
+} );
+
+QUnit.test( 'defaults hasCheckUserData to false when not in API response', ( assert ) => {
+	let userInfoCardApiCalled = false;
+	const dataWithoutCheckUserData = Object.assign( {}, sampleUserData );
+	delete dataWithoutCheckUserData.hasCheckUserData;
+	server.respond( ( request ) => {
+		if ( request.url.endsWith( '/checkuser/v0/userinfo?uselang=en' ) ) {
+			request.respond(
+				200,
+				{ 'Content-Type': 'application/json' },
+				JSON.stringify( dataWithoutCheckUserData )
+			);
+			userInfoCardApiCalled = true;
+		}
+	} );
+
+	const wrapper = mountComponent();
+
+	return waitFor( () => {
+		const loadingView = wrapper.findComponent( mockComponents.UserCardLoadingView );
+		return userInfoCardApiCalled && !loadingView.exists();
+	} ).then( () => {
+		assert.false(
+			wrapper.vm.userCard.hasCheckUserData,
+			'hasCheckUserData defaults to false when not in response'
 		);
 	} );
 } );
@@ -273,6 +354,62 @@ QUnit.test( 'defaults suggestedInvestigationsCaseCount to 0 when not in API resp
 			wrapper.vm.userCard.suggestedInvestigationsCaseCount,
 			0,
 			'suggestedInvestigationsCaseCount defaults to 0 when not in response'
+		);
+	} );
+} );
+
+QUnit.test( 'sets abuseFilterHits from API response', ( assert ) => {
+	let userInfoCardApiCalled = false;
+	server.respond( ( request ) => {
+		if ( request.url.endsWith( '/checkuser/v0/userinfo?uselang=en' ) ) {
+			request.respond(
+				200,
+				{ 'Content-Type': 'application/json' },
+				JSON.stringify( sampleUserData )
+			);
+			userInfoCardApiCalled = true;
+		}
+	} );
+
+	const wrapper = mountComponent();
+
+	return waitFor( () => {
+		const loadingView = wrapper.findComponent( mockComponents.UserCardLoadingView );
+		return userInfoCardApiCalled && !loadingView.exists();
+	} ).then( () => {
+		assert.strictEqual(
+			wrapper.vm.userCard.abuseFilterHits,
+			12,
+			'abuseFilterHits is set from the abuseFilterHitCount API response field'
+		);
+	} );
+} );
+
+QUnit.test( 'defaults abuseFilterHits to 0 when not in API response', ( assert ) => {
+	let userInfoCardApiCalled = false;
+	const dataWithoutHits = Object.assign( {}, sampleUserData );
+	delete dataWithoutHits.abuseFilterHitCount;
+	server.respond( ( request ) => {
+		if ( request.url.endsWith( '/checkuser/v0/userinfo?uselang=en' ) ) {
+			request.respond(
+				200,
+				{ 'Content-Type': 'application/json' },
+				JSON.stringify( dataWithoutHits )
+			);
+			userInfoCardApiCalled = true;
+		}
+	} );
+
+	const wrapper = mountComponent();
+
+	return waitFor( () => {
+		const loadingView = wrapper.findComponent( mockComponents.UserCardLoadingView );
+		return userInfoCardApiCalled && !loadingView.exists();
+	} ).then( () => {
+		assert.strictEqual(
+			wrapper.vm.userCard.abuseFilterHits,
+			0,
+			'abuseFilterHits defaults to 0 when not in response'
 		);
 	} );
 } );

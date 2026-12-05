@@ -21,6 +21,7 @@ use Wikimedia\Rdbms\Blob;
 use Wikimedia\Rdbms\Database;
 use Wikimedia\Rdbms\DBConnectionError;
 use Wikimedia\Rdbms\DBError;
+use Wikimedia\Rdbms\DBQueryDisconnectedError;
 use Wikimedia\Rdbms\DBQueryError;
 use Wikimedia\Rdbms\IDatabase;
 use Wikimedia\Rdbms\ILoadBalancer;
@@ -85,14 +86,8 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 	/** @var int Number of redundant read and writes for better consistency */
 	private $dataRedundancy;
 
-	/** A number of seconds well above any expected clock skew */
-	private const SAFE_CLOCK_BOUND_SEC = 15;
-	/** A number of seconds well above any expected clock skew and replication lag */
-	private const SAFE_PURGE_DELAY_SEC = 3600;
 	/** Distinct string for tombstones stored in the "serialized" value column */
 	private const TOMB_SERIAL = '';
-	/** Relative seconds-to-live to use for tombstones */
-	private const TOMB_EXPTIME = -self::SAFE_CLOCK_BOUND_SEC;
 	/** How many seconds must pass before triggering a garbage collection */
 	private const GC_DELAY_SEC = 1;
 
@@ -631,7 +626,7 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 
 		$rows = [];
 		foreach ( $argsByKey as $key => [ $value, $exptime ] ) {
-			$expiry = $this->makeNewKeyExpiry( $exptime, (int)$mtime );
+			$expiry = $this->getExpirationAsTimestamp( $exptime, $mtime );
 			$serialValue = $this->getSerialized( $value, $key );
 			$rows[] = $this->buildUpsertRow( $db, $key, $serialValue, $expiry );
 
@@ -724,7 +719,7 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 			}
 
 			$serialValue = $this->getSerialized( $value, $key );
-			$expiry = $this->makeNewKeyExpiry( $exptime, (int)$mtime );
+			$expiry = $this->getExpirationAsTimestamp( $exptime, $mtime );
 			$valueSizesByKey[$key] = [ strlen( $serialValue ), 0 ];
 			$rows[] = $this->buildUpsertRow( $db, $key, $serialValue, $expiry );
 		}
@@ -800,7 +795,7 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 			}
 
 			$serialValue = $this->getSerialized( $value, $key );
-			$expiry = $this->makeNewKeyExpiry( $exptime, (int)$mtime );
+			$expiry = $this->getExpirationAsTimestamp( $exptime, $mtime );
 			$valueSizesByKey[$key] = [ strlen( $serialValue ), 0 ];
 
 			$rows[] = $this->buildUpsertRow( $db, $key, $serialValue, $expiry );
@@ -851,7 +846,7 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 	) {
 		$keysBatchesByExpiry = [];
 		foreach ( $argsByKey as $key => [ $exptime ] ) {
-			$expiry = $this->makeNewKeyExpiry( $exptime, (int)$mtime );
+			$expiry = $this->getExpirationAsTimestamp( $exptime, $mtime );
 			$keysBatchesByExpiry[$expiry][] = $key;
 		}
 
@@ -900,7 +895,7 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 		array &$resByKey
 	) {
 		foreach ( $argsByKey as $key => [ $step, $init, $exptime ] ) {
-			$expiry = $this->makeNewKeyExpiry( $exptime, (int)$mtime );
+			$expiry = $this->getExpirationAsTimestamp( $exptime, $mtime );
 
 			// Use a transaction so that changes from other threads are not visible due to
 			// "consistent reads". This way, the exact post-increment value can be returned.
@@ -964,7 +959,7 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 		array &$resByKey
 	) {
 		foreach ( $argsByKey as $key => [ $step, $init, $exptime ] ) {
-			$expiry = $this->makeNewKeyExpiry( $exptime, (int)$mtime );
+			$expiry = $this->getExpirationAsTimestamp( $exptime, $mtime );
 			$db->newInsertQueryBuilder()
 				->insertInto( $ptable )
 				->rows( $this->buildUpsertRow( $db, $key, $init, $expiry ) )
@@ -978,23 +973,6 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 				$resByKey[$key] = true;
 			}
 		}
-	}
-
-	/**
-	 * @param int $exptime Relative or absolute expiration
-	 * @param int $nowTsUnix Current UNIX timestamp
-	 * @return int UNIX timestamp or TTL_INDEFINITE
-	 */
-	private function makeNewKeyExpiry( $exptime, int $nowTsUnix ) {
-		$expiry = $this->getExpirationAsTimestamp( $exptime );
-		// Eventual consistency requires the preservation of recently modified keys.
-		// Do not create rows with `exptime` fields so low that they might get garbage
-		// collected before being replicated.
-		if ( $expiry !== self::TTL_INDEFINITE ) {
-			$expiry = max( $expiry, $nowTsUnix - self::SAFE_CLOCK_BOUND_SEC );
-		}
-
-		return $expiry;
 	}
 
 	/**
@@ -1330,13 +1308,14 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 		?array $progress = null
 	) {
 		$cutoffUnix = (int)ConvertibleTimestamp::convert( TS::UNIX, $timestamp );
+
 		$tableIndexes = range( 0, $this->numTableShards - 1 );
 		shuffle( $tableIndexes );
 
 		$batchSize = min( $this->writeBatchSize, $limit );
 
 		foreach ( $tableIndexes as $numShardsDone => $tableIndex ) {
-			// don't do more than 10% of tables. To avoid overwhelming
+			// Don't do more than 10% of tables. To avoid overwhelming
 			// when there are too many of them. Add one to make sure small number
 			// of tables have been taken care of.
 			if (
@@ -1413,6 +1392,140 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 		}
 	}
 
+	/**
+	 * Take a read-only census of resident (live, non-expired) keys, grouped by key group.
+	 *
+	 * This is intended for administrative and maintenance use. It scans a live primary
+	 * using gentle, chunked keyset range scans over the "keyname" PRIMARY KEY, so callers
+	 * should rate-limit the work via the $progress callback (e.g. sleep between batches).
+	 *
+	 * The reported byte total is the compressed, on-disk size of each value (the actual
+	 * blob byte length), summed per key group; value blobs are never shipped to the client.
+	 *
+	 * A depooled or unreachable server is skipped rather than causing a fatal error, so the
+	 * returned array may cover fewer servers than are configured.
+	 *
+	 * @internal For use by MediaWiki core maintenance/admin tooling only.
+	 * @param string|null $tag Restrict the census to a single server/cluster tag, or null for all
+	 * @param int $batchSize Number of rows to read per keyset batch
+	 * @param callable|null $progress Called once per batch with the running number of rows
+	 *  scanned for the current server (int); useful for pacing the scan
+	 * @return array<string,array{groups:array<string,array{keys:int,bytes:int}>,durationSeconds:float}>
+	 *  Map of (server tag => [ 'groups' => (key group => [ 'keys' => count, 'bytes' => on-disk
+	 *  bytes ]), 'durationSeconds' => seconds that the scan of this server took ])
+	 * @throws InvalidArgumentException
+	 * @since 1.47
+	 */
+	public function getKeyGroupStats(
+		?string $tag = null,
+		int $batchSize = 1000,
+		?callable $progress = null
+	): array {
+		/** @noinspection PhpUnusedLocalVariableInspection */
+		$silenceScope = $this->silenceTransactionProfiler();
+
+		if ( $tag !== null ) {
+			// Census one server only, to support per-cluster scans in large wiki farms.
+			$shardIndexes = [];
+			if ( !$this->serverTags ) {
+				throw new InvalidArgumentException( "Given a tag but no tags are configured" );
+			}
+			foreach ( $this->serverTags as $serverShardIndex => $serverTag ) {
+				if ( $tag === $serverTag ) {
+					$shardIndexes[] = $serverShardIndex;
+					break;
+				}
+			}
+			if ( !$shardIndexes ) {
+				throw new InvalidArgumentException( "Unknown server tag: $tag" );
+			}
+		} else {
+			// Deterministic order is fine for a census; no need to shuffle.
+			$shardIndexes = $this->getShardServerIndexes();
+		}
+
+		$stats = [];
+		foreach ( $shardIndexes as $shardIndex ) {
+			try {
+				$db = $this->getConnection( $shardIndex );
+
+				// Avoid contending with a concurrent census on this shard (cf. T330377)
+				$lockKey = "SqlBagOStuff-stats-shard:$shardIndex";
+				if ( !$db->lock( $lockKey, __METHOD__, 0 ) ) {
+					$this->logger->info( "SqlBagOStuff stats for shard $shardIndex already locked, skip" );
+					continue;
+				}
+
+				$serverTag = $this->serverTags[$shardIndex] ?? (string)$shardIndex;
+				$startTime = $this->getCurrentTime();
+				$groups = $this->getServerKeyGroupStats( $db, $batchSize, $progress );
+				$stats[$serverTag] = [
+					'groups' => $groups,
+					// The scan cost shows operators if the census becomes too expensive.
+					'durationSeconds' => $this->getCurrentTime() - $startTime,
+				];
+				$db->unlock( $lockKey, __METHOD__ );
+			} catch ( DBError $e ) {
+				$this->handleDBError( $e, $shardIndex );
+			}
+		}
+
+		return $stats;
+	}
+
+	/**
+	 * @param IDatabase $db
+	 * @param int $batchSize
+	 * @param callable|null $progress Called once per batch with the running rows-scanned count
+	 * @return array<string,array{keys:int,bytes:int}> Map of (key group => stats)
+	 * @throws DBError
+	 */
+	private function getServerKeyGroupStats(
+		IDatabase $db,
+		int $batchSize,
+		?callable $progress
+	): array {
+		// Expired-but-not-yet-GC'd rows are intentionally excluded: they are logically
+		// expired and awaiting garbage collection, so they are not resident inventory.
+		$nowDb = $db->timestamp( (int)$this->getCurrentTime() );
+
+		// SQLite only gained OCTET_LENGTH() in 3.43; LENGTH() is its portable BLOB byte count.
+		$lengthExpr = $db->getType() === 'sqlite' ? 'LENGTH(value)' : 'OCTET_LENGTH(value)';
+
+		$statsByGroup = [];
+		$rowsScanned = 0;
+		foreach ( range( 0, $this->numTableShards - 1 ) as $tableIndex ) {
+			$table = $this->getTableNameByShard( $tableIndex );
+			$cursor = null;
+			do {
+				$res = $db->newSelectQueryBuilder()
+					->select( [ 'keyname', 'size' => $lengthExpr ] )
+					->from( $table )
+					->where( $db->expr( 'exptime', '>=', $nowDb ) )
+					->andWhere( $cursor !== null ? $db->expr( 'keyname', '>', $cursor ) : [] )
+					->orderBy( 'keyname', SelectQueryBuilder::SORT_ASC )
+					->limit( $batchSize )
+					->caller( __METHOD__ )
+					->fetchResultSet();
+
+				foreach ( $res as $row ) {
+					$keygroup = $this->determinekeyGroupForStats( $row->keyname );
+					$statsByGroup[$keygroup] ??= [ 'keys' => 0, 'bytes' => 0 ];
+					$statsByGroup[$keygroup]['keys']++;
+					$statsByGroup[$keygroup]['bytes'] += (int)$row->size;
+					$cursor = $row->keyname;
+					$rowsScanned++;
+				}
+
+				if ( $progress !== null ) {
+					( $progress )( $rowsScanned );
+				}
+			} while ( $res->numRows() === $batchSize );
+		}
+
+		return $statsByGroup;
+	}
+
 	/** @inheritDoc */
 	public function doLock( $key, $timeout = 6, $exptime = 6 ) {
 		/** @noinspection PhpUnusedLocalVariableInspection */
@@ -1486,7 +1599,7 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 		$serial = serialize( $value );
 		if ( $this->hasZlib ) {
 			// On typical message and page data, this can provide a 3X storage savings
-			$serial = gzdeflate( $serial );
+			$serial = gzdeflate( $serial, 9 );
 		}
 
 		return $serial;
@@ -1603,6 +1716,9 @@ class SqlBagOStuff extends MediumSpecificBagOStuff {
 		if ( $exception instanceof DBConnectionError ) {
 			$this->setLastError( self::ERR_UNREACHABLE );
 			$this->logger->warning( __METHOD__ . ": ignoring connection error" );
+		} elseif ( $exception instanceof DBQueryDisconnectedError ) {
+			$this->setLastError( self::ERR_NO_RESPONSE );
+			$this->logger->warning( __METHOD__ . ": ignoring connection loss" );
 		} else {
 			$this->setLastError( self::ERR_UNEXPECTED );
 			$this->logger->warning( __METHOD__ . ": ignoring query error" );

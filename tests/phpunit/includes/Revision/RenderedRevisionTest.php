@@ -18,7 +18,6 @@ use MediaWiki\Revision\MutableRevisionSlots;
 use MediaWiki\Revision\RenderedRevision;
 use MediaWiki\Revision\RevisionArchiveRecord;
 use MediaWiki\Revision\RevisionRecord;
-use MediaWiki\Revision\RevisionStore;
 use MediaWiki\Revision\RevisionStoreRecord;
 use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Revision\SuppressedDataException;
@@ -80,11 +79,11 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 					$html .= "(($role))";
 				}
 
-				$html .= $out->getRawText();
+				$html .= $out->getContentHolderText();
 				$combinedOutput->mergeHtmlMetaDataFrom( $out );
 			}
 
-			$combinedOutput->setRawText( $html );
+			$combinedOutput->setContentHolderText( $html );
 		}
 
 		return $combinedOutput;
@@ -189,11 +188,11 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( $rev, $rr->getRevision() );
 		$this->assertSame( $options, $rr->getOptions() );
 
-		$html = $rr->getRevisionParserOutput()->getRawText();
+		$html = $rr->getRevisionParserOutput()->getContentHolderText();
 
-		$this->assertStringContainsString( 'page:RenderTestPage!', $html );
-		$this->assertStringContainsString( 'user:Frank!', $html );
-		$this->assertStringContainsString( 'time:20180101000003!', $html );
+		$this->assertMatchesRegularExpression( '/page:(<span[^>]*>)?RenderTestPage(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/user:(<span[^>]*>)?Frank(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/time:(<span[^>]*>)?20180101000003(<\/span>)?!/', $html );
 	}
 
 	public function testGetRevisionParserOutput_previewWithSelfTransclusion() {
@@ -216,8 +215,11 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 			$this->combinerCallback
 		);
 
-		$html = $rr->getRevisionParserOutput()->getRawText();
-		$this->assertStringContainsString( '(ONE)#(ONE)(TWO)#', $html );
+		$html = $rr->getRevisionParserOutput()->getContentHolderText();
+		$this->assertMatchesRegularExpression(
+			'/\(ONE\)(<meta[^>]*>)*#(<span[^>]*>)?\(ONE\)\(TWO\)(<\/span>)?#/',
+			preg_replace( "/ data-mw='[^']*\\\\?'/u", '', $html )
+		);
 	}
 
 	public function testGetRevisionParserOutput_current() {
@@ -240,14 +242,14 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( $rev, $rr->getRevision() );
 		$this->assertSame( $options, $rr->getOptions() );
 
-		$html = $rr->getRevisionParserOutput()->getRawText();
+		$html = $rr->getRevisionParserOutput()->getContentHolderText();
 
-		$this->assertStringContainsString( 'page:RenderTestPage!', $html );
-		$this->assertStringContainsString( 'rev:21!', $html );
-		$this->assertStringContainsString( 'user:Frank!', $html );
-		$this->assertStringContainsString( 'time:20180101000003!', $html );
+		$this->assertMatchesRegularExpression( '/page:(<span[^>]*>)?RenderTestPage(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/rev:(<span[^>]*>)?21(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/user:(<span[^>]*>)?Frank(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/time:(<span[^>]*>)?20180101000003(<\/span>)?!/', $html );
 
-		$this->assertSame( $html, $rr->getSlotParserOutput( SlotRecord::MAIN )->getRawText() );
+		$this->assertSame( $html, $rr->getSlotParserOutput( SlotRecord::MAIN )->getContentHolderText() );
 	}
 
 	public function testGetRevisionParserOutput_old() {
@@ -270,14 +272,14 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( $rev, $rr->getRevision() );
 		$this->assertSame( $options, $rr->getOptions() );
 
-		$html = $rr->getRevisionParserOutput()->getRawText();
+		$html = $rr->getRevisionParserOutput()->getContentHolderText();
 
-		$this->assertStringContainsString( 'page:RenderTestPage!', $html );
-		$this->assertStringContainsString( 'rev:11!', $html );
-		$this->assertStringContainsString( 'user:Frank!', $html );
-		$this->assertStringContainsString( 'time:20180101000003!', $html );
+		$this->assertMatchesRegularExpression( '/page:(<span[^>]*>)?RenderTestPage(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/rev:(<span[^>]*>)?11(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/user:(<span[^>]*>)?Frank(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/time:(<span[^>]*>)?20180101000003(<\/span>)?!/', $html );
 
-		$this->assertSame( $html, $rr->getSlotParserOutput( SlotRecord::MAIN )->getRawText() );
+		$this->assertSame( $html, $rr->getSlotParserOutput( SlotRecord::MAIN )->getContentHolderText() );
 	}
 
 	public function testGetRevisionParserOutput_archive() {
@@ -301,14 +303,14 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( $rev, $rr->getRevision() );
 		$this->assertSame( $options, $rr->getOptions() );
 
-		$html = $rr->getRevisionParserOutput()->getRawText();
+		$html = $rr->getRevisionParserOutput()->getContentHolderText();
 
-		$this->assertStringContainsString( 'page:RenderTestPage!', $html );
-		$this->assertStringContainsString( 'rev:11!', $html );
-		$this->assertStringContainsString( 'user:Frank!', $html );
-		$this->assertStringContainsString( 'time:20180101000003!', $html );
+		$this->assertMatchesRegularExpression( '/page:(<span[^>]*>)?RenderTestPage(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/rev:(<span[^>]*>)?11(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/user:(<span[^>]*>)?Frank(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/time:(<span[^>]*>)?20180101000003(<\/span>)?!/', $html );
 
-		$this->assertSame( $html, $rr->getSlotParserOutput( SlotRecord::MAIN )->getRawText() );
+		$this->assertSame( $html, $rr->getSlotParserOutput( SlotRecord::MAIN )->getContentHolderText() );
 	}
 
 	public function testGetRevisionParserOutput_suppressed() {
@@ -354,15 +356,15 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( $rev, $rr->getRevision() );
 		$this->assertSame( $options, $rr->getOptions() );
 
-		$html = $rr->getRevisionParserOutput()->getRawText();
+		$html = $rr->getRevisionParserOutput()->getContentHolderText();
 
 		// Suppressed content should be visible for sysops
-		$this->assertStringContainsString( 'page:RenderTestPage!', $html );
-		$this->assertStringContainsString( 'rev:11!', $html );
-		$this->assertStringContainsString( 'user:Frank!', $html );
-		$this->assertStringContainsString( 'time:20180101000003!', $html );
+		$this->assertMatchesRegularExpression( '/page:(<span[^>]*>)?RenderTestPage(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/rev:(<span[^>]*>)?11(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/user:(<span[^>]*>)?Frank(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/time:(<span[^>]*>)?20180101000003(<\/span>)?!/', $html );
 
-		$this->assertSame( $html, $rr->getSlotParserOutput( SlotRecord::MAIN )->getRawText() );
+		$this->assertSame( $html, $rr->getSlotParserOutput( SlotRecord::MAIN )->getContentHolderText() );
 	}
 
 	public function testGetRevisionParserOutput_raw() {
@@ -387,15 +389,15 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( $rev, $rr->getRevision() );
 		$this->assertSame( $options, $rr->getOptions() );
 
-		$html = $rr->getRevisionParserOutput()->getRawText();
+		$html = $rr->getRevisionParserOutput()->getContentHolderText();
 
 		// Suppressed content should be visible for sysops
-		$this->assertStringContainsString( 'page:RenderTestPage!', $html );
-		$this->assertStringContainsString( 'rev:11!', $html );
-		$this->assertStringContainsString( 'user:Frank!', $html );
-		$this->assertStringContainsString( 'time:20180101000003!', $html );
+		$this->assertMatchesRegularExpression( '/page:(<span[^>]*>)?RenderTestPage(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/rev:(<span[^>]*>)?11(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/user:(<span[^>]*>)?Frank(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/time:(<span[^>]*>)?20180101000003(<\/span>)?!/', $html );
 
-		$this->assertSame( $html, $rr->getSlotParserOutput( SlotRecord::MAIN )->getRawText() );
+		$this->assertSame( $html, $rr->getSlotParserOutput( SlotRecord::MAIN )->getContentHolderText() );
 	}
 
 	public function testGetRevisionParserOutput_multi() {
@@ -423,9 +425,9 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 		$mainOutput = $rr->getSlotParserOutput( SlotRecord::MAIN );
 		$auxOutput = $rr->getSlotParserOutput( 'aux' );
 
-		$combinedHtml = $combinedOutput->getRawText();
-		$mainHtml = $mainOutput->getRawText();
-		$auxHtml = $auxOutput->getRawText();
+		$combinedHtml = $combinedOutput->getContentHolderText();
+		$mainHtml = $mainOutput->getContentHolderText();
+		$auxHtml = $auxOutput->getContentHolderText();
 
 		$this->assertStringContainsString( 'Kittens', $mainHtml );
 		$this->assertStringContainsString( 'Goats', $auxHtml );
@@ -449,17 +451,16 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 	}
 
 	public function testGetRevisionParserOutput_incompleteNoId() {
-		$rev = new MutableRevisionRecord(
-			PageIdentityValue::localIdentity( 7, NS_MAIN, 'RenderTestPage' )
-		);
-
 		$text = "";
 		$text .= "* page:{{PAGENAME}}!\n";
 		$text .= "* rev:{{REVISIONID}}!\n";
 		$text .= "* user:{{REVISIONUSER}}!\n";
 		$text .= "* time:{{REVISIONTIMESTAMP}}!\n";
 
-		$rev->setContent( SlotRecord::MAIN, new WikitextContent( $text ) );
+		$rev = MutableRevisionRecord::newFromContent(
+			PageIdentityValue::localIdentity( 7, NS_MAIN, 'RenderTestPage' ),
+			new WikitextContent( $text )
+		);
 
 		$options = ParserOptions::newFromAnon();
 		$rr = new RenderedRevision(
@@ -471,61 +472,15 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 
 		// MutableRevisionRecord without ID should be used by the parser.
 		// USeful for fake
-		$html = $rr->getRevisionParserOutput()->getRawText();
+		$html = $rr->getRevisionParserOutput()->getContentHolderText();
 
-		$this->assertStringContainsString( 'page:RenderTestPage!', $html );
-		$this->assertStringContainsString( 'rev:!', $html );
-		$this->assertStringContainsString( 'user:!', $html );
+		$this->assertMatchesRegularExpression( '/page:(<span[^>]*>)?RenderTestPage(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/rev:(<span[^>]*>)?(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/user:(<span[^>]*>)?(<\/span>)?!/', $html );
 		// Per parser docs, if revision object does not contain a timestamp
 		// then parser uses current time. Hence don't expect time to be
 		// empty or a specific time.
-		$this->assertStringContainsString( 'time:2', $html );
-	}
-
-	public function testGetRevisionParserOutput_incompleteWithId() {
-		$page = PageIdentityValue::localIdentity( 7, NS_MAIN, 'RenderTestPage' );
-		$rev = new MutableRevisionRecord( $page );
-		$rev->setId( 21 );
-
-		$text = "";
-		$text .= "* page:{{PAGENAME}}!\n";
-		$text .= "* rev:{{REVISIONID}}!\n";
-		$text .= "* user:{{REVISIONUSER}}!\n";
-		$text .= "* time:{{REVISIONTIMESTAMP}}!\n";
-
-		$rev->setContent( SlotRecord::MAIN, new WikitextContent( $text ) );
-
-		$actualRevision = $this->getMockRevision(
-			RevisionStoreRecord::class,
-			$page,
-			21,
-			RevisionRecord::DELETED_TEXT
-		);
-
-		$options = ParserOptions::newFromAnon();
-		$rr = new RenderedRevision(
-			$rev,
-			$options,
-			$this->contentRenderer,
-			$this->combinerCallback
-		);
-
-		// MutableRevisionRecord with ID should not be used by the parser,
-		// revision should be loaded instead!
-		$revisionStore = $this->createMock( RevisionStore::class );
-
-		$revisionStore->expects( $this->once() )
-			->method( 'getKnownLatestRevision' )
-			->willReturn( $actualRevision );
-
-		$this->setService( 'RevisionStore', $revisionStore );
-
-		$html = $rr->getRevisionParserOutput()->getRawText();
-
-		$this->assertStringContainsString( 'page:RenderTestPage!', $html );
-		$this->assertStringContainsString( 'rev:21!', $html );
-		$this->assertStringContainsString( 'user:Frank!', $html );
-		$this->assertStringContainsString( 'time:20180101000003!', $html );
+		$this->assertMatchesRegularExpression( '/time:(<span[^>]*>)?2/', $html );
 	}
 
 	public function testSetRevisionParserOutput() {
@@ -542,15 +497,19 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 			$this->combinerCallback
 		);
 
+		// This creates a legacy content holder from a legacy string
 		$output = new ParserOutput( 'Kittens' );
+		// Match the content holder
+		$options->setUseParsoid( false );
+
 		$rr->setRevisionParserOutput( $output );
 
 		$this->assertSame( $output, $rr->getRevisionParserOutput() );
-		$this->assertSame( 'Kittens', $rr->getRevisionParserOutput()->getRawText() );
+		$this->assertSame( 'Kittens', $rr->getRevisionParserOutput()->getContentHolderText() );
 
 		$this->assertSame( $output, $rr->getSlotParserOutput( SlotRecord::MAIN ) );
 		$this->assertSame( 'Kittens', $rr->getSlotParserOutput( SlotRecord::MAIN )
-			->getRawText() );
+			->getContentHolderText() );
 	}
 
 	public function testNoHtml() {
@@ -569,19 +528,14 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 					$hints = [ 'generate-html' => $hints ];
 				}
 				$generateHtml = $hints['generate-html'] ?? true;
-				if ( !$generateHtml ) {
-					return new ParserOutput( null );
-				} else {
-					$this->fail( 'Should not be called with $generateHtml == true' );
-					return null; // never happens, make analyzer happy
-				}
+				$this->assertFalse( $generateHtml, 'Should not be called with $generateHtml == true' );
+				return new ParserOutput( null );
 			} );
 
-		$rev = new MutableRevisionRecord(
-			PageIdentityValue::localIdentity( 7, NS_MAIN, 'RenderTestPage' )
-		);
-		$rev->setContent( SlotRecord::MAIN, $content );
-		$rev->setContent( 'aux', $content );
+		$rev = MutableRevisionRecord::newFromContent(
+			PageIdentityValue::localIdentity( 7, NS_MAIN, 'RenderTestPage' ),
+			$content
+		)->setContent( 'aux', $content );
 
 		$options = ParserOptions::newFromAnon();
 		$rr = new RenderedRevision(
@@ -600,7 +554,6 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 
 	public function testUpdateRevision() {
 		$page = PageIdentityValue::localIdentity( 7, NS_MAIN, 'RenderTestPage' );
-		$rev = new MutableRevisionRecord( $page );
 
 		$text = "";
 		$text .= "* page:{{PAGENAME}}!\n";
@@ -608,8 +561,8 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 		$text .= "* user:{{REVISIONUSER}}!\n";
 		$text .= "* time:{{REVISIONTIMESTAMP}}!\n";
 
-		$rev->setContent( SlotRecord::MAIN, new WikitextContent( $text ) );
-		$rev->setContent( 'aux', new WikitextContent( '[[Goats]]' ) );
+		$rev = MutableRevisionRecord::newFromContent( $page, new WikitextContent( $text ) )
+			->setContent( 'aux', new WikitextContent( '[[Goats]]' ) );
 
 		$options = ParserOptions::newFromAnon();
 		$rr = new RenderedRevision(
@@ -624,12 +577,11 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 		$auxOutput = $rr->getSlotParserOutput( 'aux' );
 
 		// emulate a saved revision
-		$savedRev = new MutableRevisionRecord( $page );
-		$savedRev->setContent( SlotRecord::MAIN, new WikitextContent( $text ) );
-		$savedRev->setContent( 'aux', new WikitextContent( '[[Goats]]' ) );
-		$savedRev->setId( 23 ); // saved, new
-		$savedRev->setUser( new UserIdentityValue( 9, 'Frank' ) );
-		$savedRev->setTimestamp( '20180101000003' );
+		$savedRev = MutableRevisionRecord::newFromContent( $page, new WikitextContent( $text ) )
+			->setContent( 'aux', new WikitextContent( '[[Goats]]' ) )
+			->setId( 23 ) // saved, new
+			->setUser( new UserIdentityValue( 9, 'Frank' ) )
+			->setTimestamp( '20180101000003' );
 
 		$rr->updateRevision( $savedRev );
 
@@ -637,13 +589,13 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( $auxOutput, $rr->getSlotParserOutput( 'aux' ), 'Keep aux' );
 
 		$updatedOutput = $rr->getRevisionParserOutput();
-		$html = $updatedOutput->getRawText();
+		$html = $updatedOutput->getContentHolderText();
 
 		$this->assertNotSame( $firstOutput, $updatedOutput, 'Reset merged' );
-		$this->assertStringContainsString( 'page:RenderTestPage!', $html );
-		$this->assertStringContainsString( 'rev:23!', $html );
-		$this->assertStringContainsString( 'user:Frank!', $html );
-		$this->assertStringContainsString( 'time:20180101000003!', $html );
+		$this->assertMatchesRegularExpression( '/page:(<span[^>]*>)?RenderTestPage(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/rev:(<span[^>]*>)?23(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/user:(<span[^>]*>)?Frank(<\/span>)?!/', $html );
+		$this->assertMatchesRegularExpression( '/time:(<span[^>]*>)?20180101000003(<\/span>)?!/', $html );
 		$this->assertStringContainsString( 'Goats', $html );
 
 		$rr->updateRevision( $savedRev ); // should do nothing
@@ -652,9 +604,8 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 
 	public function testUpdateRevision_revIdSet() {
 		$page = PageIdentityValue::localIdentity( 7, NS_MAIN, 'RenderTestPage' );
-		$rev = new MutableRevisionRecord( $page );
-		$rev->setId( 123 );
-		$rev->setContent( SlotRecord::MAIN, new WikitextContent( 'FooBar' ) );
+		$rev = MutableRevisionRecord::newFromContent( $page, new WikitextContent( 'FooBar' ) )
+			->setId( 123 );
 
 		$options = ParserOptions::newFromAnon();
 		$rr = new RenderedRevision(
@@ -664,9 +615,8 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 			$this->combinerCallback
 		);
 
-		$newRev = new MutableRevisionRecord( $page );
-		$newRev->setId( 321 ); // Different
-		$newRev->setContent( SlotRecord::MAIN, new WikitextContent( 'FooBar' ) );
+		$newRev = MutableRevisionRecord::newFromContent( $page, new WikitextContent( 'FooBar' ) )
+			->setId( 321 ); // Different
 
 		$this->expectException( LogicException::class );
 		$this->expectExceptionMessage(
@@ -674,6 +624,70 @@ class RenderedRevisionTest extends MediaWikiIntegrationTestCase {
 			'can\'t update to revision with ID 321'
 		);
 		$rr->updateRevision( $newRev );
+	}
+
+	/**
+	 * @covers \MediaWiki\Revision\RenderedRevision::updateRevision
+	 * Regression test for T358708: updateRevision() should set the cache
+	 * revision ID on kept (non-pruned) ParserOutput objects. This prevents
+	 * a false-positive "Inconsistent revision ID" warning in ParserCache.
+	 */
+	public function testUpdateRevision_setsCacheRevisionIdOnKeptOutput() {
+		$page = PageIdentityValue::localIdentity( 7, NS_MAIN, 'RenderTestPage' );
+
+		// Content WITHOUT revision-sensitive magic words (no {{REVISIONID}} etc.)
+		// This means pruneRevisionSensitiveOutput() will KEEP the output.
+		$content = [
+			SlotRecord::MAIN => new WikitextContent( '[[Kittens]] are cute' ),
+		];
+
+		$rev = new MutableRevisionRecord( $page );
+		$rev->setContent( SlotRecord::MAIN, $content[SlotRecord::MAIN] );
+
+		$options = ParserOptions::newFromAnon();
+		$rr = new RenderedRevision(
+			$rev,
+			$options,
+			$this->contentRenderer,
+			$this->combinerCallback
+		);
+
+		// Trigger rendering with the unsaved revision (no ID)
+		$revOutput = $rr->getRevisionParserOutput();
+		$slotOutput = $rr->getSlotParserOutput( SlotRecord::MAIN );
+
+		// Before updateRevision, cacheRevisionId should be null because
+		// the revision had no ID when it was rendered.
+		$this->assertNull(
+			$revOutput->getCacheRevisionId(),
+			'revision cacheRevisionId should be null before updateRevision'
+		);
+		$this->assertNull(
+			$slotOutput->getCacheRevisionId(),
+			'slot cacheRevisionId should be null before updateRevision'
+		);
+
+		// Emulate saving the revision
+		$savedRev = new MutableRevisionRecord( $page );
+		$savedRev->setContent( SlotRecord::MAIN, $content[SlotRecord::MAIN] );
+		$savedRev->setId( 42 );
+		$savedRev->setUser( new UserIdentityValue( 9, 'Frank' ) );
+		$savedRev->setTimestamp( '20180101000003' );
+
+		$rr->updateRevision( $savedRev );
+
+		// Verify outputs were kept (not pruned) by checking object identity.
+		// Since the content doesn't use revision-sensitive magic words,
+		// pruneRevisionSensitiveOutput() should not discard the outputs.
+		$this->assertSame( $slotOutput, $rr->getSlotParserOutput( SlotRecord::MAIN ),
+			'Slot output should be kept (not re-rendered) after updateRevision' );
+
+		// T358708: cacheRevisionId should now be set to the saved revision's ID
+		// on both the revision output and the slot output.
+		$this->assertSame( 42, $rr->getRevisionParserOutput()->getCacheRevisionId(),
+			'revision cacheRevisionId should be set after updateRevision (T358708)' );
+		$this->assertSame( 42, $rr->getSlotParserOutput( SlotRecord::MAIN )->getCacheRevisionId(),
+			'slot cacheRevisionId should be set after updateRevision (T358708)' );
 	}
 
 }

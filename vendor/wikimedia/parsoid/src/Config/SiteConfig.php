@@ -5,7 +5,6 @@ namespace Wikimedia\Parsoid\Config;
 
 use JsonSchema\Constraints\Constraint;
 use JsonSchema\Validator;
-use Liuggio\StatsdClient\Factory\StatsdDataFactoryInterface;
 use Monolog\Formatter\LineFormatter;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Handler\StreamHandler;
@@ -14,17 +13,17 @@ use Psr\Container\ContainerInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use Psr\Log\LoggerAwareTrait;
 use Psr\Log\LoggerInterface;
-use Psr\Log\LogLevel;
 use Psr\Log\NullLogger;
 use UtfNormal\Validator as UtfNormalValidator;
 use Wikimedia\Assert\Assert;
 use Wikimedia\Bcp47Code\Bcp47Code;
+use Wikimedia\JsonCodec\Hint;
+use Wikimedia\JsonCodec\JsonCodec;
 use Wikimedia\ObjectFactory\ObjectFactory;
-use Wikimedia\Parsoid\Core\ContentMetadataCollector;
 use Wikimedia\Parsoid\Core\ContentModelHandler;
 use Wikimedia\Parsoid\Core\LinkTarget;
-use Wikimedia\Parsoid\DOM\Document;
 use Wikimedia\Parsoid\Ext\AnnotationStripper;
+use Wikimedia\Parsoid\Ext\BuiltInAttributes;
 use Wikimedia\Parsoid\Ext\ExtensionModule;
 use Wikimedia\Parsoid\Ext\ExtensionTagHandler;
 use Wikimedia\Parsoid\Ext\Gallery\Gallery;
@@ -34,8 +33,8 @@ use Wikimedia\Parsoid\Ext\Nowiki\Nowiki;
 use Wikimedia\Parsoid\Ext\PFragmentHandler;
 use Wikimedia\Parsoid\Ext\Pre\Pre;
 use Wikimedia\Parsoid\Fragments\PFragment;
-use Wikimedia\Parsoid\Utils\DOMUtils;
 use Wikimedia\Parsoid\Utils\PHPUtils;
+use Wikimedia\Parsoid\Utils\RichCodecable;
 use Wikimedia\Parsoid\Utils\Utils;
 use Wikimedia\Parsoid\Wikitext\Consts;
 
@@ -103,6 +102,8 @@ abstract class SiteConfig {
 	 * @var class-string<ExtensionModule>[]
 	 */
 	private static $coreExtModules = [
+		// built-in rich attributes
+		BuiltInAttributes::class,
 		// content modules
 		JSON::class,
 		// extension tags
@@ -307,15 +308,6 @@ abstract class SiteConfig {
 	 */
 	public function addHTMLTemplateParameters(): bool {
 		return $this->addHTMLTemplateParameters;
-	}
-
-	/**
-	 * Statistics aggregator, for counting and timing.
-	 *
-	 * @return StatsdDataFactoryInterface|null
-	 */
-	public function metrics(): ?StatsdDataFactoryInterface {
-		return null;
 	}
 
 	/**
@@ -767,126 +759,6 @@ abstract class SiteConfig {
 	 * @return string
 	 */
 	abstract public function server(): string;
-
-	/**
-	 * Export content metadata via meta tags (and via a stylesheet
-	 * for now to aid some clients).
-	 *
-	 * @param Document $document
-	 * @param ContentMetadataCollector $metadata
-	 * @param string $defaultTitle The default title to display, as an
-	 *   unescaped string
-	 * @param Bcp47Code $lang a BCP-47 language code
-	 */
-	abstract public function exportMetadataToHeadBcp47(
-		Document $document,
-		ContentMetadataCollector $metadata,
-		string $defaultTitle,
-		Bcp47Code $lang
-	): void;
-
-	/**
-	 * Helper function to create <head> elements from metadata.
-	 * @param Document $document
-	 * @param string $modulesLoadURI
-	 * @param string[] $modules
-	 * @param string[] $moduleStyles
-	 * @param array<string,mixed> $jsConfigVars
-	 * @param string $htmlTitle The display title, as escaped HTML
-	 * @param Bcp47Code $lang a Bcp47Code object
-	 */
-	protected function exportMetadataHelper(
-		Document $document,
-		string $modulesLoadURI,
-		array $modules,
-		array $moduleStyles,
-		array $jsConfigVars,
-		string $htmlTitle,
-		Bcp47Code $lang
-	): void {
-		// $htmlTitle contains the DISPLAYTITLE but it corresponds to the
-		// value of the ParserOutput *not* the ultimate value which would
-		// be used in the <h1> tag *nor* the plaintext value which would
-		// be used for the page <title>.  OutputPage does additional
-		// validation/stripping on the displaytitle value before using it.
-		// As such we're going to just ignore $htmlTitle for now rather
-		// than report an incorrect value in the <head> (T324431).
-
-		// JsConfigVars
-		$content = null;
-		try {
-			if ( $jsConfigVars ) {
-				$content = PHPUtils::jsonEncode( $jsConfigVars );
-			}
-		} catch ( \Exception ) {
-			// Similar to ResourceLoader::makeConfigSetScript.  See T289358
-			$this->getLogger()->log(
-				LogLevel::WARNING,
-				'JSON serialization of config data failed. ' .
-				'This usually means the config data is not valid UTF-8.'
-			);
-		}
-		if ( $content ) {
-			DOMUtils::appendToHead( $document, 'meta', [
-				'property' => 'mw:jsConfigVars',
-				'content' => $content,
-			] );
-		}
-		// Styles from modules returned from preprocessor / parse requests
-		if ( $modules ) {
-			// mw:generalModules can be processed via JS (and async) and are usually (but
-			// not always) JS scripts.
-			DOMUtils::appendToHead( $document, 'meta', [
-				'property' => 'mw:generalModules',
-				'content' => implode( '|', array_unique( $modules ) )
-			] );
-		}
-		// Styles from modules returned from preprocessor / parse requests
-		if ( $moduleStyles ) {
-			// mw:moduleStyles are CSS modules that are render-blocking.
-			DOMUtils::appendToHead( $document, 'meta', [
-				'property' => 'mw:moduleStyles',
-				'content' => implode( '|', array_unique( $moduleStyles ) )
-			] );
-		}
-		/*
-		* While unnecessary for Wikimedia clients, a stylesheet url in
-		* the <head> is useful for clients like Kiwix and others who
-		* might not want to process the meta tags to construct the
-		* resourceloader url.
-		*
-		* Given that these clients will be consuming Parsoid HTML outside
-		* a MediaWiki skin, the clients are effectively responsible for
-		* their own "skin". But, once again, as a courtesy, we are
-		* hardcoding the vector skin modules for them. But, note that
-		* this may cause page elements to render differently than how
-		* they render on Wikimedia sites with the vector skin since this
-		* is probably missing a number of other modules.
-		*
-		* All that said, note that JS-generated parts of the page will
-		* still require them to have more intimate knowledge of how to
-		* process the JS modules. Except for <graph>s, page content
-		* doesn't require JS modules at this point. So, where these
-		* clients want to invest in the necessary logic to construct a
-		* better resourceloader url, they could simply delete / ignore
-		* this stylesheet.
-		*/
-		$moreStyles = array_merge( $moduleStyles, [
-			'mediawiki.skinning.content.parsoid',
-			// Use the base styles that API output and fallback skin use.
-			'mediawiki.skinning.interface',
-			// Make sure to include contents of user generated styles
-			// e.g. MediaWiki:Common.css / MediaWiki:Mobile.css
-			'site.styles'
-		] );
-		# need to use MW-internal language code for constructing resource
-		# loader path.
-		$langMw = Utils::bcp47ToMwCode( $lang );
-		$styleURI = $modulesLoadURI . '?lang=' . $langMw . '&modules=' .
-			PHPUtils::encodeURIComponent( implode( '|', array_unique( $moreStyles ) ) ) .
-			'&only=styles&skin=vector';
-		DOMUtils::appendToHead( $document, 'link', [ 'rel' => 'stylesheet', 'href' => $styleURI ] );
-	}
 
 	/**
 	 * A regexp matching the localized 'REDIRECT' marker for this wiki.
@@ -1561,6 +1433,10 @@ abstract class SiteConfig {
 		// as we process the extension modules.
 		$this->pFragmentHandlerFuncSynonyms = [ [], [], ];
 
+		// Reset the list of t299103Tags; they will be recreated
+		// as we process the extension modules.
+		$this->t299103Tags = [];
+
 		$this->getExtensionModules();
 		foreach ( $this->extModules as $extId => $module ) {
 			$this->processExtensionModule( $module, $this->extModuleOwner[$extId] );
@@ -1572,6 +1448,7 @@ abstract class SiteConfig {
 	 * @return bool
 	 */
 	public function tagNeedsNowikiStrippedInTagPF( string $lowerTagName ): bool {
+		$this->getExtConfig();
 		return isset( $this->t299103Tags[$lowerTagName] );
 	}
 
@@ -1718,6 +1595,51 @@ abstract class SiteConfig {
 		foreach ( $extConfig['PFragmentTypes'] ?? [] as $pfClass ) {
 			PFragment::registerFragmentClass( $pfClass );
 		}
+		// Extension modules can register new rich attribute types
+		foreach ( $extConfig['richAttributes'] ?? [] as $richAttr ) {
+			$name = $richAttr['name'];
+			$hint = $richAttr['hint'];
+			$containsEmbeddedHtml = $richAttr['containsEmbeddedHtml'] ?? true;
+			if ( !is_string( $hint ) ) {
+				if (
+					( $hint['factory'] ?? false ) &&
+					!( $hint['services'] ?? false )
+				) {
+					// evaluate simple factories ourselves,
+					// to allow them to return 'class-string'
+					// (ObjectFactory generally wants an object aka a Hint)
+					$args = array_merge(
+						$hint['extraArgs'] ?? [],
+						$hint['args'] ?? [],
+					);
+					$hint = $hint['factory']( ...$args );
+				} else {
+					$hint = $this->getObjectFactory()->createObject( $hint, [
+						'allowClassName' => false,
+						'assertClass' => Hint::class,
+					] );
+				}
+			}
+			// Validate that this is a string or a Hint, and that the base
+			// type is RichCodecable.
+			if ( is_string( $hint ) || $hint instanceof Hint ) {
+				$parent = $hint;
+				while ( !is_string( $parent ) ) {
+					$parent = $parent->parent;
+				}
+				if ( !is_a( $parent, RichCodecable::class, true ) ) {
+					throw new \InvalidArgumentException(
+						"Bad hint for {$name}: {$parent} is not RichCodecable"
+					);
+				}
+			} else {
+				throw new \InvalidArgumentException(
+					"Bad hint for {$name}: " . get_debug_type( $hint )
+				);
+			}
+			// Store this for later use by the codec.
+			$this->extConfig['richAttributes'][$name] = [ $hint, $containsEmbeddedHtml ];
+		}
 	}
 
 	protected function getExtConfig(): array {
@@ -1860,6 +1782,50 @@ abstract class SiteConfig {
 	}
 
 	/**
+	 * Register the list of rich attribute hints with the given codec.
+	 */
+	public function registerAttributesInCodec( JsonCodec $codec ) {
+		/* These abbreviations shouldn't be used in practice, since Parsoid
+		 * will always give a proper codec hint when encoding an attribute
+		 * value.  But if you wanted to decouple the codec from the SiteConfig,
+		 * you could use `$codec->getAbbrev( "attr-{$name}" )?->hint` instead
+		 * of `$siteConfig->getRichAttributes()` to retrieve the appropriate
+		 * hint for a given HTML attribute.  The abbreviations will also
+		 * appear in logging output if (eg) you log a rich attribute value
+		 * out of context.  In generally describing the rich type of
+		 * DataParsoid as `@attr-data-parsoid` is more platform-independent
+		 * than describing it as `\Wikimedia\Parsoid\NodeData\DataParsoid`
+		 * (and terser, too). */
+		foreach ( $this->getRichAttributes() as $name => $hint ) {
+			$codec->addAbbrev( "attr-{$name}", $hint );
+		}
+	}
+
+	/**
+	 * Enumerate the set of rich attributes.
+	 * @param bool $onlyEmbeddedHtml If true, only return those attributes
+	 *  which contain embedded html
+	 * @return \Generator<string,string|Hint>
+	 */
+	public function getRichAttributes( bool $onlyEmbeddedHtml = false ): \Generator {
+		$extConfig = $this->getExtConfig();
+		foreach ( $extConfig['richAttributes'] ?? [] as $name => [ $hint, $containsEmbeddedHtml ] ) {
+			if ( $onlyEmbeddedHtml && !$containsEmbeddedHtml ) {
+				continue;
+			}
+			yield $name => $hint;
+		}
+	}
+
+	/**
+	 * Return the hint for a given rich attribute.
+	 */
+	public function getRichAttributeHint( string $name ): string|Hint|null {
+		$extConfig = $this->getExtConfig();
+		return $extConfig['richAttributes'][$name][0] ?? null;
+	}
+
+	/**
 	 * Return an array mapping extension name to an array of object factory
 	 * specs for Ext\DOMProcessor objects
 	 * @return array<name,list<string|array>>
@@ -1891,9 +1857,8 @@ abstract class SiteConfig {
 		// Max transclusions per page
 		'transclusion' => 10000,
 
-		// DISABLED for now
 		// Max images per page
-		'image' => 1000,
+		'image' => 5000,
 
 		// Max top-level token size
 		'token' => 1000000, // 1M
@@ -1949,6 +1914,11 @@ abstract class SiteConfig {
 
 	/** @return string|false */
 	abstract public function getExternalLinkTarget();
+
+	/**
+	 * The URL that can be used to upload files. Red file links will point there.
+	 */
+	abstract public function getUploadUrl( LinkTarget $fileName ): string;
 
 	/**
 	 * Logs a warning that a deprecated feature was used.

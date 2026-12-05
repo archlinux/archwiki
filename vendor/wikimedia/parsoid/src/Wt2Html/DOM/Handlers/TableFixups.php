@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Wikimedia\Parsoid\Wt2Html\DOM\Handlers;
 
 use Wikimedia\Assert\Assert;
+use Wikimedia\Assert\UnreachableException;
 use Wikimedia\Parsoid\Config\Env;
 use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Core\Sanitizer;
@@ -227,7 +228,7 @@ class TableFixups {
 						// "&#10;" is "\n" which breaks attribute parsing!
 						$buf[] = DOMDataUtils::getDataParsoid( $child )->src ?? $child->textContent;
 					} elseif ( DOMUtils::hasTypeOf( $child, 'mw:DOMFragment' ) ) {
-						$fragDOM = DOMDataUtils::getDataParsoid( $child )->html;
+						$fragDOM = WTUtils::getDOMFragmentContents( $child );
 						// FIXME: This is correct only for nowikis.
 						// For everything else, we need to figure out what needs to happen
 						// here wrt the extension opening & closing tags.
@@ -305,7 +306,7 @@ class TableFixups {
 		 * // template boundaries. So, if templates aren't involved,
 		 * // no reason to reparse.
 		 * if ( count( $attributishContent['transclusions'] ) === 0 &&
-		 * 	!WTUtils::fromEncapsulatedContent( $cell )
+		 * 	!WTUtils::fromTemplatedContent( $cell )
 		 * ) {
 		 * 	return;
 		 * }
@@ -414,7 +415,7 @@ class TableFixups {
 	}
 
 	/**
-	 * $cell's last character is known to be a '|' (for <td>) of '!' (for <th>)
+	 * $cell's last character is known to be a '|' (for <td>) or '!' (for <th>)
 	 */
 	private static function stripTrailingPipe( Element $cell ): ?string {
 		$lc = $cell->lastChild;
@@ -427,10 +428,9 @@ class TableFixups {
 			return null;
 		}
 
-		$txt = $lc->textContent;
-		$lastCharIndex = strlen( $txt ) - 1;
-		$lc->textContent = substr( $txt, 0, $lastCharIndex );
-		return $txt[$lastCharIndex];
+		$lastChar = substr( $lc->textContent, -1 );
+		$lc->textContent = substr( $lc->textContent, 0, -1 );
+		return $lastChar;
 	}
 
 	private const PARSOID_ATTRIBUTES = [
@@ -449,7 +449,7 @@ class TableFixups {
 	 *     case, the pipe char could come from content (when the cell has content)
 	 *     OR from the attribute-terminator (when the cell has no content).
 	 *     In the attribute-terminator case, the pipe transfer requires that
-	 *     the openWidth dsr property be decremnted by 1 for the source cell.
+	 *     the openWidth dsr property be decremented by 1 for the source cell.
 	 *
 	 *     This is called from reparseWithPreviousCell( .. )
 	 */
@@ -546,8 +546,7 @@ class TableFixups {
 
 		// Process attribute wikitext as HTML
 		$leadingPipeChar = DOMUtils::nodeName( $cell ) === 'td' ? '|' : '!';
-		// FIXME: Encapsulated doesn't necessarily mean templated
-		$fromTpl = WTUtils::fromEncapsulatedContent( $cell );
+		$fromTpl = WTUtils::fromTemplatedContent( $cell );
 		if ( !preg_match( "#['[{<]#", $cellAttrSrc ) ) {
 			// Optimization:
 			// - SOL constructs like =-*# won't be found here
@@ -572,7 +571,7 @@ class TableFixups {
 						$cellDp->tsr->start + $attrSrcOffset, $cellDp->tsr->end - 1
 					),
 					'pipelineType' => 'wikitext-to-fragment',
-					'pipelineOpts' => [ 'inlineContext' => true ]
+					'pipelineOpts' => [ 'inTemplate' => $fromTpl, 'inlineContext' => true ]
 				]
 			);
 
@@ -630,11 +629,19 @@ class TableFixups {
 	 * Examine combined $prev and $cell syntax to see how it should
 	 * have actually parsed and fix up $prev & $cell appropriately.
 	 *
+	 * Reparse always succeeds except in one case.
+	 *
+	 * When cells are merged, this returns the merged cell's next sibling.
+	 * This effectively skips further TableFixups processing on the merged cell
+	 * and its children. This is acceptable because the only way for this cell
+	 * to have td/th cells in it is via nested tables. In that case, we wouldn't
+	 * have table-fixup situations because Parsoid doesn't support nested templates.
+	 *
 	 * @param DTState $dtState
 	 * @param Element $cell
-	 * @return bool
+	 * @return ?Node|bool
 	 */
-	private static function reparseWithPreviousCell( DTState $dtState, Element $cell ): bool {
+	private static function reparseWithPreviousCell( DTState $dtState, Element $cell ) {
 		// NOTE: The comments in this method always assume
 		// <td> && '|', but sometimes <th> & '!' are involved.
 
@@ -674,6 +681,7 @@ class TableFixups {
 			( $cellIsTd && str_ends_with( $prevCellContent, "|" ) ) ||
 			( !$cellIsTd && !$prevIsTd && str_ends_with( $prevCellContent, "!" ) );
 
+		$next = $cell->nextSibling;
 		if ( $prevHasTrailingPipe ) {
 			// $prev is of form "..|"
 			// => no cell merging
@@ -684,11 +692,13 @@ class TableFixups {
 				// We saw these in T384737, it's worth keeping around these conservative
 				// checks for the time being
 				$env->log( "error/wt2html", "TableFixups: stripTrailingPipe failed." );
+				return false;
 			} else {
 				self::transferSourceBetweenCells(
 					// $prevHasTrailingPipe => $prevCellContent !== '' => last arg is false
 					$strippedChar, $prev, $cell, false /* emptyFromContent */
 				);
+				return true;
 			}
 		} elseif ( $prevIsTd &&
 			$prevDp->getTempFlag( TempData::NON_MERGEABLE_TABLE_CELL )
@@ -700,12 +710,14 @@ class TableFixups {
 				// => <td>..|..</td>
 				self::convertAttribsToContent( $env, $frame, $cell, true, true );
 				self::mergeCells( $prevCellSrc, $prev, $cell );
+				return $next;
 			} else {
 				// $prev is of form "||" in SOL position, no attributes, no content
 				// Combined wikitext is "|||.."
 				// => <td></td><td..>..</td>
 				//    migrate "|" to $cell
 				self::transferSourceBetweenCells( '|', $prev, $cell, true /* emptyFromContent */ ); // '!'
+				return true;
 			}
 		} elseif ( !$prevHasAttrs ) {
 			// $prev has no attributes and is of form "|.." in SOL posn OR "||.." in non-SOL posn
@@ -760,6 +772,7 @@ class TableFixups {
 
 			// Merge cells
 			self::mergeCells( $prevCellSrc, $prev, $cell );
+			return $next;
 		} elseif ( $prevCellContent === '' ) {
 			// $prev has attributes and is of form "|..|" in SOL or "||..|" in non-SOL
 			// => no cell merging,
@@ -767,14 +780,19 @@ class TableFixups {
 			//    migrate "|" to $cell
 			self::convertAttribsToContent( $env, $frame, $prev, false, false );
 			self::transferSourceBetweenCells( '|', $prev, $cell, true /* emptyFromContent */ );
+			return true;
 		} else {
 			// $prev has attributes and is of form "|..|.." in SOL or "||..|.." in non-SOL
 			// => $cell merges into $prev (its attrs & pipes become content)
 			self::convertAttribsToContent( $env, $frame, $cell, true, true );
 			self::mergeCells( $prevCellSrc, $prev, $cell );
+			return $next;
 		}
 
-		return true;
+		// Should not get here. The throw ensures that code refactors that forget
+		// to handle the missing scenario will log errors vs. silently failing.
+		// @phan-suppress-next-line PhanPluginUnreachableCode
+		throw new UnreachableException( 'TableFixups:reparseWithPreviousCell: Unexpected scenario!' );
 	}
 
 	/**
@@ -843,43 +861,66 @@ class TableFixups {
 	}
 
 	/**
-	 * $cell is known to be <td>/<th>
+	 * Does this table cell put next sibling in a SOL state?
+	 * If the cell's content effectively ends in a newline, it creates
+	 * SOL context in the source markup for the following table cell
+	 */
+	private static function putsNextSiblingInSOLState( Element $cell ): bool {
+		return (bool)preg_match(
+			"/\n(?:" . Utils::COMMENT_REGEXP_FRAGMENT . ")*\s*$/",
+			DOMCompat::getInnerHTML( $cell )
+		);
+	}
+
+	/**
+	 * $cell is known to be <td>/<th>, and known to be a wikitext tag, not HTML tag.
+	 * $prev is $cell's previous sibling.
+	 *
+	 * Here are the requirements:
+	 * 1. $prev should not be a HTML cell
+	 * 2. $prev should have valid DSR
+	 * 3. $cell should come from a template
+	 *    Template wrapping, which happens prior to this pass, may have combined
+	 *    various regions. The important indicator of whether we want to try
+	 *    to combine is if the $cell was the first node of a template.
+	 * 4. $cell should not be an already merged cell (we can revisit this if necessary)
+	 *    OR we should not have attempted and failed a merge.
+	 * 5. $cell should not be marked unmergeable (td-td, th-th, th-td scenarios)
+	 *    OR we are in a td-th scenario (even if $prev, a $td, is marked unmergable)
+	 * 6. $prev & $cell shouldn't be on different syntactic lines
 	 */
 	private static function getReparseType( Element $cell, DTState $dtState ): ReparseScenario {
+		$cellIsTd = DOMUtils::nodeName( $cell ) === 'td';
 		$dp = DOMDataUtils::getDataParsoid( $cell );
+		$prev = $cell->previousSibling;
+		$prevDp = $prev instanceof Element ? DOMDataUtils::getDataParsoid( $prev ) : null;
 		if (
-			// Template wrapping, which happens prior to this pass, may have combined
-			// various regions.  The important indicator of whether we want to try
-			// to combine is if the $cell was the first node of a template.
+			$prevDp !== null &&
+			// Condition 3
 			$dp->getTempFlag( TempData::AT_SRC_START ) &&
-			!$dp->getTempFlag( TempData::NON_MERGEABLE_TABLE_CELL ) &&
+			// Condition 4
 			!$dp->getTempFlag( TempData::MERGED_TABLE_CELL ) &&
-			!$dp->getTempFlag( TempData::FAILED_REPARSE )
+			!$dp->getTempFlag( TempData::FAILED_REPARSE ) &&
+			// Conditions 1 & 2 (moved below the above cheaper checks)
+			!WTUtils::hasLiteralHTMLMarker( $prevDp ) &&
+			Utils::isValidDSR( $prevDp->dsr ?? null, true ) &&
+			// Condition 5
+			(
+				!$dp->getTempFlag( TempData::NON_MERGEABLE_TABLE_CELL ) ||
+				( DOMUtils::nodeName( $prev ) === 'td' && !$cellIsTd /* th */ )
+			) &&
+			// Condition 6
+			!self::putsNextSiblingInSOLState( $prev )
 		) {
-			// Look for opportunities where table cells could combine. This requires
-			// $cell to be a templated cell. But, we don't support combining
-			// templated cells with other templated cells. So, previous sibling
-			// cannot be templated.
-			//
-			// So, bail out of scenarios where prevDp comes from a template (the checks
-			// for isValidDSR( $prevDp-> dsr ) and valid opening tag width catch this.
-			$prev = $cell->previousSibling;
-			$prevDp = $prev instanceof Element ? DOMDataUtils::getDataParsoid( $prev ) : null;
-			if ( $prevDp &&
-				!WTUtils::hasLiteralHTMLMarker( $prevDp ) &&
-				Utils::isValidDSR( $prevDp->dsr ?? null, true ) &&
-				!DOMUtils::hasTypeOf( $prev, 'mw:Transclusion' ) &&
-				!str_contains( DOMCompat::getInnerHTML( $prev ), "\n" )
-			) {
-				return ReparseScenario::MAYBE_COMBINE_WITH_PREV_CELL;
-			}
+			return ReparseScenario::MAYBE_COMBINE_WITH_PREV_CELL;
 		}
 
 		// FIXME: We're traversing with the outermost encapsulation, but encapsulations
-		// can be nested (ie. template in extension content) so the check is insufficient
+		// can be nested (ie. template in extension content) so the check is insufficient.
 		$inTplContent = $dtState->tplInfo !== null &&
 			DOMUtils::hasTypeOf( $dtState->tplInfo->first, 'mw:Transclusion' );
-		$testRE = DOMUtils::nodeName( $cell ) === 'td' ? '/[|]/' : '/[!|]/';
+
+		$testRE = $cellIsTd ? '/[|]/' : '/[!|]/';
 		$noAttrReparsing = !$dp->getTempFlag( TempData::TABLE_CELL_WITH_NO_ATTRIBUTE_SYNTAX ) ||
 			// In TokenizerUtils::buildTableTokens(), we have a special case to add the
 			// no attribute syntax flag to || found in SOL position, since, coming from a
@@ -946,18 +987,20 @@ class TableFixups {
 			// for additional processing.
 			return $cell;
 		}
+		$reparseType = self::getReparseType( $cell, $dtState );
 
 		// Deal with <th> special case where "!! foo" is parsed as <th>! foo</th>
-		// but should have been parsed as <th>foo</th> when not the first child
+		// but should have been parsed as <th>foo</th>.
 		if ( $cellName === 'th' && $isTemplatedCell &&
+			// Nothing to do here if it is going to be merged with previous cell
+			$reparseType !== ReparseScenario::MAYBE_COMBINE_WITH_PREV_CELL &&
 			// The ! wouldn't be the first content char if attrs were present
 			$cellDp->getTempFlag( TempData::TABLE_CELL_WITH_NO_ATTRIBUTE_SYNTAX ) &&
-			// This is checking that previous sibling is not "\n" which would
-			// signal that this <th> is on a fresh line and the "!" shouldn't be stripped.
-			// If this weren't template output, we would check for "stx" === 'row'.
-			// FIXME: Note that this check is fragile and doesn't work always, but this is
-			// the price we pay for Parsoid's independent template parsing!
-			$cell->previousSibling instanceof Element
+			// Previous cell shouldn't put $cell in SOL context
+			(
+				$cell->previousSibling instanceof Element &&
+				!self::putsNextSiblingInSOLState( $cell->previousSibling )
+			)
 		) {
 			$fc = DiffDOMUtils::firstNonSepChild( $cell );
 			if ( $fc instanceof Text ) {
@@ -970,14 +1013,14 @@ class TableFixups {
 			}
 		}
 
-		$reparseType = self::getReparseType( $cell, $dtState );
 		if ( $reparseType === ReparseScenario::NOT_NEEDED ) {
 			return true;
 		}
 
 		if ( $reparseType === ReparseScenario::MAYBE_COMBINE_WITH_PREV_CELL ) {
-			if ( self::reparseWithPreviousCell( $dtState, $cell ) ) {
-				return true;
+			$res = self::reparseWithPreviousCell( $dtState, $cell );
+			if ( $res !== false ) { // common case
+				return $res;
 			} else {
 				// Clear property and retry $cell for other reparses
 				// The DOMTraverser will resume the handler on the

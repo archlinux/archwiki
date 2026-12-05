@@ -18,6 +18,9 @@ trait TestRepoTrait {
 
 	private static ?string $mockRepoTraitDir = null;
 
+	/** @var callable|null */
+	private $testRepoHeaderFunc = null;
+
 	/**
 	 * Initializes a mock repository in a temporary directory.
 	 * Must only be called in addDBDataOnce().
@@ -144,6 +147,7 @@ trait TestRepoTrait {
 			"updateCompatibleMetadata" => false,
 			"reserializeMetadata" => false,
 			"backend" => 'local-backend',
+			"thumbProxySecret" => $options['thumbProxySecret'] ?? null,
 		];
 
 		if ( !$info['backend'] instanceof FileBackend ) {
@@ -162,7 +166,6 @@ trait TestRepoTrait {
 			'name' => $info['backend'] ?? 'local-backend',
 			'basePath' => $dir,
 			'obResetFunc' => static function () {
-				ob_end_flush();
 			},
 			'headerFunc' => function ( string $header ) {
 				$this->recordHeader( $header );
@@ -261,8 +264,19 @@ trait TestRepoTrait {
 		}
 	}
 
+	/**
+	 * Set a callback which will be called with header lines
+	 *
+	 * @param callable|null $func
+	 */
+	private function setTestRepoHeaderFunc( ?callable $func ) {
+		$this->testRepoHeaderFunc = $func;
+	}
+
 	private function recordHeader( string $header ) {
-		// no-op
+		if ( $this->testRepoHeaderFunc ) {
+			( $this->testRepoHeaderFunc )( $header );
+		}
 	}
 
 }

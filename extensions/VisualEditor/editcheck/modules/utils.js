@@ -17,7 +17,6 @@ mw.editcheck.memoize = function ( handler ) {
 };
 
 mw.editcheck.fetchTimeout = function ( resource, options = {} ) {
-	// eslint-disable-next-line compat/compat
 	const abortController = window.AbortController ? new AbortController() :
 		{ signal: undefined, abort: () => {} };
 	const timeoutID = setTimeout( () => abortController.abort(), options.timeout || 6000 );
@@ -66,6 +65,39 @@ mw.editcheck.getMediaWikiJSON = function ( pagenames ) {
 		} );
 		return pageMap;
 	} );
+};
+
+/**
+ * Get the platform label used by the editcheck statsv metrics
+ *
+ * @return {string} 'mobile' or 'desktop'
+ */
+mw.editcheck.getPlatform = function () {
+	return OO.ui.isMobile() ? 'mobile' : 'desktop';
+};
+
+/**
+ * Make a string safe to send as a statsv label value
+ *
+ * statsv accepts only [A-Za-z0-9_.+-] and replaces any other value with the
+ * placeholder `_invalid_value`.
+ *
+ * @param {string} value
+ * @return {string} Unique value of 1 to 48 characters from [A-Za-z0-9_.+-]
+ */
+mw.editcheck.sanitizeStatsvLabel = function ( value ) {
+	const raw = String( value );
+	const safe = raw.replace( /[^A-Za-z0-9_.+-]/g, '-' );
+	if ( safe === raw && safe.length && safe.length <= 48 ) {
+		return safe;
+	}
+	// Mapping and truncation can give two different IDs the same text, which
+	// reports them as one series.
+	let hash = 0;
+	for ( let i = 0; i < raw.length; i++ ) {
+		hash = ( hash * 31 + raw.charCodeAt( i ) ) % 2147483647;
+	}
+	return safe.slice( 0, 41 ) + '.' + hash.toString( 36 );
 };
 
 /**
@@ -149,4 +181,267 @@ mw.editcheck.flattenArray = function ( arr, depth = 1 ) {
 	}
 
 	return result;
+};
+
+/**
+ * Check whether one of a list of ranges contains a range
+ *
+ * @param {ve.Range[]} ranges Ranges in document order that do not overlap,
+ *  e.g. from BaseEditCheck#getModifiedRanges
+ * @param {ve.Range} range
+ * @return {boolean}
+ */
+mw.editcheck.rangesContainRange = function ( ranges, range ) {
+	// Use a binary search. A large document can have tens of thousands of ranges,
+	// and callers do this check for each annotation.
+	// The search function never returns 0, thus the result is the first range that starts after range.
+	const index = OO.binarySearch( ranges, ( r ) => range.start < r.start ? -1 : 1, true );
+	// Only the last range that starts at or before range can contain it.
+	return index > 0 && ranges[ index - 1 ].containsRange( range );
+};
+
+/**
+ * Merge config objects in sequence, so later configs take priority
+ *
+ * A key with a plain name replaces the value from earlier configs.
+ *
+ * A key with a '+' prefix adds its value to the value from earlier configs:
+ * - Arrays are joined, with no duplicate items.
+ * - Objects are merged with the same rules, so their keys can also use prefixes.
+ *
+ * A key with a '-' prefix removes its value from the value from earlier configs:
+ * - From an array, it removes the given item or items.
+ * - From an object, it removes the given key or keys.
+ *
+ * In one config, plain keys apply first, then '+' keys, then '-' keys.
+ *
+ * @param {...Object} configs
+ * @return {Object} New merged config
+ */
+mw.editcheck.mergeConfigs = function ( ...configs ) {
+	return configs.reduce( ( result, config ) => mergeConfig( result, config ), {} );
+};
+
+/**
+ * @ignore
+ * @param {Object} base
+ * @param {Object} [config]
+ * @return {Object}
+ */
+function mergeConfig( base, config ) {
+	const result = Object.assign( {}, base );
+	if ( !config ) {
+		return result;
+	}
+	const keys = Object.keys( config );
+	const isModifier = ( key ) => key.length > 1 && ( key[ 0 ] === '+' || key[ 0 ] === '-' );
+	keys.filter( ( key ) => !isModifier( key ) ).forEach( ( key ) => {
+		result[ key ] = config[ key ];
+	} );
+	keys.filter( ( key ) => key[ 0 ] === '+' && isModifier( key ) ).forEach( ( key ) => {
+		const name = key.slice( 1 );
+		result[ name ] = addConfigValue( result[ name ], config[ key ], name );
+	} );
+	keys.filter( ( key ) => key[ 0 ] === '-' && isModifier( key ) ).forEach( ( key ) => {
+		const name = key.slice( 1 );
+		if ( result[ name ] !== undefined ) {
+			result[ name ] = removeConfigValue( result[ name ], config[ key ], name );
+		}
+	} );
+	return result;
+}
+
+/**
+ * @ignore
+ * @param {any} existing
+ * @param {any} value
+ * @param {string} name
+ * @return {any}
+ */
+function addConfigValue( existing, value, name ) {
+	// The server encodes an empty object as an empty array
+	const isEmptyArray = ( item ) => Array.isArray( item ) && item.length === 0;
+	if ( isEmptyArray( existing ) && ve.isPlainObject( value ) ) {
+		existing = {};
+	}
+	if ( isEmptyArray( value ) && ve.isPlainObject( existing ) ) {
+		value = {};
+	}
+	if ( Array.isArray( existing ) && Array.isArray( value ) ) {
+		return [ ...new Set( [ ...existing, ...value ] ) ];
+	}
+	if ( ve.isPlainObject( existing ) && ve.isPlainObject( value ) ) {
+		return mergeConfig( existing, value );
+	}
+	if ( existing !== undefined ) {
+		mw.log.warn( `Edit check config: cannot add to '${ name }', so it is replaced` );
+	}
+	// Resolve any prefixed keys in the value
+	return ve.isPlainObject( value ) ? mergeConfig( {}, value ) : value;
+}
+
+/**
+ * @ignore
+ * @param {any} existing
+ * @param {any} value
+ * @param {string} name
+ * @return {any}
+ */
+function removeConfigValue( existing, value, name ) {
+	const values = Array.isArray( value ) ? value : [ value ];
+	if ( Array.isArray( existing ) ) {
+		return existing.filter( ( item ) => !values.includes( item ) );
+	}
+	if ( ve.isPlainObject( existing ) ) {
+		const result = Object.assign( {}, existing );
+		values.forEach( ( key ) => {
+			delete result[ key ];
+		} );
+		return result;
+	}
+	mw.log.warn( `Edit check config: cannot remove from '${ name }', so it is not changed` );
+	return existing;
+}
+
+/**
+ * Given item/rect pairs, find nearest surrounding items to user's current position
+ *
+ * Note: This was created for finding the nearest EditCheckActions, but doesn't do
+ * anything specific to actions or suggestions, so we'll keep it generic.
+ *
+ * @param {Array.<{item: any, rect: DOMRect|Object}>} itemRects
+ * @param {ve.ui.Surface} surface
+ * @return {{above: any, below: any}}
+ */
+mw.editcheck.findNearestByRect = function ( itemRects, surface ) {
+	const nearest = { above: null, below: null };
+
+	const dimensions = surface.getViewportDimensions();
+	if ( !dimensions ) {
+		return nearest;
+	}
+	const anchorY = dimensions.top + dimensions.height / 2;
+
+	// Callers order by start offset of the entire action, which isn't top order once an item has several rects
+	const sorted = itemRects.slice().sort( ( a, b ) => a.rect.top - b.rect.top );
+
+	// Bottoms aren't in order, as items vary in length, so every item before the anchor
+	// stays a candidate for nearest above
+	let nearestDistance = Infinity;
+	for ( const { item, rect } of sorted ) {
+		// Sorted, so the first item starting past the anchor is the nearest below,
+		// and nothing after it can be above
+		if ( rect.top > anchorY ) {
+			nearest.below = item;
+			break;
+		}
+		// Zero when the item covers the anchor
+		const distance = Math.max( 0, anchorY - rect.bottom );
+		// <= so the latest of equally near items wins, being the one starting nearest
+		if ( distance <= nearestDistance ) {
+			nearestDistance = distance;
+			nearest.above = item;
+		}
+	}
+
+	return nearest;
+};
+
+/**
+ * Choose which of a dialog's nearest actions (#findNearestByRect) to scroll to
+ *
+ * Used by EditCheckDialog#scrollToNearestAction and the GutterSidebarEditCheckDialog equivalent
+ *
+ * @param {{above: mw.editcheck.EditCheckAction, below: mw.editcheck.EditCheckAction}|null} nearestActions
+ * @param {string} [direction] direction to prioritize when actions exist in both directions
+ * @return {mw.editcheck.EditCheckAction|null} The chosen action, or null if none was found
+ */
+mw.editcheck.chooseScrollAction = function ( nearestActions, direction ) {
+	if ( !nearestActions ) {
+		return null;
+	}
+	if ( direction === 'above' && nearestActions.above ) {
+		return nearestActions.above;
+	}
+	if ( direction === 'below' && nearestActions.below ) {
+		return nearestActions.below;
+	}
+	return nearestActions.above || nearestActions.below || null;
+};
+
+/**
+ * Apply uppercasing rules to a phrase, using another string as a model
+ *
+ * Either the phrase is fully uppercased, or just initial letters are uppercased, or no change,
+ * depending which best matches the model. The phrase will never be lowercased.
+ *
+ * For TextMatch, this means that the dictionary form is the lowest case that will ever be offered
+ * as a replacement. Words like 'French' or 'USA' are never turned into invalid forms, even if
+ * replacing something fully lowercased. So TextMatch replacements should be configured in
+ * lowercase unless the term requires specific casing.
+ *
+ * @param {string} phrase
+ * @param {string} model
+ * @param {string} lang BCP47 language code. Certain languages have special casing rules, e.g. tr, az, lt
+ * @return {string} The phrase, with uppercasing rules applied
+ */
+mw.editcheck.applyCase = function ( phrase, model, lang ) {
+	// Default to no language-specific casing rules, which is the same as en-US
+	lang = lang || 'en-US';
+
+	const toUpperFirst = ( s ) => s.replace( mw.editcheck.applyCase.lowerFirst,
+		( _, prefix, ch ) => prefix + ch.toLocaleUpperCase( lang )
+	);
+
+	const upperCase = model.toLocaleUpperCase( lang );
+	const lowerCase = model.toLocaleLowerCase( lang );
+	const titleCase = toUpperFirst( lowerCase );
+
+	if ( model === lowerCase ) {
+		// return unaltered phrase if there is no case information
+		return phrase;
+	}
+	if ( model === upperCase ) {
+		return phrase.toLocaleUpperCase( lang );
+	}
+	if ( model === titleCase ) {
+		return toUpperFirst( phrase );
+	}
+	// Else model has mixed casing; return phrase unaltered
+	return phrase;
+};
+
+// Match any lowercase letter, unless preceded by a letter that can have case (or a combining mark)
+// We must compile the RegExp at runtime because eslint does not understand \p yet
+// eslint-disable-next-line prefer-regex-literals, no-useless-escape
+mw.editcheck.applyCase.lowerFirst = new RegExp( '(^|[^\\p{Lu}\\p{Ll}\p{Lt}\\p{M}])(\\p{Ll})', 'gu' );
+
+/**
+ * Show a citation dialog
+ *
+ * Opens Citoid if it is installed, otherwise the plain reference dialog.
+ *
+ * @param {ve.ui.Surface} surface
+ * @return {jQuery.Promise} Promise which resolves when the dialog closes
+ */
+mw.editcheck.showCitationDialog = function ( surface ) {
+	const windowAction = ve.ui.actionFactory.create( 'window', surface, 'check' );
+	if ( !ve.ui.windowFactory.lookup( 'citoid' ) ) {
+		return windowAction.open( 'reference' ).then( ( instance ) => instance.closing );
+	}
+	return windowAction.open( 'citoid' ).then( ( instance ) => instance.closing ).then( ( citoidData ) => {
+		const citoidOrCiteDataDeferred = ve.createDeferred();
+		if ( citoidData && citoidData.action === 'manual-choose' ) {
+			// The plain reference dialog has been launched. Wait for the data from
+			// the basic Cite closing promise instead.
+			surface.getDialogs().once( 'closing', ( win, closed, citeData ) => {
+				citoidOrCiteDataDeferred.resolve( citeData );
+			} );
+		} else {
+			// "Auto"/"re-use"/"close" means Citoid is finished and we can
+			// use the data form the Citoid closing promise.
+			citoidOrCiteDataDeferred.resolve( citoidData );
+		}
+		return citoidOrCiteDataDeferred.promise();
+	} );
 };

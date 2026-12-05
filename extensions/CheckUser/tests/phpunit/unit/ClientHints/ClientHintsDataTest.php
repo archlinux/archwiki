@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Unit\ClientHints;
 
 use MediaWiki\Extension\CheckUser\ClientHints\ClientHintsData;
@@ -269,6 +271,24 @@ class ClientHintsDataTest extends MediaWikiUnitTestCase {
 					'ja4h' => null,
 				],
 			],
+			'Client Hints data contains deprecated uaFullVersion and a fullVersionList that is not a list' => [
+				[ 'uaFullVersion' => '1.2.3.4', 'fullVersionList' => 'x' ],
+				[
+					'fullVersionList' => [ '1.2.3.4' ],
+					'architecture' => null,
+					'bitness' => null,
+					'brands' => null,
+					'formFactor' => null,
+					'mobile' => null,
+					'model' => null,
+					'platform' => null,
+					'platformVersion' => null,
+					'woW64' => null,
+					'isBrowser' => null,
+					'ja3n' => null,
+					'ja4h' => null,
+				],
+			],
 		];
 	}
 
@@ -316,6 +336,7 @@ class ClientHintsDataTest extends MediaWikiUnitTestCase {
 					'SEC-CH-UA' => '"Chromium";v="114", "Google Chrome";v="114", "Not.A/Brand";v="8"',
 					'SEC-CH-UA-ARCH' => '"x86"',
 					'SEC-CH-UA-BITNESS' => '"64"',
+					'SEC-CH-UA-FORM-FACTORS' => '"Desktop"',
 					'SEC-CH-UA-FULL-VERSION-LIST' =>
 						'"Chromium";v="114.0.5735.199", "Google Chrome";v="114.0.5735.199", "Not.A/Brand";v="8.0.0.0"',
 					'SEC-CH-UA-MOBILE' => '?0',
@@ -345,7 +366,7 @@ class ClientHintsDataTest extends MediaWikiUnitTestCase {
 							"version" => "8",
 						],
 					],
-					'formFactor' => null,
+					'formFactor' => [ 'Desktop' ],
 					'fullVersionList' => [
 						[
 							"brand" => "Chromium",
@@ -375,6 +396,7 @@ class ClientHintsDataTest extends MediaWikiUnitTestCase {
 					'SEC-CH-UA' => '"Chromium";v="114", "Google Chrome";v="114", "Not.A/Brand";v="99"',
 					'SEC-CH-UA-ARCH' => '""',
 					'SEC-CH-UA-BITNESS' => '"64"',
+					'SEC-CH-UA-FORM-FACTORS' => '"Mobile"',
 					'SEC-CH-UA-FULL-VERSION-LIST' =>
 						'"Chromium";v="114.0.5735.199", "Google Chrome";v="114.0.5735.199", "Not.A/Brand";v="99.0.0.0"',
 					'SEC-CH-UA-MOBILE' => '?1',
@@ -402,7 +424,7 @@ class ClientHintsDataTest extends MediaWikiUnitTestCase {
 							"version" => "99",
 						],
 					],
-					'formFactor' => null,
+					'formFactor' => [ 'Mobile' ],
 					'fullVersionList' => [
 						[
 							"brand" => "Chromium",
@@ -427,11 +449,33 @@ class ClientHintsDataTest extends MediaWikiUnitTestCase {
 					'ja4h' => null,
 				],
 			],
+			'Example device sending more than one form factor' => [
+				'requestHeaders' => [
+					'SEC-CH-UA-FORM-FACTORS' => '"Tablet", "XR"',
+				],
+				'collectOnly' => [ 'formFactor' ],
+				'expectedJsonArray' => [
+					'architecture' => null,
+					'bitness' => null,
+					'brands' => null,
+					'formFactor' => [ 'Tablet', 'XR' ],
+					'fullVersionList' => null,
+					'mobile' => null,
+					'model' => null,
+					'platform' => null,
+					'platformVersion' => null,
+					'woW64' => null,
+					'isBrowser' => null,
+					'ja3n' => null,
+					'ja4h' => null,
+				],
+			],
 			'Example Windows device using Chrome when only collecting some headers' => [
 				'requestHeaders' => [
 					'SEC-CH-UA' => '"Chromium";v="114", "Google Chrome";v="114", "Not.A/Brand";v="8"',
 					'SEC-CH-UA-ARCH' => '"x86"',
 					'SEC-CH-UA-BITNESS' => '"64"',
+					'SEC-CH-UA-FORM-FACTORS' => '"Desktop"',
 					'SEC-CH-UA-FULL-VERSION-LIST' =>
 						'"Chromium";v="114.0.5735.199", "Google Chrome";v="114.0.5735.199", "Not.A/Brand";v="8.0.0.0"',
 					'SEC-CH-UA-MOBILE' => '?0',
@@ -625,6 +669,101 @@ class ClientHintsDataTest extends MediaWikiUnitTestCase {
 		];
 	}
 
+	/** @dataProvider provideFormFactorsHeader */
+	public function testFormFactorsHeaderToDatabaseRowsLoop(
+		string $headerValue,
+		array $expectedFormFactor,
+		array $expectedDatabaseRows,
+		?array $expectedFormFactorFromRows
+	): void {
+		$request = new FauxRequest();
+		$request->setHeader( 'SEC-CH-UA-FORM-FACTORS', $headerValue );
+		$objectToTest = ClientHintsData::newFromRequestHeaders( $request, [ 'formFactor' ] );
+		$this->assertSame(
+			$expectedFormFactor,
+			$objectToTest->jsonSerialize()['formFactor'],
+			'Form factors should be parsed from the header as expected.'
+		);
+		$databaseRows = $objectToTest->toDatabaseRows();
+		$this->assertArrayEquals(
+			$expectedDatabaseRows,
+			$databaseRows,
+			true,
+			true,
+			'Form factors should be converted to database rows as expected.'
+		);
+		// Each form factor is stored in its own row, so check that reading those rows
+		// back produces the same list again. A form factor that stored no rows reads
+		// back as null, in the same way as any other client hint with no data.
+		$this->assertSame(
+			$expectedFormFactorFromRows,
+			ClientHintsData::newFromDatabaseRows( $databaseRows )->jsonSerialize()['formFactor'],
+			'Form factors should be read back from the database rows as expected.'
+		);
+	}
+
+	public static function provideFormFactorsHeader(): array {
+		return [
+			'One form factor' => [
+				'"Desktop"',
+				[ 'Desktop' ],
+				[ [ 'uach_name' => 'formFactor', 'uach_value' => 'Desktop' ] ],
+				[ 'Desktop' ],
+			],
+			'Two form factors' => [
+				'"Tablet", "XR"',
+				[ 'Tablet', 'XR' ],
+				[
+					[ 'uach_name' => 'formFactor', 'uach_value' => 'Tablet' ],
+					[ 'uach_name' => 'formFactor', 'uach_value' => 'XR' ],
+				],
+				[ 'Tablet', 'XR' ],
+			],
+			'Form factors without a space after the comma' => [
+				'"Tablet","XR"',
+				[ 'Tablet', 'XR' ],
+				[
+					[ 'uach_name' => 'formFactor', 'uach_value' => 'Tablet' ],
+					[ 'uach_name' => 'formFactor', 'uach_value' => 'XR' ],
+				],
+				[ 'Tablet', 'XR' ],
+			],
+			'Empty form factor' => [
+				'""',
+				[],
+				[],
+				null,
+			],
+		];
+	}
+
+	public function testNewFromSerialisedJsonArrayOnStringFormFactor(): void {
+		// A job enqueued before the form factor became a list holds it as a string.
+		$objectToTest = ClientHintsData::newFromSerialisedJsonArray(
+			[ 'formFactor' => 'Desktop' ] + self::getEmptySerialisedJsonArray()
+		);
+		$this->assertSame(
+			[ 'Desktop' ],
+			$objectToTest->jsonSerialize()['formFactor'],
+			'A string form factor should be normalised to a list.'
+		);
+	}
+
+	private static function getEmptySerialisedJsonArray(): array {
+		return [
+			'architecture' => null,
+			'bitness' => null,
+			'brands' => null,
+			'formFactor' => null,
+			'fullVersionList' => null,
+			'mobile' => null,
+			'model' => null,
+			'platform' => null,
+			'platformVersion' => null,
+			'woW64' => null,
+		];
+	}
+
 	/** @dataProvider provideClientHintsJsApiDataForLoop */
 	public function testNewFromDatabaseRowsLoop( $dataFromJsApi ) {
 		// Tests that a ClientHintsData object from the JS API is not
@@ -657,5 +796,42 @@ class ClientHintsDataTest extends MediaWikiUnitTestCase {
 		$jsonSerialised = $initialClientHintsData->jsonSerialize();
 		$otherClientHintsData = ClientHintsData::newFromSerialisedJsonArray( $jsonSerialised );
 		$this->assertClientHintsDataObjectsEqual( $initialClientHintsData, $otherClientHintsData );
+	}
+
+	public function testNewFromRequestField(): void {
+		// A device model can use characters outside ASCII.
+		$value = json_encode( [ 'architecture' => 'arm', 'model' => '红米' ] );
+		$request = new FauxRequest( [ ClientHintsData::REQUEST_FIELD => $value ], true );
+
+		$data = ClientHintsData::newFromRequestField( $request );
+
+		$this->assertNotNull( $data );
+		$serialised = $data->jsonSerialize();
+		$this->assertSame( 'arm', $serialised['architecture'] );
+		$this->assertSame( '红米', $serialised['model'] );
+	}
+
+	/**
+	 * Anything the client sends that we can't use gives null, so that an edit
+	 * still goes through.
+	 *
+	 * @dataProvider provideUnusableRequestFieldData
+	 */
+	public function testNewFromRequestFieldWithUnusableData( ?string $fieldValue ): void {
+		$params = $fieldValue === null ? [] : [ ClientHintsData::REQUEST_FIELD => $fieldValue ];
+
+		$this->assertNull( ClientHintsData::newFromRequestField( new FauxRequest( $params, true ) ) );
+	}
+
+	public static function provideUnusableRequestFieldData() {
+		return [
+			'Nothing sent' => [ null ],
+			'Empty string' => [ '' ],
+			'Not JSON' => [ 'not json' ],
+			'JSON scalar' => [ '"a string"' ],
+			'JSON null' => [ 'null' ],
+			'Wrong value type' => [ '{"platformVersion":["an","array"]}' ],
+			'List item that holds an array' => [ '{"brands":[[["x"]]]}' ],
+		];
 	}
 }

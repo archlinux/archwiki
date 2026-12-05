@@ -6,11 +6,13 @@ use MediaWiki\Extension\AbuseFilter\AbuseFilterLogDetailsLookup;
 use MediaWiki\Extension\AbuseFilter\AbuseFilterPermissionManager as PermManager;
 use MediaWiki\Extension\AbuseFilter\AbuseLogConditionFactory;
 use MediaWiki\Extension\AbuseFilter\AbuseLoggerFactory;
+use MediaWiki\Extension\AbuseFilter\AbuseLogLookup;
 use MediaWiki\Extension\AbuseFilter\BlockAutopromoteStore;
 use MediaWiki\Extension\AbuseFilter\BlockedDomains\BlockedDomainConfigProvider;
 use MediaWiki\Extension\AbuseFilter\BlockedDomains\BlockedDomainFilter;
 use MediaWiki\Extension\AbuseFilter\BlockedDomains\BlockedDomainValidator;
 use MediaWiki\Extension\AbuseFilter\BlockedDomains\CustomBlockedDomainStorage;
+use MediaWiki\Extension\AbuseFilter\BlockedDomains\GlobalBlockedDomainLookup;
 use MediaWiki\Extension\AbuseFilter\BlockedDomains\IBlockedDomainFilter;
 use MediaWiki\Extension\AbuseFilter\BlockedDomains\IBlockedDomainStorage;
 use MediaWiki\Extension\AbuseFilter\BlockedDomains\NoopBlockedDomainFilter;
@@ -77,17 +79,19 @@ return [
 				$services->getMainConfig()
 			),
 			WikiMap::getCurrentWikiDbDomain()->getId(),
-			$services->getStatsdDataFactory(),
+			$services->getStatsFactory(),
 			LoggerFactory::getInstance( 'AbuseFilter' )
 		);
 	},
 	ServiceNames::PermManager => static function ( MediaWikiServices $services ): PermManager {
 		return new PermManager(
 			$services->getTempUserConfig(),
-			$services->getExtensionRegistry(),
 			$services->get( AbuseFilterProtectedVariablesLookup::SERVICE_NAME ),
 			$services->get( RuleCheckerFactory::SERVICE_NAME ),
-			$services->get( AbuseFilterHookRunner::SERVICE_NAME )
+			$services->get( AbuseFilterHookRunner::SERVICE_NAME ),
+			$services->has( 'CheckUserPermissionManager' )
+				? $services->get( 'CheckUserPermissionManager' )
+				: null
 		);
 	},
 	ServiceNames::ChangeTagger => static function ( MediaWikiServices $services ): ChangeTagger {
@@ -110,7 +114,7 @@ return [
 	},
 	ServiceNames::CentralDBManager => static function ( MediaWikiServices $services ): CentralDBManager {
 		return new CentralDBManager(
-			$services->getDBLoadBalancerFactory(),
+			$services->getConnectionProvider(),
 			$services->getMainConfig()->get( 'AbuseFilterCentralDB' ),
 			$services->getMainConfig()->get( 'AbuseFilterIsCentral' )
 		);
@@ -138,14 +142,14 @@ return [
 			LoggerFactory::getInstance( 'AbuseFilter' ),
 			$services->getService( KeywordsManager::SERVICE_NAME ),
 			$services->get( VariablesManager::SERVICE_NAME ),
-			$services->getStatsdDataFactory(),
+			$services->getStatsFactory(),
 			new Equivset(),
 			$services->getMainConfig()->get( 'AbuseFilterConditionLimit' )
 		);
 	},
 	ServiceNames::FilterLookup => static function ( MediaWikiServices $services ): FilterLookup {
 		return new FilterLookup(
-			$services->getDBLoadBalancer(),
+			$services->getConnectionProvider(),
 			$services->getMainWANObjectCache(),
 			$services->get( CentralDBManager::SERVICE_NAME )
 		);
@@ -172,7 +176,7 @@ return [
 		return new EchoNotifier(
 			$services->getService( FilterLookup::SERVICE_NAME ),
 			$services->getService( ConsequencesRegistry::SERVICE_NAME ),
-			ExtensionRegistry::getInstance()->isLoaded( 'Echo' )
+			$services->getNotificationService(),
 		);
 	},
 	ServiceNames::FilterValidator => static function ( MediaWikiServices $services ): FilterValidator {
@@ -277,7 +281,10 @@ return [
 			WikiMap::getCurrentWikiDbDomain()->getId(),
 			RequestContext::getMain()->getRequest()->getIP(),
 			LoggerFactory::getInstance( 'AbuseFilter' ),
-			$services->get( AbuseFilterHookRunner::SERVICE_NAME )
+			$services->get( AbuseFilterHookRunner::SERVICE_NAME ),
+			$services->has( 'CheckUserInsert' )
+				? $services->get( 'CheckUserInsert' )
+				: null
 		);
 	},
 	ServiceNames::UpdateHitCountWatcher => static function ( MediaWikiServices $services ): UpdateHitCountWatcher {
@@ -325,7 +332,7 @@ return [
 			$services->getObjectCacheFactory()->getLocalClusterInstance(),
 			LoggerFactory::getInstance( 'AbuseFilter' ),
 			LoggerFactory::getInstance( 'StashEdit' ),
-			$services->getStatsdDataFactory(),
+			$services->getStatsFactory(),
 			new ServiceOptions(
 				FilterRunner::CONSTRUCTOR_OPTIONS,
 				$services->getMainConfig()
@@ -425,6 +432,22 @@ return [
 			$services->getUrlUtils()
 		);
 	},
+	ServiceNames::GlobalBlockedDomainLookup => static function (
+		MediaWikiServices $services
+	): GlobalBlockedDomainLookup {
+		$centralWiki = $services->getMainConfig()->get( 'AbuseFilterGlobalBlockedExternalDomainsDB' );
+		if ( !$centralWiki || WikiMap::isCurrentWikiDbDomain( $centralWiki ) ) {
+			// The local list of the central wiki is the global list, don't load it twice
+			$centralWiki = false;
+		}
+		return new GlobalBlockedDomainLookup(
+			$services->getLocalServerObjectCache(),
+			$services->getRevisionStoreFactory(),
+			$services->get( BlockedDomainValidator::SERVICE_NAME ),
+			LoggerFactory::getInstance( 'AbuseFilter' ),
+			$centralWiki
+		);
+	},
 	ServiceNames::BlockedDomainFilter => static function (
 		MediaWikiServices $services
 	): IBlockedDomainFilter {
@@ -433,7 +456,8 @@ return [
 		) {
 			return new BlockedDomainFilter(
 				$services->get( VariablesManager::SERVICE_NAME ),
-				$services->get( IBlockedDomainStorage::SERVICE_NAME )
+				$services->get( IBlockedDomainStorage::SERVICE_NAME ),
+				$services->get( GlobalBlockedDomainLookup::SERVICE_NAME )
 			);
 		} else {
 			return new NoopBlockedDomainFilter();
@@ -452,8 +476,7 @@ return [
 		return new AbuseFilterLogDetailsLookup(
 			$services->getConnectionProvider(),
 			$services->get( PermManager::SERVICE_NAME ),
-			$services->get( FilterLookup::SERVICE_NAME ),
-			$services->get( VariablesBlobStore::SERVICE_NAME )
+			$services->get( FilterLookup::SERVICE_NAME )
 		);
 	},
 	ServiceNames::AbuseLogConditionFactory => static function (
@@ -461,10 +484,17 @@ return [
 	): AbuseLogConditionFactory {
 		return new AbuseLogConditionFactory(
 			$services->getConnectionProvider(),
-			$services->getTempUserConfig(),
+			$services->getTempUserConfig()
+		);
+	},
+	ServiceNames::AbuseLogLookup => static function (
+		MediaWikiServices $services
+	): AbuseLogLookup {
+		return new AbuseLogLookup(
+			$services->getConnectionProvider(),
 			$services->get( CentralDBManager::SERVICE_NAME ),
 			$services->get( PermManager::SERVICE_NAME ),
-			$services->get( FilterLookup::SERVICE_NAME ),
+			$services->get( AbuseLogConditionFactory::SERVICE_NAME ),
 		);
 	},
 	ServiceNames::TemporaryAccountIPsViewerSpecification => static function (

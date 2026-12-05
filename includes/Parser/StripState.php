@@ -11,6 +11,7 @@ namespace MediaWiki\Parser;
 
 use Closure;
 use InvalidArgumentException;
+use Wikimedia\Parsoid\Ext\ParsoidExtensionAPI;
 use Wikimedia\Parsoid\Fragments\PFragment;
 
 /**
@@ -51,7 +52,9 @@ class StripState {
 	public function __construct( ?Parser $parser = null, $options = [] ) {
 		$this->data = [
 			'nowiki' => [],
-			'general' => []
+			'general' => [],
+			'exttag' => [],
+			'parsoid' => [],
 		];
 		$this->extra = [];
 		$this->regex = '/' . Parser::MARKER_PREFIX . "([^\x7f<>&'\"]+)" . Parser::MARKER_SUFFIX . '/';
@@ -88,11 +91,12 @@ class StripState {
 	/**
 	 * @param string $marker
 	 * @param string|Closure $value
+	 * @param PPFrame $frame
 	 * @since 1.44
 	 * @internal Parsoid use only.
 	 */
-	public function addExtTag( $marker, $value ) {
-		$this->addItem( 'exttag', $marker, $value );
+	public function addExtTag( $marker, $value, $frame ) {
+		$this->addItem( 'exttag', $marker, $value, $frame );
 	}
 
 	/**
@@ -111,7 +115,7 @@ class StripState {
 	 * @param string $marker
 	 * @param-taint $marker none
 	 * @param string|Closure $value
-	 * @param string|PFragment|null $extra
+	 * @param string|PFragment|PPFrame|null $extra
 	 * @param-taint $value exec_html
 	 */
 	protected function addItem( $type, $marker, $value, $extra = null ) {
@@ -143,9 +147,18 @@ class StripState {
 
 	/**
 	 * @param string $text
+	 * @param mixed $extApi
+	 * @return mixed
+	 */
+	public function unstripParsoid( string $text, $extApi ) {
+		return $this->unstripType( 'parsoid', $text, $extApi );
+	}
+
+	/**
+	 * @param string $text
 	 * @param callable $callback
 	 * @return string
-	 * @unstable Temporarily used by Scribunto
+	 * @unstable Temporarily used by Scribunto/SyntaxHighlight
 	 */
 	public function replaceNoWikis( string $text, callable $callback ): string {
 		// Shortcut
@@ -166,7 +179,8 @@ class StripState {
 					return $this->getLimitationWarning( 'unstrip-size', $this->sizeLimit );
 				}
 
-				return $callback( $value );
+				$extra = $this->extra['nowiki'][$marker] ?? null;
+				return $callback( $value, $extra );
 			} else {
 				return $m[0];
 			}
@@ -183,7 +197,7 @@ class StripState {
 	 * - otherwise, name of the strip marker that generated the 'content' value
 	 * @return array<string|array{type:string,content:string,extra?:mixed}>
 	 */
-	public function split( string $text ): array {
+	public function split( string $text, bool $keepExtTag = false ): array {
 		$result = [];
 		$pieces = preg_split( $this->regex, $text, -1, PREG_SPLIT_DELIM_CAPTURE );
 		for ( $i = 0; $i < count( $pieces ); $i++ ) {
@@ -240,7 +254,16 @@ class StripState {
 
 						$this->circularRefGuard[$marker] = true;
 						$this->depth++;
-						$result = array_merge( $result, $this->split( $value ) );
+						if ( $keepExtTag ) {
+							$result[] = [
+								'type' => 'exttag',
+								'content' => $value,
+								'extra' => $extra,
+								'marker' => Parser::MARKER_PREFIX . $marker . Parser::MARKER_SUFFIX,
+							];
+						} else {
+							$result = array_merge( $result, $this->split( $value ) );
+						}
 						$this->depth--;
 						unset( $this->circularRefGuard[$marker] );
 					} else {
@@ -276,15 +299,16 @@ class StripState {
 	/**
 	 * @param string $type
 	 * @param string $text
+	 * @param ?ParsoidExtensionAPI $extApi
 	 * @return mixed
 	 */
-	protected function unstripType( $type, $text ) {
+	protected function unstripType( $type, $text, ?ParsoidExtensionAPI $extApi = null ) {
 		// Shortcut
 		if ( !count( $this->data[$type] ) ) {
 			return $text;
 		}
 
-		$callback = function ( $m ) use ( $type ) {
+		$callback = function ( $m ) use ( $type, $extApi ) {
 			$marker = $m[1];
 			if ( isset( $this->data[$type][$marker] ) ) {
 				if ( isset( $this->circularRefGuard[$marker] ) ) {
@@ -302,6 +326,11 @@ class StripState {
 				if ( $value instanceof Closure ) {
 					$value = $value();
 				}
+				if ( $type === 'parsoid' ) {
+					$extra = $this->extra[$type][$marker];
+					// @phan-suppress-next-line PhanTypeMismatchArgumentNullable
+					$value = $extra->asHtmlString( $extApi );
+				}
 
 				$this->expandSize += strlen( $value );
 				if ( $this->expandSize > $this->sizeLimit ) {
@@ -310,7 +339,7 @@ class StripState {
 
 				$this->circularRefGuard[$marker] = true;
 				$this->depth++;
-				$ret = $this->unstripType( $type, $value );
+				$ret = $this->unstripType( $type, $value, $extApi );
 				$this->depth--;
 				unset( $this->circularRefGuard[$marker] );
 

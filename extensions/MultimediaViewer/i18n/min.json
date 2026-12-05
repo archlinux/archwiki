@@ -11,7 +11,6 @@
 	"multimediaviewer-multiple-authors": "{{PLURAL:$1|$1 lai pambuek}}",
 	"multimediaviewer-multiple-authors-combine": "$1 jo $2",
 	"multimediaviewer-metadata-error": "Indak dapek mamuek rincian gambar (galat: $1)",
-	"multimediaviewer-thumbnail-error-retry": "cubo lai",
 	"multimediaviewer-license-cc-pd": "Domain Publik",
 	"multimediaviewer-license-pd": "Domain Publik",
 	"multimediaviewer-license-default": "Caliak lisensi",
@@ -58,7 +57,5 @@
 	"multimediaviewer-title-popup-text-more": "Caliak katarangan lengkap",
 	"multimediaviewer-download-attribution-cta": "Tunjuakan caronyo",
 	"multimediaviewer-reuse-warning-generic": "Pariso [$1 rinciannyo] sabalum manggunoan.",
-	"multimediaviewer-attr-plain": "Polos",
-	"multimediaviewer-enable-dialog-header": "Aktifkan Panampil Media?",
-	"multimediaviewer-enable-submit-button": "Aktifkan Panampil Media"
+	"multimediaviewer-attr-plain": "Polos"
 }

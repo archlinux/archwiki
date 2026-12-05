@@ -237,12 +237,14 @@ final class DNParser
             if ($c === '"') {
                 throw new UnexpectedValueException('Unexpected quotation.');
             }
-            if (str_contains(self::SPECIAL_CHARS, $c)) {
+            if (mb_strpos(self::SPECIAL_CHARS, $c, 0, '8bit') !== false) {
                 break;
             }
             // keep track of the first consecutive whitespace
             if ($c === ' ') {
-                $wsidx ??= $idx;
+                if ($wsidx === null) {
+                    $wsidx = $idx;
+                }
             } else {
                 $wsidx = null;
             }
@@ -311,7 +313,7 @@ final class DNParser
         }
         $c = $this->_dn[$idx++];
         // special | \ | " | SPACE
-        if (str_contains(self::SPECIAL_CHARS . '\\" ', $c)) {
+        if (mb_strpos(self::SPECIAL_CHARS . '\\" ', $c, 0, '8bit') !== false) {
             $val = $c;
         } else { // hexpair
             if ($idx >= $this->_len) {

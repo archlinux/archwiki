@@ -12,6 +12,7 @@
 			"Msz2001",
 			"Nasir8891",
 			"Odie2",
+			"PanWor",
 			"Rzuwig",
 			"Tar Lócesilion",
 			"The Polish",
@@ -19,8 +20,7 @@
 			"WTM",
 			"Woytecr",
 			"Wpedzich",
-			"아라",
-			"PanWor"
+			"아라"
 		]
 	},
 	"tag-editcheck-newcontent-description": "Kontrola edycji uważa, że do strony została dodana nowa treść",
@@ -35,6 +35,9 @@
 	"tag-editcheck-tone-shown-description": "Kontrola edycji uważa, że konieczna może być zmiana brzmienia niektórych treści i został wyświetlony odpowiedni komunikat",
 	"tag-editcheck-paste-shown": "Wyświetlono kontrolę edycji (wklejanie)",
 	"tag-editcheck-paste-shown-description": "Kontrola edycji poprosiła o wyjaśnienie dotyczące wklejonej treści, która następnie została usunięta lub uznana za dopuszczalną",
+	"tag-editcheck-llm-paste-description": "Kontrola edycji wykryła wklejony tekst pochodzący ze źródła, które wyglądało na wygenerowane przez sztuczną inteligencję",
+	"tag-editcheck-llm-paste-shown": "Wyświetlono kontrolę edycji (wklejony tekst SI)",
+	"tag-editcheck-llm-paste-shown-description": "Kontrola edycji poprosiła o wyjaśnienie dotyczące wklejonej treści ze źródła, które wyglądało na wygenerowane przez sztuczną inteligencję, która następnie została usunięta lub uznana za dopuszczalną",
 	"tag-editsuggestion-seen": "Widziano sugestię edycji",
 	"tag-editsuggestion-seen-description": "Użytkownik prawdopodobnie zobaczył co najmniej jedną sugestię edycji",
 	"tag-editsuggestion-used": "Użyto sugestii edycji",

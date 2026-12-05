@@ -198,7 +198,9 @@ final class CertificateBundle implements Countable, IteratorAggregate
             $this->keyIdMap = [];
             foreach ($this->certs as $cert) {
                 foreach (self::_getCertKeyIds($cert) as $id) {
-                    $this->keyIdMap[$id] ??= [];
+                    if (! isset($this->keyIdMap[$id])) {
+                        $this->keyIdMap[$id] = [];
+                    }
                     $this->keyIdMap[$id][] = $cert;
                 }
             }

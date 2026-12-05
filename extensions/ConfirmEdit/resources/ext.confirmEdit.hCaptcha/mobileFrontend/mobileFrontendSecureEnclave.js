@@ -1,17 +1,8 @@
 const utils = require( '../utils.js' );
 
 /**
- * Holds a Promise that resolves once the call to render the captcha resolves,
- * or null if loadAndRenderHCaptcha() has not been called yet.
- *
- * When this Promise resolves, hCaptcha is already set up and is either about to
- * display a challenge or has already displayed it.
- *
- * Note that this variable will be initialized just once per save attempt
- * initiated by the end user (to get a single captcha ID from the hCaptcha API)
- * and will then be reused in case a recoverable error occurs. In case the user
- * closes the hCaptcha modal dialog and retries the submission, this variable is
- * assigned a new Promise resulting from a new call to hCaptcha render() method.
+ * Holds a Promise that resolves to the captcha ID once render() has completed,
+ * or null if render() has not been called yet.
  *
  * @type {?Promise<string>}
  */
@@ -36,8 +27,8 @@ let captchaIdPromise = null;
  */
 async function setupHCaptcha( $hCaptchaField, win, interfaceName ) {
 	/**
-	 * Disables or re-enables the submit button located in the top right corner
-	 * of the MobileFrontend source editor.
+	 * Disables or re-enables both the submit button and the back button located
+	 * in the top bar of the MobileFrontend source editor.
 	 *
 	 * @param {boolean} disabled
 	 */
@@ -45,18 +36,29 @@ async function setupHCaptcha( $hCaptchaField, win, interfaceName ) {
 		// .header-action refers to the topmost header added by the
 		// MobileFrontend to hold the action buttons for the editor.
 		// It is rendered by mobile.startup/headers.js.
-		const $button = $( '.header-action button.save', win.document );
-		$button.prop( 'disabled', disabled );
+		const $saveButton = $( '.header-action button.save', win.document );
+		$saveButton.prop( 'disabled', disabled );
+
+		// Enable/disable also the Back button.
+		const $backButton = $( '.header-cancel button.back', win.document );
+		$backButton.prop( 'disabled', disabled );
 	};
 
 	// Errors that can be recovered from by restarting the workflow.
 	const recoverableErrors = utils.getRecoverableErrors( interfaceName );
 
-	captchaIdPromise = utils.loadAndRenderHCaptcha(
-		win,
-		interfaceName,
-		'h-captcha'
-	);
+	// Render a fresh widget each time; reusing one via reset() + execute() after
+	// a closed/expired challenge can hang execute() with no challenge shown and
+	// never settle, leaving the buttons stuck disabled (T425929).
+	if ( captchaIdPromise !== null ) {
+		try {
+			win.hcaptcha.remove( await captchaIdPromise );
+		} catch ( e ) {
+			// Previous widget already gone; nothing to tear down.
+		}
+	}
+
+	captchaIdPromise = utils.loadAndRenderHCaptcha( win, interfaceName, $hCaptchaField[ 0 ] );
 
 	/**
 	 * Trigger a single hCaptcha workflow execution.
@@ -65,10 +67,11 @@ async function setupHCaptcha( $hCaptchaField, win, interfaceName ) {
 	 *                         initialize, or after hCaptcha finishes running.
 	 */
 	const executeWorkflow = function () {
+		setSubmitButtonDisabledProp( true );
+
 		return captchaIdPromise.then( ( captchaId ) => {
 			utils.hideError( $hCaptchaField );
 			utils.showLoadingIndicator( $hCaptchaField );
-			setSubmitButtonDisabledProp( true );
 
 			return utils.executeHCaptcha( win, captchaId, interfaceName )
 				.then( ( response ) => {
@@ -86,10 +89,9 @@ async function setupHCaptcha( $hCaptchaField, win, interfaceName ) {
 					utils.hideLoadingIndicator( $hCaptchaField );
 					setSubmitButtonDisabledProp( false );
 
-					// Initiate a new workflow for recoverable errors
-					// (e.g. an expired or closed challenge).
+					// Recoverable errors retry with a fresh widget via setupHCaptcha().
 					if ( recoverableErrors.includes( error ) ) {
-						return executeWorkflow();
+						return setupHCaptcha( $hCaptchaField, win, interfaceName );
 					}
 				} );
 		} )
@@ -117,7 +119,7 @@ async function setupHCaptcha( $hCaptchaField, win, interfaceName ) {
  * Configure hCaptcha in Secure Enclave mode for the MobileFrontend.
  *
  * This method requires callers to provide an interface name (such as
- * "mobilefrontend-editor"), which is used for instrumentation purposes.
+ * "mobilefrontendeditor"), which is used for instrumentation purposes.
  *
  * @param {Window} win Reference to the browser window.
  * @param {string} interfaceName interface hCaptcha is being loaded on.

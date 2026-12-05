@@ -40,7 +40,6 @@ class UserLinkRendererTest extends MediaWikiLangTestCase {
 
 		$conf = new SiteConfiguration();
 		$conf->suffixes = [ 'wiki' ];
-		$conf->wikis = [ WikiMap::getCurrentWikiId(), 'externalwiki' ];
 		$conf->settings = [
 			'wgServer' => [
 				WikiMap::getCurrentWikiId() => 'http://local.wiki.org',

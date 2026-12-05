@@ -13,7 +13,6 @@ use LogicException;
 use MediaWiki\Api\Validator\SubmoduleDef;
 use MediaWiki\Block\Block;
 use MediaWiki\Context\ContextSource;
-use MediaWiki\Context\IContextSource;
 use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\Language\RawMessage;
 use MediaWiki\MainConfigNames;
@@ -1329,39 +1328,6 @@ abstract class ApiBase extends ContextSource {
 	}
 
 	/**
-	 * Create a Message from a string or array
-	 *
-	 * A string is used as a message key. An array has the message key as the
-	 * first value and message parameters as subsequent values.
-	 *
-	 * @since 1.25
-	 * @deprecated since 1.43, use ApiBase::msg()
-	 * @param string|array|Message $msg
-	 * @phan-param string|non-empty-array|Message $msg
-	 * @param IContextSource $context
-	 * @param array|null $params
-	 * @return Message|null
-	 */
-	public static function makeMessage( $msg, IContextSource $context, ?array $params = null ) {
-		wfDeprecated( __METHOD__, '1.43' );
-		if ( is_string( $msg ) ) {
-			$msg = wfMessage( $msg );
-		} elseif ( is_array( $msg ) ) {
-			$msg = wfMessage( ...$msg );
-		}
-		if ( !$msg instanceof Message ) {
-			return null;
-		}
-
-		$msg->setContext( $context );
-		if ( $params ) {
-			$msg->params( $params );
-		}
-
-		return $msg;
-	}
-
-	/**
 	 * Call wfTransactionalTimeLimit() if this request was POSTed.
 	 *
 	 * @since 1.26
@@ -1958,10 +1924,10 @@ abstract class ApiBase extends ContextSource {
 				if ( isset( $settings[SubmoduleDef::PARAM_SUBMODULE_MAP] ) ) {
 					$map = $settings[SubmoduleDef::PARAM_SUBMODULE_MAP];
 				} else {
-					$prefix = $this->isMain() ? '' : ( $this->getModulePath() . '+' );
+					$subModulePrefix = $this->isMain() ? '' : ( $this->getModulePath() . '+' );
 					$map = [];
 					foreach ( $this->getModuleManager()->getNames( $param ) as $submoduleName ) {
-						$map[$submoduleName] = $prefix . $submoduleName;
+						$map[$submoduleName] = $subModulePrefix . $submoduleName;
 					}
 				}
 
@@ -2031,6 +1997,7 @@ abstract class ApiBase extends ContextSource {
 					array_keys( $settings[self::PARAM_HELP_MSG_PER_VALUE] );
 				$valueMsgs = $settings[self::PARAM_HELP_MSG_PER_VALUE];
 				$deprecatedValues = $settings[EnumDef::PARAM_DEPRECATED_VALUES] ?? [];
+				$internalValues = $settings[EnumDef::PARAM_INTERNAL_VALUES] ?? [];
 
 				foreach ( $values as $value ) {
 					$msg = Message::newFromSpecifier( $valueMsgs[$value] ?? "apihelp-$path-paramvalue-$param-$value" );
@@ -2045,7 +2012,8 @@ abstract class ApiBase extends ContextSource {
 						// @phan-suppress-next-line PhanTypeMismatchArgumentProbablyReal
 						[ $m->getKey(), 'api-help-param-no-description' ],
 						$m->getParams(),
-						$deprecationMsg
+						deprecated: $deprecationMsg,
+						internal: $internalValues[$value] ?? false,
 					);
 					$msgs[$param][] = $m->setContext( $this->getContext() );
 				}
@@ -2185,6 +2153,8 @@ abstract class ApiBase extends ContextSource {
 	 * This exists mainly for ApiMain to add the Permissions and Credits
 	 * sections. Other modules probably don't need it.
 	 *
+	 * @deprecated since 1.47
+	 *
 	 * @stable to override
 	 * @param string[] &$help Array of help data
 	 * @param array $options Options passed to ApiHelp::getHelp
@@ -2192,6 +2162,7 @@ abstract class ApiBase extends ContextSource {
 	 *   as anchors in the page and SectionMetadata values.
 	 */
 	public function modifyHelp( array &$help, array $options, array &$tocData ) {
+		wfDeprecated( __METHOD__, '1.47' );
 	}
 
 	// endregion -- end of help message generation
@@ -2203,10 +2174,9 @@ abstract class ApiBase extends ContextSource {
 	/**
 	 * Record unified metrics for the API
 	 *
-	 * @param float $latency Optional value for process runtime, in microseconds, for metrics
 	 * @param array $detailLabels Additional or override labels for the metrics
 	 */
-	protected function recordUnifiedMetrics( $latency = 0, $detailLabels = [] ) {
+	protected function recordUnifiedMetrics( $detailLabels = [] ) {
 		// The concept of "module" is different in Action API and REST API
 		// in REST API, it represents the "collection" of endpoints
 		// in Action API, it represents the "module" of the API (or an endpoint)
@@ -2262,22 +2232,6 @@ abstract class ApiBase extends ContextSource {
 			$metricHitStats->setLabel( $label, $value );
 		}
 		$metricHitStats->increment();
-
-		// Latency metrics
-		$metricLatencyStats = $this->getMain()->getStatsFactory()->getTiming( 'action_api_modules_latency' )
-			->setLabel( 'api_type', 'ACTION_API' );
-		// Iterate over the approved labels and set the labels for the metric
-		foreach ( $approvedLabels as $label ) {
-			// Set a fallback value for empty strings
-			$value = (
-				array_key_exists( $label, $metricsLabels ) &&
-				is_string( $metricsLabels[$label] ) &&
-				trim( $metricsLabels[$label] ) !== ''
-			) ? $metricsLabels[$label] : 'EMPTY_VALUE';
-
-			$metricLatencyStats->setLabel( $label, $value );
-		}
-		$metricLatencyStats->observeNanoseconds( $latency );
 	}
 
 	// endregion -- end of Unified metrics methods

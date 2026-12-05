@@ -71,11 +71,8 @@ mw.editcheck.YearLinkEditCheck.prototype.matchSingleYear = function ( text, disa
 	return matches && matches.length === 1 ? matches[ 0 ] : null;
 };
 
-mw.editcheck.YearLinkEditCheck.prototype.checkNode = function ( node, surfaceModel ) {
-	const ranges = node.getAnnotationRanges().filter(
-		( annRange ) => annRange.annotation.name === ve.dm.MWInternalLinkAnnotation.static.name
-	);
-	const actions = ranges.map( ( annRange ) => {
+mw.editcheck.YearLinkEditCheck.prototype.checkNode = function ( node, surfaceModel, modifiedContentRanges ) {
+	return this.getModifiedLinkRanges( surfaceModel, modifiedContentRanges, node ).map( ( annRange ) => {
 		const title = mw.Title.newFromText( annRange.annotation.getDisplayTitle() );
 		if ( !title ) {
 			return null;
@@ -107,7 +104,6 @@ mw.editcheck.YearLinkEditCheck.prototype.checkNode = function ( node, surfaceMod
 
 		return this.buildActionFromLinkRange( annRange.range, surfaceModel, { choices } );
 	} );
-	return actions;
 };
 
 mw.editcheck.YearLinkEditCheck.prototype.act = function ( choice, action, surface ) {
@@ -128,6 +124,7 @@ mw.editcheck.YearLinkEditCheck.prototype.act = function ( choice, action, surfac
 				true
 			);
 			action.select( surface, true );
+			action.complete();
 			return;
 		}
 
@@ -147,6 +144,7 @@ mw.editcheck.YearLinkEditCheck.prototype.act = function ( choice, action, surfac
 			}
 			fragment.annotateContent( 'set', link );
 			action.select( surface, true );
+			action.complete();
 			return;
 		}
 	}

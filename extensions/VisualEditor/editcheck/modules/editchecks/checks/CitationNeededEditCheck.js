@@ -21,20 +21,25 @@ OO.inheritClass( mw.editcheck.CitationNeededEditCheck, mw.editcheck.BaseEditChec
 /* Static properties */
 
 mw.editcheck.CitationNeededEditCheck.static.defaultConfig = ve.extendObject( {}, mw.editcheck.BaseEditCheck.static.defaultConfig, {
-	showAsCheck: false,
-	showAsSuggestion: false
+	// We just never show this as a check, as a just-inserted citation-needed template
+	// means the user deliberately chose to insert that rather than a citation.
+	showAsCheck: false
 } );
 
-mw.editcheck.CitationNeededEditCheck.static.title = OO.ui.deferMsg( 'cite-ve-citationneeded-title' );
+mw.editcheck.CitationNeededEditCheck.static.title = OO.ui.deferMsg( 'editcheck-dialog-addref-title' );
 
-mw.editcheck.CitationNeededEditCheck.static.description = ve.deferJQueryMsg( 'cite-ve-citationneeded-description' );
+mw.editcheck.CitationNeededEditCheck.static.description = ve.deferJQueryMsg( 'editcheck-dialog-addref-description' );
+
+mw.editcheck.CitationNeededEditCheck.static.footer = OO.ui.deferMsg( 'editcheck-citationneeded-footer' );
+
+mw.editcheck.CitationNeededEditCheck.static.footerIcon = 'userAvatar';
 
 mw.editcheck.CitationNeededEditCheck.static.name = 'citationNeeded';
 
 mw.editcheck.CitationNeededEditCheck.static.choices = [
 	{
 		action: 'add',
-		label: OO.ui.deferMsg( 'cite-ve-citationneeded-button' )
+		label: OO.ui.deferMsg( 'editcheck-action-add-citation' )
 	},
 	{
 		action: 'dismiss',
@@ -45,8 +50,16 @@ mw.editcheck.CitationNeededEditCheck.static.choices = [
 /* Methods */
 
 mw.editcheck.CitationNeededEditCheck.prototype.getCitationNeededRanges = function ( documentModel ) {
+	if ( !ve.ui.MWCitationNeededContextItem ) {
+		return [];
+	}
+
 	return this.getAddedNodes( documentModel, 'mwTransclusionInline' )
-		.filter( ( node ) => ve.ui.MWCitationNeededContextItem.static.isCompatibleWith( node ) )
+		.filter(
+			// MWCitationNeededContextItem.isCompatibleWith returns false when this check is available,
+			// so check getMatchedTool directly instead.
+			( node ) => ve.ui.MWCitationNeededContextItem.static.getMatchedTool( node )
+		)
 		.map( ( node ) => node.getOuterRange() );
 };
 
@@ -56,9 +69,7 @@ mw.editcheck.CitationNeededEditCheck.prototype.onDocumentChange = function ( sur
 		if ( this.isDismissedRange( range ) ) {
 			return null;
 		}
-		// TODO: The context has a more complex description that includes the
-		// date and reason parameters if they are available, but pulling that
-		// in would require refactoring of ve.ui.MWCitationNeededContextItem.
+
 		return new mw.editcheck.EditCheckAction( {
 			fragments: [ surfaceModel.getLinearFragment( range ) ],
 			check: this
@@ -66,13 +77,30 @@ mw.editcheck.CitationNeededEditCheck.prototype.onDocumentChange = function ( sur
 	} );
 };
 
+/**
+ * @inheritdoc
+ */
+mw.editcheck.CitationNeededEditCheck.prototype.getDescription = function ( action ) {
+	const node = action.fragments.length && action.fragments[ 0 ].getSelectedNode();
+
+	if ( !node ) {
+		return this.constructor.static.description;
+	}
+
+	return ve.ui.MWCitationNeededContextItem.static.getDescription( node );
+};
+
 mw.editcheck.CitationNeededEditCheck.prototype.act = function ( choice, action, surface ) {
 	if ( choice === 'add' ) {
 		action.fragments[ 0 ].select();
 		const node = action.fragments[ 0 ].getSelectedNode();
 		const context = new ve.ui.MWCitationNeededContextItem( surface.getContext(), node );
-		context.onAddClick();
-		return;
+		return context.onAddClick().then( ( data ) => {
+			if ( data ) {
+				action.intendComplete();
+			}
+			return data;
+		} );
 	}
 
 	// Parent method

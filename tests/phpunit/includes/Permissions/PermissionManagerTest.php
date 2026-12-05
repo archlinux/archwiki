@@ -4,11 +4,13 @@ namespace MediaWiki\Tests\Integration\Permissions;
 
 use MediaWiki\Actions\Action;
 use MediaWiki\Api\ApiMessage;
+use MediaWiki\Auth\AuthManager;
 use MediaWiki\Block\AnonIpBlockTarget;
 use MediaWiki\Block\BlockActionInfo;
 use MediaWiki\Block\CompositeBlock;
 use MediaWiki\Block\DatabaseBlock;
 use MediaWiki\Block\Restriction\ActionRestriction;
+use MediaWiki\Block\Restriction\CreatePageNamespaceRestriction;
 use MediaWiki\Block\Restriction\NamespaceRestriction;
 use MediaWiki\Block\Restriction\PageRestriction;
 use MediaWiki\Block\SystemBlock;
@@ -20,6 +22,8 @@ use MediaWiki\Page\CacheKeyHelper;
 use MediaWiki\Permissions\PermissionManager;
 use MediaWiki\Permissions\PermissionStatus;
 use MediaWiki\Request\FauxRequest;
+use MediaWiki\Request\WebRequest;
+use MediaWiki\Session\Session;
 use MediaWiki\Session\SessionId;
 use MediaWiki\Tests\Session\TestUtils;
 use MediaWiki\Tests\Unit\MockBlockTrait;
@@ -33,6 +37,7 @@ use MediaWikiLangTestCase;
 use StatusValue;
 use stdClass;
 use TestAllServiceOptionsUsed;
+use Wikimedia\Message\ListType;
 use Wikimedia\ScopedCallback;
 use Wikimedia\TestingAccessWrapper;
 use Wikimedia\Timestamp\TimestampFormat as TS;
@@ -95,6 +100,9 @@ class PermissionManagerTest extends MediaWikiLangTestCase {
 				'deletedtext',
 			],
 			MainConfigNames::RestrictedGroups => [],
+			MainConfigNames::ReauthenticateForActions => [
+				'editsitejs' => 'editsitejscss',
+			]
 		] );
 
 		$this->setGroupPermissions( [
@@ -118,11 +126,13 @@ class PermissionManagerTest extends MediaWikiLangTestCase {
 				'viewsuppressed' => true,
 			],
 			'interface-admin' => [
+				'editalluserpages' => true,
 				'editinterface' => true,
 				'editsitejs' => true,
 				'edituserjs' => true,
 			],
 			'sysop' => [
+				'editalluserpages' => true,
 				'editinterface' => true,
 				'delete' => true,
 				'undelete' => true,
@@ -354,6 +364,7 @@ class PermissionManagerTest extends MediaWikiLangTestCase {
 		$expectedPermErrors,
 		$expectedUserCan
 	) {
+		$this->overrideConfigValue( MainConfigNames::LanguageCode, 'qqx' );
 		$this->setTitle( $namespace, "Test page" );
 
 		$this->overrideUserPermissions( $this->user, $userPerms );
@@ -478,8 +489,98 @@ class PermissionManagerTest extends MediaWikiLangTestCase {
 			'titleOverrides' => [],
 			'action' => 'edit',
 			'userPerms' => [ 'edit' ],
-			'expectedPermErrors' => [ [ 'nocreate-loggedin' ] ],
+			'expectedPermErrors' => [
+				[ 'nocreate-loggedin' ],
+				[ 'badaccess-group0' ],
+				[ 'titleprotected', 'Useruser', 'test' ]
+			],
 			'expectedUserCan' => false,
+		];
+	}
+
+	/**
+	 * @dataProvider provideUserPageEditPermissions
+	 */
+	public function testUserPageEditPermissions(
+		int $namespace,
+		string $pageTitle,
+		string $action,
+		array $userPerms,
+		array $expectedPermErrors,
+		bool $expectedUserCan
+	): void {
+		$this->overrideConfigValue( MainConfigNames::RestrictUserPageEditing, true );
+		$this->setTitle( $namespace, $pageTitle );
+
+		$this->overrideUserPermissions( $this->user, $userPerms );
+
+		$permissionManager = $this->getServiceContainer()->getPermissionManager();
+
+		$permErrors = $permissionManager->getPermissionErrors( $action, $this->user, $this->title );
+
+		$this->assertSame(
+			$expectedPermErrors,
+			array_map( static fn ( $error ) => $error[0], $permErrors )
+		);
+		$this->assertSame(
+			$expectedUserCan,
+			$permissionManager->userCan( $action, $this->user, $this->title )
+		);
+	}
+
+	public static function provideUserPageEditPermissions() {
+		yield 'Own user page edit allowed' => [
+			NS_USER,
+			'Useruser/subpage',
+			'edit',
+			[ 'edit', 'createpage' ],
+			[],
+			true,
+		];
+
+		yield 'Other user page edit denied' => [
+			NS_USER,
+			'Altuseruser/subpage',
+			'edit',
+			[ 'edit', 'createpage' ],
+			[ 'badaccess-groups' ],
+			false,
+		];
+
+		yield 'Other user page edit with editalluserpages allowed' => [
+			NS_USER,
+			'Altuseruser/subpage',
+			'edit',
+			[ 'edit', 'createpage', 'editalluserpages' ],
+			[],
+			true,
+		];
+
+		yield 'Other user page move denied' => [
+			NS_USER,
+			'Altuseruser/subpage',
+			'move',
+			[ 'move' ],
+			[ 'badaccess-groups' ],
+			false,
+		];
+
+		yield 'Other user page move target denied' => [
+			NS_USER,
+			'Altuseruser/subpage',
+			'move-target',
+			[ 'move' ],
+			[ 'badaccess-groups' ],
+			false,
+		];
+
+		yield 'Non-user page edit allowed' => [
+			NS_MAIN,
+			'Test page',
+			'edit',
+			[ 'edit', 'createpage' ],
+			[],
+			true,
 		];
 	}
 
@@ -656,6 +757,75 @@ class PermissionManagerTest extends MediaWikiLangTestCase {
 				$user,
 				PermissionManager::RIGOR_FULL,
 				$title,
+				null
+			)
+		);
+	}
+
+	public function testCreatePageNamespaceRestrictionBlocksOnlyCreationInNamespace() {
+		$block = new DatabaseBlock( [
+			'target' => new AnonIpBlockTarget( '127.0.8.1' ),
+			'by' => UserIdentityValue::newRegistered( 100, 'TestUser' ),
+			'sitewide' => false,
+			'allowUsertalk' => true,
+		] );
+		$block->setRestrictions( [
+			new CreatePageNamespaceRestriction( 0, NS_MAIN ),
+			new CreatePageNamespaceRestriction( 0, NS_USER_TALK )
+		] );
+
+		$user = $this->createUserWithBlock( $block );
+		$this->overrideUserPermissions( $user, [ 'createpage', 'edit' ] );
+
+		$permissionManager = $this->getServiceContainer()->getPermissionManager();
+		$mainTitle = Title::makeTitle( NS_MAIN, 'CreatePageNamespaceRestrictionMain' );
+		$userTitle = Title::makeTitle( NS_USER, 'CreatePageNamespaceRestrictionUser' );
+		$otherUserTalkTitle = Title::makeTitle( NS_USER_TALK, 'AnotherUser' );
+
+		$this->assertSame(
+			$block,
+			$permissionManager->getApplicableBlock(
+				'create',
+				$user,
+				PermissionManager::RIGOR_FULL,
+				$mainTitle,
+				null
+			)
+		);
+		$this->assertNull(
+			$permissionManager->getApplicableBlock(
+				'edit',
+				$user,
+				PermissionManager::RIGOR_FULL,
+				$mainTitle,
+				null
+			)
+		);
+		$this->assertNull(
+			$permissionManager->getApplicableBlock(
+				'create',
+				$user,
+				PermissionManager::RIGOR_FULL,
+				$userTitle,
+				null
+			)
+		);
+		$this->assertNull(
+			$permissionManager->getApplicableBlock(
+				'create',
+				$user,
+				PermissionManager::RIGOR_FULL,
+				$user->getTalkPage(),
+				null
+			)
+		);
+		$this->assertSame(
+			$block,
+			$permissionManager->getApplicableBlock(
+				'create',
+				$user,
+				PermissionManager::RIGOR_FULL,
+				$otherUserTalkTitle,
 				null
 			)
 		);
@@ -1182,7 +1352,7 @@ class PermissionManagerTest extends MediaWikiLangTestCase {
 		$this->assertContains( 'writetest', $rights );
 		$this->assertNotContains( 'nukeworld', $rights );
 
-		// Add a hook manipluating the rights
+		// Add a hook manipulating the rights
 		$this->setTemporaryHook( 'UserGetRights', static function ( $user, &$rights ) {
 			$rights[] = 'nukeworld';
 			$rights = array_diff( $rights, [ 'writetest' ] );
@@ -1221,44 +1391,148 @@ class PermissionManagerTest extends MediaWikiLangTestCase {
 		$this->assertNotContains( 'nukeworld', $rights );
 	}
 
-	public function testUserHasRight() {
+	/** @dataProvider provideUserHasRight */
+	public function testUserHasRight( string $group, string $right, bool $expected ) {
 		$permissionManager = $this->getServiceContainer()->getPermissionManager();
 
 		$result = $permissionManager->userHasRight(
-			$this->getTestUser( 'unittesters' )->getUser(),
-			'test'
+			$this->getTestUser( $group )->getUser(),
+			$right
 		);
-		$this->assertTrue( $result, 'right was granted to group, so should be allowed' );
+		$this->assertSame( $expected, $result );
+	}
 
-		$result = $permissionManager->userHasRight(
-			$this->getTestUser( 'unittesters' )->getUser(),
-			'limitabletest'
-		);
-		$this->assertTrue( $result, 'not granted, but listed as implicit' );
+	public static function provideUserHasRight() {
+		yield 'right was granted to group, so should be allowed' => [
+			'unittesters', 'test', true
+		];
+		yield 'not granted, but listed as implicit' => [
+			'unittesters', 'limitabletest', true
+		];
+		yield 'not granted, but has a limit, so should be allowed' => [
+			'unittesters', 'mailpassword', true
+		];
+		yield 'not granted, has a limit but is listed as available, so should not be allowed' => [
+			'unittesters', 'rollback', false
+		];
+		yield 'not granted, should not be allowed' => [
+			'formertesters', 'runtest', false
+		];
+		yield 'empty action should always be granted' => [
+			'formertesters', '', true
+		];
+	}
 
-		$result = $permissionManager->userHasRight(
-			$this->getTestUser( 'unittesters' )->getUser(),
-			'mailpassword'
-		);
-		$this->assertTrue( $result, 'not granted, but has a limit, so should be allowed' );
+	/** @dataProvider provideGetUserRightStatus */
+	public function testGetUserRightStatus(
+		string $group,
+		string $right,
+		bool $detailedPermissionErrors,
+		StatusValue $expectedStatus
+	) {
+		$permissionManager = $this->getServiceContainer()->getPermissionManager();
+		$this->overrideConfigValue( MainConfigNames::LanguageCode, 'qqx' );
 
-		$result = $permissionManager->userHasRight(
-			$this->getTestUser( 'unittesters' )->getUser(),
-			'rollback'
+		$result = $permissionManager->getUserRightStatus(
+			$this->getTestUser( $group )->getUser(),
+			$right,
+			PermissionManager::RIGOR_SECURE,
+			$detailedPermissionErrors
 		);
-		$this->assertFalse( $result, 'not granted, has a limit but is listed as available, so should not be allowed' );
+		$this->assertStatusMessagesExactly( $expectedStatus, $result );
+	}
 
-		$result = $permissionManager->userHasRight(
-			$this->getTestUser( 'formertesters' )->getUser(),
-			'runtest'
-		);
-		$this->assertFalse( $result, 'not granted, should not be allowed' );
+	public static function provideGetUserRightStatus() {
+		yield 'right was granted to group, so should be allowed' => [
+			'unittesters', 'test', true, StatusValue::newGood()
+		];
+		yield 'not granted, but listed as implicit' => [
+			'unittesters', 'limitabletest', true, StatusValue::newGood()
+		];
+		yield 'not granted, but has a limit, so should be allowed' => [
+			'unittesters', 'mailpassword', true, StatusValue::newGood()
+		];
+		yield 'not granted, has a limit but is listed as available, so should not be allowed' => [
+			'unittesters', 'rollback', true, StatusValue::newFatal( 'badaccess-groups', Message::listParam( [
+				'[[(grouppage-sysop)|(group-sysop)]]'
+			], ListType::COMMA ), 1 )
+		];
+		yield 'not granted, should not be allowed' => [
+			'formertesters', 'runtest', true, StatusValue::newFatal( 'badaccess-groups', Message::listParam( [
+				'[[(grouppage-unittesters)|(group-unittesters)]]'
+			], ListType::COMMA ), 1 )
+		];
+		yield 'detailed permission error not given when not requested' => [
+			'formertesters', 'runtest', false, StatusValue::newFatal( 'badaccess-group0' )
+		];
+		yield 'empty action should always be granted' => [
+			'formertesters', '', true, StatusValue::newGood()
+		];
+	}
 
-		$result = $permissionManager->userHasRight(
-			$this->getTestUser( 'formertesters' )->getUser(),
-			''
-		);
-		$this->assertTrue( $result, 'empty action should always be granted' );
+	public function testReauthenticateForAction() {
+		$permissionManager = $this->getServiceContainer()->getPermissionManager();
+		$user = $this->getTestUser( 'interface-admin' )->getUser();
+		$siteJsPage = Title::makeTitle( NS_MEDIAWIKI, 'Foo.js' );
+		$operationStatus = AuthManager::SEC_REAUTH;
+		$expectingDone = false;
+		$mockAuthManager = $this->createMock( AuthManager::class );
+		$mockAuthManager->method( 'securitySensitiveOperationStatus' )
+			->willReturnCallback( static function () use ( &$operationStatus ) {
+				return $operationStatus;
+			} );
+		$mockAuthManager->method( 'securitySensitiveOperationDone' )
+			->willReturnCallback( function ( $operation ) use ( &$expectingDone ) {
+				$this->assertTrue( $expectingDone, 'securitySensitiveOperationDone should not be called when rigor is not RIGOR_SECURE or status is not SEC_OK' );
+				$this->assertSame( 'editsitejscss', $operation );
+			} );
+		// Set up the mock so that $authManager->getRequest()->getSession()->getUser() returns $user
+		$mockSession = $this->createMock( Session::class );
+		$mockSession->method( 'getUser' )->willReturn( $user );
+		$mockRequest = $this->createMock( WebRequest::class );
+		$mockRequest->method( 'getSession' )->willReturn( $mockSession );
+		$mockAuthManager->method( 'getRequest' )->willReturn( $mockRequest );
+		$this->setService( 'AuthManager', $mockAuthManager );
+
+		$result = $permissionManager->getPermissionStatus( 'edit', $user, $siteJsPage, PermissionManager::RIGOR_SECURE );
+		$this->assertStatusNotOK( $result, 'RIGOR_SECURE check sets status to not OK' );
+		$messages = $result->getMessages();
+		$this->assertCount( 2, $messages, 'Status has both sitejsprotected and reauth messages' );
+		$this->assertSame( 'sitejsprotected', $messages[0]->getKey() );
+		$reauthMessage = $messages[1];
+		$this->assertInstanceOf( ApiMessage::class, $reauthMessage );
+		$this->assertSame( 'badaccess-reauthenticate', $reauthMessage->getKey() );
+		$this->assertSame( 'reauthenticate', $reauthMessage->getApiCode() );
+		$this->assertSame( [ 'operation' => 'editsitejscss' ], $reauthMessage->getApiData() );
+		$this->assertSame( 'editsitejscss', $result->getReauthOperation(), 'RIGOR_SECURE check sets reauth operation is set' );
+
+		$result = $permissionManager->getPermissionStatus( 'edit', $user, $siteJsPage, PermissionManager::RIGOR_FULL );
+		$this->assertStatusGood( $result, 'RIGOR_FULL check is OK despite reauth requirement' );
+		$this->assertSame( 'editsitejscss', $result->getReauthOperation(), 'RIGOR_FULL check sets reauth operation is set' );
+
+		$result = $permissionManager->getPermissionStatus( 'edit', $user, $siteJsPage, PermissionManager::RIGOR_QUICK );
+		$this->assertStatusGood( $result, 'RIGOR_QUICK check is OK despite reauth requirement' );
+		$this->assertSame( 'editsitejscss', $result->getReauthOperation(), 'RIGOR_QUICK check sets reauth operation is set' );
+
+		// Test that operations are allowed when the user has reauthenticated
+		$operationStatus = AuthManager::SEC_OK;
+		// Verify that securitySensitiveOperationDone() is only called in this case, and not in other cases
+		$expectingDone = true;
+		$mockAuthManager->expects( $this->once() )
+			->method( 'securitySensitiveOperationDone' )
+			->with( 'editsitejscss' );
+		$result = $permissionManager->getPermissionStatus( 'edit', $user, $siteJsPage, PermissionManager::RIGOR_SECURE );
+		$expectingDone = false;
+		$this->assertStatusGood( $result, 'RIGOR_SECURE check is OK when user has reauthenticated' );
+		$this->assertNull( $result->getReauthOperation(), 'RIGOR_SECURE check sets reauth operation is set' );
+
+		$result = $permissionManager->getPermissionStatus( 'edit', $user, $siteJsPage, PermissionManager::RIGOR_FULL );
+		$this->assertStatusGood( $result, 'RIGOR_FULL check is OK when user has reauthenticated' );
+		$this->assertNull( $result->getReauthOperation(), 'RIGOR_FULL check sets reauth operation is set' );
+
+		$result = $permissionManager->getPermissionStatus( 'edit', $user, $siteJsPage, PermissionManager::RIGOR_QUICK );
+		$this->assertStatusGood( $result, 'RIGOR_QUICK check is OK when user has reauthenticated' );
+		$this->assertNull( $result->getReauthOperation(), 'RIGOR_QUICK check sets reauth operation is set' );
 	}
 
 	public function testIsEveryoneAllowed() {
@@ -1421,14 +1695,14 @@ class PermissionManagerTest extends MediaWikiLangTestCase {
 		$permManager = $this->getServiceContainer()->getPermissionManager();
 		$userJs = Title::makeTitle( NS_USER, 'Example/common.js' );
 
-		$this->assertTrue( $permManager->userCan( 'delete', $admin, $userJs ) );
-		$this->assertTrue( $permManager->userCan( 'delete', $interfaceAdmin, $userJs ) );
-		$this->assertTrue( $permManager->userCan( 'deletedhistory', $admin, $userJs ) );
-		$this->assertTrue( $permManager->userCan( 'deletedhistory', $interfaceAdmin, $userJs ) );
-		$this->assertTrue( $permManager->userCan( 'deletedtext', $admin, $userJs ) );
-		$this->assertTrue( $permManager->userCan( 'deletedtext', $interfaceAdmin, $userJs ) );
-		$this->assertFalse( $permManager->userCan( 'undelete', $admin, $userJs ) );
-		$this->assertTrue( $permManager->userCan( 'undelete', $interfaceAdmin, $userJs ) );
+		$this->assertTrue( $permManager->userCan( 'delete', $admin, $userJs ), 'admin can delete user JS' );
+		$this->assertTrue( $permManager->userCan( 'delete', $interfaceAdmin, $userJs ), 'interface admin can delete user JS' );
+		$this->assertTrue( $permManager->userCan( 'deletedhistory', $admin, $userJs ), 'admin can view deleted history of user JS' );
+		$this->assertTrue( $permManager->userCan( 'deletedhistory', $interfaceAdmin, $userJs ), 'interface admin can view deleted history of user JS' );
+		$this->assertTrue( $permManager->userCan( 'deletedtext', $admin, $userJs ), 'admin can view deleted text of user JS' );
+		$this->assertTrue( $permManager->userCan( 'deletedtext', $interfaceAdmin, $userJs ), 'interface admin can view deleted history of user JS' );
+		$this->assertFalse( $permManager->userCan( 'undelete', $admin, $userJs ), 'admin cannot undelete user JS' );
+		$this->assertTrue( $permManager->userCan( 'undelete', $interfaceAdmin, $userJs ), 'interface admin can undelete user JS' );
 	}
 
 	/**

@@ -8,12 +8,13 @@
 			"Otokoume",
 			"Shirayuki",
 			"Suyama",
+			"Tensama0415",
 			"Waki285",
 			"Yusuke1109",
 			"おはぐろ蜻蛉",
 			"そらたこ",
 			"春春眠眠",
-			"Tensama0415"
+			"Kokage si"
 		]
 	},
 	"apihelp-abusefiltercheckmatch-summary": "不正利用フィルターが変数のセット、編集、またはログに記録された不正利用フィルターイベントと一致するかどうかを確認します。",
@@ -40,7 +41,7 @@
 	"apihelp-query+abusefilters-param-endid": "列挙の終点となるフィルターID。",
 	"apihelp-query+abusefilters-param-show": "これらの条件を満たすフィルターのみを表示します。",
 	"apihelp-query+abusefilters-param-limit": "表示するフィルターの最大数。",
-	"apihelp-query+abusefilters-param-prop": "取得するプロパティ。",
+	"apihelp-query+abusefilters-param-prop": "どの情報を結果に含めるか:",
 	"apihelp-query+abusefilters-example-1": "有効化されている公開フィルターを一覧表示する",
 	"apihelp-query+abusefilters-example-2": "フィルターに関する詳細の一部を表示します",
 	"apihelp-query+abuselog-summary": "不正利用フィルターによって検知された操作を表示します。",

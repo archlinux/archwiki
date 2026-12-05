@@ -22,6 +22,7 @@ namespace MediaWiki\Minerva\Menu\PageActions;
 
 use MediaWiki\Config\ServiceOptions;
 use MediaWiki\Context\IContextSource;
+use MediaWiki\MainConfigNames;
 use MediaWiki\Minerva\LanguagesHelper;
 use MediaWiki\Minerva\Menu\Entries\IMenuEntry;
 use MediaWiki\Minerva\Menu\Entries\LanguageSelectorEntry;
@@ -30,13 +31,11 @@ use MediaWiki\Minerva\Menu\Group;
 use MediaWiki\Minerva\Permissions\IMinervaPagePermissions;
 use MediaWiki\Minerva\SkinOptions;
 use MediaWiki\Minerva\Skins\SkinUserPageHelper;
-use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
 use MediaWiki\User\UserIdentity;
 use MediaWiki\Watchlist\WatchlistManager;
-use SpecialMobileHistory;
 
 class ToolbarBuilder {
 
@@ -47,7 +46,7 @@ class ToolbarBuilder {
 	 * ServiceOptions needed.
 	 */
 	public const CONSTRUCTOR_OPTIONS = [
-		'WatchlistExpiry',
+		MainConfigNames::WatchlistExpiry,
 	];
 
 	/**
@@ -64,6 +63,7 @@ class ToolbarBuilder {
 	 * @param LanguagesHelper $languagesHelper Helper to check title languages/variants
 	 * @param ServiceOptions $options
 	 * @param WatchlistManager $watchlistManager
+	 * @param Title|null $loginTitle
 	 */
 	public function __construct(
 		private readonly Title $title,
@@ -75,26 +75,106 @@ class ToolbarBuilder {
 		private readonly LanguagesHelper $languagesHelper,
 		ServiceOptions $options,
 		private readonly WatchlistManager $watchlistManager,
-		?Title $loginTitle = null,
+		?Title $loginTitle = null
 	) {
-		$this->watchlistExpiryEnabled = $options->get( 'WatchlistExpiry' );
-		$this->loginTitle = $loginTitle ?: SpecialPage::getTitleFor( 'Userlogin' );
+		$this->watchlistExpiryEnabled = $options->get( MainConfigNames::WatchlistExpiry );
+		$this->loginTitle = $loginTitle ?? SpecialPage::getTitleFor( 'Userlogin' );
+	}
+
+	/**
+	 * Return the primary subscribe action for this page. Loops through all
+	 * potential actions in order of priority and returns the first one found.
+	 *
+	 * @param array $views as provided by Skin::getTemplateData
+	 * @param array $actions as provided by Skin::getTemplateData
+	 * @return string of what should be considered the primary action key. Will return
+	 * 	watch if none of the actions are found in $views or $actions.
+	 */
+	public static function findPrimarySubscribeAction( array $views, array $actions ): string {
+		$primarySubscribeAction = [
+			// 'bookmark' defined in ReadingLists
+			'bookmark',
+			// "subscribe" icon on talk pages defined in Extension:DiscussionTools
+			'dt-page-subscribe',
+			// watchstar provided by core fallback if neither of the above is present
+			'unwatch',
+			'watch'
+		];
+		foreach ( $primarySubscribeAction as $actionKey ) {
+			if ( isset( $views[ $actionKey ] ) || isset( $actions[ $actionKey ] ) ) {
+				return $actionKey;
+			}
+		}
+		// Return the last item in $primarySubscribeAction
+		return $actionKey;
+	}
+
+	/**
+	 * Return the key of the primary edit-type action present in $views, or null
+	 * if none is available. The first edit-type action in $views order is
+	 * returned so that minimal mode's single edit button matches the leading
+	 * edit action that standard mode renders (see getGroup()). A read-only
+	 * "view source" action renders a lock icon via createEditPageAction().
+	 *
+	 * @param array $views provided by Skin::getTemplateData
+	 * @return string|null
+	 */
+	private function findEditActionKey( array $views ): ?string {
+		foreach ( array_keys( $views ) as $key ) {
+			if ( in_array( $key, [ 've-edit', 'viewsource', 'edit' ], true ) ) {
+				return $key;
+			}
+		}
+		return null;
 	}
 
 	/**
 	 * @param array $actions
 	 * @param array $views
-	 * @param bool $isBookmarkEnabled
 	 * @return Group
 	 */
-	public function getGroup( array $actions, array $views, bool $isBookmarkEnabled = false ): Group {
+	public function getGroup( array $actions, array $views ): Group {
 		$group = new Group( 'p-views' );
+
+		// Two modes: minimal and standard.
+		// Minimal mode displays a constant watch action plus, when available, a single edit action.
+		// NOTE Also used in standard mode for logged-out users.
+		$watchData = [
+			'icon' => 'star',
+			'class' => '',
+			'href' => $this->getLoginUrl( [ 'returnto' => $this->title ] ),
+			'text' => $this->context->msg( 'watch' ),
+		];
+
+		if ( $this->skinOptions->get( SkinOptions::MINIMAL ) ) {
+			// Follow the same logic as standard mode for the edit action: only
+			// show it when the user is allowed to edit the content, and let the
+			// icon reflect the user's permissions and the page's protection
+			// status (a plain pencil for editable pages, a lock for read-only
+			// "view source" pages). See createEditPageAction().
+			$editActionKey = $this->findEditActionKey( $views );
+			if (
+				$editActionKey !== null &&
+				$this->permissions->isAllowed( IMinervaPagePermissions::CONTENT_EDIT )
+			) {
+				$group->insertEntry(
+					$this->createEditPageAction( $editActionKey, $views[ $editActionKey ] )
+				);
+			}
+			$group->insertEntry( $this->createWatchPageAction( 'watch', $watchData ) );
+
+			return $group;
+		}
+
+		// Standard mode shows all actions.
 		$permissions = $this->permissions;
 		$userPageOrUserTalkPageWithOverflowMode = $this->skinOptions->get( SkinOptions::TOOLBAR_SUBMENU )
 			&& $this->relevantUserPageHelper->isUserPage();
 
-		if ( !$userPageOrUserTalkPageWithOverflowMode && $permissions->isAllowed(
-			IMinervaPagePermissions::SWITCH_LANGUAGE ) ) {
+		if (
+			!$userPageOrUserTalkPageWithOverflowMode &&
+			$permissions->isAllowed( IMinervaPagePermissions::SWITCH_LANGUAGE )
+		) {
 			$group->insertEntry( new LanguageSelectorEntry(
 				$this->title,
 				$this->languagesHelper->doesTitleHasLanguagesOrVariants(
@@ -105,47 +185,22 @@ class ToolbarBuilder {
 				true
 			) );
 		}
-		// Don't render the "view" action.
-		unset( $views[  'view' ] );
 
-		$watchKey = $key = isset( $actions['unwatch'] ) ? 'unwatch' : 'watch';
-		// The watchstar is typically not shown to anonymous users but it is in Minerva.
-		$watchData = $actions[ $watchKey ] ?? null;
-		// If the watchstar doesn't exist AND the user is not named (e.g. anonymous )
-		// we inject a watchstar icon that links to the login page. This will open a drawer
-		// that informs the user that this feature exists.
-		// We don't want to do this in the case the user is already logged in (this situation
-		// arises when the ReadingList extension is installed which may unset the watchstar icon).
-		// If the watchstar is null and the user is logged in, it means the page is not watchable
-		// (for example special pages) so we should not worry about this case (L145 will ignore it).
-		if ( !$watchData && !$this->user->isNamed() ) {
-			$watchData = [
-				'icon' => 'star',
-				'class' => '',
-				'href' => $this->getLoginUrl( [ 'returnto' => $this->title ] ),
-				'text' => $this->context->msg( 'watch' ),
-			];
-		}
-		if ( $isBookmarkEnabled ) {
-			// Relocate bookmark icon to front so it is consistent with watchstar position
-			self::copyItemToGroup( $views['bookmark'], 'bookmark', $group, $this->context );
-			unset( $views[ 'bookmark' ] );
-		} else {
-			// THIS WILL ONLY HAPPEN IF NO BOOKMARK IS DETECTED IN THE VIEWS MENU
-			if ( $permissions->isAllowed( IMinervaPagePermissions::WATCHABLE ) && $watchData ) {
-				$group->insertEntry( $this->createWatchPageAction( $watchKey, $watchData ) );
+		$primarySubscribeActionKey = self::findPrimarySubscribeAction( $views, $actions );
+		// This code adds the watchstar for anonymous users if it is not present in the $views array.
+		// On mobile we show it to anonymous user but we don't do this on desktop.
+		// In future we can consider removing this if we show bookmark to all logged out users.
+		// This code is intended to guarantee that every page has a primary subscribe action for
+		// logged out users.
+		if ( !$this->user->isNamed() && !isset( $views[ $primarySubscribeActionKey ] ) ) {
+			if ( $permissions->isAllowed( IMinervaPagePermissions::WATCHABLE ) ) {
+				$group->insertEntry( $this->createWatchPageAction( 'watch', $watchData ) );
 			}
-		}
-
-		$historyView = $views[ 'history'] ?? [];
-		unset( $views[ 'history' ] );
-
-		if ( $historyView && $permissions->isAllowed( IMinervaPagePermissions::HISTORY ) ) {
-			$group->insertEntry( $this->getHistoryPageAction( $historyView ) );
 		}
 
 		$user = $this->relevantUserPageHelper->getPageUser();
 		$isUserPageAccessible = $this->relevantUserPageHelper->isUserPageAccessibleToCurrentUser();
+		// needs to be inserted after history
 		if ( $user && $isUserPageAccessible ) {
 			// T235681: Contributions icon should be added to toolbar on user pages
 			// and user talk pages for all users
@@ -169,6 +224,7 @@ class ToolbarBuilder {
 				self::copyItemToGroup( $viewData, $key, $group, $this->context );
 			}
 		}
+
 		return $group;
 	}
 
@@ -286,20 +342,6 @@ class ToolbarBuilder {
 		$entry->setIcon( $icon )
 			->trackClicks( 'history' );
 		return $entry;
-	}
-
-	/**
-	 * Get the URL for the history page for the given title using Special:History
-	 * when available.
-	 * FIXME: temporary duplicated code, same as SkinMinerva::getHistoryUrl()
-	 * @param Title $title The Title object of the page being viewed
-	 * @return string
-	 */
-	protected function getHistoryUrl( Title $title ): string {
-		return ExtensionRegistry::getInstance()->isLoaded( 'MobileFrontend' ) &&
-			   SpecialMobileHistory::shouldUseSpecialHistory( $title, $this->user ) ?
-			SpecialPage::getTitleFor( 'History', $title->getFullText() )->getLocalURL() :
-			$title->getLocalURL( [ 'action' => 'history' ] );
 	}
 
 	/**

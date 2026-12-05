@@ -110,6 +110,15 @@ ve.ui.MWExpandableContentElement.prototype.reset = function () {
  * @private
  */
 ve.ui.MWExpandableContentElement.prototype.onButtonClick = function () {
+	// T430672
+	const isCitation = ve.init.target.activeTemplateDialogIsCitation;
+	const action = this.collapsed ? 'parameter-expand' : 'parameter-collapse';
+
+	ve.track( 'activity.transclusion', { action } );
+	if ( isCitation ) {
+		ve.track( 'activity.transclusion-cite', { action } );
+	}
+
 	this.collapsed = !this.collapsed;
 	this.recalculateVisuals();
 };

@@ -57,11 +57,14 @@
 	"minerva-page-actions-overflow": "Meer",
 	"minerva-page-actions-language-switcher": "Talen",
 	"minerva-page-actions-history": "Geschiedenis",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 taal|$1 talen}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 discussie|$1 discussies}}",
+	"minerva-page-tags-talkpage-generic": "overleg",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue Overleg]",
 	"minerva-skin-desc": "Een responsieve vormgeving die mobiele apparaten voorop stelt",
 	"skin-minerva-issue-learn-more": "Meer leren",
 	"skin-minerva-mobile-option-MinervaShowCategories": "Categorieën",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Paginacategorieën weergeven",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Helaas is het groeperen van resultaten per pagina niet beschikbaar in de mobiele weergave. Als u deze functionaliteit wilt gebruiken, bezoek dan de desktop weergave.",
-	"skin-minerva-night-mode-unavailable": "Pagina alleen beschikbaar in het kleurenthema \"Licht\"."
+	"minimal-minerva-lead-section-read-more": "Meer lezen"
 }

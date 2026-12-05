@@ -1,6 +1,4 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * @private
  */
@@ -9,12 +7,8 @@ class Less_Visitor_toCSS extends Less_VisitorReplacing {
 	/** @var bool|null */
 	private $charset;
 
-	/** @var Less_Environment */
-	private $context;
-
-	public function __construct( Less_Environment $context ) {
+	public function __construct() {
 		parent::__construct();
-		$this->context = $context;
 	}
 
 	/**
@@ -43,7 +37,7 @@ class Less_Visitor_toCSS extends Less_VisitorReplacing {
 	}
 
 	public function visitComment( $commentNode ) {
-		if ( $commentNode->isSilent( $this->context ) ) {
+		if ( $commentNode->isSilent() ) {
 			return [];
 		}
 		return $commentNode;
@@ -102,38 +96,16 @@ class Less_Visitor_toCSS extends Less_VisitorReplacing {
 		return $atRuleNode;
 	}
 
-	/**
-	 * @see less-3.13.1.js#ToCSSVisitor.prototype.checkValidNodes
-	 */
-	public function checkValidNodes( $rules, $isRoot ) {
-		if ( !$rules ) {
+	public function checkPropertiesInRoot( $rulesetNode ) {
+		if ( !$rulesetNode->firstRoot ) {
 			return;
 		}
 
-		foreach ( $rules as $ruleNode ) {
-			if ( $isRoot && $ruleNode instanceof Less_Tree_Declaration && !$ruleNode->variable ) {
-				throw new Less_Exception_Compiler(
-					"Properties must be inside selector blocks. They cannot be in the root",
-					null,
-					$ruleNode->index,
-					$ruleNode->currentFileInfo
-				);
-			}
-			if ( $ruleNode instanceof Less_Tree_Call ) {
-				throw new Less_Exception_Compiler(
-					"Function '" . $ruleNode->name . "' is undefined",
-					null,
-					$ruleNode->index,
-					$ruleNode->currentFileInfo
-				);
-			}
-			if ( $ruleNode instanceof Less_Tree && !$ruleNode->allowRoot ) {
-				throw new Less_Exception_Compiler(
-					get_class( $ruleNode ) . " node returned by a function is not valid here",
-					null,
-					$ruleNode->index ?? null,
-					$ruleNode->currentFileInfo ?? null
-				);
+		foreach ( $rulesetNode->rules as $ruleNode ) {
+			if ( $ruleNode instanceof Less_Tree_Declaration && !$ruleNode->variable ) {
+				$msg = "properties must be inside selector blocks, they cannot be in the root. Index " . $ruleNode->index .
+					( $ruleNode->currentFileInfo ? ' Filename: ' . $ruleNode->currentFileInfo['filename'] : null );
+				throw new Less_Exception_Compiler( $msg );
 			}
 		}
 	}
@@ -141,7 +113,7 @@ class Less_Visitor_toCSS extends Less_VisitorReplacing {
 	public function visitRuleset( $rulesetNode, &$visitDeeper ) {
 		$visitDeeper = false;
 
-		$this->checkValidNodes( $rulesetNode->rules, $rulesetNode->firstRoot );
+		$this->checkPropertiesInRoot( $rulesetNode );
 
 		if ( $rulesetNode->root ) {
 			return $this->visitRulesetRoot( $rulesetNode );
@@ -229,8 +201,8 @@ class Less_Visitor_toCSS extends Less_VisitorReplacing {
 	private function visitRulesetPaths( $rulesetNode ) {
 		$paths = [];
 		foreach ( $rulesetNode->paths as $p ) {
-			if ( $p[0]->elements[0]->combinatorVal === ' ' ) {
-				$p[0]->elements[0]->combinatorVal = '';
+			if ( $p[0]->elements[0]->combinator === ' ' ) {
+				$p[0]->elements[0]->combinator = '';
 			}
 
 			foreach ( $p as $pi ) {
@@ -257,10 +229,10 @@ class Less_Visitor_toCSS extends Less_VisitorReplacing {
 					$ruleList =& $ruleCache[$rule->name];
 
 					if ( $ruleList instanceof Less_Tree_Declaration || $ruleList instanceof Less_Tree_NameValue ) {
-						$ruleList = $ruleCache[$rule->name] = [ $ruleCache[$rule->name]->toCSS( $this->context ) ];
+						$ruleList = $ruleCache[$rule->name] = [ $ruleCache[$rule->name]->toCSS() ];
 					}
 
-					$ruleCSS = $rule->toCSS( $this->context );
+					$ruleCSS = $rule->toCSS();
 					if ( in_array( $ruleCSS, $ruleList ) ) {
 						array_splice( $rules, $i, 1 );
 					} else {

@@ -13,6 +13,7 @@ use MediaWiki\Maintenance\Maintenance;
 use MediaWiki\Title\Title;
 use Wikimedia\Diff\Diff;
 use Wikimedia\Diff\UnifiedDiffFormatter;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 /**
  * @ingroup Maintenance
@@ -35,7 +36,7 @@ class CompareParserCache extends Maintenance {
 		$withcache = 0;
 		$withdiff = 0;
 		$services = $this->getServiceContainer();
-		$parserCache = $services->getParserCache();
+		$parserOutputAccess = $services->getParserOutputAccess();
 		$renderer = $services->getRevisionRenderer();
 		$wikiPageFactory = $services->getWikiPageFactory();
 		while ( $pages-- > 0 ) {
@@ -67,14 +68,14 @@ class CompareParserCache extends Maintenance {
 			$page = $wikiPageFactory->newFromTitle( $title );
 			$revision = $page->getRevisionRecord();
 			$parserOptions = $page->makeParserOptions( 'canonical' );
-			$parserOutputOld = $parserCache->get( $page, $parserOptions );
+			$parserOutputOld = $parserOutputAccess->getCachedParserOutput( $page, $parserOptions );
 
 			if ( $parserOutputOld ) {
-				$t1 = microtime( true );
+				$t1 = ConvertibleTimestamp::hrtime();
 				$parserOutputNew = $renderer->getRenderedRevision( $revision, $parserOptions )
 					->getRevisionParserOutput();
 
-				$sec = microtime( true ) - $t1;
+				$sec = ( ConvertibleTimestamp::hrtime() - $t1 ) / 1e9;
 				$totalsec += $sec;
 
 				$this->output( "Parsed '{$title->getPrefixedText()}' in $sec seconds.\n" );
@@ -82,9 +83,9 @@ class CompareParserCache extends Maintenance {
 				$this->output( "Found cache entry found for '{$title->getPrefixedText()}'..." );
 
 				$oldHtml = trim( preg_replace( '#<!-- .+-->#Us', '',
-					$parserOutputOld->getRawText() ) );
+					$parserOutputOld->getContentHolderText() ) );
 				$newHtml = trim( preg_replace( '#<!-- .+-->#Us', '',
-					$parserOutputNew->getRawText() ) );
+					$parserOutputNew->getContentHolderText() ) );
 				$diffs = new Diff( explode( "\n", $oldHtml ), explode( "\n", $newHtml ) );
 				$formatter = new UnifiedDiffFormatter();
 				$unifiedDiff = $formatter->format( $diffs );

@@ -3,8 +3,6 @@
 namespace MediaWiki\Extension\DiscussionTools;
 
 use Exception;
-use MediaWiki\Config\Config;
-use MediaWiki\Config\ConfigFactory;
 use MediaWiki\Extension\DiscussionTools\ThreadItem\CommentItem;
 use MediaWiki\Extension\DiscussionTools\ThreadItem\DatabaseCommentItem;
 use MediaWiki\Extension\DiscussionTools\ThreadItem\DatabaseHeadingItem;
@@ -37,10 +35,7 @@ use Wikimedia\Timestamp\TimestampException;
  */
 class ThreadItemStore {
 
-	private readonly Config $config;
-
 	public function __construct(
-		ConfigFactory $configFactory,
 		private readonly ILBFactory $dbProvider,
 		private readonly ReadOnlyMode $readOnlyMode,
 		private readonly PageStore $pageStore,
@@ -49,15 +44,6 @@ class ThreadItemStore {
 		private readonly ActorStore $actorStore,
 		private readonly Language $language,
 	) {
-		$this->config = $configFactory->makeConfig( 'discussiontools' );
-	}
-
-	/**
-	 * Returns true if the tables necessary for this feature haven't been created yet,
-	 * to allow failing softly in that case.
-	 */
-	public function isDisabled(): bool {
-		return false;
 	}
 
 	/**
@@ -69,36 +55,16 @@ class ThreadItemStore {
 	 * @return DatabaseThreadItem[]
 	 */
 	public function findNewestRevisionsByName( $itemName, ?int $limit = 50 ): array {
-		if ( $this->isDisabled() ) {
+		// Disallow querying for headings of sections that contain no comments.
+		// They all share the same name, so this would return a huge useless list on most wikis.
+		// (But we still store them, as we might need this data elsewhere.)
+		$itemName = array_diff( (array)$itemName, [ 'h-' ] );
+		if ( !$itemName ) {
 			return [];
 		}
 
-		$dbr = $this->dbProvider->getReplicaDatabase();
-		$queryBuilder = $this->getIdsNamesBuilder()
-			->caller( __METHOD__ )
-			->where( [
-				'it_itemname' => $itemName,
-				// Disallow querying for headings of sections that contain no comments.
-				// They all share the same name, so this would return a huge useless list on most wikis.
-				// (But we still store them, as we might need this data elsewhere.)
-				$dbr->expr( 'it_itemname', '!=', 'h-' ),
-			] );
-
-		if ( $limit !== null ) {
-			$queryBuilder->limit( $limit );
-		}
-
-		$result = $this->fetchItemsResultSet( $queryBuilder );
-		$revs = $this->fetchRevisionAndPageForItems( $result );
-
-		$threadItems = [];
-		foreach ( $result as $row ) {
-			$threadItem = $this->getThreadItemFromRow( $row, null, $revs );
-			if ( $threadItem ) {
-				$threadItems[] = $threadItem;
-			}
-		}
-		return $threadItems;
+		$where = [ 'it_itemname' => $itemName ];
+		return $this->fetchItems( __METHOD__, $where, $limit );
 	}
 
 	/**
@@ -110,17 +76,15 @@ class ThreadItemStore {
 	 * @return DatabaseThreadItem[]
 	 */
 	public function findNewestRevisionsById( $itemId, ?int $limit = 50 ): array {
-		if ( $this->isDisabled() ) {
-			return [];
-		}
-
-		$queryBuilder = $this->getIdsNamesBuilder()
-			->caller( __METHOD__ );
+		$dbr = $this->dbProvider->getReplicaDatabase();
 
 		// First find the name associated with the ID; then find by name. Otherwise we wouldn't find the
 		// latest revision in case comment ID changed, e.g. the comment was moved elsewhere on the page.
 		$itemNameQueryBuilder = $this->getIdsNamesBuilder()
-			->where( [ 'itid_itemid' => $itemId ] )
+			->where( [
+				'itid_itemid' => $itemId,
+				$dbr->expr( 'it_itemname', '!=', 'h-' ),
+			] )
 			->field( 'it_itemname' );
 			// I think there may be more than 1 only in case of headings?
 			// For comments, any ID corresponds to just 1 name.
@@ -128,28 +92,11 @@ class ThreadItemStore {
 			// It might scan a bunch of rows...
 			// ->limit( 1 );
 
-		$dbr = $this->dbProvider->getReplicaDatabase();
-		$queryBuilder
-			->where( [
-				'it_itemname IN (' . $itemNameQueryBuilder->getSQL() . ')',
-				$dbr->expr( 'it_itemname', '!=', 'h-' ),
-			] );
+		$where = [
+			'it_itemname IN (' . $itemNameQueryBuilder->getSQL() . ')',
+		];
 
-		if ( $limit !== null ) {
-			$queryBuilder->limit( $limit );
-		}
-
-		$result = $this->fetchItemsResultSet( $queryBuilder );
-		$revs = $this->fetchRevisionAndPageForItems( $result );
-
-		$threadItems = [];
-		foreach ( $result as $row ) {
-			$threadItem = $this->getThreadItemFromRow( $row, null, $revs );
-			if ( $threadItem ) {
-				$threadItems[] = $threadItem;
-			}
-		}
-		return $threadItems;
+		return $this->fetchItems( __METHOD__, $where, $limit );
 	}
 
 	/**
@@ -168,10 +115,6 @@ class ThreadItemStore {
 	public function findNewestRevisionsByHeading(
 		$heading, int $articleId, TitleValue $title, ?int $limit = 50
 	): array {
-		if ( $this->isDisabled() ) {
-			return [];
-		}
-
 		// Mirrors CommentParser::truncateForId
 		$heading = trim( $this->language->truncateForDatabase( $heading, 80, '' ), '_' );
 
@@ -186,7 +129,7 @@ class ThreadItemStore {
 				'h-' . $heading . '-',
 				$dbr->anyString()
 			) ) )
-			// Has once appered on the specified page ID
+			// Has once appeared on the specified page ID
 			->where( [ 'rev_page' => $articleId ] )
 			->field( 'itid_itemid' );
 
@@ -275,16 +218,22 @@ class ThreadItemStore {
 	 * @param int|null $limit
 	 * @return DatabaseThreadItem[]
 	 */
-	private function findNewestRevisionsByQuery( $fname, $itemIdOrQueryBuilder, ?int $limit = 50 ): array {
-		$queryBuilder = $this->getIdsNamesBuilder()->caller( $fname . ' / ' . __METHOD__ );
+	private function findNewestRevisionsByQuery( string $fname, $itemIdOrQueryBuilder, ?int $limit = 50 ): array {
 		if ( $itemIdOrQueryBuilder instanceof SelectQueryBuilder ) {
-			$queryBuilder
-				->where( [
-					'itid_itemid IN (' . $itemIdOrQueryBuilder->getSQL() . ')'
-				] );
+			$where = [ 'itid_itemid IN (' . $itemIdOrQueryBuilder->getSQL() . ')' ];
 		} else {
-			$queryBuilder->where( [ 'itid_itemid' => $itemIdOrQueryBuilder ] );
+			$where = [ 'itid_itemid' => $itemIdOrQueryBuilder ];
 		}
+
+		return $this->fetchItems( $fname, $where, $limit );
+	}
+
+	/**
+	 * @return DatabaseThreadItem[]
+	 */
+	private function fetchItems( string $fname, array $where, ?int $limit ): array {
+		$queryBuilder = $this->getIdsNamesBuilder()->caller( $fname )
+			->where( $where );
 
 		if ( $limit !== null ) {
 			$queryBuilder->limit( $limit );
@@ -433,10 +382,6 @@ class ThreadItemStore {
 	 * its page.
 	 */
 	public function findThreadItemsInCurrentRevision( int $revId ): DatabaseThreadItemSet {
-		if ( $this->isDisabled() ) {
-			return new DatabaseThreadItemSet();
-		}
-
 		$queryBuilder = $this->getIdsNamesBuilder()
 			->caller( __METHOD__ )
 			->where( [ 'itr_revision_id' => $revId ] )

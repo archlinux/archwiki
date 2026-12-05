@@ -4,9 +4,9 @@ namespace MediaWiki\Extension\Notifications\Formatters;
 
 use MediaWiki\Extension\Notifications\DiscussionParser;
 use MediaWiki\Language\RawMessage;
+use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;
 use MediaWiki\SpecialPage\SpecialPage;
-use MediaWiki\User\User;
 
 /**
  * Formatter for 'user-rights' notifications
@@ -33,15 +33,15 @@ class EchoUserRightsPresentationModel extends EchoEventPresentationModel {
 		[ $formattedName, $genderName ] = $this->getAgentForOutput();
 		$viewingUser = $this->getViewingUserForGender();
 		$add = array_map(
-			[ $this->language, 'embedBidi' ],
+			$this->language->embedBidi( ... ),
 			$this->getLocalizedGroupNames( $this->event->getExtraParam( 'add', [] ), $viewingUser )
 		);
 		$remove = array_map(
-			[ $this->language, 'embedBidi' ],
+			$this->language->embedBidi( ... ),
 			$this->getLocalizedGroupNames( $this->event->getExtraParam( 'remove', [] ), $viewingUser )
 		);
 		$expiryChanged = array_map(
-			[ $this->language, 'embedBidi' ],
+			$this->language->embedBidi( ... ),
 			$this->getLocalizedGroupNames( $this->event->getExtraParam( 'expiry-changed', [] ), $viewingUser )
 		);
 		if ( $expiryChanged ) {
@@ -151,7 +151,9 @@ class EchoUserRightsPresentationModel extends EchoEventPresentationModel {
 	}
 
 	private function getLogLink(): array {
-		$affectedUserPage = User::newFromId( $this->event->getExtraParam( 'user' ) )->getUserPage();
+		$userFactory = MediaWikiServices::getInstance()->getUserFactory();
+
+		$affectedUserPage = $userFactory->newFromId( $this->event->getExtraParam( 'user' ) )->getUserPage();
 		$query = [
 			'type' => 'rights',
 			'page' => $affectedUserPage->getPrefixedText(),

@@ -128,11 +128,13 @@ class TransformHandler extends ParsoidHandler {
 			case 'html':
 				$spec = parent::generateResponseSpec( $method );
 				$spec['200']['content']['text/html']['schema']['type'] = 'string';
+				$spec['200']['content']['text/html']['example'] = '<h2 id="mwAA">Hello world</h2>';
 				return $spec;
 
 			case 'wikitext':
 				$spec = parent::generateResponseSpec( $method );
 				$spec['200']['content']['text/plain']['schema']['type'] = 'string';
+				$spec['200']['content']['text/plain']['example'] = "== Hello world ==\n";
 				return $spec;
 
 			case 'lint':
@@ -161,42 +163,21 @@ class TransformHandler extends ParsoidHandler {
 				// a 400 still gets returned so request will error out
 				ParamValidator::PARAM_REQUIRED => false,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-requestheader-desc-contenttype' ),
+				Handler::PARAM_EXAMPLE => 'application/json',
 			],
 			'Accept-Language' => [
 				self::PARAM_SOURCE => 'header',
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => false,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-requestheader-desc-acceptlanguage' ),
-			],
-			'Cookie' => [
-				self::PARAM_SOURCE => 'header',
-				ParamValidator::PARAM_TYPE => 'string',
-				ParamValidator::PARAM_REQUIRED => false,
-				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-requestheader-desc-cookie' ),
-			],
-			'Authorization' => [
-				self::PARAM_SOURCE => 'header',
-				ParamValidator::PARAM_TYPE => 'string',
-				ParamValidator::PARAM_REQUIRED => false,
-				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-requestheader-desc-authorization' ),
-			],
-			'X-Request-Id' => [
-				self::PARAM_SOURCE => 'header',
-				ParamValidator::PARAM_TYPE => 'string',
-				ParamValidator::PARAM_REQUIRED => false,
-				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-requestheader-desc-xrequestid' ),
-			],
-			'User-Agent' => [
-				self::PARAM_SOURCE => 'header',
-				ParamValidator::PARAM_TYPE => 'string',
-				ParamValidator::PARAM_REQUIRED => false,
-				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-requestheader-desc-useragent' ),
+				Handler::PARAM_EXAMPLE => 'en',
 			],
 			'If-Match' => [
 				self::PARAM_SOURCE => 'header',
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => false,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-requestheader-desc-ifmatch' ),
+				Handler::PARAM_EXAMPLE => '"abc123"',
 			]
 		];
 	}

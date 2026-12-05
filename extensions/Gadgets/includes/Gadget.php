@@ -35,22 +35,20 @@ class Gadget {
 	/**
 	 * Increment this when changing class structure
 	 */
-	public const GADGET_CLASS_VERSION = 21;
+	public const GADGET_CLASS_VERSION = 23;
 
 	/** @var string[] */
-	private $dependencies;
+	private array $dependencies;
 	/** @var string[] */
 	private array $pages;
 	/** @var string[] */
-	private $peers;
+	private array $peers;
 	/** @var string[] */
-	private $messages;
+	private array $messages;
 	/** @var string|null */
-	private $name;
+	private ?string $name;
 	/** @var string|null */
-	private $definition;
-	private bool $resourceLoaded;
-	private bool $requiresES6;
+	private ?string $definition;
 	/** @var string[] */
 	private array $requiredRights;
 	/** @var string[] */
@@ -63,17 +61,12 @@ class Gadget {
 	private array $requiredCategories;
 	/** @var string[] */
 	private array $requiredContentModels;
-	/** @var bool */
-	private $onByDefault;
-	/** @var bool */
-	private $hidden;
-	/** @var bool */
-	private $package;
-	/** @var string */
-	private $type;
+	private bool $onByDefault;
+	private bool $hidden;
+	private bool $package;
+	private string $type;
 	private string $section;
-	/** @var bool */
-	private $supportsUrlLoad;
+	private bool $supportsUrlLoad;
 	/** @var string[] */
 	private array $codexIcons;
 
@@ -95,8 +88,6 @@ class Gadget {
 		$this->requiredNamespaces = $options['requiredNamespaces'] ?? [];
 		$this->requiredRights = $options['requiredRights'] ?? [];
 		$this->requiredSkins = $options['requiredSkins'] ?? [];
-		$this->requiresES6 = $options['requiresES6'] ?? false;
-		$this->resourceLoaded = $options['resourceLoaded'] ?? false;
 		$this->supportsUrlLoad = $options['supportsUrlLoad'] ?? false;
 		$this->type = $options['type'] ?? '';
 	}
@@ -130,8 +121,6 @@ class Gadget {
 			'requiredNamespaces' => $data['settings']['namespaces'],
 			'requiredRights' => $data['settings']['rights'],
 			'requiredSkins' => $data['settings']['skins'],
-			'requiresES6' => $data['settings']['requiresES6'],
-			'resourceLoaded' => true,
 			'supportsUrlLoad' => $data['settings']['supportsUrlLoad'],
 			'type' => $data['module']['type'],
 		];
@@ -158,8 +147,6 @@ class Gadget {
 			'requiredNamespaces' => $this->requiredNamespaces,
 			'requiredRights' => $this->requiredRights,
 			'requiredSkins' => $this->requiredSkins,
-			'requiresES6' => $this->requiresES6,
-			'resourceLoaded' => $this->resourceLoaded,
 			'supportsUrlLoad' => $this->supportsUrlLoad,
 			'type' => $this->type,
 			// Legacy  (specific to MediaWikiGadgetsDefinitionRepo)
@@ -268,7 +255,7 @@ class Gadget {
 
 	public function isPackaged(): bool {
 		// A packaged gadget needs to have a main script, so there must be at least one script
-		return $this->package && $this->supportsResourceLoader() && $this->getScripts();
+		return $this->package && $this->getScripts();
 	}
 
 	/**
@@ -294,7 +281,7 @@ class Gadget {
 	 * @param int $namespace Namespace ID
 	 * @return bool
 	 */
-	public function isNamespaceSupported( int $namespace ) {
+	public function isNamespaceSupported( int $namespace ): bool {
 		// This is intentionally a non-strict in_array() because
 		// MediaWikiGadgetsDefinitionRepo sets numerical strings.
 		return !$this->requiredNamespaces || in_array( $namespace, $this->requiredNamespaces );
@@ -303,11 +290,11 @@ class Gadget {
 	/**
 	 * Whether to load the gadget on pages in any of the given categories
 	 *
-	 * @param array $categories Associative array with keys as category names (category title text,
+	 * @param array<string,int> $categories Associative array with keys as category names (category title text,
 	 * no namespace prefix, no dbkey-underscores) and with value as 1 for all keys.
 	 * @return bool
 	 */
-	public function isCategorySupported( array $categories ) {
+	public function isCategorySupported( array $categories ): bool {
 		if ( !$this->requiredCategories ) {
 			return true;
 		}
@@ -347,24 +334,10 @@ class Gadget {
 	}
 
 	/**
-	 * @return bool Whether all of this gadget's JS components support ResourceLoader
-	 */
-	public function supportsResourceLoader() {
-		return $this->resourceLoaded;
-	}
-
-	/**
-	 * @return bool Whether this gadget requires ES6
-	 */
-	public function requiresES6(): bool {
-		return $this->requiresES6 && !$this->onByDefault;
-	}
-
-	/**
 	 * @return bool Whether this gadget has resources that can be loaded via ResourceLoader
 	 */
 	public function hasModule() {
-		return $this->getStyles() || ( $this->supportsResourceLoader() && $this->getScripts() );
+		return $this->getStyles() || $this->getScripts();
 	}
 
 	/**
@@ -426,14 +399,6 @@ class Gadget {
 	}
 
 	/**
-	 * Returns list of scripts that don't support ResourceLoader
-	 * @return string[]
-	 */
-	public function getLegacyScripts() {
-		return $this->supportsResourceLoader() ? [] : $this->getScripts();
-	}
-
-	/**
 	 * Returns names of resources this gadget depends on
 	 * @return string[]
 	 */
@@ -450,14 +415,14 @@ class Gadget {
 	 *
 	 * @return string[]
 	 */
-	public function getPeers() {
+	public function getPeers(): array {
 		return $this->peers;
 	}
 
 	/**
 	 * @return string[]
 	 */
-	public function getMessages() {
+	public function getMessages(): array {
 		return $this->messages;
 	}
 
@@ -465,7 +430,7 @@ class Gadget {
 	 * Get user rights required to enable this gadget
 	 * @return string[]
 	 */
-	public function getRequiredRights() {
+	public function getRequiredRights(): array {
 		return $this->requiredRights;
 	}
 
@@ -473,7 +438,7 @@ class Gadget {
 	 * Get page actions on which the gadget loads
 	 * @return string[]
 	 */
-	public function getRequiredActions() {
+	public function getRequiredActions(): array {
 		return $this->requiredActions;
 	}
 
@@ -488,7 +453,7 @@ class Gadget {
 	 *
 	 * @return int[]|string[]
 	 */
-	public function getRequiredNamespaces() {
+	public function getRequiredNamespaces(): array {
 		return $this->requiredNamespaces;
 	}
 
@@ -496,7 +461,7 @@ class Gadget {
 	 * Returns categories in which this gadget loads
 	 * @return string[]
 	 */
-	public function getRequiredCategories() {
+	public function getRequiredCategories(): array {
 		return $this->requiredCategories;
 	}
 
@@ -504,7 +469,7 @@ class Gadget {
 	 * Get skins in which this gadget loads
 	 * @return string[]
 	 */
-	public function getRequiredSkins() {
+	public function getRequiredSkins(): array {
 		return $this->requiredSkins;
 	}
 
@@ -512,7 +477,7 @@ class Gadget {
 	 * Get page content models for which this gadget loads
 	 * @return string[]
 	 */
-	public function getRequiredContentModels() {
+	public function getRequiredContentModels(): array {
 		return $this->requiredContentModels;
 	}
 
@@ -520,7 +485,7 @@ class Gadget {
 	 * Returns the load type of this Gadget's ResourceLoader module
 	 * @return string 'styles' or 'general'
 	 */
-	public function getType() {
+	public function getType(): string {
 		if ( $this->type === 'styles' || $this->type === 'general' ) {
 			return $this->type;
 		}
@@ -538,11 +503,6 @@ class Gadget {
 	 */
 	public function getValidationWarnings(): array {
 		$warnings = [];
-
-		// Default gadget requiring ES6
-		if ( $this->onByDefault && $this->requiresES6 ) {
-			$warnings[] = "gadgets-validate-es6default";
-		}
 
 		// Gadget containing files with uncrecognised suffixes
 		if ( array_diff( $this->pages, $this->getScriptsAndStyles() ) ) {

@@ -13,7 +13,6 @@ use MediaWiki\Parser\ParserCache;
 use MediaWiki\Parser\ParserCacheFactory;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
-use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
 use MediaWiki\Parser\RevisionOutputCache;
 use MediaWiki\PoolCounter\PoolCounter;
 use MediaWiki\PoolCounter\PoolCounterFactory;
@@ -21,7 +20,6 @@ use MediaWiki\Revision\MutableRevisionRecord;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\RevisionRenderer;
 use MediaWiki\Revision\RevisionStore;
-use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Status\Status;
 use MediaWiki\Tests\Mocks\PoolCounter\MockPoolCounterFailing;
 use MediaWiki\Tests\Parser\ParserCacheTestBase;
@@ -79,7 +77,9 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 			$this->assertStatusOK( $actual, 'isOK' );
 		}
 
-		$this->assertStringContainsString( $needle, $this->getHtml( $actual, $postproc ), $msg );
+		$this->assertMatchesRegularExpression(
+			'#' . $needle . '#', $this->getHtml( $actual, $postproc ), $msg
+		);
 	}
 
 	private function assertSameHtml( $expected, $actual, $msg = '', $postproc = true ) {
@@ -161,7 +161,8 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 				'getDirty',
 				'makeParserOutputKey',
 				'getMetadata',
-				'save'
+				'save',
+				'clearProcessCache',
 			]
 		);
 
@@ -196,7 +197,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 	/**
 	 * @param ParserCache|null $parserCache
 	 * @param RevisionOutputCache|null $revisionOutputCache
-	 * @param int|bool $maxRenderCalls
+	 * @param int|false $maxRenderCalls
 	 *
 	 * @return ParserOutputAccess
 	 * @throws Exception
@@ -251,7 +252,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		}
 
 		$revRenderer = $this->getServiceContainer()->getRevisionRenderer();
-		if ( $maxRenderCalls ) {
+		if ( is_int( $maxRenderCalls ) ) {
 			$realRevRenderer = $revRenderer;
 
 			$revRenderer =
@@ -299,9 +300,8 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 	private function makeFakeRevision( WikiPage $page, $text ) {
 		// construct fake revision with no ID
 		$content = new WikitextContent( $text );
-		$rev = new MutableRevisionRecord( $page->getTitle() );
+		$rev = MutableRevisionRecord::newFromContent( $page->getTitle(), $content );
 		$rev->setPageId( $page->getId() );
-		$rev->setContent( SlotRecord::MAIN, $content );
 
 		return $rev;
 	}
@@ -364,7 +364,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 
 		/** @var ParserOutput $output */
 		$output = $status->getValue();
-		$this->assertContainsHtml( 'Hello <i>World</i>!', $output->getRawText() );
+		$this->assertContainsHtml( 'Hello <i[^>]*>World</i>!', $output->getContentHolderText() );
 
 		$this->assertStatsKeyContains( '#case:current' );
 		$this->assertStatsKeyContains( '#pool:none', 'Should count direct render' );
@@ -379,7 +379,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 
 		$cachedOutput = $access->getCachedParserOutput( $page, $parserOptions );
 		$this->assertNotNull( $cachedOutput );
-		$this->assertSame( $output->getRawText(), $cachedOutput->getRawText() );
+		$this->assertSame( $output->getContentHolderText(), $cachedOutput->getContentHolderText() );
 
 		$this->assertStatsKeyContains(
 			'#cache:primary,reason:hit,type:hit',
@@ -409,7 +409,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		/** @var ParserOutput $output */
 		$output = $access->getParserOutput( $page, $parserOptions )->getValue();
 		$this->assertNotNull( $output->getRedirectHeader() );
-		$this->assertStringContainsString( 'footer', $output->getRawText() );
+		$this->assertStringContainsString( 'footer', $output->getContentHolderText() );
 
 		// Check that the output was cached.
 		// Create a new instance so we bypass the in-object cache.
@@ -444,7 +444,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 			null,
 			[ ParserOutputAccess::OPT_POOL_COUNTER => ParserOutputAccess::POOL_COUNTER_ARTICLE_VIEW ]
 		);
-		$this->assertContainsHtml( 'Hello <i>World</i>!', $status );
+		$this->assertContainsHtml( 'Hello <i[^>]*>World</i>!', $status );
 
 		$this->assertStatsKeyContains( '#case:current' );
 		$this->assertStatsKeyContains( '#cache:primary,reason:miss,type:miss' );
@@ -467,8 +467,10 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		$parserOptions = $this->getParserOptions();
 		// With ParserOutputAccess::OPT_LINKS_UPDATE WikiPage::triggerOpportunisticLinksUpdate can be called
 		$this->installOpportunisticUpdateHook( true );
-		$status = $access->getParserOutput( $page, $parserOptions, null, ParserOutputAccess::OPT_LINKS_UPDATE );
-		$this->assertContainsHtml( 'Hello <i>World</i>!', $status );
+		$status = $access->getParserOutput( $page, $parserOptions, null, [
+			ParserOutputAccess::OPT_LINKS_UPDATE => true,
+		] );
+		$this->assertContainsHtml( 'Hello <i[^>]*>World</i>!', $status );
 	}
 
 	/**
@@ -490,10 +492,12 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 			$page,
 			$parserOptions,
 			null,
-			// keep bitmap form of options, so we keep testing that
-			ParserOutputAccess::OPT_LINKS_UPDATE | ParserOutputAccess::OPT_FOR_ARTICLE_VIEW
+			[
+				ParserOutputAccess::OPT_LINKS_UPDATE => true,
+				ParserOutputAccess::OPT_FOR_ARTICLE_VIEW => true,
+			]
 		);
-		$this->assertContainsHtml( 'Hello <i>World</i>!', $status );
+		$this->assertContainsHtml( 'Hello <i[^>]*>World</i>!', $status );
 	}
 
 	/**
@@ -512,9 +516,33 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 
 		// The second call should use cached output
 		$status = $access->getParserOutput( $page, $parserOptions );
-		$this->assertContainsHtml( 'Hello <i>World</i>!', $status );
+		$this->assertContainsHtml( 'Hello <i[^>]*>World</i>!', $status );
 
 		$this->assertStatsKeyNotContains( 'parseroutputaccess_render_total' );
+	}
+
+	/**
+	 * Tests that output saved with saveToCache() replaces output that
+	 * an earlier getParserOutput() call put in the local cache.
+	 */
+	public function testSaveToCacheReplacesLocalCache() {
+		$access = $this->getParserOutputAccessWithCache();
+
+		$parserOptions = $this->getParserOptions();
+		$page = $this->getNonexistingTestPage( __METHOD__ );
+		$this->editPage( $page, 'Hello \'\'World\'\'!' );
+
+		// Puts the output in the local cache
+		$access->getParserOutput( $page, $parserOptions );
+
+		// Save new output for the same revision, e.g. after a template changed
+		$newOutput = new ParserOutput( 'Updated Text' );
+		$access->saveToCache(
+			$parserOptions, $newOutput, $page, $page->getRevisionRecord(), []
+		);
+
+		$status = $access->getParserOutput( $page, $parserOptions );
+		$this->assertContainsHtml( 'Updated Text', $status );
 	}
 
 	/**
@@ -540,7 +568,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 			[ ParserOutputAccess::OPT_FORCE_PARSE => true ]
 		);
 		$this->assertNotSameHtml( $cachedOutput, $status );
-		$this->assertContainsHtml( 'Hello <i>World</i>!', $status );
+		$this->assertContainsHtml( 'Hello <i[^>]*>World</i>!', $status );
 
 		$this->assertStatsKeyContains( 'mediawiki.parseroutputaccess_render_total:1|c|#pool:none,cache:none' );
 		$this->assertStatsKeyNotContains( 'mediawiki.parseroutputaccess_render_total:1|c|#pool:articleview,cache:primary' );
@@ -593,13 +621,13 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		$access->getParserOutput( $page, $parserOptions );
 		$output = $access->getCachedParserOutput( $page, $parserOptions );
 		$this->assertNotNull( $output );
-		$this->assertContainsHtml( 'Hello <i>World</i> second!', $output );
+		$this->assertContainsHtml( 'Hello <i[^>]*>World</i> second!', $output );
 
 		// get first revision output
 		$access->getParserOutput( $page, $parserOptions, $firstRev );
 		$output = $access->getCachedParserOutput( $page, $parserOptions, $firstRev );
 		$this->assertNotNull( $output );
-		$this->assertContainsHtml( 'Hello <i>World</i> first!', $output );
+		$this->assertContainsHtml( 'Hello <i[^>]*>World</i> first!', $output );
 	}
 
 	public function testGetCachedParserOutputForObsoleteParsoidVersion() {
@@ -607,10 +635,10 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 
 		$fakeBundle = new HtmlPageBundle(
 			html: 'test',
-			version: '0.0', // an obsolete version
+			contentVersion: '0.0', // an obsolete version
 		);
-		$output = PageBundleParserOutputConverter::parserOutputFromPageBundle(
-			$fakeBundle, title: $page,
+		$output = $this->getServiceContainer()->getPageBundleParserOutputConverter()->parserOutputFromPageBundle(
+			$fakeBundle, isParsoidContent: true, title: $page,
 		);
 		$parserCache = $this->createMockParserCache( $output, true );
 
@@ -1089,6 +1117,223 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 	}
 
 	/**
+	 * Tests that the stale fallback uses the output from the parser cache
+	 * when the postprocessing cache has no entry. The default
+	 * $wgParserCacheFilterConfig does not save entries in the postprocessing
+	 * cache (T432762).
+	 */
+	public function testPoolWorkDirtyPostproc() {
+		$this->overrideConfigValues( [
+			MainConfigNames::ParserCacheExpireTime => 60,
+		] );
+
+		$primaryCache = $this->getParserCache( 'test', new HashBagOStuff() );
+		// This cache does not keep entries, as the filter config does.
+		$postprocCache = $this->getParserCache( 'test', new EmptyBagOStuff() );
+		$parserCacheFactory = $this->createMock( ParserCacheFactory::class );
+		$parserCacheFactory->method( 'getParserCache' )
+			->willReturnCallback(
+				static fn ( $cacheName ) => str_starts_with(
+					$cacheName, ParserOutputAccess::POSTPROC_CACHE_PREFIX
+				) ? $postprocCache : $primaryCache
+			);
+		$parserCacheFactory->method( 'getRevisionOutputCache' )
+			->willReturn( $this->getRevisionOutputCache( new EmptyBagOStuff() ) );
+
+		MWTimestamp::setFakeTime( '2020-04-04T01:02:03' );
+
+		$access = $this->getParserOutputAccess( [
+			'poolCounterFactory' => $this->makePoolCounterFactory( [
+				'mockAcquire' => Status::newGood( PoolCounter::LOCKED ),
+			], 1 ),
+			'parserCacheFactory' => $parserCacheFactory,
+		] );
+
+		// Generate a result in the parser cache.
+		$page = $this->getNonexistingTestPage( __METHOD__ );
+		$this->editPage( $page, "== Hello ==\nHello ''World''!" );
+
+		$parserOptions = $this->getParserOptions();
+		$parserOptions->enablePostproc();
+		$options = [
+			ParserOutputAccess::OPT_POOL_COUNTER
+				=> ParserOutputAccess::POOL_COUNTER_ARTICLE_VIEW,
+			ParserOutputAccess::OPT_POOL_COUNTER_FALLBACK => true
+		];
+
+		$result = $access->getParserOutput( $page, $parserOptions, null, $options );
+		$this->assertContainsHtml( 'World', $result, 'fresh result', false );
+
+		$access = $this->getParserOutputAccess( [
+			'poolCounterFactory' => $this->makePoolCounterFactory( [
+				'mockAcquire' => Status::newGood( PoolCounter::QUEUE_FULL ),
+			], 1 ),
+			'parserCacheFactory' => $parserCacheFactory,
+		] );
+
+		// Expire the parser cache.
+		MWTimestamp::setFakeTime( '2020-05-05T01:02:03' );
+
+		$parserOptions = $this->getParserOptions();
+		$parserOptions->enablePostproc();
+		$cachedResult = $access->getParserOutput( $page, $parserOptions, null, $options );
+		$this->assertStatusWarning( 'view-pool-overload', $cachedResult );
+		$this->assertStatusWarning( 'view-pool-dirty-output', $cachedResult );
+		$this->assertContainsHtml( 'World', $cachedResult, 'cached result', false );
+		// The fallback output must have the postprocessing applied.
+		$this->assertContainsHtml(
+			'<span class="mw-editsection">', $cachedResult, 'postprocessed', false
+		);
+	}
+
+	public static function provideOutputSavedDuringPoolCounterAcquire() {
+		return [
+			// Another process did the work (acquire returns DONE), so
+			// doCachedWork() reads the entry. We already read the
+			// outdated metadata for that entry when we first looked
+			// in the cache.
+			'canonical request, canonical entry, acquire returns DONE' => [
+				false, false, PoolCounter::DONE,
+			],
+			'postproc request, postproc entry, acquire returns DONE' => [
+				true, true, PoolCounter::DONE,
+			],
+			// We get the lock (acquire returns LOCKED), so
+			// renderRevision() reads the canonical entry, which
+			// another request can have saved (an API request, say, or
+			// a postproc request with another skin). There is no
+			// postproc entry, so the stale fallback is what read the
+			// outdated canonical metadata.
+			'postproc request, canonical entry, acquire returns LOCKED' => [
+				true, false, PoolCounter::LOCKED,
+			],
+			// This test asserts that a reparse will not happen, but cases like
+			//   "postproc request, postproc entry, acquire returned LOCKED"
+			// result in an *acceptable* reparse: either because
+			// workers > 1, or because of the gap between check and
+			// lock acquire, it's possible that we reparse even if valid
+			// contents could have been present in the cache. If we decide to
+			// change that behavior in the future (ie, by adding an
+			// additional cache check after the lock has been acquired)
+			// these cases could be added to this provider.
+		];
+	}
+
+	/**
+	 * Another host saves output for the latest revision while we are
+	 * acquiring the PoolCounter lock. We must use that output, and
+	 * not render the page and write to the parser cache again, even
+	 * though this process has already read the metadata of the entry
+	 * for the previous revision.
+	 *
+	 * This test is only necessary because of the existence of
+	 * process-local ParserCache::metadataProcCache and could be
+	 * removed if it was.
+	 *
+	 * @dataProvider provideOutputSavedDuringPoolCounterAcquire
+	 * @param bool $requestIsPostproc Whether we request postprocessed output
+	 * @param bool $entryIsPostproc Whether the other host saves postprocessed
+	 *   output, rather than canonical output
+	 * @param int $acquireResult What the blocking acquire returns
+	 */
+	public function testUseOutputSavedDuringPoolCounterAcquire(
+		bool $requestIsPostproc,
+		bool $entryIsPostproc,
+		int $acquireResult
+	) {
+		// Separate caches, as in production: if the fallback found
+		// the entry in the postproc cache, it would never read the
+		// canonical one.
+		$canonicalBag = new HashBagOStuff();
+		$postprocBag = new HashBagOStuff();
+		$canonicalCache = $this->getParserCache( 'test', $canonicalBag );
+		$postprocCache = $this->getParserCache( 'test', $postprocBag );
+		$parserCacheFactory = $this->createMock( ParserCacheFactory::class );
+		$parserCacheFactory->method( 'getParserCache' )
+			->willReturnCallback(
+				static fn ( $cacheName ) => str_starts_with(
+					$cacheName, ParserOutputAccess::POSTPROC_CACHE_PREFIX
+				) ? $postprocCache : $canonicalCache
+			);
+
+		$page = $this->getExistingTestPage( __METHOD__ );
+		$entryBag = $entryIsPostproc ? $postprocBag : $canonicalBag;
+		$entryOptions = $this->getParserOptions();
+		if ( $entryIsPostproc ) {
+			$entryOptions->enablePostproc();
+		}
+
+		// Simulate a concurrent parse from another host by creating
+		// separate cache objects that share our same backing storage.
+		$otherHostCache = $this->getParserCache( 'test', $entryBag );
+		$otherHostSave = static function ( string $text ) use ( $otherHostCache, $page, $entryOptions ) {
+			$otherHostCache->save( new ParserOutput( $text ), $page, $entryOptions );
+		};
+
+		// This entry is outdated by the time this process looks in the cache
+		$otherHostSave( 'from the previous revision' );
+		$this->editPage( $page, 'new text' );
+
+		$poolCounter = new class( $acquireResult, $otherHostSave ) extends MockPoolCounterFailing {
+			public function __construct(
+				private readonly int $acquireResult,
+				private readonly Closure $otherHostSave
+			) {
+				parent::__construct( [
+					// With fastStale, PoolCounterWork tries the stale
+					// fallback before the blocking acquire. Only the
+					// LOCKED case needs this.
+					'fastStale' => true,
+					// mockAcquire is for acquireForMe(): if
+					// doCachedWork() does not find the output after
+					// DONE, we get the lock and render the page.
+					'mockAcquire' => Status::newGood( PoolCounter::LOCKED ),
+				], 'ArticleView', 'test-key' );
+			}
+
+			/** @inheritDoc */
+			public function acquireForAnyone( $timeout = null ) {
+				if ( $timeout === 0 ) {
+					return Status::newGood( PoolCounter::TIMEOUT );
+				}
+				( $this->otherHostSave )( 'from the other host' );
+				return Status::newGood( $this->acquireResult );
+			}
+		};
+
+		// The client recently edited, so the fallback reads the outdated
+		// output but declines it, and we go on to the blocking acquire.
+		$chronologyProtector = $this->createNoOpMock(
+			ChronologyProtector::class, [ 'getTouched' ],
+		);
+		$chronologyProtector->method( 'getTouched' )->willReturn( true );
+
+		$access = $this->getParserOutputAccess( [
+			'poolCounterFactory' => $this->makePoolCounterFactory( $poolCounter ),
+			'parserCacheFactory' => $parserCacheFactory,
+			'chronologyProtector' => $chronologyProtector,
+			'maxRenderCalls' => 0,
+		] );
+
+		$parserOptions = $this->getParserOptions();
+		if ( $requestIsPostproc ) {
+			$parserOptions->enablePostproc();
+		}
+		$status = $access->getParserOutput( $page, $parserOptions, null, [
+			ParserOutputAccess::OPT_POOL_COUNTER => ParserOutputAccess::POOL_COUNTER_ARTICLE_VIEW,
+			ParserOutputAccess::OPT_POOL_COUNTER_FALLBACK => true,
+		] );
+
+		$this->assertStatusGood( $status );
+		$this->assertContainsHtml( 'from the other host', $status, 'not rendered again', false );
+		$this->assertSame(
+			'from the other host',
+			$this->getParserCache( 'test', $entryBag )->get( $page, $entryOptions )->getContentHolderText(),
+			'not saved again'
+		);
+	}
+
+	/**
 	 * Tests that a failure to acquire a work lock will be reported as an error if no
 	 * stale output can be returned.
 	 */
@@ -1151,6 +1396,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 	}
 
 	public function testParsoidCacheSplit() {
+		$this->overrideConfigValue( MainConfigNames::SplitParsoidParserCache, true );
 		$parserCacheFactory = $this->createMock( ParserCacheFactory::class );
 		$revisionOutputCache = $this->getRevisionOutputCache( new HashBagOStuff() );
 		$caches = [
@@ -1178,6 +1424,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 			'parserCacheFactory' => $parserCacheFactory
 		] );
 		$parserOptions0 = $this->getParserOptions();
+		$parserOptions0->setUseParsoid( false );
 		$page = $this->getNonexistingTestPage( __METHOD__ );
 		$output = $access->getCachedParserOutput( $page, $parserOptions0 );
 		$this->assertNull( $output );
@@ -1203,6 +1450,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 	}
 
 	public function testParsoidRevisionCacheSplit() {
+		$this->overrideConfigValue( MainConfigNames::SplitParsoidParserCache, true );
 		$parserCacheFactory = $this->createMock( ParserCacheFactory::class );
 		$parserCache = $this->getParserCache( 'test', new HashBagOStuff() );
 		$caches = [
@@ -1234,6 +1482,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		$secondRev = $this->editPage( $page, 'Second __NOTOC__' )->getNewRevision();
 
 		$parserOptions0 = $this->getParserOptions();
+		$parserOptions0->setUseParsoid( false );
 		$status = $access->getParserOutput( $page, $parserOptions0, $firstRev );
 		$this->assertContainsHtml( 'First', $status );
 		// Check that we used the "not parsoid" revision cache
@@ -1281,6 +1530,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 			'parserCacheFactory' => $parserCacheFactory
 		] );
 		$parserOptions0 = $this->getParserOptions();
+		$parserOptions0->setUseParsoid( false );
 		$page = $this->getNonexistingTestPage( __METHOD__ );
 		$output = $access->getCachedParserOutput( $page, $parserOptions0 );
 		$this->assertNull( $output );
@@ -1288,6 +1538,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		$this->assertCount( 1, $calls );
 
 		$parserOptions1 = $this->getParserOptions();
+		$parserOptions1->setUseParsoid( false );
 		$parserOptions1->enablePostproc();
 		$output = $access->getCachedParserOutput( $page, $parserOptions1 );
 		$this->assertNull( $output );
@@ -1306,6 +1557,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 	}
 
 	public function testPostprocOptionsCacheSplit() {
+		$this->overrideConfigValue( MainConfigNames::SplitParsoidParserCache, true );
 		$parserCacheFactory = $this->createMock( ParserCacheFactory::class );
 		$caches = [
 			$this->getParserCache( 'test', new HashBagOStuff() ),
@@ -1368,6 +1620,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 	}
 
 	public function testPostprocOptionsUnsafeCache() {
+		$this->overrideConfigValue( MainConfigNames::SplitParsoidParserCache, true );
 		$parserCacheFactory = $this->createMock( ParserCacheFactory::class );
 		$caches = [
 			$this->getParserCache( 'test', new HashBagOStuff() ),
@@ -1605,10 +1858,11 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 			$page,
 			$this->getParserOptions(),
 			null,
-			// keep bitmap form of options, so we keep testing that.
 			// Note that OPT_FOR_ARTICLE_VIEW implies OPT_POOL_COUNTER_FALLBACK.
-			ParserOutputAccess::OPT_NO_CHECK_CACHE
-			| ParserOutputAccess::OPT_FOR_ARTICLE_VIEW
+			[
+				ParserOutputAccess::OPT_NO_CHECK_CACHE => true,
+				ParserOutputAccess::OPT_FOR_ARTICLE_VIEW => true,
+			]
 		);
 
 		$this->assertStatusOk( $status );
@@ -1669,11 +1923,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		$access = $this->getParserOutputAccess();
 
 		$page = $this->getExistingTestPage();
-		$fakeRevision = new MutableRevisionRecord( $page );
-		$fakeRevision->setContent(
-			SlotRecord::MAIN,
-			new WikitextContent( 'just a test' )
-		);
+		$fakeRevision = MutableRevisionRecord::newFromContent( $page, new WikitextContent( 'just a test' ) );
 
 		$status = $access->getParserOutput(
 			$page,
@@ -1688,7 +1938,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		$output = $status->getValue();
 		$this->assertStringContainsString(
 			'just a test',
-			$output->getRawText()
+			$output->getContentHolderText()
 		);
 	}
 
@@ -1724,7 +1974,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		);
 
 		$this->assertStatusOK( $status );
-		$this->assertSame( $output->getRawText(), $status->getValue()->getRawText() );
+		$this->assertSame( $output->getContentHolderText(), $status->getValue()->getContentHolderText() );
 
 		// get old revision output
 		$status = $access->getParserOutput(
@@ -1735,7 +1985,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		);
 
 		$this->assertStatusOK( $status );
-		$this->assertSame( $output->getRawText(), $status->getValue()->getRawText() );
+		$this->assertSame( $output->getContentHolderText(), $status->getValue()->getContentHolderText() );
 	}
 
 	public function testInvalidate() {
@@ -1762,6 +2012,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		] );
 
 		$parserOptions = $this->getParserOptions();
+		$parserOptions->setUseParsoid( false );
 		$page = $this->getExistingTestPage( __METHOD__ );
 
 		// get from the legacy non-postprocessed cache
@@ -1771,6 +2022,7 @@ class ParserOutputAccessTest extends ParserCacheTestBase {
 		$parsoidParserOptions = $this->getParserOptions();
 		$parsoidParserOptions->setUseParsoid();
 		$postprocParserOptions = $this->getParserOptions();
+		$postprocParserOptions->setUseParsoid( false );
 		$postprocParserOptions->enablePostproc();
 
 		// parsoid cache and postproc cache still null

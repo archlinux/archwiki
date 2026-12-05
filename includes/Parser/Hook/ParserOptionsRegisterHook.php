@@ -7,6 +7,7 @@ namespace MediaWiki\Parser\Hook;
  * Use the hook name "ParserOptionsRegister" to register handlers implementing this interface.
  *
  * @stable to implement
+ * @deprecated since 1.47 Use ParserOptionsDefaultsHook instead
  * @ingroup Hooks
  */
 interface ParserOptionsRegisterHook {

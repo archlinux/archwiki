@@ -13,11 +13,11 @@
 			"Raymond",
 			"Robby",
 			"Shirayuki",
+			"Stjn",
 			"Tacsipacsi",
 			"Thibaut120094",
 			"Umherirrender",
-			"Verdy p",
-			"Stjn"
+			"Verdy p"
 		]
 	},
 	"skinname-vector": "{{name}}",
@@ -100,5 +100,7 @@
 	"vector-night-mode-issue-reporting-link-notification": "Notification that shows after clicking link.",
 	"vector-night-mode-issue-reporting-preload-title": "The prefilled title of the form used to submit dark mode errors. $1 is a link to the current page, formatted as a wikitext external link, for example \"<nowiki>[https://en.wikipedia.org/wiki/Songhai_Empire Songhai Empire]</nowiki>\".",
 	"vector-night-mode-issue-reporting-preload-content": "The prefilled content of the form used to submit dark mode errors",
-	"vector-night-mode-beta-tag": "A tag appearing in the Appearance menu informing users that this feature is in beta."
+	"vector-night-mode-beta-tag": "A tag appearing in the Appearance menu informing users that this feature is in beta.",
+	"vector-pin-element-aria-label": "Accessible label for the button that moves (pins) a pinnable element to the fixed sidebar. $1 is the label of the element (e.g. Contents, Appearance).",
+	"vector-unpin-element-aria-label": "Accessible label for the button that hides (unpins) a pinnable element from the fixed sidebar. $1 is the label of the element (e.g. Contents, Appearance)."
 }

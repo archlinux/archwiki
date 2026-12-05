@@ -5,12 +5,14 @@ use MediaWiki\Content\WikitextContent;
 use MediaWiki\Deferred\DeferredUpdates;
 use MediaWiki\Deferred\UserEditCountUpdate;
 use MediaWiki\Revision\MutableRevisionRecord;
-use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\Title\Title;
+use MediaWiki\User\ActorStore;
+use MediaWiki\User\ActorStoreFactory;
 use MediaWiki\User\UserIdentity;
 use MediaWiki\User\UserIdentityValue;
 use MediaWiki\User\UserRigorOptions;
+use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\IDBAccessObject;
 use Wikimedia\TestingAccessWrapper;
 
@@ -35,12 +37,11 @@ class UserEditTrackerTest extends MediaWikiIntegrationTestCase {
 			$page->insertOn( $this->getDb() );
 		}
 
-		$rev = new MutableRevisionRecord( $title );
-		$rev->setContent( SlotRecord::MAIN, new WikitextContent( $timestamp ) );
-		$rev->setComment( CommentStoreComment::newUnsavedComment( '' ) );
-		$rev->setTimestamp( $timestamp );
-		$rev->setUser( $user );
-		$rev->setPageId( $page->getId() );
+		$rev = MutableRevisionRecord::newFromContent( $title, new WikitextContent( $timestamp ) )
+			->setComment( CommentStoreComment::newUnsavedComment( '' ) )
+			->setTimestamp( $timestamp )
+			->setUser( $user )
+			->setPageId( $page->getId() );
 		$this->getServiceContainer()->getRevisionStore()->insertRevisionOn( $rev, $this->getDb() );
 	}
 
@@ -94,7 +95,7 @@ class UserEditTrackerTest extends MediaWikiIntegrationTestCase {
 		$tracker = $this->getServiceContainer()->getUserEditTracker();
 		$tracker->initializeUserEditCount( $user );
 		$tracker->clearUserEditCache( $user );
-		$this->runJobs();
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'userEditCountInit' ] );
 		$this->assertSame( 1, $tracker->getUserEditCount( $user ) );
 	}
 
@@ -205,6 +206,32 @@ class UserEditTrackerTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( 20, $tracker->getUserEditCount( $userRemote ) );
 	}
 
+	public function testUsesActorStoreForProperWiki() {
+		$actorStore = $this->createMock( ActorStore::class );
+		$actorStore->method( 'findActorId' )
+			->willReturn( 1 );
+		$actorStoreFactory = $this->createMock( ActorStoreFactory::class );
+		$actorStoreFactory->method( 'getActorStore' )
+			->willReturnCallback( function ( $wiki ) use ( $actorStore ) {
+				$this->assertSame( 'otherwiki', $wiki );
+				return $actorStore;
+			} );
+		$this->setService( 'ActorStoreFactory', $actorStoreFactory );
+
+		$db = $this->getDb();
+		$dbProvider = $this->createMock( IConnectionProvider::class );
+		$dbProvider->method( 'getReplicaDatabase' )
+			->willReturnCallback( function ( $dbName ) use ( $db ) {
+				$this->assertSame( 'otherwiki', $dbName );
+				return $db;
+			} );
+		$this->setService( 'ConnectionProvider', $dbProvider );
+
+		$user = new UserIdentityValue( 123, __METHOD__, 'otherwiki' );
+		$tracker = $this->getServiceContainer()->getUserEditTracker();
+		$tracker->getFirstEditTimestamp( $user );
+	}
+
 	public function testReadsFromCacheAfterPreloadForMultipleUsers(): void {
 		$user1 = $this->getMutableTestUser()->getUser();
 		$user2 = $this->getMutableTestUser()->getUser();
@@ -249,7 +276,7 @@ class UserEditTrackerTest extends MediaWikiIntegrationTestCase {
 		$mockTime = time();
 		$wrappedTracker = TestingAccessWrapper::newFromObject( $tracker );
 		// Mock time is passed as reference, so it's only seemingly unused later in this test
-		$wrappedTracker->wanObjectCache->setMockTime( $mockTime );
+		$wrappedTracker->wanCache->setMockTime( $mockTime );
 
 		$this->assertFalse( $tracker->getFirstEditTimestamp( $user ) );
 
@@ -264,26 +291,17 @@ class UserEditTrackerTest extends MediaWikiIntegrationTestCase {
 		$mockTime += 1000;
 		$this->assertSame( $ts, $tracker->getFirstEditTimestamp( $user ) );
 
-		// Delete directly from database to ensure that the result is cached
+		// Simulate DeletePage::archiveRevisions in two steps to test READ_LATEST in-between
+		// 1. Delete the revision
 		$this->getDb()->newDeleteQueryBuilder()
 			->delete( 'revision' )
 			->where( '1=1' )
 			->caller( __METHOD__ )
 			->execute();
-
 		$this->assertFalse( $tracker->getFirstEditTimestamp( $user, IDBAccessObject::READ_LATEST ) );
 		$this->assertSame( $ts, $tracker->getFirstEditTimestamp( $user ) );
-
-		// Ensure that cache is invalidated only if we pass matching timestamp
-		$tracker->invalidateCachedFirstEditTimestamps( [
-			[ $user, '20260101000000' ],
-		] );
-		$mockTime += 1000;
-		$this->assertSame( $ts, $tracker->getFirstEditTimestamp( $user ) );
-
-		$tracker->invalidateCachedFirstEditTimestamps( [
-			[ $user, $ts ],
-		] );
+		// 2. Purge the cache
+		$tracker->invalidateCachedFirstEditTimestamps( [ $user ] );
 		$mockTime += 1000;
 		$this->assertFalse( $tracker->getFirstEditTimestamp( $user ) );
 	}

@@ -18,6 +18,7 @@
 	"captcha-badlogin": "Az automatikus jelszófeltörés kiszűrése érdekében tisztelettel megkérünk, írd be a lenti dobozba az alábbi feladat eredményét ([[Special:Captcha/help|segítség]]):",
 	"captcha-createaccount": "A felhasználói fiókok automatizált létrehozásának kiszűrése érdekében meg kell, hogy kérjünk, írd be a lenti dobozba az alábbi feladat eredményét ([[Special:Captcha/help|segítség]]):",
 	"captcha-createaccount-fail": "Hibás vagy hiányzó ellenőrző kód.",
+	"captcha-login-required": "További ellenőrzési lépés szükséges. Küldd el újra az űrlapot.",
 	"captcha-create": "Az oldal létrehozásához meg kell, hogy kérjünk, írd be a lenti dobozba az alábbi feladat eredményét ([[Special:Captcha/help|segítség]]):",
 	"captcha-sendemail": "Hogy védjük a wikit az automatizált spamelés ellen, kérünk oldd meg az alábbi feladatot, és írd be az eredményt a szövegdobozba ([[Special:Captcha/help|segítség]]):",
 	"captcha-sendemail-fail": "Hibás vagy hiányzó ellenőrző kód.",
@@ -35,5 +36,6 @@
 	"confirmedit-preview-valid": "érvényes",
 	"confirmedit-preview-invalid": "érvénytelen",
 	"confirmedit-preview-description": "A következő táblázat az ezen a lapon szereplő sorok listáját mutatja, valamint azt, hogy az egyes sorok érvényes IP-címet vagy IP-címtartományt tartalmaznak-e. Ha egy sor érvényes IP-címet vagy IP-címtartományt tartalmaz, akkor az ki lesz zárva a CAPTCHA-ellenőrzésekből; az érvénytelen sorokat a rendszer figyelmen kívül hagyja. Érvényes IP-címtartomány például a 69.208.0.0/16, amely a 69.208.0.0 és 69.208.255.255 közötti címeket foglalja magában. [https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Range_blocks#Calculating_the_CIDR_suffix További információ] az IP-címtartományok kiszámításáról.",
-	"abusefilter-edit-action-showcaptcha": "CAPTCHA-ellenőrzés megkövetelése a művelet végrehajtásához"
+	"abusefilter-edit-action-showcaptcha": "CAPTCHA-ellenőrzés megkövetelése a művelet végrehajtásához",
+	"abusefilter-edit-action-showcaptcha-help": "Ennek kiválasztása azokra a felhasználókra is hatással lesz, akik egyébként mentesülnek a CAPTCHA-k alól."
 }

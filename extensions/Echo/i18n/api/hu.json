@@ -2,9 +2,9 @@
 	"@metadata": {
 		"authors": [
 			"Bencemac",
+			"Dj",
 			"Tacsipacsi",
-			"Tgr",
-			"Dj"
+			"Tgr"
 		]
 	},
 	"apihelp-echocreateevent-summary": "Értesítés kézi kiváltása egy felhasználó számára",

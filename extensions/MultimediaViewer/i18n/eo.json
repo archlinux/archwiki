@@ -9,7 +9,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Etendi miniaturojn al larĝa grandeco en plenekrana interfaco.",
-	"multimediaviewer-optin-pref": "Ŝalti <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Median Montrilon]</span>",
 	"multimediaviewer-file-page": "Iri al la paĝo kun priskribo de la dosiero",
 	"multimediaviewer-repository-local": "Pliaj detaloj",
 	"multimediaviewer-datetime-created": "Kreita: $1",
@@ -19,8 +18,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 kaj $2",
 	"multimediaviewer-metadata-error": "Ne eblas ŝuti detalojn pri la bildo (eraro: $1)",
 	"multimediaviewer-thumbnail-error": "Pardonu, la dosiero ne povas esti montrita",
-	"multimediaviewer-thumbnail-error-description": "Ŝajnas esti ĉi tie teĥnika problemo. Vi povas $1 se ĝi persistas. Eraro: $2",
-	"multimediaviewer-thumbnail-error-retry": "reprovi",
 	"multimediaviewer-license-cc-pd": "Publika havaĵo",
 	"multimediaviewer-license-pd": "Publika havaĵo",
 	"multimediaviewer-license-default": "Montri permesilon",
@@ -84,14 +81,5 @@
 	"multimediaviewer-reuse-warning-noattribution": "Atribua informo mankas ĉe ĉi tiu dosiero.",
 	"multimediaviewer-reuse-warning-generic": "Kontrolu [$1 ĝiajn detalojn] antaŭ ol uzado.",
 	"multimediaviewer-attr-plain": "Plata teksto",
-	"multimediaviewer-disable-confirmation-header": "Vi malŝaltis Median Montrilon",
-	"multimediaviewer-disable-confirmation-text": "Sekvafoje kiam vi klakos al miniaturo en $1, vi rekte vidos ĉiujn dosierajn detalojn.",
-	"multimediaviewer-enable-dialog-header": "Ĉu ŝalti Median Montrilon?",
-	"multimediaviewer-enable-text-header": "Ŝalti tiun ĉi medi-montran funkcion defaŭlte por ĉiuj dosieroj.",
-	"multimediaviewer-enable-submit-button": "Ŝalti Median Montrilon",
-	"multimediaviewer-enable-confirmation-header": "Vi ŝaltis Median Montrilon por ĉiuj dosieroj",
-	"multimediaviewer-enable-confirmation-text": "Sekvafoje kiam vi klakos al miniaturo en $1, estos uzata Media Montrilo.",
-	"multimediaviewer-enable-alert": "Media Montrilo nun estas malŝaltita.",
-	"multimediaviewer-disable-info-title": "Vi malŝaltis Median Montrilon",
-	"multimediaviewer-disable-info": "Vi daŭre povas vidigi unuopajn dosierojn per Media Montrilo."
+	"multimediaviewer-optin-pref": "Ŝalti <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Median Montrilon]</span>"
 }

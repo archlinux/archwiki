@@ -4,7 +4,6 @@ namespace MediaWiki\Tests\Parser;
 
 use InvalidArgumentException;
 use MediaWiki\Content\WikitextContent;
-use MediaWiki\Json\JsonCodec;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Page\PageIdentityValue;
 use MediaWiki\Parser\ParserOptions;
@@ -90,7 +89,7 @@ class RevisionOutputCacheTest extends MediaWikiIntegrationTestCase {
 			new WANObjectCache( [ 'cache' => $storage ?: new HashBagOStuff() ] ),
 			$expiry,
 			$epoch,
-			new JsonCodec(),
+			$this->getServiceContainer()->getJsonCodec(),
 			StatsFactory::newNull(),
 			$logger ?: new NullLogger(),
 			$globalIdGenerator
@@ -107,7 +106,7 @@ class RevisionOutputCacheTest extends MediaWikiIntegrationTestCase {
 
 	private function createDummyParserOutput(): ParserOutput {
 		$parserOutput = new ParserOutput();
-		$parserOutput->setRawText( 'TEST' );
+		$parserOutput->setContentHolderText( 'TEST' );
 		foreach ( $this->getDummyUsedOptions() as $option ) {
 			$parserOutput->recordOption( $option );
 		}
@@ -161,7 +160,7 @@ class RevisionOutputCacheTest extends MediaWikiIntegrationTestCase {
 		$this->assertInstanceOf( ParserOutput::class, $savedOutput );
 		// RevisionOutputCache adds a comment to the HTML, so check if the result starts with page content.
 		$this->assertStringStartsWith( 'TEST_TEXT',
-			$savedOutput->getRawText() );
+			$savedOutput->getContentHolderText() );
 		$this->assertSame( $this->cacheTime, $savedOutput->getCacheTime() );
 		$this->assertSame( $this->revision->getId(), $savedOutput->getCacheRevisionId() );
 		$this->assertSame( '$wgOldRevisionParserCacheExpireTime',
@@ -194,7 +193,7 @@ class RevisionOutputCacheTest extends MediaWikiIntegrationTestCase {
 		$this->assertInstanceOf( ParserOutput::class, $savedOutput );
 		// RevisionOutputCache adds a comment to the HTML, so check if the result starts with page content.
 		$this->assertStringStartsWith( 'TEST_TEXT',
-			$savedOutput->getRawText() );
+			$savedOutput->getContentHolderText() );
 		$this->assertSame( $this->cacheTime, $savedOutput->getCacheTime() );
 		$this->assertSame( $this->revision->getId(), $savedOutput->getCacheRevisionId() );
 		$this->assertSame( '$wgOldRevisionParserCacheExpireTime',
@@ -382,7 +381,7 @@ class RevisionOutputCacheTest extends MediaWikiIntegrationTestCase {
 		$parserOutput = $this->createDummyParserOutput();
 		$parserOutput->setExtensionData( 'test', new User() );
 		$cache->save( $parserOutput, $this->revision, ParserOptions::newFromAnon() );
-		$this->assertArraySubmapSame(
+		$this->assertArrayContains(
 			[ [ LogLevel::ERROR, 'Unable to serialize JSON' ] ],
 			$testLogger->getBuffer()
 		);
@@ -401,7 +400,7 @@ class RevisionOutputCacheTest extends MediaWikiIntegrationTestCase {
 		$cyclicArray['c'] = &$cyclicArray;
 		$parserOutput->setExtensionData( 'test', $cyclicArray );
 		$cache->save( $parserOutput, $this->revision, ParserOptions::newFromAnon() );
-		$this->assertArraySubmapSame(
+		$this->assertArrayContains(
 			[ [ LogLevel::ERROR, 'Unable to serialize JSON' ] ],
 			$testLogger->getBuffer()
 		);
@@ -415,7 +414,7 @@ class RevisionOutputCacheTest extends MediaWikiIntegrationTestCase {
 		$unicodeCharacter = "Э";
 		$cache = $this->createRevisionOutputCache( new HashBagOStuff() );
 		$parserOutput = $this->createDummyParserOutput();
-		$parserOutput->setRawText( $unicodeCharacter );
+		$parserOutput->setContentHolderText( $unicodeCharacter );
 		$cache->save( $parserOutput, $this->revision, ParserOptions::newFromAnon() );
 
 		$backend = TestingAccessWrapper::newFromObject( $cache )->cache;

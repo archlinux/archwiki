@@ -22,7 +22,7 @@
 	"url": "https://www.mediawiki.org/wiki/Skin:MinervaNeue",
 	"license-name": "GPL-2.0-or-later",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"config": {
 		"MinervaDonateBanner": {
@@ -52,9 +52,6 @@
 				0
 			]
 		},
-		"MinervaEnableSiteNotice": {
-			"value": true
-		},
 		"MinervaAlwaysShowLanguageButton": {
 			"value": true
 		},
@@ -67,13 +64,6 @@
 		"MinervaAdvancedMainMenu": {
 			"value": {
 				"base": false,
-				"amc": true
-			}
-		},
-		"MinervaPersonalMenu": {
-			"value": {
-				"base": false,
-				"loggedin": true,
 				"amc": true
 			}
 		},
@@ -105,23 +95,8 @@
 		"MinervaABSamplingRate": {
 			"value": 0
 		},
-		"MinervaNightMode": {
-			"value": {
-				"base": true,
-				"loggedin": true,
-				"amc": true
-			}
-		},
-		"MinervaNightModeOptions": {
-			"value": {
-				"exclude": {
-					"mainpage": false,
-					"querystring": {},
-					"namespaces": [],
-					"pagetitles": []
-				}
-			},
-			"description": "options for configuring where Dark/Night Mode should and should not apply. More details can be found in Hooks::shouldDisableNightMode PHP documentation."
+		"MinervaTruncateLeadSection": {
+			"value": false
 		}
 	},
 	"ValidSkinNames": {
@@ -140,12 +115,9 @@
 				"RevisionLookup",
 				"UserIdentityUtils",
 				"UserOptionsManager",
-				"ExtensionRegistry"
+				"WikiPageFactory"
 			],
-			"optional_services": [
-				"Vector.ConfigHelper",
-				"TestKitchen.ExperimentManager"
-			],
+			"optional_services": [],
 			"args": [
 				{
 					"name": "minerva",
@@ -185,7 +157,10 @@
 						"notifications",
 						"user-menu",
 						"variants",
-						"views"
+						"views",
+						"footer-info",
+						"footer-places",
+						"footer-icons"
 					],
 					"clientPrefEnabled": true,
 					"responsive": true,
@@ -260,9 +235,6 @@
 			],
 			"mobile.init.styles": [
 				"skinStyles/mobile.init.styles/mobile.less"
-			],
-			"mobile.mediaViewer": [
-				"skinStyles/mobile.mediaViewer.less"
 			],
 			"mobile.special.nearby.styles": [
 				"skinStyles/mobile.special.nearby.styles.less"
@@ -384,12 +356,7 @@
 				}
 			}
 		},
-		"skins.minerva.amc.styles": {
-			"styles": [
-				"resources/skins.minerva.amc.styles/index.less"
-			]
-		},
-		"skins.minerva.overflow.icons": {
+		"skins.minerva.icons": {
 			"selectorWithoutVariant": ".minerva-icon--{name}",
 			"useDataURI": false,
 			"defaultColor": "#54595d",
@@ -402,8 +369,8 @@
 				"articleRedirect",
 				"infoFilled",
 				"link",
-				"move",
 				"lock",
+				"move",
 				"trash",
 				"listBullet",
 				"logoWikidata",
@@ -411,24 +378,12 @@
 				"quotes",
 				"unBlock",
 				"unLock",
-				"userAvatarOutline",
-				"userTalk",
-				"userAvatar",
 				"userTemporary",
 				"userTemporaryLocation",
-				"userAdd",
-				"userGroup"
-			]
-		},
-		"skins.minerva.icons": {
-			"selectorWithoutVariant": ".minerva-icon--{name}",
-			"useDataURI": false,
-			"defaultColor": "#54595d",
-			"class": "MediaWiki\\ResourceLoader\\OOUIIconPackModule",
-			"variants": [],
-			"useMaskImage": true,
-			"icons": [
+				"userGroup",
+				"share",
 				"speechBubbleAdd",
+				"speechBubbles",
 				"edit",
 				"wikiText",
 				"editLock",
@@ -441,7 +396,6 @@
 				"userTalk",
 				"star",
 				"halfStar",
-				"unStar",
 				"die",
 				"heart",
 				"home",
@@ -451,6 +405,8 @@
 				"settings",
 				"userContributions",
 				"unStar",
+				"userAvatarOutline",
+				"userAdd",
 				"watchlist"
 			]
 		},
@@ -464,17 +420,6 @@
 				"resources/skins.minerva.userpage.styles/userpage.less"
 			]
 		},
-		"skins.minerva.personalMenu.icons": {
-			"class": "MediaWiki\\ResourceLoader\\OOUIIconPackModule",
-			"variants": [],
-			"useMaskImage": true,
-			"selectorWithoutVariant": ".minerva-icon--{name}",
-			"defaultColor": "#54595d",
-			"icons": [
-				"sandbox"
-			],
-			"useDataURI": false
-		},
 		"skins.minerva.mainMenu.advanced.icons": {
 			"class": "MediaWiki\\ResourceLoader\\OOUIIconPackModule",
 			"useMaskImage": true,
@@ -483,7 +428,8 @@
 			"icons": [
 				"recentChanges",
 				"specialPages",
-				"speechBubbles"
+				"speechBubbles",
+				"sandbox"
 			],
 			"variants": [],
 			"useDataURI": false
@@ -491,6 +437,24 @@
 		"skins.minerva.loggedin.styles": {
 			"styles": [
 				"resources/skins.minerva.loggedin.styles/styles.less"
+			]
+		},
+		"skins.minerva.minimal.styles": {
+			"class": "MediaWiki\\ResourceLoader\\CodexModule",
+			"codexStyleOnly": true,
+			"codexComponents": [
+				"CdxInfoChip",
+				"CdxIcon"
+			],
+			"styles": [
+				"resources/skins.minerva.minimal/header.less",
+				"resources/skins.minerva.minimal/headings.less",
+				"resources/skins.minerva.minimal/Menus/tabs.less",
+				"resources/skins.minerva.minimal/pageactions.less",
+				"resources/skins.minerva.minimal/pagetags.less"
+			],
+			"dependencies": [
+				"skins.minerva.icons"
 			]
 		},
 		"skins.minerva.search": {
@@ -533,31 +497,29 @@
 				"mediawiki.page.watch.ajax"
 			],
 			"messages": [
-				"skin-minerva-night-mode-unavailable",
-				"echo-badge-count",
 				"skin-minerva-issue-learn-more",
 				"mobile-frontend-meta-data-issues",
 				"minerva-meta-data-issues-section-header",
 				"mobile-frontend-meta-data-issues-categories",
 				"mobile-frontend-meta-data-issues-header",
-				"mobile-frontend-languages-not-available",
 				"mobile-frontend-cookies-required",
 				"mobile-frontend-editor-redlink-create",
 				"mobile-frontend-editor-redlink-leave",
 				"mobile-frontend-editor-redlink-explain",
 				"minerva-download",
 				"minerva-watchlist-cta",
-				"mobile-frontend-redirected-from"
+				"mobile-frontend-redirected-from",
+				"minimal-minerva-lead-section-read-more"
 			],
 			"styles": [
-				"styles.less"
+				"styles.less",
+				"truncateLeadSection.less"
 			],
 			"templates": {
 				"IssueNotice.mustache": "page-issues/overlay/IssueNotice.mustache"
 			},
 			"packageFiles": [
 				"setup.js",
-				"reportIfNightModeWasDisabledOnPage.js",
 				"addPortletLink.js",
 				"initMobile.js",
 				"drawers.js",
@@ -581,7 +543,8 @@
 				"Toolbar.js",
 				"mobileRedirect.js",
 				"references.js",
-				"watchstar.js"
+				"watchstar.js",
+				"truncateLeadSection.js"
 			]
 		},
 		"skins.minerva.categories.styles": {
@@ -633,6 +596,18 @@
 			"EditorAvailableSkins": [
 				"minerva"
 			]
+		},
+		"UniversalLanguageSelector": {
+			"SkinConfig": {
+				"minerva": {
+					"CoreFeaturesOnly": true,
+					"Features": {
+						"LanguageDescriptions": true,
+						"LanguageSettingsQuickAction": false
+					},
+					"FloatingPlacement": "bottom-start"
+				}
+			}
 		},
 		"VisualEditor": {
 			"IconSkins": [

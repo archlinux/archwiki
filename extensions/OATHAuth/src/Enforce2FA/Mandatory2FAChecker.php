@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /*
  * @license GPL-2.0-or-later
  * @file
@@ -89,7 +90,8 @@ class Mandatory2FAChecker {
 				if ( WikiMap::isCurrentWikiId( $wikiId ) ) {
 					$wikiId = UserIdentity::LOCAL;
 				}
-				$identities[] = UserIdentityValue::newRegistered( $attachment['id'], $userName, $wikiId );
+				$userId = intval( $attachment['id'] );
+				$identities[] = UserIdentityValue::newRegistered( $userId, $userName, $wikiId );
 			}
 		} else {
 			$identities = [ $localUser ];

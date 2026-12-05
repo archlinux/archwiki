@@ -1,15 +1,13 @@
-<div class="vector-page-toolbar vector-feature-custom-font-size-clientpref--excluded">
+<div class="vector-page-toolbar">
 	<div class="vector-page-toolbar-container">
 		<div id="left-navigation">
 			<nav aria-label="{{msg-namespaces}}">
-				{{#data-portlets}}{{#data-associated-pages}}{{>Tabs}}{{/data-associated-pages}}{{/data-portlets}}
+				{{#data-associated-pages}}{{>Tabs}}{{/data-associated-pages}}
 				{{>Variants}}
 			</nav>
 		</div>
 		<div id="right-navigation" class="vector-collapsible">
-			<nav aria-label="{{msg-views}}">
-				{{#data-portlets}}{{#data-views}}{{>Tabs}}{{/data-views}}{{/data-portlets}}
-			</nav>
+			{{>PageToolbarActions}}
 
 			<nav class="vector-page-tools-landmark" aria-label="{{msg-vector-page-tools-nav-label}}">
 				{{#data-page-tools-dropdown}}{{>Dropdown/Open}}{{/data-page-tools-dropdown}}

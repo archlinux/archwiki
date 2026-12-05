@@ -269,7 +269,7 @@ IE conditional comments
 <![endif]-->
 !! end
 
-## Regession test for Parsoid
+## Regression test for Parsoid
 !! test
 Comment with valid json
 !! wikitext
@@ -301,4 +301,13 @@ parsoid=html2wt
 <div class="<!-- test -->123">hi ho</div>
 !! wikitext
 <div class="<!-- test -->123">hi ho</div>
+!! end
+
+!! test
+Don't allow ESI comments in HTML (T436137)
+!! wikitext
+<!--esi test-->
+!! html/php
+!! html/parsoid
+<!--&#x65;si test-->
 !! end

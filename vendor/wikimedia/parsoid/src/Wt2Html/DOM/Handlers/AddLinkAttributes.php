@@ -63,8 +63,22 @@ class AddLinkAttributes {
 			if ( $attribs['href'] ?? null ) {
 				$state->env->getMetadata()->addExternalLink( $attribs['href'] );
 			}
-		} elseif ( DOMUtils::hasRel( $a, 'mw:WikiLink/Interwiki' ) ) {
-			DOMCompat::getClassList( $a )->add( 'extiw' );
+		} elseif (
+			DOMUtils::hasRel( $a, 'mw:WikiLink' ) ||
+			DOMUtils::hasRel( $a, 'mw:WikiLink/Interwiki' )
+		) {
+			if ( DOMUtils::hasRel( $a, 'mw:WikiLink/Interwiki' ) ) {
+				DOMCompat::getClassList( $a )->add( 'extiw' );
+			}
+			$titleAttr = DOMCompat::getAttribute( $a, 'title' );
+			if ( $titleAttr !== null ) {
+				$title = $state->env->makeTitleFromText( $titleAttr, null, true );
+				if ( $title !== null ) {
+					// T357048: Always pass a page id to ::addLink so that it
+					// doesn't kill performance by looking one up.
+					$state->env->getMetadata()->addLink( $title, 0 );
+				}
+			}
 		}
 
 		if ( WTUtils::isATagFromMagicLinkSyntax( $a ) ) {

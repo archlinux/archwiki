@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 /**
  * @license GPL-2.0-or-later
@@ -6,6 +7,9 @@
 
 namespace MediaWiki\Extension\OATHAuth\Key;
 
+use CBOR\Decoder;
+use CBOR\Normalizable;
+use CBOR\StringStream;
 use Cose\Algorithm\Manager;
 use Cose\Algorithm\Signature\ECDSA\ES256;
 use Cose\Algorithm\Signature\ECDSA\ES512;
@@ -13,14 +17,21 @@ use Cose\Algorithm\Signature\EdDSA\EdDSA;
 use Cose\Algorithm\Signature\RSA\RS1;
 use Cose\Algorithm\Signature\RSA\RS256;
 use Cose\Algorithm\Signature\RSA\RS512;
+use Cose\Algorithms;
+use Cose\Key\Key;
+use Cose\Key\RsaKey;
+use Cose\Key\RsaKeyValidator;
 use LogicException;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\OATHAuth\AAGUIDLookup;
+use MediaWiki\Extension\OATHAuth\DeprecatedKeyException;
 use MediaWiki\Extension\OATHAuth\Module\WebAuthn;
 use MediaWiki\Extension\OATHAuth\OATHAuthServices;
 use MediaWiki\Extension\OATHAuth\OATHUser;
 use MediaWiki\Extension\OATHAuth\WebAuthnSerializerFactory;
 use MediaWiki\Logger\LoggerFactory;
+use MediaWiki\MainConfigNames;
+use MediaWiki\MediaWikiServices;
 use MediaWiki\Request\WebRequest;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Uid\Uuid;
@@ -53,8 +64,16 @@ use Wikimedia\Timestamp\ConvertibleTimestamp;
  * by the client with data saved on server
  */
 class WebAuthnKey extends AuthKey {
-	private const MODE_CREATE = 'webauthn.create';
-	private const MODE_AUTHENTICATE = 'webauthn.authenticate';
+
+	public const int VERSION = 1;
+
+	public const array DEPRECATED_ALGO = [
+		// SHA-1
+		Algorithms::COSE_ALGORITHM_RS1,
+	];
+
+	private const string MODE_CREATE = 'webauthn.create';
+	private const string MODE_AUTHENTICATE = 'webauthn.authenticate';
 
 	/**
 	 * User handle represents the unique ID of the user.
@@ -80,6 +99,14 @@ class WebAuthnKey extends AuthKey {
 	protected LoggerInterface $logger;
 
 	protected array $credentialTransports = [];
+
+	/**
+	 * Whether the most recent registration ceremony verified the user (UV flag).
+	 *
+	 * Only meaningful immediately after verifyRegistration(); it is not persisted
+	 * and is not restored for keys loaded from the database.
+	 */
+	protected bool $userVerified = false;
 
 	/**
 	 * Create a new empty key instance.
@@ -129,19 +156,20 @@ class WebAuthnKey extends AuthKey {
 
 	public function jsonSerialize(): array {
 		return [
-			"userHandle" => base64_encode( $this->userHandle ),
-			"publicKeyCredentialId" => base64_encode( $this->attestedCredentialData->credentialId ),
-			"credentialPublicKey" => base64_encode(
+			'version' => self::VERSION,
+			'userHandle' => base64_encode( $this->userHandle ),
+			'publicKeyCredentialId' => base64_encode( $this->attestedCredentialData->credentialId ),
+			'credentialPublicKey' => base64_encode(
 				(string)$this->attestedCredentialData->credentialPublicKey
 			),
-			"aaguid" => (string)$this->attestedCredentialData->aaguid,
-			"friendlyName" => $this->friendlyName,
-			"counter" => $this->signCounter,
-			"type" => $this->credentialType,
-			"transports" => $this->getTransports(),
-			"attestationType" => $this->credentialAttestationType,
-			"trustPath" => $this->credentialTrustPath,
-			"supportsPasswordless" => $this->supportsPasswordless
+			'aaguid' => (string)$this->attestedCredentialData->aaguid,
+			'friendlyName' => $this->friendlyName,
+			'counter' => $this->signCounter,
+			'type' => $this->credentialType,
+			'transports' => $this->getTransports(),
+			'attestationType' => $this->credentialAttestationType,
+			'trustPath' => $this->credentialTrustPath,
+			'supportsPasswordless' => $this->supportsPasswordless
 		];
 	}
 
@@ -162,6 +190,16 @@ class WebAuthnKey extends AuthKey {
 
 	public function setPasswordlessSupport( bool $supportsPasswordlessMode ): void {
 		$this->supportsPasswordless = $supportsPasswordlessMode;
+	}
+
+	/**
+	 * Whether the most recent registration ceremony verified the user.
+	 *
+	 * This reflects the User Verification (UV) flag of the credential as it was
+	 * registered, and is only meaningful immediately after verifyRegistration().
+	 */
+	public function wasUserVerified(): bool {
+		return $this->userVerified;
 	}
 
 	/**
@@ -204,6 +242,8 @@ class WebAuthnKey extends AuthKey {
 			] );
 			throw new LogicException( 'WebAuthnKey::verify(): invalid mode' );
 		}
+		$publicKey = (string)$this->getAttestedCredentialData()->credentialPublicKey;
+		$this->checkIfDeprecated( $publicKey, $user, true, false );
 		return $this->authenticationCeremony(
 			$data['credential'],
 			$data['authInfo'],
@@ -223,7 +263,13 @@ class WebAuthnKey extends AuthKey {
 			] );
 			throw new LogicException( 'WebAuthnKey::verifyRegistration(): invalid mode' );
 		}
-		return $this->registrationCeremony( $data, $registrationObject, $user, $friendlyName );
+		// Run the ceremony first: the public key isn't populated until then.
+		$registered = $this->registrationCeremony( $data, $registrationObject, $user, $friendlyName );
+		if ( $registered ) {
+			$publicKey = (string)$this->getAttestedCredentialData()->credentialPublicKey;
+			$this->checkIfDeprecated( $publicKey, $user, false, true );
+		}
+		return $registered;
 	}
 
 	/**
@@ -241,7 +287,8 @@ class WebAuthnKey extends AuthKey {
 	}
 
 	private function checkFriendlyName(): void {
-		$repo = OATHAuthServices::getInstance()->getUserRepository();
+		$repo = OATHAuthServices::getInstance( MediaWikiServices::getInstance() )
+			->getUserRepository();
 
 		$friendlyNames = [];
 		foreach ( WebAuthn::getWebAuthnKeys( $repo->findByUser( $this->context->getUser() ) ) as $key ) {
@@ -285,7 +332,9 @@ class WebAuthnKey extends AuthKey {
 			$stepManagerFactory = new CeremonyStepManagerFactory();
 			$stepManagerFactory->setAttestationStatementSupportManager( $attestationStatementSupportManager );
 			$stepManagerFactory->setExtensionOutputCheckerHandler( new ExtensionOutputCheckerHandler() );
-			$stepManagerFactory->setAllowedOrigins( [ $this->context->getConfig()->get( 'CanonicalServer' ) ] );
+			$stepManagerFactory->setAllowedOrigins( [
+				$this->context->getConfig()->get( MainConfigNames::CanonicalServer ),
+			] );
 
 			$authenticatorAttestationResponseValidator = new AuthenticatorAttestationResponseValidator(
 				ceremonyStepManager: $stepManagerFactory->creationCeremony()
@@ -311,6 +360,7 @@ class WebAuthnKey extends AuthKey {
 				->authData->attestedCredentialData;
 			$this->signCounter = $response->attestationObject->authData->signCount;
 			$this->credentialTransports = $response->transports;
+			$this->userVerified = $response->attestationObject->authData->isUserVerified();
 
 			if ( trim( $friendlyName ) === '' ) {
 				$aaguid = (string)$this->attestedCredentialData->aaguid;
@@ -363,7 +413,11 @@ class WebAuthnKey extends AuthKey {
 				new ES256(),
 				new ES512(),
 				new EdDSA(),
-				new RS1(),
+				// RS1 is deprecated; at some point we should stop allowing auth. May need further handling,
+				// along with prior notifications to users - T424851
+				new RS1(
+					acknowledgeInsecureAlgorithm: true
+				),
 				new RS256(),
 				new RS512()
 			);
@@ -371,7 +425,9 @@ class WebAuthnKey extends AuthKey {
 			$stepManagerFactory = new CeremonyStepManagerFactory();
 			$stepManagerFactory->setExtensionOutputCheckerHandler( new ExtensionOutputCheckerHandler() );
 			$stepManagerFactory->setAlgorithmManager( $coseAlgorithmManager );
-			$stepManagerFactory->setAllowedOrigins( [ $this->context->getConfig()->get( 'CanonicalServer' ) ] );
+			$stepManagerFactory->setAllowedOrigins( [
+				$this->context->getConfig()->get( MainConfigNames::CanonicalServer ),
+			] );
 
 			$authenticatorAssertionResponseValidator = new AuthenticatorAssertionResponseValidator(
 				ceremonyStepManager: $stepManagerFactory->requestCeremony(),
@@ -461,8 +517,100 @@ class WebAuthnKey extends AuthKey {
 		] );
 	}
 
+	/**
+	 * @param string $publicKey The raw (base64-decoded) COSE public key bytes
+	 */
+	public static function getCoseKey( string $publicKey ): ?Key {
+		$decoded = Decoder::create()->decode(
+			new StringStream( $publicKey )
+		);
+
+		if ( !$decoded instanceof Normalizable ) {
+			return null;
+		}
+
+		$normalized = $decoded->normalize();
+
+		if ( !is_array( $normalized ) ) {
+			return null;
+		}
+
+		return Key::createFromData( $normalized );
+	}
+
+	public static function getPublicKeyAlgorithm( ?Key $key ): ?int {
+		return $key?->alg();
+	}
+
+	public static function isDeprecatedPublicKeyAlgorithm( int $alg ): bool {
+		return in_array( $alg, static::DEPRECATED_ALGO );
+	}
+
+	/**
+	 * Currently checks for two things:
+	 * 1) If the key is an RSA key and the length is shorter than 2048 bits
+	 * 2) If the key is using a deprecated algorithm, such as SHA-1
+	 *
+	 * @throws DeprecatedKeyException
+	 */
+	public function checkIfDeprecated( ?string $publicKey, OATHUser $user, bool $used, bool $throw ): void {
+		if ( $publicKey === null ) {
+			return;
+		}
+
+		$key = self::getCoseKey( $publicKey );
+		if ( $key === null ) {
+			return;
+		}
+
+		$algo = self::getPublicKeyAlgorithm( $key );
+		if ( $algo === null ) {
+			return;
+		}
+
+		$usedOrRegistered = $used ? 'used' : 'registered';
+		$deprecated = false;
+
+		// 4.9.x of cose-lib: if ( $key->typeIs( Key::TYPE_RSA ) ) {
+		if ( $key instanceof RsaKey ) {
+			$length = RsaKeyValidator::modulusLength( $key );
+
+			if ( $length < RsaKeyValidator::MINIMUM_MODULUS_LENGTH ) {
+				$deprecated = true;
+				$this->logger->info(
+					"User {user} $usedOrRegistered an RSA WebAuthn key shorter than " .
+					RsaKeyValidator::MINIMUM_MODULUS_LENGTH .
+					" bits ({length}).",
+					[
+						'user' => $user->getUser()->getName(),
+						'length' => $length,
+					]
+				);
+			}
+		}
+
+		if ( self::isDeprecatedPublicKeyAlgorithm( $algo ) ) {
+			$deprecated = true;
+			$this->logger->info(
+				"User {user} $usedOrRegistered a WebAuthn key using the deprecated algorithm {algorithm}.",
+				[
+					'user' => $user->getUser()->getName(),
+					'algorithm' => Algorithms::getHashAlgorithmFor(
+						$algo,
+						// We don't care if the algo is deprecated here
+						true
+					),
+				]
+			);
+		}
+
+		if ( $deprecated && $throw ) {
+			throw new DeprecatedKeyException( 'oathauth-webauthn-deprecated-key' );
+		}
+	}
+
 	/** @inheritDoc */
 	public function getModule(): string {
-		return WebAuthn::MODULE_ID;
+		return WebAuthn::MODULE_NAME;
 	}
 }

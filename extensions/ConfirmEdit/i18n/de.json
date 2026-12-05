@@ -22,6 +22,7 @@
 	"captcha-badlogin": "Um das Wiki vor der automatisierten Kompromittierung der Benutzerkonten zu schützen, bitten wir {{#FORMAL:dich,|Sie}} die folgende Aufgabe zu lösen und {{#FORMAL:deine|Ihre}} Antwort in das Feld einzugeben ([[Special:Captcha/help|mehr Informationen …]]):",
 	"captcha-createaccount": "Um das Wiki vor der automatisierten Erstellung von Benutzerkonten zu schützen, bitten wir {{#FORMAL:dich,|Sie}} die untenstehende Aufgabe zu lösen und {{#FORMAL:deine|Ihre}} Antwort in das Feld einzugeben ([[Special:Captcha/help|mehr Informationen …]]):",
 	"captcha-createaccount-fail": "Falsches oder fehlendes CAPTCHA.",
+	"captcha-login-required": "Ein zusätzlicher Verifizierungsschritt ist erforderlich. Bitte sende das Formular erneut ab.",
 	"captcha-create": "Zur Erstellung der Seite {{#FORMAL:löse|lösen Sie}} die nachfolgende Aufgabe und {{#FORMAL:trage|tragen Sie}} die Antwort in das Feld unten ein [[Special:Captcha/help|(Fragen oder Probleme?)]].",
 	"captcha-sendemail": "Um das Wiki vor automatisiertem Spam zu schützen, bitten wir {{#FORMAL:dich,|Sie}} die untenstehende Aufgabe zu lösen und deine Antwort in das Feld einzugeben ([[Special:Captcha/help|mehr Informationen …]]):",
 	"captcha-sendemail-fail": "Falsches oder fehlendes CAPTCHA.",
@@ -40,5 +41,5 @@
 	"confirmedit-preview-invalid": "ungültig",
 	"confirmedit-preview-description": "Die folgende Tabelle zeigt die Liste der Zeilen auf dieser Seite an und ob es eine gültige IP-Adresse oder ein gültiger IP-Adressbereich ist. Falls die Zeile eine gültige IP-Adresse oder ein gültiger IP-Adressbereich ist, wird sie/er vom CAPTCHA ausgenommen; ungültige Zeilen werden ignoriert. Ein Beispiel für einen gültigen IP-Adressbereich wäre 69.208.0.0/16, der von 69.208.0.0 bis 69.208.255.255 geht. [https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Range_blocks#Calculating_the_CIDR_suffix Weitere Informationen] zur Berechnung eines IP-Adressbereichs.",
 	"abusefilter-edit-action-showcaptcha": "Für die Durchführung der Aktion ist eine CAPTCHA-Verifizierung erforderlich.",
-	"abusefilter-edit-action-showcaptcha-help": "Nutzer, die die Berechtigung haben, ein CAPTCHA zu überspringen, sind davon ausgenommen."
+	"abusefilter-edit-action-showcaptcha-help": "Wenn du diese Option auswählst, betrifft dies auch Benutzer, die ansonsten von CAPTCHAs ausgenommen sind."
 }

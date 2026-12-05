@@ -10,7 +10,6 @@ use Psr\Log\LoggerInterface;
 use Wikimedia\Assert\Assert;
 use Wikimedia\ObjectCache\BagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
-use Wikimedia\Rdbms\Database;
 use Wikimedia\Rdbms\IDatabase;
 use Wikimedia\Rdbms\ILoadBalancer;
 use Wikimedia\Rdbms\IReadableDatabase;
@@ -147,6 +146,28 @@ class NameTableStore {
 	}
 
 	/**
+	 * Reloads the name table from the primary database, and purges the WAN cache entry.
+	 *
+	 * @note This should only be called in situations where the local cache has been detected
+	 * to be out of sync with the database. There should be no reason to call this method
+	 * from outside the NameTableStore during normal operation. This method may however be
+	 * useful in unit tests.
+	 *
+	 * @param int $connFlags ILoadBalancer::CONN_XXX flags. Optional.
+	 *
+	 * @return string[] The freshly reloaded name map
+	 */
+	public function reloadMap( $connFlags = 0 ) {
+		$dbw = $this->getDBConnection( DB_PRIMARY, $connFlags );
+		$this->tableCache = $this->loadTable( $dbw );
+		$dbw->onTransactionPreCommitOrIdle( function () {
+			$this->cache->delete( $this->getCacheKey() );
+		}, __METHOD__ );
+
+		return $this->tableCache;
+	}
+
+	/**
 	 * Get the id of the given name.
 	 * If the name doesn't exist this will throw.
 	 * This should be used in cases where we believe the name already exists or want to check for
@@ -161,6 +182,7 @@ class NameTableStore {
 
 		$table = $this->getTableFromCachesOrReplica();
 		$searchResult = array_search( $name, $table, true );
+
 		if ( $searchResult !== false ) {
 			return $searchResult;
 		}
@@ -170,7 +192,7 @@ class NameTableStore {
 
 	/**
 	 * Get the name of the given id.
-	 * If the id doesn't exist this will throw.
+	 * If the id doesn't exist, this will throw.
 	 * This should be used in cases where we believe the id already exists.
 	 *
 	 * Note: Calls to this method will result in a primary DB select for non existing IDs.
@@ -189,14 +211,7 @@ class NameTableStore {
 		$table = $this->cache->getWithSetCallback(
 			$this->getCacheKey(),
 			$this->cacheTTL,
-			function ( $oldValue, &$ttl, &$setOpts ) use ( $id, $fname ) {
-				// Check if cached value is up-to-date enough to have $id
-				if ( is_array( $oldValue ) && array_key_exists( $id, $oldValue ) ) {
-					// Completely leave the cache key alone
-					$ttl = WANObjectCache::TTL_UNCACHEABLE;
-					// Use the old value
-					return $oldValue;
-				}
+			function () use ( $id, $fname ) {
 				// Regenerate from replica DB, and primary DB if needed
 				foreach ( [ DB_REPLICA, DB_PRIMARY ] as $source ) {
 					// Log a fallback to primary
@@ -207,18 +222,24 @@ class NameTableStore {
 						);
 					}
 					$db = $this->getDBConnection( $source );
-					$cacheSetOpts = Database::getCacheSetOptions( $db );
 					$table = $this->loadTable( $db );
 					if ( array_key_exists( $id, $table ) ) {
 						break; // found it
 					}
 				}
 				// Use the value from last source checked
-				$setOpts += $cacheSetOpts;
-
 				return $table;
 			},
-			[ 'minAsOf' => INF ] // force callback run
+			[ 'touchedCallback' => static function ( $oldValue ) use ( $id ) {
+				// Check if cached value is up-to-date enough to have $id. If the cached
+				// value doesn't have the specified ID, consider it stale.
+				if ( !is_array( $oldValue ) || !array_key_exists( $id, $oldValue ) ) {
+					// force callback run
+					return INF;
+				}
+
+				return null;
+			} ]
 		);
 
 		$this->tableCache = $table;
@@ -231,11 +252,10 @@ class NameTableStore {
 	}
 
 	/**
-	 * Get the whole table, in no particular order as a map of IDs to names.
+	 * Get the whole table, in no particular order as a map of ids to names.
+	 * This method could be subject to DB or cache lag.
 	 *
-	 * This method may be subject to DB lag and process cache.
-	 *
-	 * @return array<int,string> Map from ID keys to string names
+	 * @return string[] keys are the name ids, values are the names themselves
 	 *  Example: [ 1 => 'foo', 3 => 'bar' ]
 	 */
 	public function getMap() {
@@ -246,17 +266,22 @@ class NameTableStore {
 	 * @return array<int,string>
 	 */
 	private function getTableFromCachesOrReplica() {
-		$this->tableCache ??= $this->cache->getWithSetCallback(
+		if ( $this->tableCache !== null ) {
+			return $this->tableCache;
+		}
+
+		$table = $this->cache->getWithSetCallback(
 			$this->getCacheKey(),
 			$this->cacheTTL,
-			function ( $oldValue, &$ttl, &$setOpts ) {
+			function () {
 				$dbr = $this->getDBConnection( DB_REPLICA );
-				$setOpts += Database::getCacheSetOptions( $dbr );
 				return $this->loadTable( $dbr );
 			}
 		);
 
-		return $this->tableCache;
+		$this->tableCache = $table;
+
+		return $table;
 	}
 
 	/**

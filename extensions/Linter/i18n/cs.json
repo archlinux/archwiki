@@ -49,6 +49,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "Tyto stránky obsahují více neuzavřených formátovacích značek",
 	"linter-category-obsolete-tag": "Zastaralé HTML značky",
 	"linter-category-obsolete-tag-desc": "Tyto stránky používají zastaralé HTML značky.",
+	"linter-category-pre-expansion": "Rozšiřovací značka pre pro formátování wikitextu rozbaluje šablony",
+	"linter-category-pre-expansion-desc": "Tyto stránky obsahují rozšiřovací značku pre pro formátování wikitextu, která rozbaluje šablony.",
 	"linter-category-pwrap-bug-workaround": "Nowrap prvky s blokovými prvky na jednom řádku",
 	"linter-category-pwrap-bug-workaround-desc": "Tyto stránky obsahují nowrap prvek a blokový prvek na jednom řádku, což způsobí chybu parseru, který vypíše text uvnitř na jednom nezalomeném velmi dlouhém řádku.",
 	"linter-category-self-closed-tag": "Sebeuzavírající HTML značky",
@@ -127,5 +129,6 @@
 	"category-by-template": "Vložení obsahující chyby nalezené Lintem: $1",
 	"category-by-template-view": "Prohlédnout vložení obsahující tyto chyby Lintu.",
 	"category-by-template-desc": "Vložení těchto stránek obsahují chyby Lintu '''[[Special:LintErrors/$1|$1]]'''. ''Uvědomte si, že některá vložení se na těchto seznamech mohou objevit kvůli argumentům předaným do transkluze a nikoli kvůli vkládanému zdroji.''",
-	"linter-template-errors-index-desc": "Toto jsou seznamy vložení stránek, které obsahují chyby nalezené Lintem. ''Uvědomte si, že některá vložení se na těchto seznamech mohou objevit kvůli argumentům předaným do transkluze a nikoli kvůli vkládanému zdroji.''"
+	"linter-template-errors-index-desc": "Toto jsou seznamy vložení stránek, které obsahují chyby nalezené Lintem. ''Uvědomte si, že některá vložení se na těchto seznamech mohou objevit kvůli argumentům předaným do transkluze a nikoli kvůli vkládanému zdroji.''",
+	"linter-template-errors-pages-link": "stránky"
 }

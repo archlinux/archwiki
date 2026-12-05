@@ -145,12 +145,13 @@ class BackfillInterwikiRightsLogTest extends MaintenanceBaseTestCase {
 	private function insertRightsLogs() {
 		$currWiki = WikiMap::getCurrentWikiId();
 
-		// Interwiki rights log to our wiki - to be copied
+		// Interwiki rights log to our wiki (with legacy params) - to be copied
 		$log1 = new ManualLogEntry( 'rights', 'rights' );
 		$log1->setTimestamp( '20200101000000' );
 		$log1->setPerformer( new UserIdentityValue( 1, 'Performer 1' ) );
 		$log1->setTarget( new PageIdentityValue( 0, NS_USER, 'Target1@' . $currWiki, false ) );
-		$log1->setParameters( [ '4::oldgroups' => [], '5::newgroups' => [ 'sysop' ] ] );
+		$log1->setParameters( [ '', 'sysop' ] );
+		$log1->setLegacy( true );
 		$log1->insert();
 
 		// Interwiki rights log to other wiki - should be skipped

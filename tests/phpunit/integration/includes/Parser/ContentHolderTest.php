@@ -2,26 +2,40 @@
 
 namespace MediaWiki\Tests\Parser;
 
+use MediaWiki\MediaWikiServices;
 use MediaWiki\Parser\ContentHolder;
 use MediaWikiIntegrationTestCase;
 use Wikimedia\Assert\InvariantException;
+use Wikimedia\JsonCodec\JsonCodecableWithServicesTestTrait;
+use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Core\DomPageBundle;
 use Wikimedia\Parsoid\Core\HtmlPageBundle;
 use Wikimedia\Parsoid\DOM\Document;
 use Wikimedia\Parsoid\DOM\DocumentFragment;
+use Wikimedia\Parsoid\Ext\DOMUtils;
 use Wikimedia\Parsoid\Mocks\MockSiteConfig;
 use Wikimedia\Parsoid\Utils\ContentUtils;
-use Wikimedia\Parsoid\Utils\DOMCompat;
-use Wikimedia\Parsoid\Utils\DOMUtils;
 
 /**
  * @covers \MediaWiki\Parser\ContentHolder
  */
 class ContentHolderTest extends MediaWikiIntegrationTestCase {
+	use JsonCodecableWithServicesTestTrait;
+
+	/** @inheritDoc */
+	protected static function getCodecableClass(): string {
+		return ContentHolder::class;
+	}
+
+	// Ensure that we can type check services against the JsonCodecable
+	// methods.
+	protected function getServiceContainer(): MediaWikiServices {
+		return parent::getServiceContainer();
+	}
 
 	public static function legacyHtmlProvider() {
 		yield "Basic legacy test case" => [
-		<<<EOD
+			<<<EOD
 <h2 data-mw-anchor="Test">Test<mw:editsection page="test" section="1">Test</mw:editsection></h2>
 <p>some basic wikitext
 </p>
@@ -52,7 +66,7 @@ EOD;
 				'header' => $header,
 				'html' => $html,
 				'htmlFiltered' => $htmlFiltered,
-				'dom' => ContentUtils::createAndLoadDocument( $html ),
+				'dom' => static fn ( $siteConfig ) => ContentUtils::createAndLoadDocument( $html, siteConfig: $siteConfig ),
 			]
 		];
 	}
@@ -80,7 +94,9 @@ EOD;
 	public function testShouldSetHtmlStringParsoid( array $parsoidData ): void {
 		$ch = ContentHolder::createFromParsoidPageBundle( new HtmlPageBundle( '' ) );
 		$ch->setAsHtmlString( ContentHolder::BODY_FRAGMENT, $parsoidData['html'] );
-		self::assertEquals( $parsoidData['html'], $ch->getAsHtmlString( ContentHolder::BODY_FRAGMENT ) );
+		// Setting a full document is accepted, but the body-fragment accessor
+		// strips the wrapper
+		self::assertEquals( $parsoidData['body'], $ch->getAsHtmlString( ContentHolder::BODY_FRAGMENT ) );
 	}
 
 	/**
@@ -109,21 +125,21 @@ EOD;
 	 * @dataProvider parsoidContentProvider
 	 */
 	public function testShouldSetDomParsoid( array $parsoidData ): void {
+		$siteConfig = new MockSiteConfig( [] );
 		$dpb = DomPageBundle::fromLoadedDocument(
-			$parsoidData['dom'], siteConfig: new MockSiteConfig( [] )
+			$parsoidData['dom']( $siteConfig ), siteConfig: $siteConfig
 		);
 		$pb = HtmlPageBundle::fromDomPageBundle( $dpb );
 		$ch = ContentHolder::createFromParsoidPageBundle( $pb );
-
 		$frag = $ch->createFragment( $parsoidData['body'] );
 
 		$ch->setAsDom( ContentHolder::BODY_FRAGMENT, $frag );
-		self::assertEquals( $parsoidData['body'], $ch->getAsHtmlString( ContentHolder::BODY_FRAGMENT ) );
+		self::assertEquals( $parsoidData['bodyFiltered'], $ch->getAsHtmlString( ContentHolder::BODY_FRAGMENT ) );
 		$this->checkBundle( $ch );
 
 		$frag = $ch->createFragment( $parsoidData['body'] );
 		$ch->setAsDom( ContentHolder::BODY_FRAGMENT, $frag );
-		self::assertEquals( $parsoidData['body'], $ch->getAsHtmlString( ContentHolder::BODY_FRAGMENT ) );
+		self::assertEquals( $parsoidData['bodyFiltered'], $ch->getAsHtmlString( ContentHolder::BODY_FRAGMENT ) );
 		$this->checkBundle( $ch );
 	}
 
@@ -136,20 +152,48 @@ EOD;
 	 * @dataProvider parsoidContentProvider
 	 */
 	public function testShouldHandleTextOnlyOperationsParsoidFullDocBundle( array $parsoidData ): void {
+		$siteConfig = new MockSiteConfig( [] );
 		$dpb = DomPageBundle::fromLoadedDocument(
-			$parsoidData['dom'], siteConfig: new MockSiteConfig( [] )
+			$parsoidData['dom']( $siteConfig ), siteConfig: $siteConfig
 		);
 		$pb = HtmlPageBundle::fromDomPageBundle( $dpb );
 		$ch = ContentHolder::createFromParsoidPageBundle( $pb );
-		self::assertEquals( $parsoidData['htmlFiltered'], $ch->getAsHtmlString( ContentHolder::BODY_FRAGMENT ) );
+		// A full-document bundle: body-fragment accessor strips the wrapper
+		self::assertEquals( $parsoidData['bodyFiltered'], $ch->getAsHtmlString( ContentHolder::BODY_FRAGMENT ) );
+	}
+
+	/**
+	 * A ParserCache entry written before Parsoid switched to body_only output
+	 * stores a full document in the body fragment. After a serialization
+	 * round-trip (as on a cache read) the full-document wrapper must still be
+	 * recognized, so the body-fragment accessor strips it while the raw
+	 * accessor returns it verbatim for the page-bundle converter.
+	 *
+	 * @dataProvider parsoidContentProvider
+	 */
+	public function testShouldHandleLegacyFullDocumentCacheRoundTrip( array $parsoidData ): void {
+		$siteConfig = new MockSiteConfig( [] );
+		$dpb = DomPageBundle::fromLoadedDocument(
+			$parsoidData['dom']( $siteConfig ), siteConfig: $siteConfig
+		);
+		// A full-document bundle, as stored by the pre-migration Parsoid output.
+		$pb = HtmlPageBundle::fromDomPageBundle( $dpb );
+		$ch = ContentHolder::createFromParsoidPageBundle( $pb );
+
+		// Round-trip through JSON serialization, as ParserCache does.
+		$restored = ContentHolder::newFromJsonArray( $ch->toJsonArray(), $siteConfig );
+
+		self::assertEquals( $parsoidData['bodyFiltered'],
+			$restored->getAsHtmlString( ContentHolder::BODY_FRAGMENT ) );
 	}
 
 	/**
 	 * @dataProvider parsoidContentProvider
 	 */
 	public function testShouldHandleTextOnlyOperationsParsoidBodyBundle( array $parsoidData ): void {
+		$siteConfig = new MockSiteConfig( [] );
 		$dpb = DomPageBundle::fromLoadedDocument(
-			$parsoidData['dom'], siteConfig: new MockSiteConfig( [] )
+			$parsoidData['dom']( $siteConfig ), siteConfig: $siteConfig,
 		);
 		$pb = HtmlPageBundle::fromDomPageBundle( $dpb, [ 'body_only' => true ] );
 		$ch = ContentHolder::createFromParsoidPageBundle( $pb );
@@ -173,9 +217,12 @@ EOD;
 	}
 
 	public static function parsoidDomProvider() {
+		$siteConfig = new MockSiteConfig( [] );
 		foreach ( self::parsoidContentProvider() as $k => $parsoidData ) {
-			$input = $parsoidData[0][ 'dom' ];
-			$doc = ContentUtils::createAndLoadDocument( $parsoidData[0]['html'] );
+			$input = $parsoidData[0][ 'dom' ]( $siteConfig );
+			$doc = ContentUtils::createAndLoadDocument(
+				$parsoidData[0]['html'], siteConfig: $siteConfig
+			);
 			$expected = $doc->createDocumentFragment();
 			DOMUtils::migrateChildren( DOMCompat::getBody( $doc ), $expected );
 			yield $k => [ $input, ContentUtils::dumpDOM( $expected ) ];
@@ -200,8 +247,9 @@ EOD;
 	 * @dataProvider parsoidContentProvider
 	 */
 	public function testShouldConvertHtmlDocToDomToHtmlBodyParsoid( array $parsoidData ): void {
+		$siteConfig = new MockSiteConfig( [] );
 		$dpb = DomPageBundle::fromLoadedDocument(
-			$parsoidData['dom'], siteConfig: new MockSiteConfig( [] )
+			$parsoidData['dom']( $siteConfig ), siteConfig: $siteConfig
 		);
 		$pb = HtmlPageBundle::fromDomPageBundle( $dpb );
 		$ch = ContentHolder::createFromParsoidPageBundle( $pb );
@@ -215,8 +263,9 @@ EOD;
 	 * @dataProvider parsoidContentProvider
 	 */
 	public function testShouldConvertHtmlBodyToDomToHtmlBodyParsoid( array $parsoidData ): void {
+		$siteConfig = new MockSiteConfig( [] );
 		$dpb = DomPageBundle::fromLoadedDocument(
-			$parsoidData['dom'], siteConfig: new MockSiteConfig( [] )
+			$parsoidData['dom']( $siteConfig ), siteConfig: $siteConfig
 		);
 		$pb = HtmlPageBundle::fromDomPageBundle( $dpb, [ 'body_only', true ] );
 		$ch = ContentHolder::createFromParsoidPageBundle( $pb );

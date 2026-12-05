@@ -1,6 +1,4 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * @private
  * @see less-3.13.1.js#Operation.prototype
@@ -62,8 +60,11 @@ class Less_Tree_Operation extends Less_Tree {
 		}
 	}
 
-	public function genCSS( ?Less_Environment $context, $output ) {
-		$this->operands[0]->genCSS( $context, $output );
+	/**
+	 * @see Less_Tree::genCSS
+	 */
+	public function genCSS( $output ) {
+		$this->operands[0]->genCSS( $output );
 		if ( $this->isSpaced ) {
 			$output->add( " " );
 		}
@@ -71,7 +72,7 @@ class Less_Tree_Operation extends Less_Tree {
 		if ( $this->isSpaced ) {
 			$output->add( ' ' );
 		}
-		$this->operands[1]->genCSS( $context, $output );
+		$this->operands[1]->genCSS( $output );
 	}
 
 }

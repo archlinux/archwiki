@@ -14,7 +14,6 @@ use LogicException;
 use MediaWiki\Api\ApiMessage;
 use MediaWiki\Api\ApiResult;
 use MediaWiki\Api\ApiUpload;
-use MediaWiki\Context\RequestContext;
 use MediaWiki\FileRepo\File\ArchivedFile;
 use MediaWiki\FileRepo\File\File;
 use MediaWiki\FileRepo\File\LocalFile;
@@ -140,7 +139,8 @@ abstract class UploadBase {
 	 * @return bool
 	 */
 	public static function isEnabled() {
-		$enableUploads = MediaWikiServices::getInstance()->getMainConfig()->get( MainConfigNames::EnableUploads );
+		$enableUploads = MediaWikiServices::getInstance()->getMainConfig()
+			->get( MainConfigNames::EnableUploads );
 
 		return $enableUploads && wfIniGetBool( 'file_uploads' );
 	}
@@ -164,20 +164,6 @@ abstract class UploadBase {
 	}
 
 	/**
-	 * Returns true if the user has surpassed the upload rate limit, false otherwise.
-	 *
-	 * @deprecated since 1.41, use authorizeUpload() instead.
-	 *  Rate limit checks are now implicit in permission checks.
-	 *
-	 * @param User $user
-	 * @return bool
-	 */
-	public static function isThrottled( $user ) {
-		wfDeprecated( __METHOD__, '1.41' );
-		return $user->pingLimiter( 'upload' );
-	}
-
-	/**
 	 * Create a form of UploadBase depending on wpSourceType and initializes it.
 	 *
 	 * @param WebRequest &$request
@@ -198,7 +184,6 @@ abstract class UploadBase {
 		/** @var class-string<self>|null $className */
 		$className = null;
 		( new HookRunner( MediaWikiServices::getInstance()->getHookContainer() ) )
-			// @phan-suppress-next-line PhanTypeMismatchArgument Type mismatch on pass-by-ref args
 			->onUploadCreateFromRequest( $type, $className );
 		if ( $className === null ) {
 			if ( !isset( self::CORE_UPLOAD_HANDLERS[$type] ) ) {
@@ -377,8 +362,8 @@ abstract class UploadBase {
 	 * - 'details': set to error details if the file type is valid but contents are corrupt
 	 * - 'filtered': set to the sanitized file name if the requested file name is invalid
 	 * - 'finalExt': set to the file's file extension if it is not an allowed file extension
-	 * - 'blacklistedExt': set to the list of disallowed file extensions if the current file extension
-	 *    is not allowed for uploads and the list is not empty
+	 * - 'blacklistedExt': set to the list of disallowed file extensions if the current file
+	 *    extension is not allowed for uploads and the list is not empty
 	 *
 	 * @stable to override
 	 * @return mixed[] array representing the result of the verification
@@ -462,7 +447,8 @@ abstract class UploadBase {
 	 * @return array|bool True if the file is verified, an array otherwise
 	 */
 	protected function verifyMimeType( $mime ) {
-		$verifyMimeType = MediaWikiServices::getInstance()->getMainConfig()->get( MainConfigNames::VerifyMimeType );
+		$verifyMimeType = MediaWikiServices::getInstance()->getMainConfig()
+			->get( MainConfigNames::VerifyMimeType );
 		if ( $verifyMimeType ) {
 			wfDebug( "mime: <$mime> extension: <{$this->mFinalExtension}>" );
 			$mimeTypeExclusions = MediaWikiServices::getInstance()->getMainConfig()
@@ -476,7 +462,7 @@ abstract class UploadBase {
 	}
 
 	/**
-	 * Verifies that it's ok to include the uploaded file
+	 * Verifies that it's OK to include the uploaded file
 	 *
 	 * @return array|true True of the file is verified, array otherwise.
 	 */
@@ -509,7 +495,7 @@ abstract class UploadBase {
 	}
 
 	/**
-	 * File props is very expensive on large files (due to sha1 calc)
+	 * File props is very expensive on large files (due to SHA-1 calc)
 	 * so it is important we save the result to reuse
 	 *
 	 * @return array List of file properties
@@ -556,10 +542,13 @@ abstract class UploadBase {
 			throw new LogicException( __METHOD__ . ' must only be called with valid title' );
 		}
 
-		$performer->authorizeWrite( 'edit', $nt, $status );
-		$performer->authorizeWrite( 'upload', $nt, $status );
-		if ( !$status->isGood() ) {
-			// If the user can't upload at all, don't display additional errors about re-uploading
+		// Return early when one of the permission checks fails, to avoid duplicate messages
+		// when the user can neither edit nor upload, e.g. due to protection (T428124).
+		// If the user can't upload at all, don't display additional errors about re-uploading.
+		if ( !$performer->authorizeWrite( 'edit', $nt, $status ) ) {
+			return $status;
+		}
+		if ( !$performer->authorizeWrite( 'upload', $nt, $status ) ) {
 			return $status;
 		}
 
@@ -576,20 +565,10 @@ abstract class UploadBase {
 	 *
 	 * This should not assume that mTempPath is set.
 	 *
-	 * @param User|null $user Accepted since 1.35; not passing the parameter or
-	 *  passing null to it is deprecated since 1.46
-	 *
+	 * @param Authority $performer Accepted since 1.35; mandatory since 1.47
 	 * @return mixed[] Array of warnings
 	 */
-	public function checkWarnings( $user = null ) {
-		if ( $user === null ) {
-			wfDeprecatedMsg(
-				'Calling UploadBase::checkWarnings without a user was deprecated in 1.46',
-				'1.46'
-			);
-			$user = RequestContext::getMain()->getUser();
-		}
-
+	public function checkWarnings( Authority $performer ): array {
 		$warnings = [];
 
 		$localFile = $this->getLocalFile();
@@ -602,9 +581,9 @@ abstract class UploadBase {
 			$warnings['badfilename'] = $badFileName;
 		}
 
-		$unwantedFileExtensionDetails = $this->checkUnwantedFileExtensions( (string)$this->mFinalExtension );
-		if ( $unwantedFileExtensionDetails !== null ) {
-			$warnings['filetype-unwanted-type'] = $unwantedFileExtensionDetails;
+		$unwantedDetails = $this->checkUnwantedFileExtensions( (string)$this->mFinalExtension );
+		if ( $unwantedDetails !== null ) {
+			$warnings['filetype-unwanted-type'] = $unwantedDetails;
 		}
 
 		$fileSizeWarnings = $this->checkFileSize( $this->mFileSize );
@@ -629,7 +608,7 @@ abstract class UploadBase {
 			$warnings['duplicate'] = $dupes;
 		}
 
-		$archivedDupes = $this->checkAgainstArchiveDupes( $hash, $user );
+		$archivedDupes = $this->checkAgainstArchiveDupes( $hash, $performer );
 		if ( $archivedDupes !== null ) {
 			$warnings['duplicate-archive'] = $archivedDupes;
 		}
@@ -721,7 +700,8 @@ abstract class UploadBase {
 	private function checkUnwantedFileExtensions( $fileExtension ) {
 		$checkFileExtensions = MediaWikiServices::getInstance()->getMainConfig()
 			->get( MainConfigNames::CheckFileExtensions );
-		$fileExtensions = MediaWikiServices::getInstance()->getMainConfig()->get( MainConfigNames::FileExtensions );
+		$fileExtensions = MediaWikiServices::getInstance()->getMainConfig()
+			->get( MainConfigNames::FileExtensions );
 		if ( $checkFileExtensions ) {
 			$extensions = array_unique( $fileExtensions );
 			if ( !self::checkFileExtension( $fileExtension, $extensions ) ) {
@@ -763,7 +743,7 @@ abstract class UploadBase {
 
 	/**
 	 * @param LocalFile $localFile
-	 * @param string|false $hash sha1 hash of the file to check
+	 * @param string|false $hash SHA-1 hash of the file to check
 	 *
 	 * @return array warnings
 	 */
@@ -774,12 +754,12 @@ abstract class UploadBase {
 		if ( $exists !== false ) {
 			$warnings['exists'] = $exists;
 
-			// check if file is an exact duplicate of current file version
+			// Check if the uploaded file is an exact duplicate of the existing file
 			if ( $hash !== false && $hash === $localFile->getSha1() ) {
 				$warnings['no-change'] = $localFile;
 			}
 
-			// check if file is an exact duplicate of older versions of this file
+			// Check if file is an exact duplicate of older versions of this file
 			$history = $localFile->getHistory();
 			foreach ( $history as $oldFile ) {
 				if ( $hash === $oldFile->getSha1() ) {
@@ -796,7 +776,7 @@ abstract class UploadBase {
 	}
 
 	/**
-	 * @param string|false $hash sha1 hash of the file to check
+	 * @param string|false $hash SHA-1 hash of the file to check
 	 * @param bool $ignoreLocalDupes True to ignore local duplicates
 	 *
 	 * @return File[] Duplicate files, if found.
@@ -821,7 +801,7 @@ abstract class UploadBase {
 	}
 
 	/**
-	 * @param string|false $hash sha1 hash of the file to check
+	 * @param string|false $hash SHA-1 hash of the file to check
 	 * @param Authority $performer
 	 *
 	 * @return string|null Name of the dupe or empty string if discovered (depending on visibility)
@@ -866,7 +846,8 @@ abstract class UploadBase {
 		$props = $this->mFileProps;
 
 		$error = null;
-		$this->getHookRunner()->onUploadVerifyUpload( $this, $user, $props, $comment, $pageText, $error );
+		$this->getHookRunner()->onUploadVerifyUpload(
+			$this, $user, $props, $comment, $pageText, $error );
 		if ( $error ) {
 			if ( !is_array( $error ) ) {
 				$error = [ $error ];
@@ -936,8 +917,8 @@ abstract class UploadBase {
 			$this->mFilteredName = $this->mDesiredDestName;
 		}
 
-		# oi_archive_name is max 255 bytes, which include a timestamp and an
-		# exclamation mark, so restrict file name to 240 bytes.
+		// oi_archive_name is max 255 bytes, which include a timestamp and an
+		// exclamation mark, so restrict file name to 240 bytes.
 		if ( strlen( $this->mFilteredName ) > 240 ) {
 			$this->mTitleError = self::FILENAME_TOO_LONG;
 			$this->mTitle = null;
@@ -979,13 +960,13 @@ abstract class UploadBase {
 				$magic = MediaWikiServices::getInstance()->getMimeAnalyzer();
 				$mime = $magic->guessMimeType( $this->mTempPath );
 				if ( $mime !== 'unknown/unknown' ) {
-					# Get a space separated list of extensions
+					// Get a space separated list of extensions
 					$mimeExt = $magic->getExtensionFromMimeTypeOrNull( $mime );
 					if ( $mimeExt !== null ) {
-						# Set the extension to the canonical extension
+						// Set the extension to the canonical extension
 						$this->mFinalExtension = $mimeExt;
 
-						# Fix up the other variables
+						// Fix up the other variables
 						$this->mFilteredName .= ".{$this->mFinalExtension}";
 						$nt = Title::makeTitleSafe( NS_FILE, $this->mFilteredName );
 						$ext = [ $this->mFinalExtension ];
@@ -994,7 +975,7 @@ abstract class UploadBase {
 			}
 		}
 
-		// Don't allow users to override the list of prohibited file extensions (check file extension)
+		// Don't allow users to override the list of prohibited file extensions
 		$config = MediaWikiServices::getInstance()->getMainConfig();
 		$checkFileExtensions = $config->get( MainConfigNames::CheckFileExtensions );
 		$strictFileExtensions = $config->get( MainConfigNames::StrictFileExtensions );
@@ -1032,8 +1013,8 @@ abstract class UploadBase {
 			return $this->mTitle;
 		}
 
-		# If there was more than one file "extension", reassemble the base
-		# filename to prevent bogus complaints about length
+		// If there was more than one file "extension", reassemble the base
+		// filename to prevent bogus complaints about length
 		if ( count( $ext ) > 1 ) {
 			$iterations = count( $ext ) - 1;
 			for ( $i = 0; $i < $iterations; $i++ ) {
@@ -1078,16 +1059,18 @@ abstract class UploadBase {
 	}
 
 	/**
-	 * Like stashFile(), but respects extensions' wishes to prevent the stashing. verifyUpload() must
-	 * be called before calling this method (unless $isPartial is true).
+	 * Attempt to temporarily stash the uploaded file for later resumption of the upload.
+	 *
+	 * verifyUpload() must be called before calling this method (unless $isPartial is true).
 	 *
 	 * Upload stash exceptions are also caught and converted to an error status.
 	 *
 	 * @since 1.28
 	 * @stable to override
 	 * @param User $user
-	 * @param bool $isPartial Pass `true` if this is a part of a chunked upload (not a complete file).
-	 * @return Status If successful, value is an UploadStashFile instance
+	 * @param bool $isPartial Pass `true` if this is a part of a chunked upload
+	 *  (not a complete file).
+	 * @return Status<UploadStashFile>
 	 */
 	public function tryStashFile( User $user, $isPartial = false ) {
 		if ( !$isPartial ) {
@@ -1105,8 +1088,8 @@ abstract class UploadBase {
 	}
 
 	/**
-	 * Check, if stash file attempt should be skipped,
-	 * for example when the file is already known to stash.
+	 * Check, if stash file attempt should be skipped, for example when the file
+	 * is already known to stash.
 	 *
 	 * @since 1.46
 	 * @stable to override
@@ -1130,7 +1113,7 @@ abstract class UploadBase {
 	}
 
 	/**
-	 * Implementation for stashFile() and tryStashFile().
+	 * Implementation for tryStashFile().
 	 *
 	 * @stable to override
 	 * @param User|null $user
@@ -1201,60 +1184,6 @@ abstract class UploadBase {
 	 */
 	public static function checkFileExtensionList( $ext, $list ) {
 		return array_intersect( array_map( 'strtolower', $ext ), $list );
-	}
-
-	/**
-	 * Checks if the MIME type of the uploaded file matches the file extension.
-	 *
-	 * @deprecated 1.45
-	 * @param string $mime The MIME type of the uploaded file
-	 * @param string $extension The filename extension that the file is to be served with
-	 * @return bool
-	 */
-	public static function verifyExtension( $mime, $extension ) {
-		wfDeprecated( __METHOD__, '1.45' );
-		// External callers should probably be using verifyFile and not this method.
-		$verify = MediaWikiServices::getInstance()->getUploadVerification();
-		return $verify->verifyExtension( $mime, $extension );
-	}
-
-	/**
-	 * Heuristic for detecting files that *could* contain JavaScript instructions or
-	 * things that may look like HTML to a browser and are thus
-	 * potentially harmful. The present implementation will produce false
-	 * positives in some situations.
-	 *
-	 * @warning This only does some of the checks and should not be used to verify files by itself.
-	 *
-	 * @deprecated 1.45 use UploadVerification::verifyFile() instead
-	 * @param string|null $file Pathname to the temporary upload file
-	 * @param string $mime The MIME type of the file
-	 * @param string|null $extension The extension of the file
-	 * @return bool True if the file contains something looking like embedded scripts
-	 */
-	public static function detectScript( $file, $mime, $extension ) {
-		wfDeprecated( __METHOD__, '1.45' );
-		// When replacing usage of this in extensions, use UploadVerification::verifyFile.
-		// detectScript is unlikely to be the method you want.
-		$verify = MediaWikiServices::getInstance()->getUploadVerification();
-		return $verify->detectScript( $file, $mime, $extension );
-	}
-
-	/**
-	 * Generic wrapper function for a virus scanner program.
-	 * This relies on the $wgAntivirus and $wgAntivirusSetup variables.
-	 * $wgAntivirusRequired may be used to deny upload if the scan fails.
-	 *
-	 * @param string $file Pathname to the temporary upload file
-	 * @return bool|null|string False if not virus is found, null if the scan fails or is disabled,
-	 *   or a string containing feedback from the virus scanner if a virus was found.
-	 *   If textual feedback is missing but a virus was found, this function returns true.
-	 * @deprecated 1.45 Use UploadVerification->detectVirus() directly.
-	 */
-	public static function detectVirus( $file ) {
-		wfDeprecated( __METHOD__, '1.45' );
-		$uploadVerification = MediaWikiServices::getInstance()->getUploadVerification();
-		return $uploadVerification->detectVirus( $file );
 	}
 
 	/**
@@ -1456,13 +1385,15 @@ abstract class UploadBase {
 	 * Gets image info about the file just uploaded.
 	 *
 	 * @deprecated since 1.42, subclasses of ApiUpload can use
-	 * ApiUpload::getUploadImageInfo() instead.
+	 * ApiUpload::getUploadImageInfo() instead. Hard-deprecated since 1.47.
 	 *
 	 * @param ?ApiResult $result unused since 1.42
 	 * @return array Image info
 	 */
 	public function getImageInfo( $result = null ) {
+		wfDeprecated( __METHOD__, '1.42' );
 		$apiUpload = ApiUpload::getDummyInstance();
+		// When this call is removed, change visibility of ApiUpload::getUploadImageInfo()
 		return $apiUpload->getUploadImageInfo( $this );
 	}
 
@@ -1559,7 +1490,8 @@ abstract class UploadBase {
 	 * @return int
 	 */
 	public static function getMaxUploadSize( $forType = null ) {
-		$maxUploadSize = MediaWikiServices::getInstance()->getMainConfig()->get( MainConfigNames::MaxUploadSize );
+		$maxUploadSize = MediaWikiServices::getInstance()->getMainConfig()
+			->get( MainConfigNames::MaxUploadSize );
 
 		if ( is_array( $maxUploadSize ) ) {
 			if ( $forType !== null && isset( $maxUploadSize[$forType] ) ) {

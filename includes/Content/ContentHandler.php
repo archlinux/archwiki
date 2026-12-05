@@ -613,42 +613,6 @@ abstract class ContentHandler {
 	}
 
 	/**
-	 * Get the language in which the content of this page is written when
-	 * viewed by user. Defaults to $this->getPageLanguage(), but if the user
-	 * specified a preferred variant, the variant will be used.
-	 *
-	 * This default implementation just returns $this->getPageLanguage( $title, $content ) unless
-	 * the user specified a preferred variant.
-	 *
-	 * Note that the pages view language is not cacheable, since it depends on user settings.
-	 *
-	 * Also note that the page language may or may not depend on the actual content of the page,
-	 * that is, this method may load the content in order to determine the language.
-	 *
-	 * @stable to override
-	 * @deprecated since 1.42 Use ParserOutput::getLanguage instead. See also OutputPage::getContLangForJS.
-	 * @since 1.21
-	 * @param Title $title The page to determine the language for.
-	 * @param Content|null $content The page's content, if you have it handy, to avoid reloading it.
-	 * @return Language The page's language for viewing
-	 */
-	public function getPageViewLanguage( Title $title, ?Content $content = null ) {
-		$pageLang = $this->getPageLanguage( $title, $content );
-
-		if ( $title->getNamespace() !== NS_MEDIAWIKI ) {
-			// If the user chooses a variant, the content is actually
-			// in a language whose code is the variant code.
-			$variant = $this->getLanguageConverter( $pageLang )->getPreferredVariant();
-			if ( $pageLang->getCode() !== $variant ) {
-				$pageLang = MediaWikiServices::getInstance()->getLanguageFactory()
-					->getLanguage( $variant );
-			}
-		}
-
-		return $pageLang;
-	}
-
-	/**
 	 * Determines whether the content type handled by this ContentHandler
 	 * can be used for the main slot of the given page.
 	 *
@@ -840,7 +804,7 @@ abstract class ContentHandler {
 				return wfMessage( 'autosumm-changed-redirect-target',
 						$oldTarget->getFullText(),
 						$newTarget->getFullText() )
-					->rawParams( $truncatedtext )->inContentLanguage()->text();
+					->plaintextParams( $truncatedtext )->inContentLanguage()->text();
 			case 'removed-redirect':
 				$oldTarget = $oldContent->getRedirectTarget();
 				$truncatedtext = $newContent->getTextForSummary(
@@ -850,13 +814,13 @@ abstract class ContentHandler {
 					- strlen( $oldTarget->getFullText() ) );
 
 				return wfMessage( 'autosumm-removed-redirect', $oldTarget->getFullText() )
-					->rawParams( $truncatedtext )->inContentLanguage()->text();
+					->plaintextParams( $truncatedtext )->inContentLanguage()->text();
 			case 'newpage':
 				// If they're making a new article, give its text, truncated, in the summary.
 				$truncatedtext = $newContent->getTextForSummary(
 					$summaryLimit - strlen( wfMessage( 'autosumm-new' )->inContentLanguage()->text() ) );
 
-				return wfMessage( 'autosumm-new' )->rawParams( $truncatedtext )
+				return wfMessage( 'autosumm-new' )->plaintextParams( $truncatedtext )
 					->inContentLanguage()->text();
 			case 'blank':
 				return wfMessage( 'autosumm-blank' )->inContentLanguage()->text();
@@ -864,7 +828,7 @@ abstract class ContentHandler {
 				$truncatedtext = $newContent->getTextForSummary(
 					$summaryLimit - strlen( wfMessage( 'autosumm-replace' )->inContentLanguage()->text() ) );
 
-				return wfMessage( 'autosumm-replace' )->rawParams( $truncatedtext )
+				return wfMessage( 'autosumm-replace' )->plaintextParams( $truncatedtext )
 					->inContentLanguage()->text();
 			case 'newblank':
 				return wfMessage( 'autosumm-newblank' )->inContentLanguage()->text();
@@ -919,15 +883,11 @@ abstract class ContentHandler {
 	 * @since 1.21
 	 *
 	 * @param Title $title The page's title
-	 * @param bool &$hasHistory Whether the page has a history
 	 *
 	 * @return string|false String containing deletion reason or empty string, or
 	 *    boolean false if no revision occurred
 	 */
-	public function getAutoDeleteReason( Title $title, &$hasHistory = false ) {
-		if ( func_num_args() === 2 ) {
-			wfDeprecated( __METHOD__ . ': $hasHistory parameter', '1.38' );
-		}
+	public function getAutoDeleteReason( Title $title ) {
 		$dbr = MediaWikiServices::getInstance()->getConnectionProvider()->getReplicaDatabase();
 		$revStore = MediaWikiServices::getInstance()->getRevisionStore();
 
@@ -976,7 +936,6 @@ abstract class ContentHandler {
 			return false;
 		}
 
-		$hasHistory = ( $res->numRows() > 1 );
 		$row = $res->fetchObject();
 
 		if ( $row ) { // $row is false if the only contributor is hidden
@@ -1336,6 +1295,7 @@ abstract class ContentHandler {
 		// TODO: MCR: ContentHandler should be called per slot, not for the whole page.
 		// See T190066.
 		$parserOptions = $page->makeParserOptions( 'canonical' );
+		$parserOptions->setUseParsoidForLinksUpdate();
 		$parserOptions->setRenderReason( 'ParserOutputForIndexing' );
 		$parserOutputAccess = MediaWikiServices::getInstance()->getParserOutputAccess();
 		return $parserOutputAccess->getParserOutput(

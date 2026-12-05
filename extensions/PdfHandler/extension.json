@@ -9,7 +9,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "media",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"config": {
 		"PdfOutputExtension": {
@@ -48,6 +48,15 @@
 				"pdf-file-page-warning-footer"
 			]
 		}
+	},
+	"HookHandlers": {
+		"PdfHandlerHooks": {
+			"class": "MediaWiki\\Extension\\PdfHandler\\PdfHandlerHooks",
+			"services": [ "MainWANObjectCache" ]
+		}
+	},
+	"Hooks": {
+		"LocalFilePurgeThumbnails": "PdfHandlerHooks"
 	},
 	"MediaHandlers": {
 		"application/pdf": "MediaWiki\\Extension\\PdfHandler\\PdfHandler"

@@ -22,6 +22,13 @@ use MediaWiki\User\User;
  * @group Database
  */
 class SpecialMovePageTest extends SpecialPageTestBase {
+	protected function setUp(): void {
+		parent::setUp();
+
+		// many of the tests rely on Englis namespace names, ensure those
+		// pass on dev envs with non-default langauges
+		$this->overrideConfigValue( MainConfigNames::LanguageCode, 'en' );
+	}
 
 	protected function newSpecialPage() {
 		return $this->getServiceContainer()->getSpecialPageFactory()->getPage( 'Movepage' );
@@ -363,13 +370,13 @@ class SpecialMovePageTest extends SpecialPageTestBase {
 
 		// Users with permissions can move over an existing page after seeing a warning and confirming a checkbox
 		[ $html ] = $this->postSpecialMovePage( $this->getTestSysop()->getUser(), 'A', 'B' );
-		$this->assertStringContainsString( '(delete_redirect_and_move_text: B)', $html );
+		$this->assertStringContainsString( '(delete_redirect_and_move_text: B, C)', $html );
 		// And a separate warning for the talk page ...
 		$this->assertStatusGood( $this->editPage( 'Talk:B', '#REDIRECT [[Talk:C]]' ) );
 		[ $html ] = $this->postSpecialMovePage( $this->getTestSysop()->getUser(), 'A', 'B', [
 			'wpMovetalk' => 1
 		] );
-		$this->assertStringContainsString( '(delete_redirect_and_move_text_2: B, Talk:B)', $html );
+		$this->assertStringContainsString( '(delete_redirect_and_move_text_2: B, Talk:B, C, Talk:C)', $html );
 
 		[ $html ] = $this->postSpecialMovePage( $this->getTestSysop()->getUser(), 'A', 'B', [
 			'wpDeleteAndMove' => 1,
@@ -434,7 +441,7 @@ class SpecialMovePageTest extends SpecialPageTestBase {
 		$this->assertStringContainsString( '(movepage-page-moved', $html ); // The talk page was moved
 	}
 
-	public function testCreateProtection() {
+	public function testCreateProtectionBoth() {
 		$this->assertStatusGood( $this->editPage( 'A', 'a' ) );
 		$this->assertStatusGood( $this->editPage( 'Talk:A', 'atalk' ) );
 
@@ -450,11 +457,48 @@ class SpecialMovePageTest extends SpecialPageTestBase {
 		[ $html ] = $this->postSpecialMovePage( $this->getTestSysop()->getUser(), 'A', 'B' );
 		$this->assertStringContainsString( '(protectedpagemovecreatewarning)', $html );
 		$this->assertStringContainsString( '(protectedpagemovetalkcreatewarning)', $html );
+		$this->assertStringContainsString( '(move_over_protection_confirm_both: B, Talk:B)', $html );
 		[ $html ] = $this->postSpecialMovePage( $this->getTestSysop()->getUser(), 'A', 'B',
 			[ 'wpMovetalk' => 1, 'wpMoveOverProtection' => 1 ]
 		);
 		$this->assertStringContainsString( '(movepage-moved-noredirect)', $html );
 		$this->assertStringContainsString( '(movepage-page-moved', $html ); // The talk page was moved
+	}
+
+	public function testCreateProtectionMainOnly() {
+		$this->assertStatusGood( $this->editPage( 'A', 'a' ) );
+
+		$wikiPage = $this->getNonExistingTestPage( 'B' );
+		$this->assertStatusGood( $wikiPage->doUpdateRestrictions(
+			[ 'create' => 'sysop' ], [], $cascade, '', $this->getTestSysop()->getUser()
+		) );
+		[ $html ] = $this->postSpecialMovePage( $this->getTestSysop()->getUser(), 'A', 'B' );
+		$this->assertStringContainsString( '(protectedpagemovecreatewarning)', $html );
+		$this->assertStringContainsString( '(move_over_protection_confirm: B)', $html );
+		[ $html ] = $this->postSpecialMovePage( $this->getTestSysop()->getUser(), 'A', 'B',
+			[ 'wpMoveOverProtection' => 1 ]
+		);
+		$this->assertStringContainsString( '(movepage-moved-noredirect)', $html );
+	}
+
+	public function testCreateProtectionTalkOnly() {
+		$this->assertStatusGood( $this->editPage( 'A', 'a' ) );
+		$this->assertStatusGood( $this->editPage( 'Talk:A', 'atalk' ) );
+
+		$wikiPage = $this->getNonExistingTestPage( 'Talk:B' );
+		$this->assertStatusGood( $wikiPage->doUpdateRestrictions(
+			[ 'create' => 'sysop' ], [], $cascade, '', $this->getTestSysop()->getUser()
+		) );
+		[ $html ] = $this->postSpecialMovePage( $this->getTestSysop()->getUser(), 'A', 'B',
+			[ 'wpMovetalk' => 1 ]
+		);
+		$this->assertStringContainsString( '(protectedpagemovetalkcreatewarning)', $html );
+		$this->assertStringContainsString( '(move_over_protection_confirm_talk: Talk:B)', $html );
+		[ $html ] = $this->postSpecialMovePage( $this->getTestSysop()->getUser(), 'A', 'B',
+			[ 'wpMovetalk' => 1, 'wpMoveOverProtection' => 1 ]
+		);
+		$this->assertStringContainsString( '(movepage-moved-noredirect)', $html );
+		$this->assertStringContainsString( '(movepage-page-moved', $html );
 	}
 
 	public function testMoveExistingSubpages() {
@@ -566,5 +610,19 @@ class SpecialMovePageTest extends SpecialPageTestBase {
 		] );
 		$this->assertStringContainsString( '(movepage-moved-redirect)', $html );
 		$this->assertPageContent( 'File:B.png', 'a' );
+	}
+
+	public function testMoveConflict() {
+		$this->assertStatusGood( $this->editPage( 'A', 'a' ) );
+		$pageId = $this->getServiceContainer()
+			->getTitleFactory()
+			->makeTitle( NS_MAIN, 'A' )
+			->getArticleID();
+		[ $html ] = $this->postSpecialMovePage( $this->getTestSysop()->getUser(), 'A', 'B', [
+			'wpMovePageId' => $pageId + 1,
+		] );
+		$this->assertStringContainsString( '(movepage-already-moved)', $html );
+		$this->assertPageContent( 'A', 'a' );
+		$this->assertPageContent( 'B', null );
 	}
 }

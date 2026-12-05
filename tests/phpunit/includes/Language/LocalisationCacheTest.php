@@ -2,11 +2,15 @@
 
 namespace MediaWiki\Tests\Language;
 
+use MediaWiki\Language\Dependency\FileDependency;
+use MediaWiki\Language\LCStoreStaticArray;
 use MediaWiki\Language\LocalisationCache;
+use MediaWiki\MainConfigNames;
 use MediaWiki\Tests\Mocks\Language\MockLocalisationCacheTrait;
 use MediaWiki\Tests\Unit\DummyServicesTrait;
 use MediaWikiIntegrationTestCase;
 use UnexpectedValueException;
+use Wikimedia\Leximorph\Provider\PluralRules as LeximorphPluralRulesProvider;
 use Wikimedia\TestingAccessWrapper;
 
 /**
@@ -90,7 +94,7 @@ class LocalisationCacheTest extends MediaWikiIntegrationTestCase {
 
 		// first, recache the l10n cache and test it
 		$lc = $this->getMockLocalisationCache( [], [
-			'ExtensionMessagesFiles' => [
+			MainConfigNames::ExtensionMessagesFiles => [
 				__METHOD__ => "$IP/tests/phpunit/data/localisationcache/ExtensionMessagesFiles.php",
 			]
 		] );
@@ -99,7 +103,7 @@ class LocalisationCacheTest extends MediaWikiIntegrationTestCase {
 
 		// then, make another l10n cache sharing the first one’s LCStore and test that (T343375)
 		$lc = $this->getMockLocalisationCache( [], [
-			'ExtensionMessagesFiles' => [
+			MainConfigNames::ExtensionMessagesFiles => [
 				__METHOD__ => "$IP/tests/phpunit/data/localisationcache/ExtensionMessagesFiles.php",
 			]
 		] );
@@ -112,7 +116,7 @@ class LocalisationCacheTest extends MediaWikiIntegrationTestCase {
 		global $IP;
 
 		$lc = $this->getMockLocalisationCache( [], [
-			'TranslationAliasesDirs' => [
+			MainConfigNames::TranslationAliasesDirs => [
 				__METHOD__ => "$IP/tests/phpunit/data/localisationcache/translation-alias/"
 			]
 		] );
@@ -189,5 +193,142 @@ class LocalisationCacheTest extends MediaWikiIntegrationTestCase {
 
 		$this->assertSame( false, $lc->getItem( $invalidCode, 'rtl' ) );
 		$this->assertSame( 'windows-1252', $lc->getItem( $invalidCode, 'fallback8bitEncoding' ) );
+	}
+
+	public function testReadPluralFilesAndRegisterDepsRespectsUseLeximorph(): void {
+		$this->overrideConfigValue( MainConfigNames::UseLeximorph, false );
+		$lc = $this->getMockLocalisationCache( [], [
+			MainConfigNames::UseLeximorph => false,
+		] );
+		$lc->recache( 'en' );
+
+		$deps = TestingAccessWrapper::newFromObject( $lc )->data['en']['deps'];
+		$this->assertContainsFileDependency(
+			MW_INSTALL_PATH . '/languages/data/plurals.xml',
+			$deps
+		);
+		$this->assertContainsFileDependency(
+			MW_INSTALL_PATH . '/languages/data/plurals-mediawiki.xml',
+			$deps
+		);
+
+		$this->overrideConfigValue( MainConfigNames::UseLeximorph, true );
+		$leximorphLc = $this->getMockLocalisationCache( [], [
+			MainConfigNames::UseLeximorph => true,
+		] );
+		$leximorphLc->recache( 'en' );
+
+		$leximorphDeps = TestingAccessWrapper::newFromObject( $leximorphLc )->data['en']['deps'];
+		foreach ( LeximorphPluralRulesProvider::PLURAL_FILES as $fileName ) {
+			$this->assertContainsFileDependency( $fileName, $leximorphDeps );
+		}
+	}
+
+	private function assertContainsFileDependency( string $fileName, array $deps ): void {
+		$fileName = realpath( $fileName ) ?: $fileName;
+		foreach ( $deps as $dep ) {
+			if ( !$dep instanceof FileDependency ) {
+				continue;
+			}
+			$depFileName = TestingAccessWrapper::newFromObject( $dep )->filename;
+			$depFileName = realpath( $depFileName ) ?: $depFileName;
+			if ( $depFileName === $fileName ) {
+				$this->addToAssertionCount( 1 );
+				return;
+			}
+		}
+
+		$this->fail( "Deps should contain FileDependency for $fileName" );
+	}
+
+	public function testGetExpiredReasonForForcedRebuild(): void {
+		$lc = $this->getMockLocalisationCache( [], [
+			'forceRecache' => true,
+		] );
+		$w = TestingAccessWrapper::newFromObject( $lc );
+		$dir = $this->getNewTempDirectory();
+		$w->store = new LCStoreStaticArray( [ 'directory' => $dir ] );
+
+		// First, create a valid cache
+		$lc->recache( 'en' );
+
+		// Clear the recachedLangs tracking so forceRecache triggers again
+		$w->recachedLangs = [];
+
+		// Now check expiry - should report forced rebuild
+		$expired = $lc->isExpired( 'en' );
+
+		$this->assertTrue( $expired );
+		$this->assertSame( 'Forced rebuild requested', $lc->getExpiredReason( 'en' ) );
+	}
+
+	public function testGetExpiredReasonForMissingCache(): void {
+		$lc = $this->getMockLocalisationCache();
+
+		// Create a fake language code that hasn't been cached yet
+		$expired = $lc->isExpired( 'fake-lang-xyz' );
+
+		$this->assertTrue( $expired );
+		$reason = $lc->getExpiredReason( 'fake-lang-xyz' );
+		$this->assertSame( 'No existing cache', $reason );
+	}
+
+	public function testGetExpiredReasonForNonExpiredLanguage(): void {
+		$lc = $this->getMockLocalisationCache();
+
+		// Recache to create initial cache
+		$lc->recache( 'en' );
+
+		// Now check if it's expired - should be false for a fresh cache
+		$expired = $lc->isExpired( 'en' );
+
+		$this->assertFalse( $expired );
+		// getExpiredReason should return null if language hasn't expired
+		$this->assertNull( $lc->getExpiredReason( 'en' ) );
+	}
+
+	public function testIsExpiredInvalidDependencyReason(): void {
+		$lc = $this->getMockLocalisationCache();
+		$w = TestingAccessWrapper::newFromObject( $lc );
+		$dir = $this->getNewTempDirectory();
+		$w->store = new LCStoreStaticArray( [ 'directory' => $dir ] );
+		$store = $w->store;
+
+		$code = 'xx';
+		$store->startWrite( $code );
+		// This will fail due to the unserialize() filter, but it lets us test invalid types anyway
+		$store->set( 'deps', [ new \stdClass() ] );
+		$store->set( 'list', [] );
+		$store->set( 'preload', [] );
+		$store->finishWrite();
+
+		$this->assertTrue( $lc->isExpired( $code ) );
+		$this->assertSame( '__PHP_Incomplete_Class is not a subtype of CacheDependency', $lc->getExpiredReason( $code ) );
+	}
+
+	public function testIsExpiredDependencyExpiredReason(): void {
+		$lc = $this->getMockLocalisationCache();
+		$w = TestingAccessWrapper::newFromObject( $lc );
+		$dir = $this->getNewTempDirectory();
+		$w->store = new LCStoreStaticArray( [ 'directory' => $dir ] );
+		$store = $w->store;
+
+		$code = 'yy';
+		$tmpFile = tempnam( $this->getNewTempDirectory(), 'lct' );
+		file_put_contents( $tmpFile, 'x' );
+		$oldTs = max( 0, filemtime( $tmpFile ) - 100 );
+		$dep = new FileDependency( $tmpFile, $oldTs );
+
+		$store->startWrite( $code );
+		$store->set( 'deps', [ $dep ] );
+		$store->set( 'list', [] );
+		$store->set( 'preload', [] );
+		$store->finishWrite();
+
+		$this->assertTrue( $lc->isExpired( $code ) );
+		$reason = $lc->getExpiredReason( $code );
+		$this->assertIsString( $reason );
+		$this->assertStringContainsString( 'mtime changed', $reason );
+		$this->assertStringContainsString( basename( $tmpFile ), $reason );
 	}
 }

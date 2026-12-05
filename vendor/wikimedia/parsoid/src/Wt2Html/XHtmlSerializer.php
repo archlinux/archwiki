@@ -62,7 +62,9 @@ class XHtmlSerializer {
 	 */
 	private static function serializeToString( Node $node, array $options, callable $accum ): void {
 		$smartQuote = $options['smartQuote'];
-		$noSideEffects = $options['noSideEffects'];
+		$noSideEffects = $options['noSideEffects'] &&
+			// Don't bother dumping rich attributes if this isn't a prepare document
+			DOMDataUtils::isPreparedAndLoaded( $node->ownerDocument );
 		switch ( $node->nodeType ) {
 			case XML_ELEMENT_NODE:
 				'@phan-var Element $node'; // @var Element $node
@@ -72,9 +74,12 @@ class XHtmlSerializer {
 					$node->firstChild;
 				$localName = $node->localName;
 				$accum( '<' . $localName, $node );
-				$attrs = DOMCompat::attributes( $node );
 				if ( $noSideEffects ) {
-					DOMDataUtils::dumpRichAttribs( $node, $attrs, $options['keepTmp'], $options['storeDiffMark'] );
+					// Ensure that embedded HTML is properly dumped --
+					// note that this isn't *exactly* "no side effects" (sigh)
+					$attrs = DOMDataUtils::dumpRichAttribs( $node, $options['keepTmp'], $options['storeDiffMark'] );
+				} else {
+					$attrs = DOMCompat::attributes( $node );
 				}
 				if ( $options['sortAttrs'] ) {
 					# sort on attribute name to reduce test case dependency on

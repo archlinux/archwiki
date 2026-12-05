@@ -2,7 +2,6 @@
 /**
  * @license GPL-2.0-or-later
  * @file
- * @ingroup Json
  */
 
 namespace MediaWiki\Json;
@@ -19,11 +18,15 @@ use Wikimedia\JsonCodec\JsonClassCodec;
 use Wikimedia\JsonCodec\JsonCodecable;
 
 /**
+ * @defgroup Json JSON
+ */
+
+/**
  * Helper class to serialize/deserialize things to/from JSON.
  *
  * @stable to type
  * @since 1.36
- * @package MediaWiki\Json
+ * @ingroup Json
  */
 class JsonCodec
 	extends \Wikimedia\JsonCodec\JsonCodec
@@ -198,7 +201,8 @@ class JsonCodec
 	}
 
 	/**
-	 * @inheritDoc
+	 * @param mixed $value
+	 * @return string
 	 * @throws JsonException
 	 */
 	public function serialize( $value ) {

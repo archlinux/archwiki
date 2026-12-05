@@ -46,10 +46,14 @@
 	"minerva-page-actions-overflow": "زيادة",
 	"minerva-page-actions-language-switcher": "لوغات",
 	"minerva-page-actions-history": "تاريخ",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|لغه وحده|$1 لغات}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 تعليق|$1 تعليقات}}",
+	"minerva-page-tags-talkpage-generic": "مناقشات",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue مناقشة]",
 	"minerva-skin-desc": "واجهة متجاوبة تاع الموبايل أولاً",
 	"skin-minerva-issue-learn-more": "أعرف كتر",
 	"skin-minerva-mobile-option-MinervaShowCategories": "تصنيفات",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "View categories of pages",
-	"skin-minerva-recentchanges-warning-enhanced-not-supported": "للأسف، تجميع النتائج بالصفحة ماهوش متاح عالموبايل. إذا حبيت تستعمل خاصية التجميع بالصفحة، ارجع للموقع تاع سطح المكتب."
+	"skin-minerva-recentchanges-warning-enhanced-not-supported": "للأسف، تجميع النتائج بالصفحة ماهوش متاح عالموبايل. إذا حبيت تستعمل خاصية التجميع بالصفحة، ارجع للموقع تاع سطح المكتب.",
+	"minimal-minerva-lead-section-read-more": "اقرا أكثر"
 }

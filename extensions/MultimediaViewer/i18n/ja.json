@@ -4,6 +4,7 @@
 			"Ant176",
 			"Chqaz",
 			"Kkairri",
+			"MFossati (WMF)",
 			"MathXplore",
 			"Omotecho",
 			"Otokoume",
@@ -11,12 +12,15 @@
 			"SkyDaisy9",
 			"Sujiniku",
 			"Tmv",
-			"Whym",
-			"MFossati (WMF)"
+			"Whym"
 		]
 	},
 	"multimediaviewer-desc": "縮小画像を全画面表示インターフェイス内に拡大表示する",
-	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About メディアビューアー]</span>を有効にする",
+	"multimediaviewer-carousel-dialog-scroll-button-label": "画像へスクロール",
+	"multimediaviewer-carousel-dialog-view-button-label": "詳細を表示",
+	"multimediaviewer-carousel-hide": "非表示",
+	"multimediaviewer-carousel-image-count": "$1 {{PLURAL:$1|画像}}",
+	"multimediaviewer-carousel-show": "表示",
 	"multimediaviewer-file-page": "対応するファイル ページに移動",
 	"multimediaviewer-repository-local": "詳細",
 	"multimediaviewer-datetime-created": "作成: $1",
@@ -25,8 +29,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1と$2",
 	"multimediaviewer-metadata-error": "画像の詳細を読み込めませんでした。(エラー: $1)",
 	"multimediaviewer-thumbnail-error": "すみません、ファイルを表示できません",
-	"multimediaviewer-thumbnail-error-description": "技術的な問題があるようです。必要があれば$1できます。エラー: $2",
-	"multimediaviewer-thumbnail-error-retry": "再読み込み",
 	"multimediaviewer-license-cc-by-1.0": "CC 表示 1.0",
 	"multimediaviewer-license-cc-sa-1.0": "CC 継承 1.0",
 	"multimediaviewer-license-cc-by-sa-1.0": "CC 表示-継承 1.0",
@@ -121,14 +123,5 @@
 	"multimediaviewer-reuse-warning-noattribution": "このファイルには帰属情報がありません。",
 	"multimediaviewer-reuse-warning-generic": "使用する前に[$1 詳細]を確認してください。",
 	"multimediaviewer-attr-plain": "プレーン",
-	"multimediaviewer-disable-confirmation-header": "メディアビューアーは無効になりました。",
-	"multimediaviewer-disable-confirmation-text": "次回$1のサムネイルをクリックすると、全てのファイルの詳細を直接閲覧できます。",
-	"multimediaviewer-enable-dialog-header": "メディアビューアーを有効にしますか？",
-	"multimediaviewer-enable-text-header": "初期化によりこのメディアの表示機能を全てのファイルで有効にします。",
-	"multimediaviewer-enable-submit-button": " メディアビューアーを有効にする",
-	"multimediaviewer-enable-confirmation-header": "メディアビューアーはすべてのファイルについて有効になりました。",
-	"multimediaviewer-enable-confirmation-text": "次回サムネイルの$1をクリックし, メディアビューアーを使用します。",
-	"multimediaviewer-enable-alert": "メディアビューアーは現在使用できません。",
-	"multimediaviewer-disable-info-title": "メディアビューアーを無効にしました",
-	"multimediaviewer-disable-info": "各ファイルをメディアビューアーで閲覧することもできます。"
+	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About メディアビューアー]</span>を有効にする"
 }

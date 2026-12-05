@@ -1,6 +1,7 @@
 {
 	"@metadata": {
 		"authors": [
+			"Dimitrys AF",
 			"Geraki",
 			"Giorgos456",
 			"Glavkos",
@@ -13,8 +14,7 @@
 			"Protnet",
 			"Sarri.greek",
 			"Stam.nikos",
-			"Warudo",
-			"Dimitrys AF"
+			"Warudo"
 		]
 	},
 	"apihelp-main-param-action": "Ποια ενέργεια θα εκτελεστεί. Αυτή η παράμετρος θα πρέπει να αποστέλλεται ως μέρος του URL του αιτήματος (όχι στο σώμα POST) για ευκολία χρήσης στην αποσφαλμάτωση, στα αναλυτικά στοιχεία και στη δρομολόγηση ή το φιλτράρισμα αιτημάτων.",

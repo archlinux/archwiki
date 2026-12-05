@@ -24,13 +24,14 @@
 
 namespace MediaWiki\Extension\CategoryTree;
 
+use MediaWiki\Category\Hook\CategoryViewerGenerateLinkHook;
 use MediaWiki\Config\Config;
-use MediaWiki\Context\RequestContext;
+use MediaWiki\Context\IContextSource;
 use MediaWiki\Hook\CategoryViewer__doCategoryQueryHook;
-use MediaWiki\Hook\CategoryViewer__generateLinkHook;
 use MediaWiki\Linker\LinkTarget;
 use MediaWiki\Output\Hook\OutputPageRenderCategoryLinkHook;
 use MediaWiki\Output\OutputPage;
+use MediaWiki\Page\PageReference;
 use MediaWiki\Page\ProperPageIdentity;
 use MediaWiki\Parser\Hook\ParserFirstCallInitHook;
 use MediaWiki\Parser\Parser;
@@ -41,7 +42,7 @@ use MediaWiki\Skin\Skin;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Specials\Hook\SpecialTrackingCategories__generateCatLinkHook;
 use MediaWiki\Specials\Hook\SpecialTrackingCategories__preprocessHook;
-use MediaWiki\Title\Title;
+use MediaWiki\Title\TitleFactory;
 use MediaWiki\Title\TitleFormatter;
 use Wikimedia\Rdbms\IResultWrapper;
 
@@ -56,12 +57,15 @@ class Hooks implements
 	ParserFirstCallInitHook,
 	OutputPageRenderCategoryLinkHook,
 	CategoryViewer__doCategoryQueryHook,
-	CategoryViewer__generateLinkHook
+	CategoryViewerGenerateLinkHook
 {
+	private const PARSE_SOURCE = 'categorytree';
+
 	public function __construct(
 		private readonly CategoryCache $categoryCache,
 		private readonly CategoryTreeFactory $categoryTreeFactory,
 		private readonly Config $config,
+		private readonly TitleFactory $titleFactory,
 		private readonly TitleFormatter $titleFormatter,
 	) {
 	}
@@ -173,9 +177,9 @@ class Hooks implements
 
 			$disableCache = $this->config->get( 'CategoryTreeDisableCache' );
 			if ( $disableCache === true ) {
-				$parserOutput->updateCacheExpiry( 0 );
+				$parserOutput->updateCacheExpiry( 0, self::PARSE_SOURCE );
 			} elseif ( is_int( $disableCache ) ) {
-				$parserOutput->updateCacheExpiry( $disableCache );
+				$parserOutput->updateCacheExpiry( $disableCache, self::PARSE_SOURCE );
 			}
 		}
 
@@ -184,25 +188,11 @@ class Hooks implements
 		$attr = Sanitizer::validateTagAttributes( $argv, 'div' );
 
 		$hideroot = OptionManager::decodeBoolean( $argv['hideroot'] ?? false );
-		$onlyroot = OptionManager::decodeBoolean( $argv['onlyroot'] ?? false );
 		$depthArg = (int)( $argv['depth'] ?? 1 );
 
 		$depth = $ct->optionManager->capDepth( $depthArg );
-		if ( $onlyroot ) {
-			$depth = 0;
-			$message = '<span class="error">'
-				. wfMessage( 'categorytree-onlyroot-message' )->inContentLanguage()->parse()
-				. '</span>';
-			if ( $parser ) {
-				$parser->getOutput()->addWarningMsg( 'categorytree-deprecation-warning' );
-				$parser->addTrackingCategory( 'categorytree-deprecation-category' );
-			}
-		} else {
-			$message = '';
-		}
 
-		return $message .
-			$ct->getTag( $cat ?? '', $hideroot, $attr, $depth );
+		return $ct->getTag( $cat ?? '', $hideroot, $attr, $depth );
 	}
 
 	/**
@@ -297,18 +287,25 @@ class Hooks implements
 	}
 
 	/**
+	 * @param IContextSource $context
 	 * @param string $type
-	 * @param Title $title
-	 * @param string $html
-	 * @param string &$link
+	 * @param PageReference $page
+	 * @param string|null $html
+	 * @param string|null &$link
 	 * @return bool
 	 */
-	public function onCategoryViewer__generateLink( $type, $title, $html, &$link ) {
+	public function onCategoryViewerGenerateLink(
+		IContextSource $context,
+		string $type,
+		PageReference $page,
+		?string $html,
+		?string &$link,
+	) {
 		if ( $type !== 'subcat' || $link !== null ) {
 			return true;
 		}
 
-		$request = RequestContext::getMain()->getRequest();
+		$request = $context->getRequest();
 		if ( $request->getCheck( 'notree' ) ) {
 			return true;
 		}
@@ -320,11 +317,12 @@ class Hooks implements
 		}
 		$tree = $this->categoryTreeFactory->newCategoryTree( $options );
 
+		$title = $this->titleFactory->newFromPageReference( $page );
 		$cat = $this->categoryCache->getCategory( $title );
 
 		$link = $tree->renderNodeInfo( $title, $cat );
 
-		CategoryTree::setHeaders( RequestContext::getMain()->getOutput() );
+		CategoryTree::setHeaders( $context->getOutput() );
 		return false;
 	}
 }

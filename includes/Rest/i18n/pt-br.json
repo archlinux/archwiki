@@ -4,12 +4,12 @@
 			"Eduardo Addad de Oliveira",
 			"Eduardoaddad",
 			"Felipe L. Ewald",
+			"Fúlvio",
 			"Jhonnatanricardo",
 			"Mitternachtvega",
 			"Ninawauwau",
 			"Re demz",
-			"Sixaxis",
-			"Fúlvio"
+			"Sixaxis"
 		]
 	},
 	"rest-prefix-mismatch": "O caminho pedido ($1) não estava no interior do caminho base da API REST ($2)",
@@ -89,6 +89,7 @@
 	"rest-module": "Módulo",
 	"rest-module-default": "Módulo padrão",
 	"rest-module-extra-routes-title": "API REST do MediaWiki",
+	"rest-sandbox-server-production": "(Produção)",
 	"rest-module-content.v1-title": "API de conteúdo",
 	"rest-module-site.v1-title": "API do site"
 }

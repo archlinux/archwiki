@@ -6,18 +6,18 @@
 			"Escargot bleu",
 			"Gomoko",
 			"JLTRY",
+			"Pamputt",
 			"Thibaut120094",
 			"Urhixidur",
 			"Verdy p",
-			"Wladek92",
-			"Pamputt"
+			"Wladek92"
 		]
 	},
 	"oathauth-webauthn-module-label": "Clé de sécurité",
 	"oathauth-webauthn-javascript-required": "JavaScript doit être activé dans votre navigateur pour utiliser WebAuthn.",
 	"oathauth-webauthn-ui-login-prompt": "Veuillez toucher votre dispositif de vérification ou suivre les instructions du navigateur",
 	"oathauth-webauthn-ui-add-key": "Ajouter une clef",
-	"oathauth-webauthn-error-browser-unsupported": "Ce navigateur ne prend pas en charge le protocole WebAuthentication ou celui-ci n’est pas disponible pour ce site web. Veuillez essayer avec un autre navigateur. [https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support En savoir plus].",
+	"oathauth-webauthn-error-browser-unsupported": "Ce navigateur ne prend pas en charge le protocole WebAuthentication ou celui-ci n’est pas disponible pour ce site web. Veuillez essayer avec un autre navigateur. [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support En savoir plus].",
 	"oathauth-webauthn-error-browser-unsupported-console": "Ce navigateur ne prend pas en charge WebAuthentication ou n’est pas disponible pour ce site web.",
 	"oathauth-webauthn-error-auth-generic": "Le processus d’authentification a été interrompu. Veuillez redémarrer le processus d’authentification.",
 	"oathauth-webauthn-error-reg-generic": "Impossible de vérifier votre clef. Veuillez redémarrer le processus d’inscription.",
@@ -41,5 +41,6 @@
 	"oathauth-webauthn-credential-label": "Références de l’utilisateur",
 	"oathauth-webauthn-credential-help": "Références de l’utilisateur basées sur les données d’authentification",
 	"oathauth-webauthn-add-security-key": "Ajouter une clé de sécurité",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "Utiliser une clé de sécurité ou une clé de passe"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "Utiliser une clé de sécurité ou une clé de passe",
+	"oathauth-webauthn-reauth-passkey-button": "Continuer avec une clé de passe"
 }

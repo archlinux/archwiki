@@ -8,10 +8,11 @@
  * counting. This way the counting style can be customized, and counts update
  * automatically when content is modified.
  */
-.mw-parser-output {
+.mw-parser-output[ data-mw-parsoid-version ] {
 	counter-reset: mw-numbered-ext-link;
 
-	a[ rel~='mw:ExtLink' ]:empty::after {
+	/* stylelint-disable selector-class-pattern */
+	a[ rel~='mw:ExtLink' ].autonumber:empty::after {
 		content: '[' counter( mw-numbered-ext-link ) ']';
 		counter-increment: mw-numbered-ext-link;
 	}

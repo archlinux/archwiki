@@ -17,8 +17,8 @@
 			"Thalensvk",
 			"TomášPolonec",
 			"Vlad5250",
-			"Yardom78",
-			"Wizzard"
+			"Wizzard",
+			"Yardom78"
 		]
 	},
 	"preferences": "Nastavenia",
@@ -60,6 +60,7 @@
 	"prefs-user-downloaddata-info": "Údaje môjho účtu z tohto projektu",
 	"prefs-user-restoreprefs-label": "Resetovať nastavenia:",
 	"prefs-user-restoreprefs-info": "Obnoviť všetky predvolené nastavenia (vo všetkých sekciách)",
+	"prefs-accountsecurity": "Zabezpečenie účtu",
 	"prefs-i18n": "Internacionalizácia",
 	"yourlanguage": "Jazyk:",
 	"yourgender": "Ako si želáte byť označovaný?",
@@ -145,6 +146,10 @@
 	"prefs-files": "Súbory",
 	"imagemaxsize": "Obmedziť veľkosť obrázka na popisnej stránke súboru:",
 	"thumbsize": "Veľkosť náhľadu:",
+	"thumbsize-small": "Malý",
+	"thumbsize-regular": "Bežný",
+	"thumbsize-large": "Veľký",
+	"thumbsize-help": "Niektorí používatelia môžu uprednostňovať menšie alebo väčšie náhľady než zvyčajne. Bežná veľkosť je $1 pixelov.",
 	"prefs-diffs": "Rozdiely",
 	"tog-diffonly": "Nezobrazovať obsah stránky pod rozdielmi",
 	"tog-norollbackdiff": "Vynechať rozdiel po vykonaní rollbacku",

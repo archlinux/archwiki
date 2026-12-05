@@ -16,6 +16,7 @@ use MediaWiki\Auth\Hook\UserLoggedInHook;
 use MediaWiki\ChangeTags\Hook\ChangeTagsListActiveHook;
 use MediaWiki\ChangeTags\Hook\ListDefinedTagsHook;
 use MediaWiki\Config\Config;
+use MediaWiki\Config\ConfigFactory;
 use MediaWiki\Context\IContextSource;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Deferred\DeferredUpdates;
@@ -23,20 +24,29 @@ use MediaWiki\Diff\Hook\DifferenceEngineViewHeaderHook;
 use MediaWiki\Diff\Hook\TextSlotDiffRendererTablePrefixHook;
 use MediaWiki\Diff\TextSlotDiffRenderer;
 use MediaWiki\EditPage\EditPage;
+use MediaWiki\Extension\Disambiguator\Lookup as DisambiguatorLookup;
 use MediaWiki\Extension\VisualEditor\EditCheck\ApiEditCheckReferenceUrl;
 use MediaWiki\Extension\VisualEditor\Services\VisualEditorAvailabilityLookup;
 use MediaWiki\Hook\BeforeInitializeHook;
 use MediaWiki\Hook\EditPage__showEditForm_fieldsHook;
 use MediaWiki\Hook\ParserTestGlobalsHook;
+use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\Html\Html;
 use MediaWiki\HTMLForm\HTMLForm;
 use MediaWiki\Language\Language;
+use MediaWiki\Language\LanguageConverterFactory;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Output\Hook\BeforePageDisplayHook;
 use MediaWiki\Output\Hook\MakeGlobalVariablesScriptHook;
 use MediaWiki\Output\Hook\OutputPageBodyAttributesHook;
 use MediaWiki\Output\OutputPage;
 use MediaWiki\Page\Article;
+use MediaWiki\Page\Hook\ArticleParserOptionsHook;
+use MediaWiki\Page\WikiPageFactory;
+use MediaWiki\Parser\Hook\ParserOptionsDefaultsHook;
+use MediaWiki\Parser\MagicWordFactory;
+use MediaWiki\Parser\ParserOptions;
+use MediaWiki\Permissions\PermissionManager;
 use MediaWiki\Preferences\Hook\GetPreferencesHook;
 use MediaWiki\Preferences\Hook\PreferencesFormPreSaveHook;
 use MediaWiki\RecentChanges\Hook\RecentChange_saveHook;
@@ -46,17 +56,24 @@ use MediaWiki\Request\WebRequest;
 use MediaWiki\ResourceLoader\Hook\ResourceLoaderGetConfigVarsHook;
 use MediaWiki\ResourceLoader\Hook\ResourceLoaderRegisterModulesHook;
 use MediaWiki\ResourceLoader\ResourceLoader;
+use MediaWiki\ShadowPage\ShadowPageLoader;
 use MediaWiki\Skin\Hook\SkinEditSectionLinksHook;
 use MediaWiki\Skin\Hook\SkinTemplateNavigation__UniversalHook;
 use MediaWiki\Skin\Skin;
 use MediaWiki\Skin\SkinTemplate;
 use MediaWiki\SpecialPage\Hook\RedirectSpecialArticleRedirectParamsHook;
 use MediaWiki\SpecialPage\SpecialPage;
+use MediaWiki\Title\NamespaceInfo;
 use MediaWiki\Title\Title;
+use MediaWiki\User\Options\UserOptionsManager;
 use MediaWiki\User\User;
 use MediaWiki\User\UserIdentity;
+use MediaWiki\Utils\UrlUtils;
+use MobileContext;
 use OOUI\ButtonGroupWidget;
 use OOUI\ButtonWidget;
+use Wikimedia\Rdbms\IConnectionProvider;
+use Wikimedia\Rdbms\ReadOnlyMode;
 
 class Hooks implements
 	TextSlotDiffRendererTablePrefixHook,
@@ -70,7 +87,9 @@ class Hooks implements
 	ListDefinedTagsHook,
 	MakeGlobalVariablesScriptHook,
 	OutputPageBodyAttributesHook,
+	ParserOptionsDefaultsHook,
 	ParserTestGlobalsHook,
+	ArticleParserOptionsHook,
 	PreferencesFormPreSaveHook,
 	RecentChange_saveHook,
 	RedirectSpecialArticleRedirectParamsHook,
@@ -104,6 +123,8 @@ class Hooks implements
 		'editcheck-tone',
 		'editcheck-tone-shown',
 		'editcheck-paste-shown',
+		'editcheck-llm-paste',
+		'editcheck-llm-paste-shown',
 		'editsuggestion-seen',
 		'editsuggestion-used',
 		// No longer in active use:
@@ -116,10 +137,28 @@ class Hooks implements
 		'visualeditor-switched'
 	];
 
+	private readonly Config $veConfig;
+	private readonly VisualEditorHookRunner $hookRunner;
+
 	public function __construct(
+		private readonly IConnectionProvider $dbProvider,
 		private readonly ExtensionRegistry $extensionRegistry,
 		private readonly VisualEditorAvailabilityLookup $visualEditorAvailabilityLookup,
+		private readonly LanguageConverterFactory $languageConverterFactory,
+		private readonly MagicWordFactory $magicWordFactory,
+		private readonly NamespaceInfo $namespaceInfo,
+		private readonly PermissionManager $permissionManager,
+		private readonly ReadOnlyMode $readOnlyMode,
+		private readonly ShadowPageLoader $shadowPageLoader,
+		private readonly UrlUtils $urlUtils,
+		private readonly UserOptionsManager $userOptionsManager,
+		private readonly WikiPageFactory $wikiPageFactory,
+		HookContainer $hookContainer,
+		ConfigFactory $configFactory,
+		private readonly ?MobileContext $mobileFrontendContext,
 	) {
+		$this->veConfig = $configFactory->makeConfig( 'visualeditor' );
+		$this->hookRunner = new VisualEditorHookRunner( $hookContainer );
 	}
 
 	/**
@@ -146,17 +185,18 @@ class Hooks implements
 	 * @param Skin $skin The skin that's going to build the UI.
 	 */
 	public function onBeforePageDisplay( $output, $skin ): void {
-		$services = MediaWikiServices::getInstance();
-		$hookRunner = new VisualEditorHookRunner( $services->getHookContainer() );
-		if ( !$hookRunner->onVisualEditorBeforeEditor( $output, $skin ) ) {
+		if ( !$this->hookRunner->onVisualEditorBeforeEditor( $output, $skin ) ) {
 			$output->addJsConfigVars( 'wgVisualEditorDisabledByHook', true );
 			return;
 		}
-		if ( !(
-			$this->extensionRegistry->isLoaded( 'MobileFrontend' ) &&
-			$services->getService( 'MobileFrontend.Context' )
-				->shouldDisplayMobileView()
-		) ) {
+
+		if ( $output->getTitle() && $output->getTitle()->isSpecial( 'EditCheckHeadless' ) ) {
+			// Special:EditCheckHeadless is intentionally minimal and self-contained.
+			// TODO: Shortcut on all special pages except allowed ones (e.g. Special:CollabPad)
+			return;
+		}
+
+		if ( !$this->mobileFrontendContext?->shouldDisplayMobileView() ) {
 			$output->addModules( 'ext.visualEditor.desktopArticleTarget.init' );
 			$output->addModuleStyles( [ 'ext.visualEditor.desktopArticleTarget.noscript' ] );
 		} else {
@@ -164,8 +204,7 @@ class Hooks implements
 		}
 
 		// add scroll offset js variable to output
-		$veConfig = $services->getConfigFactory()->makeConfig( 'visualeditor' );
-		$skinsToolbarScrollOffset = $veConfig->get( 'VisualEditorSkinToolbarScrollOffset' );
+		$skinsToolbarScrollOffset = $this->veConfig->get( 'VisualEditorSkinToolbarScrollOffset' );
 		$toolbarScrollOffset = 0;
 		$skinName = $skin->getSkinName();
 		if ( isset( $skinsToolbarScrollOffset[$skinName] ) ) {
@@ -179,12 +218,13 @@ class Hooks implements
 
 		$output->addJsConfigVars(
 			'wgEditSubmitButtonLabelPublish',
-			$veConfig->get( 'EditSubmitButtonLabelPublish' )
+			$this->veConfig->get( 'EditSubmitButtonLabelPublish' )
 		);
 
 		// TODO: Move to EditCheck
 		$isDisambiguation = $output->getTitle()->exists() &&
-			$services->getPageProps()->getProperties( $output->getTitle(), 'disambiguation' ) !== [];
+			class_exists( DisambiguatorLookup::class ) &&
+			DisambiguatorLookup::isMarkedAsDisambiguationPage( $output );
 		$output->addJsConfigVars( 'wgVisualEditorPageIsDisambiguation', $isDisambiguation );
 
 		// Don't index VE edit pages (T319124)
@@ -279,8 +319,14 @@ class Hooks implements
 	private function isSupportedEditPage( Title $title, User $user, WebRequest $req ): bool {
 		if (
 			$req->getVal( 'action' ) !== 'edit' ||
-			!MediaWikiServices::getInstance()->getPermissionManager()->quickUserCan( 'edit', $user, $title )
+			!$this->permissionManager->quickUserCan( 'edit', $user, $title )
 		) {
+			return false;
+		}
+
+		// Suppress the takeover for this page view only.
+		// Duplicated in ve.init.mw.DesktopArticleTarget.init.js#getEditModeFromUrl
+		if ( $req->getCheck( 'venoautoload' ) ) {
 			return false;
 		}
 
@@ -290,13 +336,13 @@ class Hooks implements
 			}
 		}
 
-		switch ( self::getEditPageEditor( $user, $req ) ) {
+		switch ( $this->getEditPageEditor( $user, $req ) ) {
 			case 'visualeditor':
 				return $this->visualEditorAvailabilityLookup->isAvailable( $title, $req, $user ) ||
-					self::isWikitextAvailable( $title, $user );
+					$this->isWikitextAvailable( $title, $user );
 			case 'wikitext':
 			default:
-				return self::isWikitextAvailable( $title, $user );
+				return $this->isWikitextAvailable( $title, $user );
 		}
 	}
 
@@ -305,10 +351,8 @@ class Hooks implements
 	 * @param UserIdentity $user
 	 * @return bool
 	 */
-	private static function isWikitextAvailable( Title $title, UserIdentity $user ): bool {
-		$services = MediaWikiServices::getInstance();
-		$userOptionsLookup = $services->getUserOptionsLookup();
-		return $userOptionsLookup->getOption( $user, 'visualeditor-newwikitext' ) &&
+	private function isWikitextAvailable( Title $title, UserIdentity $user ): bool {
+		return $this->userOptionsManager->getOption( $user, 'visualeditor-newwikitext' ) &&
 			$title->getContentModel() === 'wikitext';
 	}
 
@@ -317,15 +361,13 @@ class Hooks implements
 	 * @param string $key
 	 * @param string $value
 	 */
-	private static function deferredSetUserOption( UserIdentity $user, string $key, string $value ): void {
-		DeferredUpdates::addCallableUpdate( static function () use ( $user, $key, $value ) {
-			$services = MediaWikiServices::getInstance();
-			if ( $services->getReadOnlyMode()->isReadOnly() ) {
+	private function deferredSetUserOption( UserIdentity $user, string $key, string $value ): void {
+		DeferredUpdates::addCallableUpdate( function () use ( $user, $key, $value ) {
+			if ( $this->readOnlyMode->isReadOnly() ) {
 				return;
 			}
-			$userOptionsManager = $services->getUserOptionsManager();
-			$userOptionsManager->setOption( $user, $key, $value );
-			$userOptionsManager->saveOptions( $user );
+			$this->userOptionsManager->setOption( $user, $key, $value );
+			$this->userOptionsManager->saveOptions( $user );
 		} );
 	}
 
@@ -339,16 +381,10 @@ class Hooks implements
 	 */
 	public function onCustomEditor( $article, $user ) {
 		$req = $article->getContext()->getRequest();
-		$services = MediaWikiServices::getInstance();
-		$urlUtils = $services->getUrlUtils();
-		$veConfig = $services->getConfigFactory()->makeConfig( 'visualeditor' );
 
-		if ( $this->extensionRegistry->isLoaded( 'MobileFrontend' ) ) {
-			// If mobilefrontend is involved it can make its own decisions about this
-			$mobFrontContext = MediaWikiServices::getInstance()->getService( 'MobileFrontend.Context' );
-			if ( $mobFrontContext->shouldDisplayMobileView() ) {
-				return true;
-			}
+		// If mobilefrontend is involved it can make its own decisions about this
+		if ( $this->mobileFrontendContext?->shouldDisplayMobileView() ) {
+			return true;
 		}
 
 		if ( !$this->visualEditorAvailabilityLookup->isEnabledForUser( $user ) ) {
@@ -360,7 +396,7 @@ class Hooks implements
 		if ( $req->getVal( 'venoscript' ) ) {
 			$req->response()->setCookie( 'VEE', 'wikitext', 0, [ 'prefix' => '' ] );
 			if ( $user->isNamed() ) {
-				self::deferredSetUserOption( $user, 'visualeditor-editor', 'wikitext' );
+				$this->deferredSetUserOption( $user, 'visualeditor-editor', 'wikitext' );
 			}
 			return true;
 		}
@@ -374,7 +410,7 @@ class Hooks implements
 			$titleMsg = $title->exists() ? 'editing' : 'creating';
 			$out->setPageTitleMsg( wfMessage( $titleMsg, $title->getPrefixedText() ) );
 			// @phan-suppress-next-line PhanTypeMismatchArgumentNullable Only null for invalid URL, shouldn't happen
-			$out->showPendingTakeover( $url, 'visualeditor-toload', $urlUtils->expand( $url ) );
+			$out->showPendingTakeover( $url, 'visualeditor-toload', $this->urlUtils->expand( $url ) );
 
 			$out->setRevisionId( $req->getInt( 'oldid', $article->getRevIdFetched() ) );
 			return false;
@@ -387,16 +423,14 @@ class Hooks implements
 	 * @param WebRequest $req
 	 * @return string 'wikitext' or 'visual'
 	 */
-	private static function getEditPageEditor( User $user, WebRequest $req ): string {
-		$config = MediaWikiServices::getInstance()->getConfigFactory()
-			->makeConfig( 'visualeditor' );
-		if ( $config->get( 'VisualEditorDisableForAnons' ) && !$user->isRegistered() ) {
+	private function getEditPageEditor( User $user, WebRequest $req ): string {
+		if ( $this->veConfig->get( 'VisualEditorDisableForAnons' ) && !$user->isRegistered() ) {
 			return 'wikitext';
 		}
 		$isRedLink = $req->getBool( 'redlink' );
 		// On dual-edit-tab wikis, the edit page must mean the user wants wikitext,
 		// unless following a redlink
-		if ( !$config->get( 'VisualEditorUseSingleEditTab' ) && !$isRedLink ) {
+		if ( !$this->veConfig->get( 'VisualEditorUseSingleEditTab' ) && !$isRedLink ) {
 			return 'wikitext';
 		}
 		// Adding a new section is not supported in visual mode
@@ -483,15 +517,7 @@ class Hooks implements
 	 * @param array &$links Navigation links.
 	 */
 	public function onSkinTemplateNavigation__Universal( $skin, &$links ): void {
-		$services = MediaWikiServices::getInstance();
-		$userOptionsLookup = $services->getUserOptionsLookup();
-		$config = $services->getConfigFactory()
-			->makeConfig( 'visualeditor' );
-
-		if (
-			$this->extensionRegistry->isLoaded( 'MobileFrontend' ) &&
-			$services->getService( 'MobileFrontend.Context' )->shouldDisplayMobileView()
-		) {
+		if ( $this->mobileFrontendContext?->shouldDisplayMobileView() ) {
 			return;
 		}
 
@@ -500,36 +526,35 @@ class Hooks implements
 			return;
 		}
 
-		$hookRunner = new VisualEditorHookRunner( $services->getHookContainer() );
-		if ( !$hookRunner->onVisualEditorBeforeEditor( $skin->getOutput(), $skin ) ) {
+		if ( !$this->hookRunner->onVisualEditorBeforeEditor( $skin->getOutput(), $skin ) ) {
 			return;
 		}
 
 		$user = $skin->getUser();
 		if (
-			$config->get( 'VisualEditorUseSingleEditTab' ) &&
-			$userOptionsLookup->getOption( $user, 'visualeditor-tabs' ) === 'prefer-wt'
+			$this->veConfig->get( 'VisualEditorUseSingleEditTab' ) &&
+			$this->userOptionsManager->getOption( $user, 'visualeditor-tabs' ) === 'prefer-wt'
 		) {
 			return;
 		}
 
 		if (
-			$config->get( 'VisualEditorUseSingleEditTab' ) &&
-			wfTimestampNow() < $config->get( 'VisualEditorSingleEditTabSwitchTimeEnd' ) &&
+			$this->veConfig->get( 'VisualEditorUseSingleEditTab' ) &&
+			wfTimestampNow() < $this->veConfig->get( 'VisualEditorSingleEditTabSwitchTimeEnd' ) &&
 			$user->isNamed() &&
 			$this->visualEditorAvailabilityLookup->isEnabledForUser( $user ) &&
-			!$userOptionsLookup->getOption( $user, 'visualeditor-hidetabdialog' ) &&
-			$userOptionsLookup->getOption( $user, 'visualeditor-tabs' ) === 'remember-last'
+			!$this->userOptionsManager->getOption( $user, 'visualeditor-hidetabdialog' ) &&
+			$this->userOptionsManager->getOption( $user, 'visualeditor-tabs' ) === 'remember-last'
 		) {
 			// Check if the user has made any edits before the SET switch time
-			$dbr = $services->getConnectionProvider()->getReplicaDatabase();
+			$dbr = $this->dbProvider->getReplicaDatabase();
 			$revExists = $dbr->newSelectQueryBuilder()
 				->from( 'revision' )
 				->field( '1' )
 				->where( [
 					'rev_actor' => $user->getActorId(),
 					$dbr->expr( 'rev_timestamp', '<', $dbr->timestamp(
-						$config->get( 'VisualEditorSingleEditTabSwitchTime' )
+						$this->veConfig->get( 'VisualEditorSingleEditTabSwitchTime' )
 					) )
 				] )
 				->caller( __METHOD__ )
@@ -543,7 +568,7 @@ class Hooks implements
 		if (
 			!$this->visualEditorAvailabilityLookup->isEnabledForUser( $user ) ||
 			// T253941: This option does not actually disable the editor, only leaves the tabs/links unchanged
-			( $config->get( 'VisualEditorDisableForAnons' ) && !$user->isRegistered() )
+			( $this->veConfig->get( 'VisualEditorDisableForAnons' ) && !$user->isRegistered() )
 		) {
 			return;
 		}
@@ -553,12 +578,11 @@ class Hooks implements
 		// change "Edit" to "Edit source".
 		$isAvailable = $this->visualEditorAvailabilityLookup->isAvailable( $title, $skin->getRequest(), $user );
 
-		$tabMessages = $config->get( 'VisualEditorTabMessages' );
+		$tabMessages = $this->veConfig->get( 'VisualEditorTabMessages' );
 		// Rebuild the $links['views'] array and inject the VisualEditor tab before or after
 		// the edit tab as appropriate. We have to rebuild the array because PHP doesn't allow
 		// us to splice into the middle of an associative array.
 		$newViews = [];
-		$wikiPageFactory = $services->getWikiPageFactory();
 		if ( $title->inNamespace( NS_SPECIAL ) ) {
 			// @see https://phabricator.wikimedia.org/T376487
 			// The WikiPageFactory call would fatal if $title points to a special page, but sometimes,
@@ -566,7 +590,7 @@ class Hooks implements
 			// tab to itself. Luckily most special pages are smarter than that.
 			$isRemote = false;
 		} else {
-			$isRemote = !$wikiPageFactory->newFromTitle( $title )->isLocal();
+			$isRemote = !$this->wikiPageFactory->newFromTitle( $title )->isLocal();
 		}
 
 		$skinHasEditIcons = in_array(
@@ -576,11 +600,9 @@ class Hooks implements
 
 		foreach ( $links['views'] as $action => $data ) {
 			if ( $action === 'edit' ) {
+				$shadowPage = $this->shadowPageLoader->get( $title );
 				// Build the VisualEditor tab
-				$existing = $title->exists() || (
-					$title->inNamespace( NS_MEDIAWIKI ) &&
-					$title->getDefaultMessageText() !== false
-				);
+				$existing = $title->exists() || $shadowPage?->existsForEdit();
 				$action = $existing ? 'edit' : 'create';
 				$veParams = $skin->editUrlOptions();
 				// Remove action=edit
@@ -652,11 +674,11 @@ class Hooks implements
 				$editor = self::getLastEditor( $user, $skin->getRequest() );
 				if (
 					$isAvailable &&
-					$config->get( 'VisualEditorUseSingleEditTab' ) &&
+					$this->veConfig->get( 'VisualEditorUseSingleEditTab' ) &&
 					(
-						$userOptionsLookup->getOption( $user, 'visualeditor-tabs' ) === 'prefer-ve' ||
+						$this->userOptionsManager->getOption( $user, 'visualeditor-tabs' ) === 'prefer-ve' ||
 						(
-							$userOptionsLookup->getOption( $user, 'visualeditor-tabs' ) === 'remember-last' &&
+							$this->userOptionsManager->getOption( $user, 'visualeditor-tabs' ) === 'remember-last' &&
 							$editor === 'visualeditor'
 						)
 					)
@@ -666,14 +688,14 @@ class Hooks implements
 				} elseif (
 					$isAvailable &&
 					(
-						!$config->get( 'VisualEditorUseSingleEditTab' ) ||
-						$userOptionsLookup->getOption( $user, 'visualeditor-tabs' ) === 'multi-tab'
+						!$this->veConfig->get( 'VisualEditorUseSingleEditTab' ) ||
+						$this->userOptionsManager->getOption( $user, 'visualeditor-tabs' ) === 'multi-tab'
 					)
 				) {
 					// Change icon
 					$editTab['icon'] = $skinHasEditIcons ? 'wikiText' : null;
 					// Inject the VE tab before or after the edit tab
-					if ( $config->get( 'VisualEditorTabPosition' ) === 'before' ) {
+					if ( $this->veConfig->get( 'VisualEditorTabPosition' ) === 'before' ) {
 						$editTab['class'] .= ' collapsible';
 						$newViews['ve-edit'] = $veTab;
 						$newViews['edit'] = $editTab;
@@ -683,11 +705,11 @@ class Hooks implements
 						$newViews['ve-edit'] = $veTab;
 					}
 				} elseif (
-					!$config->get( 'VisualEditorUseSingleEditTab' ) ||
+					!$this->veConfig->get( 'VisualEditorUseSingleEditTab' ) ||
 					!$isAvailable ||
-					$userOptionsLookup->getOption( $user, 'visualeditor-tabs' ) === 'multi-tab' ||
+					$this->userOptionsManager->getOption( $user, 'visualeditor-tabs' ) === 'multi-tab' ||
 					(
-						$userOptionsLookup->getOption( $user, 'visualeditor-tabs' ) === 'remember-last' &&
+						$this->userOptionsManager->getOption( $user, 'visualeditor-tabs' ) === 'remember-last' &&
 						$editor === 'wikitext'
 					)
 				) {
@@ -719,9 +741,21 @@ class Hooks implements
 	}
 
 	/**
+	 * Get the change tags that VisualEditor knows, with the tags that other
+	 * extensions add through the VisualEditorRegisterChangeTags hook.
+	 *
+	 * @return string[]
+	 */
+	private function getTags(): array {
+		$extraTags = [];
+		$this->hookRunner->onVisualEditorRegisterChangeTags( $extraTags );
+		return array_values( array_unique( array_merge( static::TAGS, $extraTags ) ) );
+	}
+
+	/**
 	 * Called when an edit is saved
 	 * Adds 'visualeditor-switched' tag to the edit if requested
-	 * Adds whatever tags from static::TAGS are present in the vetags parameter
+	 * Adds whatever known tags are present in the vetags parameter
 	 *
 	 * @param RecentChange $rc The new RC entry.
 	 */
@@ -732,7 +766,7 @@ class Hooks implements
 		}
 
 		$tags = explode( ',', $request->getVal( 'vetags' ) ?? '' );
-		$tags = array_values( array_intersect( $tags, static::TAGS ) );
+		$tags = array_values( array_intersect( $tags, $this->getTags() ) );
 		if ( $tags ) {
 			$rc->addTags( $tags );
 		}
@@ -754,20 +788,12 @@ class Hooks implements
 	public function onSkinEditSectionLinks( $skin, $title, $section,
 		$tooltip, &$result, $lang
 	) {
-		$services = MediaWikiServices::getInstance();
-		$userOptionsLookup = $services->getUserOptionsLookup();
-		$config = $services->getConfigFactory()
-			->makeConfig( 'visualeditor' );
-
 		// Exit if we're in parserTests
 		if ( isset( $GLOBALS[ 'wgVisualEditorInParserTests' ] ) ) {
 			return;
 		}
 
-		if (
-			$this->extensionRegistry->isLoaded( 'MobileFrontend' ) &&
-			$services->getService( 'MobileFrontend.Context' )->shouldDisplayMobileView()
-		) {
+		if ( $this->mobileFrontendContext?->shouldDisplayMobileView() ) {
 			return;
 		}
 
@@ -776,7 +802,7 @@ class Hooks implements
 		if (
 			!$this->visualEditorAvailabilityLookup->isEnabledForUser( $user ) ||
 			// T253941: This option does not actually disable the editor, only leaves the tabs/links unchanged
-			( $config->get( 'VisualEditorDisableForAnons' ) && !$user->isRegistered() )
+			( $this->veConfig->get( 'VisualEditorDisableForAnons' ) && !$user->isRegistered() )
 		) {
 			return;
 		}
@@ -784,22 +810,16 @@ class Hooks implements
 		// Exit if we're on a foreign file description page
 		if (
 			$title->inNamespace( NS_FILE ) &&
-			!$services->getWikiPageFactory()->newFromTitle( $title )->isLocal()
+			!$this->wikiPageFactory->newFromTitle( $title )->isLocal()
 		) {
 			return;
 		}
 
-		$editor = self::getLastEditor( $user, $skin->getRequest() );
-		if (
-			!$config->get( 'VisualEditorUseSingleEditTab' ) ||
-			$userOptionsLookup->getOption( $user, 'visualeditor-tabs' ) === 'multi-tab' ||
-			(
-				$userOptionsLookup->getOption( $user, 'visualeditor-tabs' ) === 'remember-last' &&
-				$editor === 'wikitext'
-			)
-		) {
+		$linkBehaviour = $skin->getParserOptions()?->getOption( 'visibleLinks' ) ?? SectionLinkBehaviour::LINK_BOTH;
+
+		if ( $linkBehaviour === SectionLinkBehaviour::LINK_WT || $linkBehaviour === SectionLinkBehaviour::LINK_BOTH ) {
 			// Don't add ve-edit, but do update the edit tab (e.g. "Edit source").
-			$tabMessages = $config->get( 'VisualEditorTabMessages' );
+			$tabMessages = $this->veConfig->get( 'VisualEditorTabMessages' );
 			// The following messages can be used here:
 			// * visualeditor-ca-editsource-section
 			$sourceEditSection = $tabMessages['editsectionsource'];
@@ -813,10 +833,7 @@ class Hooks implements
 		}
 
 		// Exit if we're using the single edit tab.
-		if (
-			$config->get( 'VisualEditorUseSingleEditTab' ) &&
-			$userOptionsLookup->getOption( $user, 'visualeditor-tabs' ) !== 'multi-tab'
-		) {
+		if ( $linkBehaviour !== SectionLinkBehaviour::LINK_BOTH ) {
 			return;
 		}
 
@@ -860,11 +877,37 @@ class Hooks implements
 			$result['editsection']['icon'] = $skinHasEditIcons ? 'wikiText' : null;
 
 			$result['veeditsection'] = $veLink;
-			if ( $config->get( 'VisualEditorTabPosition' ) === 'before' ) {
+			if ( $this->veConfig->get( 'VisualEditorTabPosition' ) === 'before' ) {
 				krsort( $result );
 				// TODO: This will probably cause weird ordering if any other extensions added something
 				// already.
 				// ... wfArrayInsertBefore?
+			}
+		}
+	}
+
+	public function onArticleParserOptions( Article $article, ParserOptions $popts ) {
+		$popts->setOption( 'visibleLinks', SectionLinkBehaviour::LINK_SINGLE );
+
+		$user = $article->getContext()->getUser();
+		$request = $article->getContext()->getRequest();
+
+		$editor = self::getLastEditor( $user, $request );
+		if (
+				$this->userOptionsManager->getOption( $user, 'visualeditor-tabs' ) === 'remember-last' &&
+				$editor === 'wikitext'
+		) {
+			$popts->setOption( 'visibleLinks', SectionLinkBehaviour::LINK_WT );
+		}
+
+		if (
+			!$this->veConfig->get( 'VisualEditorUseSingleEditTab' ) ||
+			$this->userOptionsManager->getOption( $user, 'visualeditor-tabs' ) === 'multi-tab'
+		) {
+			if ( $this->visualEditorAvailabilityLookup->isAvailable( $article->getTitle(), $request, $user ) ) {
+				$popts->setOption( 'visibleLinks', SectionLinkBehaviour::LINK_BOTH );
+			} else {
+				$popts->setOption( 'visibleLinks', SectionLinkBehaviour::LINK_WT );
 			}
 		}
 	}
@@ -896,10 +939,7 @@ class Hooks implements
 	 * @param array &$preferences Their preferences object
 	 */
 	public function onGetPreferences( $user, &$preferences ) {
-		$services = MediaWikiServices::getInstance();
-		$userOptionsLookup = $services->getUserOptionsLookup();
-		$veConfig = $services->getConfigFactory()->makeConfig( 'visualeditor' );
-		$isBeta = $veConfig->get( 'VisualEditorEnableBetaFeature' );
+		$isBeta = $this->veConfig->get( 'VisualEditorEnableBetaFeature' );
 
 		// Use the old preference keys to avoid having to migrate data for now.
 		// (One day we might write and run a maintenance script to update the
@@ -916,12 +956,12 @@ class Hooks implements
 				'type' => 'toggle',
 				'label-message' => 'visualeditor-preference-visualeditor',
 				'section' => 'editing/editor',
-				'default' => $userOptionsLookup->getOption( $user, 'visualeditor-betatempdisable' ) ||
-					$userOptionsLookup->getOption( $user, 'visualeditor-autodisable' )
+				'default' => $this->userOptionsManager->getOption( $user, 'visualeditor-betatempdisable' ) ||
+					$this->userOptionsManager->getOption( $user, 'visualeditor-autodisable' )
 			];
 		}
 
-		if ( $veConfig->get( 'VisualEditorEnableWikitext' ) ) {
+		if ( $this->veConfig->get( 'VisualEditorEnableWikitext' ) ) {
 			$preferences['visualeditor-newwikitext'] = [
 				'type' => 'toggle',
 				'label-message' => 'visualeditor-preference-newwikitexteditor-enable',
@@ -932,7 +972,7 @@ class Hooks implements
 
 		// Config option for Single Edit Tab
 		if (
-			$veConfig->get( 'VisualEditorUseSingleEditTab' ) &&
+			$this->veConfig->get( 'VisualEditorUseSingleEditTab' ) &&
 			$this->visualEditorAvailabilityLookup->isEnabledForUser( $user )
 		) {
 			$preferences['visualeditor-tabs'] = [
@@ -967,6 +1007,7 @@ class Hooks implements
 		$preferences['visualeditor-hidesourceswitchpopup'] = $api;
 		$preferences['visualeditor-hidevisualswitchpopup'] = $api;
 		$preferences['visualeditor-hideusered'] = $api;
+		$preferences['visualeditor-hidesourceswitcheducation'] = $api;
 		$preferences['visualeditor-findAndReplace-diacritic'] = $api;
 		$preferences['visualeditor-findAndReplace-findText'] = $api;
 		$preferences['visualeditor-findAndReplace-replaceText'] = $api;
@@ -987,22 +1028,19 @@ class Hooks implements
 	 * @param array $oldUserOptions
 	 */
 	public function onPreferencesFormPreSave( $data, $form, $user, &$result, $oldUserOptions ) {
-		$services = MediaWikiServices::getInstance();
-		$veConfig = $services->getConfigFactory()->makeConfig( 'visualeditor' );
-		$userOptionsManager = $services->getUserOptionsManager();
-		$isBeta = $veConfig->get( 'VisualEditorEnableBetaFeature' );
+		$isBeta = $this->veConfig->get( 'VisualEditorEnableBetaFeature' );
 
 		// The "autodisable" preference records whether the user has explicitly opted out of VE
 		// while it was in beta (which would otherwise not be saved, since it's the same as default).
 
 		if (
 			// When the user enables VE, clear the preference.
-			$userOptionsManager->getOption( $user, 'visualeditor-autodisable' ) &&
+			$this->userOptionsManager->getOption( $user, 'visualeditor-autodisable' ) &&
 			( $isBeta ?
-				$userOptionsManager->getOption( $user, 'visualeditor-enable' ) :
-				!$userOptionsManager->getOption( $user, 'visualeditor-betatempdisable' ) )
+				$this->userOptionsManager->getOption( $user, 'visualeditor-enable' ) :
+				!$this->userOptionsManager->getOption( $user, 'visualeditor-betatempdisable' ) )
 		) {
-			$userOptionsManager->setOption( $user, 'visualeditor-autodisable', false );
+			$this->userOptionsManager->setOption( $user, 'visualeditor-autodisable', false );
 		}
 	}
 
@@ -1020,7 +1058,7 @@ class Hooks implements
 	 * @param array &$tags Available change tags.
 	 */
 	public function onListDefinedTags( &$tags ) {
-		$tags = array_merge( $tags, static::TAGS );
+		$tags = array_merge( $tags, $this->getTags() );
 	}
 
 	/**
@@ -1031,8 +1069,7 @@ class Hooks implements
 	 */
 	public function onMakeGlobalVariablesScript( &$vars, $out ): void {
 		$pageLanguage = ApiVisualEditor::getPageLanguage( $out->getTitle() );
-		$converter = MediaWikiServices::getInstance()->getLanguageConverterFactory()
-			->getLanguageConverter( $pageLanguage );
+		$converter = $this->languageConverterFactory->getLanguageConverter( $pageLanguage );
 
 		$fallbacks = $converter->getVariantFallbacks( $converter->getPreferredVariant() );
 
@@ -1052,8 +1089,6 @@ class Hooks implements
 	 */
 	public function onResourceLoaderGetConfigVars( array &$vars, $skin, Config $config ): void {
 		$coreConfig = RequestContext::getMain()->getConfig();
-		$services = MediaWikiServices::getInstance();
-		$veConfig = $services->getConfigFactory()->makeConfig( 'visualeditor' );
 
 		$availableNamespaces = $this->visualEditorAvailabilityLookup->getAvailableNamespaceIds();
 		sort( $availableNamespaces );
@@ -1061,7 +1096,7 @@ class Hooks implements
 		$availableContentModels = array_filter(
 			array_merge(
 				$this->extensionRegistry->getAttribute( 'VisualEditorAvailableContentModels' ),
-				$veConfig->get( 'VisualEditorAvailableContentModels' )
+				$this->veConfig->get( 'VisualEditorAvailableContentModels' )
 			)
 		);
 
@@ -1075,18 +1110,17 @@ class Hooks implements
 		// to include those in the JavaScript data. See T291727.
 		// Run this filtering after the filter for subpages being enabled, to reduce
 		// the number of calls needed to namespace info.
-		$nsInfo = $services->getNamespaceInfo();
 		$namespacesWithSubpagesEnabled = array_values( array_filter(
 			$namespacesWithSubpagesEnabled,
-			[ $nsInfo, 'exists' ]
+			$this->namespaceInfo->exists( ... )
 		) );
 
-		$defaultSortPrefix = $services->getMagicWordFactory()->get( 'defaultsort' )->getSynonym( 0 );
+		$defaultSortPrefix = $this->magicWordFactory->get( 'defaultsort' )->getSynonym( 0 );
 		// Sanitize trailing colon. /languages/messages/*.php are not consistent but the
 		// presence or absence of a trailing colon in the message makes no difference.
 		$defaultSortPrefix = preg_replace( '/:$/', '', $defaultSortPrefix );
 
-		$displayTitlePrefix = $services->getMagicWordFactory()->get( 'displaytitle' )->getSynonym( 0 );
+		$displayTitlePrefix = $this->magicWordFactory->get( 'displaytitle' )->getSynonym( 0 );
 		$displayTitlePrefix = preg_replace( '/:$/', '', $displayTitlePrefix );
 
 		$vars['wgVisualEditorConfig'] = [
@@ -1097,7 +1131,7 @@ class Hooks implements
 			'pluginModules' => array_merge(
 				$this->extensionRegistry->getAttribute( 'VisualEditorPluginModules' ),
 				// @todo deprecate the global setting
-				$veConfig->get( 'VisualEditorPluginModules' )
+				$this->veConfig->get( 'VisualEditorPluginModules' )
 			),
 			'thumbLimits' => $coreConfig->get( 'ThumbLimits' ),
 			'galleryOptions' => $coreConfig->get( 'GalleryOptions' ),
@@ -1126,21 +1160,24 @@ class Hooks implements
 			'VisualEditorRebaserURL',
 			'VisualEditorFeedbackAPIURL',
 			'VisualEditorSuggestionFeedbackAPIURL',
+			'VisualEditorTextMatchFeedbackAPIURL',
 			'VisualEditorUseChangeTagging',
 			'VisualEditorEditCheckTagging',
 			'VisualEditorEditCheck',
 			'VisualEditorEditCheckABTest',
 			'VisualEditorEnableEditCheckExperimental',
 			'VisualEditorEnableEditCheckSuggestionsBeta',
+			'VisualEditorEnableSourceEducationPopup',
 			'VisualEditorFeedbackTitle',
 			'VisualEditorSourceFeedbackTitle',
 			'VisualEditorSuggestionFeedbackTitle',
+			'VisualEditorTextMatchFeedbackTitle',
 			'VisualEditorMobileInsertMenu',
 		];
 
 		foreach ( $veConfigKeys as $key ) {
 			$jsKey = lcfirst( preg_replace( '/^VisualEditor/', '', $key ) );
-			$value = $veConfig->get( $key );
+			$value = $this->veConfig->get( $key );
 			if ( $key === 'VisualEditorTabMessages' ) {
 				$value = array_filter( $value );
 			}
@@ -1224,7 +1261,18 @@ class Hooks implements
 	public function onUserLoggedIn( $user ) {
 		$cookie = RequestContext::getMain()->getRequest()->getCookie( 'VEE', '' );
 		if ( $user->isNamed() && ( $cookie === 'visualeditor' || $cookie === 'wikitext' ) ) {
-			self::deferredSetUserOption( $user, 'visualeditor-editor', $cookie );
+			$this->deferredSetUserOption( $user, 'visualeditor-editor', $cookie );
 		}
+	}
+
+	/**
+	 * @inheritDoc
+	 *
+	 * @param array $postprocOpts array of options that are only for post-processing
+	 */
+	public function onParserOptionsDefaults( &$defaults, &$inCacheKey, &$lazyLoad, &$postprocOpts = [] ) {
+		$defaults[ 'visibleLinks'] = SectionLinkBehaviour::LINK_BOTH;
+		$inCacheKey[ 'visibleLinks' ] = true;
+		$postprocOpts[] = 'visibleLinks';
 	}
 }

@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace Cose\Algorithm\Signature\RSA;
 
-use Cose\Algorithm\Hash\Hash;
-use Cose\Algorithm\Hash\SHA384;
+use Cose\Hash;
 use Cose\Key\RsaKeyValidator;
 
 final class PS384 extends PSSRSA
@@ -24,6 +23,6 @@ final class PS384 extends PSSRSA
 
     protected function getHashAlgorithm(): Hash
     {
-        return SHA384::create();
+        return Hash::sha384();
     }
 }

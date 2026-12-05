@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * @license GPL-2.0-or-later
  */
@@ -7,9 +8,12 @@ namespace MediaWiki\Extension\OATHAuth;
 
 use InvalidArgumentException;
 use MediaWiki\CheckUser\Services\CheckUserInsert;
+use MediaWiki\Extension\OATHAuth\Enforce2FA\Mandatory2FAChecker;
 use MediaWiki\Extension\OATHAuth\Key\AuthKey;
+use MediaWiki\Extension\OATHAuth\Key\RecoveryCodeKeys;
 use MediaWiki\Extension\OATHAuth\Key\WebAuthnKey;
 use MediaWiki\Extension\OATHAuth\Module\IModule;
+use MediaWiki\Extension\OATHAuth\Module\RecoveryCodes;
 use MediaWiki\Extension\OATHAuth\Module\WebAuthn;
 use MediaWiki\Extension\OATHAuth\Notifications\Manager;
 use MediaWiki\Json\FormatJson;
@@ -20,33 +24,30 @@ use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\User\CentralId\CentralIdLookup;
 use MediaWiki\User\CentralId\CentralIdLookupFactory;
 use MediaWiki\User\UserIdentity;
-use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerInterface;
 use Wikimedia\ObjectCache\BagOStuff;
 use Wikimedia\Rdbms\IConnectionProvider;
+use Wikimedia\Rdbms\IDBAccessObject;
 
-class OATHUserRepository implements LoggerAwareInterface {
-	private LoggerInterface $logger;
+class OATHUserRepository {
+
+	private const int JSON_LENGTH = 65530;
 
 	public function __construct(
 		private readonly IConnectionProvider $dbProvider,
 		private readonly BagOStuff $cache,
 		private readonly OATHAuthModuleRegistry $moduleRegistry,
 		private readonly CentralIdLookupFactory $centralIdLookupFactory,
-		LoggerInterface $logger,
+		private readonly LoggerInterface $logger,
+		private readonly Mandatory2FAChecker $mandatory2FAChecker,
 	) {
-		$this->setLogger( $logger );
 	}
 
-	public function setLogger( LoggerInterface $logger ): void {
-		$this->logger = $logger;
-	}
-
-	public function findByUser( UserIdentity $user ): OATHUser {
+	public function findByUser( UserIdentity $user, int $flags = IDBAccessObject::READ_NORMAL ): OATHUser {
 		$oathUser = $this->cache->get( $user->getName() );
 		if ( !$oathUser ) {
 			$uid = $this->centralIdLookupFactory->getLookup()
-				->centralIdFromLocalUser( $user, CentralIdLookup::AUDIENCE_RAW );
+				->centralIdFromLocalUser( $user, CentralIdLookup::AUDIENCE_RAW, $flags );
 			$oathUser = new OATHUser( $user, $uid );
 			$this->loadKeysFromDatabase( $oathUser );
 
@@ -77,17 +78,24 @@ class OATHUserRepository implements LoggerAwareInterface {
 			return $oathUser->isTwoFactorAuthEnabled();
 		}
 
-		// Else look it up from the database
+		// Else look it up from the database.
+		// Use the owned lookup, because the local account may not exist yet (for example, during
+		// account autocreation). The central user owns the name, thus their 2FA status applies (T445326).
+		$name = $user->getName();
+		$centralId = $this->centralIdLookupFactory->getLookup()
+			->lookupOwnedUserNames( [ $name => 0 ], CentralIdLookup::AUDIENCE_RAW )[$name];
 		return $this->dbProvider
 			->getReplicaDatabase( 'virtual-oathauth' )
 			->newSelectQueryBuilder()
 			->from( 'oathauth_devices' )
-			->where( [
-				'oad_user' => $this->centralIdLookupFactory->getLookup()
-					->centralIdFromLocalUser( $user, CentralIdLookup::AUDIENCE_RAW )
-			] )
+			->where( [ 'oad_user' => $centralId ] )
 			->caller( __METHOD__ )
 			->fetchRowCount() > 0;
+	}
+
+	public function userIsRequiredToHave2FAEnabled( UserIdentity $user ): bool {
+		// If no groups are returned, they aren't required to have 2FA
+		return $this->mandatory2FAChecker->getGroupsRequiring2FA( $user ) !== [];
 	}
 
 	/**
@@ -98,7 +106,7 @@ class OATHUserRepository implements LoggerAwareInterface {
 	 *   given User Handle
 	 */
 	public function findByUserHandle( string $userHandle ): ?OATHUser {
-		$userId = $this->dbProvider
+		$userIdRaw = $this->dbProvider
 			->getReplicaDatabase( 'virtual-oathauth' )
 			->newSelectQueryBuilder()
 			->select( 'oah_user' )
@@ -106,15 +114,18 @@ class OATHUserRepository implements LoggerAwareInterface {
 			->where( [ 'oah_handle' => base64_encode( $userHandle ) ] )
 			->caller( __METHOD__ )
 			->fetchField();
-		if ( $userId === false ) {
+		if ( $userIdRaw === false ) {
 			return null;
 		}
+		$userId = (int)$userIdRaw;
 
 		$user = $this->centralIdLookupFactory->getLookup()->localUserFromCentralId(
 			$userId, CentralIdLookup::AUDIENCE_RAW
 		);
 		if ( $user === null ) {
+			// @codeCoverageIgnoreStart
 			return null;
+			// @codeCoverageIgnoreEnd
 		}
 
 		$oathUser = new OATHUser( $user, $userId );
@@ -124,31 +135,47 @@ class OATHUserRepository implements LoggerAwareInterface {
 		return $oathUser;
 	}
 
+	private function checkJSONLength( string $json ) {
+		if ( strlen( $json ) >= self::JSON_LENGTH ) {
+			// @codeCoverageIgnoreStart
+			throw new InvalidArgumentException(
+				"oad_data is too long to be saved in the database"
+			);
+			// @codeCoverageIgnoreEnd
+		}
+	}
+
 	/**
 	 * Persists the given key in the database.
 	 */
 	public function createKey( OATHUser $user, IModule $module, array $keyData, string $clientInfo ): AuthKey {
 		$uid = $user->getCentralId();
 		if ( !$uid ) {
+			// @codeCoverageIgnoreStart
 			throw new InvalidArgumentException( "Can't persist a key for user with no central ID available" );
+			// @codeCoverageIgnoreEnd
 		}
 
 		$moduleId = $this->moduleRegistry->getModuleId( $module->getName() );
 		$dbw = $this->dbProvider->getPrimaryDatabase( 'virtual-oathauth' );
 		$createdTimestamp = $dbw->timestamp();
+
+		$json = FormatJson::encode( $keyData );
+		$this->checkJSONLength( $json );
+
 		$dbw->newInsertQueryBuilder()
 			->insertInto( 'oathauth_devices' )
 			->row( [
 				'oad_user' => $uid,
 				'oad_type' => $moduleId,
-				'oad_data' => FormatJson::encode( $keyData ),
+				'oad_data' => $json,
 				'oad_created' => $createdTimestamp,
 			] )
 			->caller( __METHOD__ )
 			->execute();
 		$id = $dbw->insertId();
 
-		$hasExistingKey = $user->isTwoFactorAuthEnabled();
+		$hasExistingKey = $user->userHasNonSpecialEnabledKeys();
 
 		$key = $module->newKey( $keyData + [ 'id' => $id, 'created_timestamp' => $createdTimestamp ] );
 		$user->addKey( $key );
@@ -167,18 +194,30 @@ class OATHUserRepository implements LoggerAwareInterface {
 			$this->insertUserHandle( $user );
 		}
 
-		if ( !$hasExistingKey ) {
+		// Don't notify when a special key is added.
+		if ( !$module->isSpecial() ) {
 			Manager::notifyEnabled( $user );
 
-			if ( ExtensionRegistry::getInstance()->isLoaded( 'CheckUser' ) ) {
-				$logEntry = new ManualLogEntry( 'oath', 'enable-self' );
-				$logEntry->setPerformer( $user->getUser() );
-				$logEntry->setTarget(
-					PageReferenceValue::localReference( NS_USER, $user->getUser()->getName() )
-				);
-				/** @var CheckUserInsert $checkUserInsert */
-				$checkUserInsert = MediaWikiServices::getInstance()->get( 'CheckUserInsert' );
-				$checkUserInsert->updateCheckUserData( $logEntry->getRecentChange() );
+			// The rest of this only applies the first time a non-special key is added.
+			if ( !$hasExistingKey ) {
+				if ( ExtensionRegistry::getInstance()->isLoaded( 'CheckUser' ) ) {
+					$logEntry = new ManualLogEntry( 'oath', 'enable-self' );
+					$logEntry->setPerformer( $user->getUser() );
+					$logEntry->setTarget(
+						PageReferenceValue::localReference( NS_USER, $user->getUser()->getName() )
+					);
+					/** @var CheckUserInsert $checkUserInsert */
+					$checkUserInsert = MediaWikiServices::getInstance()->get( 'CheckUserInsert' );
+					$checkUserInsert->updateCheckUserData( $logEntry->getRecentChange() );
+				}
+
+				// If the user still has initial recovery codes, remove them
+				$recoveryCodes = $user->getKeysForModule( RecoveryCodes::MODULE_NAME );
+				$recoveryCodeKeys = $recoveryCodes[ 0 ] ?? null;
+				if ( $recoveryCodeKeys instanceof RecoveryCodeKeys ) {
+					$recoveryCodeKeys->removeInitialCodes();
+					$this->updateKey( $user, $recoveryCodeKeys );
+				}
 			}
 		}
 
@@ -191,13 +230,18 @@ class OATHUserRepository implements LoggerAwareInterface {
 	public function updateKey( OATHUser $user, AuthKey $key ): void {
 		$keyId = $key->getId();
 		if ( !$keyId ) {
+			// @codeCoverageIgnoreStart
 			throw new InvalidArgumentException( 'updateKey() can only be used with already existing keys' );
+			// @codeCoverageIgnoreEnd
 		}
+
+		$json = FormatJson::encode( $key->jsonSerialize() );
+		$this->checkJSONLength( $json );
 
 		$dbw = $this->dbProvider->getPrimaryDatabase( 'virtual-oathauth' );
 		$dbw->newUpdateQueryBuilder()
 			->table( 'oathauth_devices' )
-			->set( [ 'oad_data' => FormatJson::encode( $key->jsonSerialize() ) ] )
+			->set( [ 'oad_data' => $json ] )
 			->where( [ 'oad_user' => $user->getCentralId(), 'oad_id' => $keyId ] )
 			->caller( __METHOD__ )
 			->execute();
@@ -223,7 +267,9 @@ class OATHUserRepository implements LoggerAwareInterface {
 	public function removeKey( OATHUser $user, AuthKey $key, string $clientInfo, bool $self ) {
 		$keyId = $key->getId();
 		if ( !$keyId ) {
+			// @codeCoverageIgnoreStart
 			throw new InvalidArgumentException( 'A non-persisted key cannot be removed' );
+			// @codeCoverageIgnoreEnd
 		}
 
 		$this->removeSomeKeys( $user, [ 'oad_id' => $keyId ] );
@@ -231,7 +277,7 @@ class OATHUserRepository implements LoggerAwareInterface {
 
 		$moduleName = $key->getModule();
 		// If the user just deleted their last WebAuthn key, delete their User Handle
-		if ( $moduleName === WebAuthn::MODULE_ID && $user->getKeysForModule( $moduleName ) === [] ) {
+		if ( $moduleName === WebAuthn::MODULE_NAME && $user->getKeysForModule( $moduleName ) === [] ) {
 			$this->deleteUserHandle( $user );
 		}
 
@@ -245,48 +291,6 @@ class OATHUserRepository implements LoggerAwareInterface {
 		if ( !$this->moduleRegistry->getModuleByKey( $key->getModule() )->isSpecial() ) {
 			Manager::notifyDisabled( $user, $self );
 		}
-	}
-
-	/**
-	 * @param OATHUser $user
-	 * @param string $keyType As in IModule::getName()
-	 * @param string $clientInfo
-	 * @param bool $self Whether they disabled it themselves
-	 */
-	public function removeAllOfType( OATHUser $user, string $keyType, string $clientInfo, bool $self ) {
-		$moduleId = $this->moduleRegistry->getModuleId( $keyType );
-		if ( !$moduleId ) {
-			throw new InvalidArgumentException( 'Invalid key type: ' . $keyType );
-		}
-
-		$this->removeSomeKeys( $user, [ 'oad_type' => $moduleId ] );
-		$user->removeKeysForModule( $keyType );
-
-		// If the user just deleted all of their WebAuthn keys, delete their User Handle
-		if ( $keyType === WebAuthn::MODULE_ID ) {
-			$this->deleteUserHandle( $user );
-		}
-
-		$this->logger->info( 'OATHAuth removed {oathtype} keys for {user} from {clientip}', [
-			'user' => $user->getUser()->getName(),
-			'clientip' => $clientInfo,
-			'oathtype' => $keyType,
-		] );
-
-		if ( !$this->moduleRegistry->getModuleByKey( $keyType )->isSpecial() ) {
-			Manager::notifyDisabled( $user, $self );
-		}
-	}
-
-	/**
-	 * @param OATHUser $user
-	 * @param string $clientInfo
-	 * @param bool $self Whether the user disabled the 2FA themselves
-	 *
-	 * @deprecated since 1.41, use removeAll() instead
-	 */
-	public function remove( OATHUser $user, $clientInfo, bool $self ) {
-		$this->removeAll( $user, $clientInfo, $self );
 	}
 
 	/**
@@ -365,7 +369,7 @@ class OATHUserRepository implements LoggerAwareInterface {
 			} else {
 				// If the user has any WebAuthn keys, derive their userHandle from that
 				/** @var WebAuthnKey[] $webauthnKeys */
-				$webauthnKeys = $user->getKeysForModule( WebAuthn::MODULE_ID );
+				$webauthnKeys = $user->getKeysForModule( WebAuthn::MODULE_NAME );
 				'@phan-var WebAuthnKey[] $webauthnKeys';
 				if ( $webauthnKeys ) {
 					$user->setUserHandle( $webauthnKeys[0]->getUserHandle() );

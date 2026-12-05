@@ -20,7 +20,9 @@ use MediaWiki\Profiler\Profiler;
 use MediaWiki\Request\DerivativeRequest;
 use MediaWiki\Request\WebRequest;
 use MediaWiki\Session\Token;
+use MediaWiki\Specials\Helpers\LoginHelper;
 use MediaWiki\Status\Status;
+use MediaWiki\User\UserIdentity;
 use MediaWiki\Utils\MWCryptRand;
 use StatusValue;
 use UnexpectedValueException;
@@ -225,6 +227,8 @@ abstract class AuthManagerSpecialPage extends SpecialPage {
 			if ( $securityStatus !== AuthManager::SEC_OK ) {
 				throw new ErrorPageError( 'cannotauth-not-allowed-title', 'cannotauth-not-allowed' );
 			}
+
+			$this->getAuthManager()->securitySensitiveOperationDone( $securityLevel );
 		}
 
 		$uniqueId = $request->getVal( 'authUniqueId' );
@@ -280,6 +284,23 @@ abstract class AuthManagerSpecialPage extends SpecialPage {
 	}
 
 	/**
+	 * Get the list of AuthenticationRequests from the AuthManager.
+	 *
+	 * In this class this is just a wrapper around AuthManager::getAuthenticationRequests().
+	 * Subclasses can override this to add more logic or pass additional options.
+	 *
+	 * @since 1.47
+	 * @stable to override
+	 * @param string $action
+	 * @param ?UserIdentity $user
+	 * @return AuthenticationRequest[]
+	 */
+	protected function getAuthenticationRequests( $action, ?UserIdentity $user = null ) {
+		return $this->getAuthManager()->getAuthenticationRequests( $action,
+			$user );
+	}
+
+	/**
 	 * Load or initialize $authAction, $authRequests and $subPage.
 	 * Subclasses should call this from execute() or otherwise ensure the variables are initialized.
 	 * @stable to override
@@ -313,8 +334,7 @@ abstract class AuthManagerSpecialPage extends SpecialPage {
 			}
 		}
 
-		$allReqs = $this->getAuthManager()->getAuthenticationRequests(
-			$this->authAction, $this->getUser() );
+		$allReqs = $this->getAuthenticationRequests( $this->authAction, $this->getUser() );
 		$this->authRequests = array_filter( $allReqs, function ( $req ) {
 			return !in_array( get_class( $req ), $this->getRequestBlacklist(), true );
 		} );
@@ -367,7 +387,7 @@ abstract class AuthManagerSpecialPage extends SpecialPage {
 
 		// calling getAuthenticationRequests can be expensive, avoid if possible
 		$requests = ( $action === $this->authAction ) ? $this->authRequests
-			: $authManager->getAuthenticationRequests( $action );
+			: $this->getAuthenticationRequests( $action );
 		if ( !$requests ) {
 			// no provider supports this action in the current state
 			return false;
@@ -565,6 +585,7 @@ abstract class AuthManagerSpecialPage extends SpecialPage {
 	 * @param array $options (since 1.43)
 	 *   - reset (bool, default false): Reset the authentication process, i.e. omit parameters
 	 *     which are related to continuing in-progress authentication.
+	 *   - params (array, since 1.47): Additional preserved parameters.
 	 *   - withToken (bool, default false): Include CSRF token
 	 *   Before 1.43, this was a boolean flag identical to the current 'withToken' option.
 	 *   That usage is deprecated.
@@ -580,32 +601,17 @@ abstract class AuthManagerSpecialPage extends SpecialPage {
 			'reset' => false,
 			'withToken' => false,
 		];
-		$params = [];
-		$request = $this->getRequest();
 
-		$params += [
-			'uselang' => $request->getVal( 'uselang' ),
-			'variant' => $request->getVal( 'variant' ),
-			'returnto' => $request->getVal( 'returnto' ),
-			'returntoquery' => $request->getVal( 'returntoquery' ),
-			'returntoanchor' => $request->getVal( 'returntoanchor' ),
-		];
-
+		$params = $options['params'] ?? [];
 		if ( !$options['reset'] && $this->authAction !== $this->getDefaultAction( $this->subPage ) ) {
 			$params['authAction'] = $this->getContinueAction( $this->authAction );
 		}
-
 		if ( $options['withToken'] ) {
 			$params[$this->getTokenName()] = $this->getToken()->toString();
 		}
 
-		// Allow authentication extensions like CentralAuth to preserve their own
-		// query params during and after the authentication process.
-		$this->getHookRunner()->onAuthPreserveQueryParams(
-			$params, [ 'request' => $request, 'reset' => $options['reset'] ]
-		);
-
-		return array_filter( $params, static fn ( $val ) => $val !== null );
+		$loginHelper = new LoginHelper( $this->getContext() );
+		return $loginHelper->getPreservedParams( [ 'reset' => $options['reset'], 'params' => $params ] );
 	}
 
 	/**
@@ -926,5 +932,7 @@ abstract class AuthManagerSpecialPage extends SpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( AuthManagerSpecialPage::class, 'AuthManagerSpecialPage' );
+// @codeCoverageIgnoreEnd

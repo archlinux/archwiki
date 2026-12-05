@@ -1,8 +1,7 @@
 {
 	"@metadata": {
 		"authors": [
-			"Stefan2255",
-			"Nirmos (Wikimedia)"
+			"Stefan2255"
 		]
 	},
 	"hcaptcha-desc": "[https://www.hcaptcha.com/ hCaptcha]-modul för att bekräfta redigering",

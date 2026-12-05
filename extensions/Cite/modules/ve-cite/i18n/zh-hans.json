@@ -19,6 +19,7 @@
 			"LittlePaw365",
 			"Liuxinyu970226",
 			"Mywood",
+			"Peterxy",
 			"Peterxy12",
 			"Qiyue2001",
 			"Shirayuki",
@@ -32,8 +33,7 @@
 			"人间百态",
 			"佛壁灯",
 			"夢蝶葬花",
-			"沈澄心",
-			"Peterxy"
+			"沈澄心"
 		]
 	},
 	"visualeditor-cite-tool-name-book": "图书",
@@ -61,7 +61,7 @@
 	"cite-ve-dialog-reference-editing-reused": "此参考资料在此页面上使用了{{PLURAL:$1|$1次}}。",
 	"cite-ve-dialog-reference-editing-reused-long": "此参考资料在此页面上使用了{{PLURAL:$1|$1次}}。此处所作更改会应用到此参考资料的所有复用处。",
 	"cite-ve-dialog-reference-editing-details-placeholder": "添加到字段的内容会在此处显示。",
-	"cite-ve-dialog-reference-missing-parent-ref": "这些细节链接到缺失的参考文献。请从页面移除掉，或是在源代码模式下修正问题。",
+	"cite-ve-dialog-reference-missing-parent-ref": "这些详细信息链接到缺失的或定义在模板或其他生成块内的参考文献。目前仅可在源代码模式下修正或编辑。",
 	"cite-ve-dialog-reference-options-group-label": "使用此分组",
 	"cite-ve-dialog-reference-options-group-placeholder": "常规参考资料",
 	"cite-ve-dialog-reference-options-responsive-label": "使用响应式分栏布局",
@@ -89,7 +89,7 @@
 	"cite-ve-reference-input-placeholder": "在当前所有引述内搜索",
 	"cite-ve-referenceslist-isempty": "此页面上没有分组为“$1”的参考资料来列入此列表。",
 	"cite-ve-referenceslist-isempty-default": "此页面上没有可列入此列表的参考资料。",
-	"cite-ve-referenceslist-missing-parent": "以下详细信息链接到缺失的参考资料。请从页面移除，或在源代码模式下修正问题。",
+	"cite-ve-referenceslist-missing-parent": "以下详细信息链接到缺失的或定义在模板或其他生成块内的参考资料。请在源代码模式下移除该详细信息或修正问题。",
 	"cite-ve-referenceslist-missingref": "此参考资料定义在模板或其他生成块内，目前只能使用源代码模式编辑。",
 	"cite-ve-referenceslist-missingref-in-list": "此参考资料定义在模板或其他生成块内，目前只能使用源代码模式预览。",
 	"cite-ve-referenceslist-missingreflist": "此参考资料列表由模板生成。",

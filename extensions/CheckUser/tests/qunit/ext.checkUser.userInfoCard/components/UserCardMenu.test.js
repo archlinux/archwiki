@@ -255,23 +255,23 @@ QUnit.test.skip( 'logs an event when onMenuSelect is called', function ( assert 
 	mw.config.set( 'CheckUserEnableUserInfoCardInstrumentation', true );
 	this.sandbox.stub( mw.user, 'sessionId' ).returns( 'test-session-id' );
 	this.sandbox.stub( mw.user, 'getId' ).returns( 123 );
-	const submitInteractionStub = this.sandbox.stub();
-	submitInteractionStub.respondImmediately = true;
-	const instrumentStub = { submitInteraction: submitInteractionStub };
-	this.sandbox.stub( mw.eventLog, 'newInstrument' ).returns( instrumentStub );
+	const sendStub = this.sandbox.stub();
+	sendStub.respondImmediately = true;
+	const instrumentStub = { send: sendStub };
+	this.sandbox.stub( mw.testKitchen, 'getInstrument' ).returns( instrumentStub );
 
 	const wrapper = mountComponent();
 	// Call with a fake item so it doesn't trigger window navigation
 	wrapper.vm.onMenuSelect( 'a-fake-item' );
 
-	assert.strictEqual( submitInteractionStub.callCount, 1, 'submitInteraction is called once' );
+	assert.strictEqual( sendStub.callCount, 1, 'send is called once' );
 	assert.strictEqual(
-		submitInteractionStub.firstCall.args[ 0 ],
+		sendStub.firstCall.args[ 0 ],
 		'link_click',
 		'First argument is "link_click"'
 	);
 
-	const interactionData = submitInteractionStub.firstCall.args[ 1 ];
+	const interactionData = sendStub.firstCall.args[ 1 ];
 	assert.strictEqual(
 		interactionData.funnel_entry_token,
 		'test-session-id',
@@ -286,5 +286,10 @@ QUnit.test.skip( 'logs an event when onMenuSelect is called', function ( assert 
 		interactionData.action_source,
 		'card_menu',
 		'Includes correct source in interaction data'
+	);
+	assert.strictEqual(
+		interactionData.action_context,
+		JSON.stringify( { username: 'TestUser' } ),
+		'Includes correct action_context (username) in interaction data'
 	);
 } );

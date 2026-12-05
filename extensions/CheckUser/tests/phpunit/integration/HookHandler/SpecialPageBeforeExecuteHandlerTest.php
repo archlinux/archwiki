@@ -1,4 +1,7 @@
 <?php
+
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\HookHandler;
 
 use MediaWiki\Config\HashConfig;
@@ -38,7 +41,6 @@ class SpecialPageBeforeExecuteHandlerTest extends MediaWikiIntegrationTestCase {
 			],
 		];
 		$conf->suffixes = [ 'wiki' ];
-		$conf->wikis = [ 'enwiki', 'metawiki' ];
 		$this->setMwGlobals( 'wgConf', $conf );
 
 		$this->handler = new SpecialPageBeforeExecuteHandler();

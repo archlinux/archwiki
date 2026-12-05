@@ -68,6 +68,9 @@
 	"minerva-page-actions-overflow": "المزيد",
 	"minerva-page-actions-language-switcher": "اللغات",
 	"minerva-page-actions-history": "التاريخ",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1| $1 لغة}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|مناقشة $1|مناقشات $1}}",
+	"minerva-page-tags-talkpage-generic": "المناقشات",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue مناقشة]",
 	"skinname-minerva": "منيرفانيو",
 	"minerva-skin-desc": "واجهة أولى ذات تصميم مستجيب للمحمول",
@@ -75,7 +78,7 @@
 	"skin-minerva-mobile-option-MinervaShowCategories": "التصنيفات",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "عرض تصنيفات الصفحات",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "للأسف، تجميع النتائج بحسب الصفحة غير متاح على الهاتف المحمول. إن كنت راغبًا في استعمال الميزة تفضّل بزيارة واجهة سطح المكتب.",
-	"skin-minerva-night-mode-unavailable": "الصفحة متوفرة في سمة المظهر \"الفاتح\" فقط.",
 	"minerva.css": "/ * سيتم تحميل جميع CSS هنا لمستخدمي MinervaNeue skin * /",
-	"minerva.js": "/ * سيتم تحميل جميع JavaScript هنا لمستخدمي MinervaNeue skin * /"
+	"minerva.js": "/ * سيتم تحميل جميع JavaScript هنا لمستخدمي MinervaNeue skin * /",
+	"minimal-minerva-lead-section-read-more": "اقرأ المزيد"
 }

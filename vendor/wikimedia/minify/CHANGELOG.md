@@ -1,16 +1,5 @@
 # Changelog
 
-## 2.13.0 (2026-12-13)
-
-Fixed:
-
-* CSSMin: Fix `getLocalFileReferences()` to find refs after a data URI (Umherirrender) [T448653](https://phabricator.wikimedia.org/T448653)
-
-Added:
-
-* JavaScriptMinifier: Support ES2023 hashbang comments (Siddharth VP) [T425102](https://phabricator.wikimedia.org/T425102)
-* JavaScriptMinifier: Update class documentation for ES2025 support (Siddharth VP) [T425104](https://phabricator.wikimedia.org/T425104)
-
 ## 2.12.0 (2026-09-21)
 
 Added:

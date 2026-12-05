@@ -16,7 +16,6 @@ use MediaWiki\User\UserIdentity;
 use MediaWiki\Utils\MWTimestamp;
 use MediaWiki\WikiMap\WikiMap;
 use Wikimedia\ObjectCache\WANObjectCache;
-use Wikimedia\Rdbms\Database;
 use Wikimedia\Rdbms\ReadOnlyMode;
 
 /**
@@ -86,16 +85,17 @@ class NotifUser {
 			throw new InvalidArgumentException( 'User must be logged in to view notification!' );
 		}
 		$services = MediaWikiServices::getInstance();
+		$dbProvider = $services->getConnectionProvider();
 		return new NotifUser(
 			$user,
 			$services->getMainWANObjectCache(),
 			new UserNotificationGateway(
 				$user,
-				DbFactory::newFromDefault(),
+				$dbProvider,
 				$services->getMainConfig()
 			),
-			new NotificationMapper(),
-			new TargetPageMapper(),
+			new NotificationMapper( $dbProvider ),
+			new TargetPageMapper( $dbProvider ),
 			$services->getUserOptionsLookup(),
 			$services->getUserFactory(),
 			$services->getReadOnlyMode()
@@ -501,15 +501,13 @@ class NotifUser {
 	 */
 	public function getCountsAndTimestamps( $includeGlobal = false ): array {
 		if ( $this->localCountsAndTimestamps === null ) {
-			$this->localCountsAndTimestamps = $this->cache->getWithSetCallback(
-				$this->getMemcKey( self::CACHE_KEY ),
-				self::CACHE_TTL,
-				function ( $oldValue, &$ttl, array &$setOpts ) {
-					$dbr = $this->userNotifGateway->getDB( DB_REPLICA );
-					$setOpts += Database::getCacheSetOptions( $dbr );
+			$this->localCountsAndTimestamps = $this->cache->buildGetWithSetCallback()
+				->rawKey( $this->getMemcKey( self::CACHE_KEY ) )
+				->lifetime( self::CACHE_TTL )
+				->callback( function () {
 					return $this->computeLocalCountsAndTimestamps();
-				}
-			);
+				} )
+				->fetch();
 		}
 		$result = [ 'local' => $this->localCountsAndTimestamps ];
 
@@ -519,15 +517,13 @@ class NotifUser {
 				// If getGlobalMemcKey returns false, we don't have a global user ID
 				// In that case, don't compute data that we can't cache or store
 				if ( $memcKey !== false ) {
-					$this->globalCountsAndTimestamps = $this->cache->getWithSetCallback(
-						$memcKey,
-						self::CACHE_TTL,
-						function ( $oldValue, &$ttl, array &$setOpts ) {
-							$dbr = $this->userNotifGateway->getDB( DB_REPLICA );
-							$setOpts += Database::getCacheSetOptions( $dbr );
+					$this->globalCountsAndTimestamps = $this->cache->buildGetWithSetCallback()
+						->rawKey( $memcKey )
+						->lifetime( self::CACHE_TTL )
+						->callback( function () {
 							return $this->computeGlobalCountsAndTimestamps();
-						}
-					);
+						} )
+						->fetch();
 				}
 			}
 			$result['global'] = $this->globalCountsAndTimestamps;

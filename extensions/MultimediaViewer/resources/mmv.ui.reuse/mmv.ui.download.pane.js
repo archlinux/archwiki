@@ -206,11 +206,7 @@ class DownloadPane extends UiElement {
 		if ( value.name === 'original' && this.image !== null ) {
 			this.setDownloadUrl( this.image.url );
 		} else {
-			// Disable download while we get the image
-			this.$downloadButton.addClass( 'disabledLink' );
-			Utils.getThumbnailUrlPromise( value.width ).done( ( thumbnail ) => {
-				this.setDownloadUrl( thumbnail.url );
-			} );
+			this.setDownloadUrl( this.image.getThumbnailUrl( value.width ) );
 		}
 	}
 
@@ -277,7 +273,6 @@ class DownloadPane extends UiElement {
 			'multimediaviewer-download-attribution-cta-header' :
 			'multimediaviewer-download-optional-attribution-cta-header';
 		// Message defined above
-		// eslint-disable-next-line mediawiki/msg-doc
 		this.$attributionHowHeader.text( mw.msg( attributionCtaMessage ) );
 	}
 

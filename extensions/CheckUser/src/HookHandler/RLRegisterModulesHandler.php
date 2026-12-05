@@ -133,15 +133,13 @@ class RLRegisterModulesHandler implements ResourceLoaderRegisterModulesHook {
 			'checkuser-suggestedinvestigations-change-status-dialog-reason-description-invalid',
 			'checkuser-suggestedinvestigations-change-status-dialog-reason-placeholder-resolved',
 			'checkuser-suggestedinvestigations-change-status-dialog-reason-placeholder-invalid',
-			'checkuser-suggestedinvestigations-filter-dialog-title',
 			'checkuser-suggestedinvestigations-filter-dialog-close-button',
+			'checkuser-suggestedinvestigations-filter-dialog-revert-button',
 			'checkuser-suggestedinvestigations-filter-dialog-show-results-button',
 			'checkuser-suggestedinvestigations-filter-dialog-signal-filter-header',
 			'checkuser-suggestedinvestigations-filter-dialog-status-filter-header',
 			'checkuser-suggestedinvestigations-filter-dialog-account-activity-header',
-			'checkuser-suggestedinvestigations-filter-dialog-show-cases-with-no-user-edits',
-			'checkuser-suggestedinvestigations-filter-dialog-show-cases-with-no-user-edits-globally',
-			'checkuser-suggestedinvestigations-filter-dialog-hide-cases-with-no-blocked-users',
+			'checkuser-suggestedinvestigations-filter-dialog-show-cases-with-edits-shared-pages',
 			'checkuser-suggestedinvestigations-filter-dialog-last-updated-header',
 			'checkuser-suggestedinvestigations-filter-dialog-last-updated-today',
 			'checkuser-suggestedinvestigations-filter-dialog-last-updated-last3days',
@@ -150,6 +148,15 @@ class RLRegisterModulesHandler implements ResourceLoaderRegisterModulesHook {
 			'checkuser-suggestedinvestigations-filter-dialog-last-updated-all-time',
 			'checkuser-suggestedinvestigations-filter-dialog-username-filter-header',
 			'checkuser-suggestedinvestigations-filter-dialog-username-filter-placeholder',
+			'checkuser-suggestedinvestigations-filter-dialog-edits-and-blocks-filter-header',
+			'checkuser-suggestedinvestigations-filter-dialog-global-edits-and-blocks-filter',
+			'checkuser-suggestedinvestigations-filter-dialog-edits-and-blocks-filter',
+			'checkuser-suggestedinvestigations-filter-dialog-global-edits-or-blocks-filter',
+			'checkuser-suggestedinvestigations-filter-dialog-edits-or-blocks-filter',
+			'checkuser-suggestedinvestigations-filter-dialog-global-edits-only-filter',
+			'checkuser-suggestedinvestigations-filter-dialog-edits-only-filter',
+			'checkuser-suggestedinvestigations-filter-dialog-blocks-only-filter',
+			'checkuser-suggestedinvestigations-filter-dialog-no-edit-block-filter',
 			'checkuser-suggestedinvestigations-status-open',
 			'checkuser-suggestedinvestigations-status-resolved',
 			'checkuser-suggestedinvestigations-status-invalid',
@@ -161,6 +168,7 @@ class RLRegisterModulesHandler implements ResourceLoaderRegisterModulesHook {
 			'checkuser-suggestedinvestigations-risk-signals-popover-body-intro',
 			'checkuser-suggestedinvestigations-risk-signals-popover-close-label',
 			'checkuser-suggestedinvestigations-risk-signals-popover-open-label',
+			'checkuser-si-related-cases-info',
 		];
 
 		if ( $this->config->get( 'CheckUserSuggestedInvestigationsEnabled' ) ) {
@@ -182,6 +190,14 @@ class RLRegisterModulesHandler implements ResourceLoaderRegisterModulesHook {
 			}
 		}
 
+		// All messages for queue views should be defined in config. Load messages dynamically here to
+		// support custom queues. By default, this will at least load the 'all' queue messages.
+		foreach ( $this->config->get( 'CheckUserSuggestedInvestigationsQueueViews' ) as $queueView ) {
+			foreach ( $queueView[ 'msgKeys' ] as $msgKey ) {
+				$messages[] = $msgKey;
+			}
+		}
+
 		// We have to define ext.checkUser.suggestedInvestigations unconditionally as it's used by QUnit tests
 		// where we cannot enable the feature before the tests run
 		$modules['ext.checkUser.suggestedInvestigations'] = [
@@ -193,12 +209,14 @@ class RLRegisterModulesHandler implements ResourceLoaderRegisterModulesHook {
 				'rest.js',
 				'utils.js',
 				'instrumentation.js',
+				'SpecialBlock.js',
 				'SpecialSuggestedInvestigations.js',
 				'components/ChangeInvestigationStatusDialog.vue',
 				'components/CharacterLimitedTextInput.vue',
 				'components/FilterDialog.vue',
 				'components/FilterDialogUsernameFilter.vue',
 				'components/SignalsPopover.vue',
+				'components/RelatedCasesMessage.vue',
 				'composables/useInstrument.js',
 			],
 			'messages' => $messages,

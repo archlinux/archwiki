@@ -220,8 +220,7 @@ ve.ui.DebugBar.prototype.generateListFromLinearData = function ( linearData ) {
 			attributes = element.attributes || null;
 		} else if ( Array.isArray( element ) ) {
 			$label.addClass( 've-ui-debugBar-dump-achar' );
-			text = element[ 0 ];
-			annotations = element[ 1 ];
+			[ text, annotations ] = element;
 		} else {
 			$label.addClass( 've-ui-debugBar-dump-char' );
 			text = element;
@@ -428,13 +427,14 @@ ve.ui.DebugBar.prototype.onBuildTestButtonClick = function () {
 	this.$testCase
 		.empty()
 		.append( $( '<h2>' ).text( 'Test case' ) )
-		.append( $( '<pre>' ).text( this.generateTestCase() ) );
+		.append( $( '<pre>' ).attr( 'contenteditable', 'true' ).text( this.generateTestCase() ) );
 	this.$testCase.removeClass( 'oo-ui-element-hidden' );
 };
 
 ve.ui.DebugBar.prototype.generateTestCase = function () {
 	const surfaceModel = this.getSurface().getModel();
 	const currentDocument = surfaceModel.getDocument();
+
 	const transactions = surfaceModel.getHistory()
 		.map( ( item ) => item.transactions )
 		.reduce( ( acc, txs ) => acc.concat( txs ), [] );
@@ -455,6 +455,8 @@ ve.ui.DebugBar.prototype.generateTestCase = function () {
 		} );
 	};
 	unwrapSections( originalDocument );
+
+	const removeHashes = ( item ) => ve.deleteProp( item, 'originalDomElementsHash' );
 	const serializeToJson = ( data ) => JSON.stringify( data, null, '\t' );
 	const getBodyContent = ( htmlDocument ) => htmlDocument.body.innerHTML;
 	const wrapHtmlLiteral = ( htmlString ) => JSON.stringify( htmlString );
@@ -474,25 +476,6 @@ ve.ui.DebugBar.prototype.generateTestCase = function () {
 		return '( model ) => {\n' +
 			indentLines( '\t', txStatements.join( '\n' ) ) +
 			'\n\t}';
-	};
-
-	const serializeStoreBuilder = ( store ) => {
-		const serializeDomElement = ( el ) => {
-			if ( Array.isArray( el ) ) {
-				const html = el.map( ( n ) => n.outerHTML );
-				return '// eslint-disable-next-line no-jquery/no-parse-html-literal\n' +
-					'$.parseHTML( ' + wrapHtmlLiteral( html ) + ' )';
-			} else if ( typeof el === 'object' ) {
-				return null;
-			}
-		};
-		const storeStatements = store.serialize( serializeDomElement ).hashStore;
-		return '{\n' +
-			indentLines( '\t', Object.entries( storeStatements )
-				.filter( ( [ /* key */, value ] ) => value !== null )
-				.map( ( [ key, value ] ) => `"${ key }":\n${ indentLines( '\t', value ) }` )
-				.join( ',\n' ) ) +
-			'\n}';
 	};
 
 	// Adapted from ve.test.utils: we want to run methods such as i18n message
@@ -515,32 +498,38 @@ ve.ui.DebugBar.prototype.generateTestCase = function () {
 		}
 	};
 
+	let originalData = ve.dm.converter.getModelFromDom( originalDocument )
+		.getFullData( undefined, 'roundTrip' );
+	originalData = ve.copy( originalData );
+	originalData = ve.copy( originalData, null, removeHashes );
+
+	const strippedData = ve.copy( ve.copy( currentDocument.getData() ), null, removeHashes );
+	const strippedCurrentDocument = new ve.dm.Document( strippedData );
+
 	const testCaseData = {
-		data: repairWhitespaceUndefined( serializeToJson(
-			ve.dm.converter.getModelFromDom( originalDocument ).getFullData( undefined, 'roundTrip' ) ) ),
+		data: repairWhitespaceUndefined( serializeToJson( originalData ) ),
 		modify: serializeTransactionBuilder( transactions ),
 		// Original document as DOM from Parsoid.
 		body: wrapHtmlLiteral( getBodyContent( originalDocument ) ),
 		// Current document rendered to DOM in parser mode.
 		fromDataBody: wrapHtmlLiteral( getBodyContent(
-			ve.dm.converter.getDomFromModel( currentDocument ) ) ),
+			ve.dm.converter.getDomFromModel( strippedCurrentDocument ) ) ),
 		// Current document rendered including stored incoming HTML.
 		normalizedBody: wrapHtmlLiteral( getBodyContent(
 			ve.dm.converter.getDomFromModel( surfaceModel.getDocument() ) ) ),
 		// Current document rendered to DOM in clipboard mode.
 		clipboardBody: wrapHtmlLiteral( getBodyContent(
 			swapDummyPlatform(
-				() => ve.dm.converter.getDomFromModel( currentDocument, ve.dm.Converter.static.CLIPBOARD_MODE )
+				() => ve.dm.converter.getDomFromModel( strippedCurrentDocument, ve.dm.Converter.static.CLIPBOARD_MODE )
 			) ) ),
 		// Current document rendered to DOM in preview mode.
 		previewBody: wrapHtmlLiteral( getBodyContent(
 			swapDummyPlatform(
-				() => ve.dm.converter.getDomFromModel( currentDocument, ve.dm.Converter.static.PREVIEW_MODE )
+				() => ve.dm.converter.getDomFromModel( strippedCurrentDocument, ve.dm.Converter.static.PREVIEW_MODE )
 			) ) ),
 		innerWhitespace: repairAllUndefined( serializeToJson(
 			currentDocument.getInnerWhitespace() ) ),
-		preserveAnnotationDomElements: 'true',
-		storeItems: serializeStoreBuilder( currentDocument.getStore() )
+		preserveAnnotationDomElements: 'true'
 	};
 	return '{\n' +
 		indentLines( '\t',

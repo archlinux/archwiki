@@ -6,8 +6,7 @@
 			"SaldırganSincap",
 			"ديفيد",
 			"زكريا",
-			"محمد أحمد عبد الفتاح",
-			"Mohammed Qays"
+			"محمد أحمد عبد الفتاح"
 		]
 	},
 	"nuke": "حذف كمي",
@@ -39,7 +38,7 @@
 	"nuke-associated-redirect": "تحويلات",
 	"nuke-date-limited": "يمكن حذف الصفحات التي أُنشئت خلال آخر {{PLURAL:$1| يوم|يوم $1}} فقط. يُرجى تغيير التاريخ ليصبح ضمن النطاق المسموح به.",
 	"nuke-editby": "من إنشاء [[Special:Contributions/$1|{{GENDER:$1|$1}}]].",
-	"nuke-redirectsto": "تحويلة:[[$1]]",
+	"nuke-redirectsto": "إعادة التوجيه:[[$1]]",
 	"nuke-delete-summary": "تم وضع '''{{PLURAL:$1|صفحة واحدة|$1 صفحات}}''' في قائمة الانتظار للحذف.",
 	"nuke-delete-summary-user": "تم وضع '''{{PLURAL:$1|صفحة واحدة|$1 صفحات}}''' {{GENDER:$2|تم إنشاؤها}} بواسطة [[{{ns:user}}:$2|$2]] ([[{{ns:user_talk}}:$2|{{int:talkpagelinktext}}]] {{int:pipe-separator}} [[{{ns:special}}:Contributions/$2|{{int:contribslink}}]] {{int:pipe-separator}} [[{{ns:special}}:Block/$2|{{int:blocklink}}]])  للحذف.",
 	"nuke-deleted": "صفحة '''$1''' حذفت.",
@@ -55,6 +54,8 @@
 	"nuke-searchnotice-minmorethanmax": "الحد الأدنى للحجم بالبايت يتجاوز الحد الأقصى للحجم بالبايت، لذا فليس من الممكن لأي صفحة تلبية هذا المعيار.",
 	"nuke-searchnotice-negmax": "الحد الأقصى للحجم بالبايتات أقل من الصفر، وسيتم تجاهله.",
 	"nuke-searchnotice-negmin": "الحد الأدنى للحجم بالبايتات أقل من الصفر، وسيتم تجاهله.",
+	"nuke-searchnotice-min-exceeds-max": "يتجاوز الحد الأدنى لحجم الصفحة بالبايت الحد الأقصى المسموح به لحجم الصفحة.",
+	"nuke-searchnotice-max-exceeds-max": "يتجاوز الحجم الأقصى بالبايت الحد الأقصى المسموح به لحجم الصفحة.",
 	"nuke-noselected": "للمتابعة، حدد الصفحات التي سيتم وضعها في قائمة الانتظار للحذف.",
 	"nuke-associated-limited": "لم يكن من الممكن إدراج بعض الصفحات لأن تضمين الصفحات المرتبطة بها (صفحات النقاش، عمليات إعادة التوجيه) من شأنه أن يتجاوز الحد.",
 	"nuke-viewchanges": "تاريخ",

@@ -387,6 +387,17 @@ config-schema:
         description: |-
             Enable the async processing of upload by url in Special:Upload.
             Only works if EnableAsyncUploads is also enabled
+    EnableChunkedUploads:
+        default: false
+        description: |-
+            Enable chunked uploads on upload forms, at least Special:Upload.
+            This is a JavaScript-only feature: when enabled, the file is uploaded in
+            chunks via the browser, allowing uploads larger than the PHP request size
+            limit (up to $wgMaxUploadSize). Clients without JavaScript fall back to
+            the regular non-chunked upload bound by the PHP request size limit.
+            @since 1.47
+            @unstable Temporary feature flag, may be removed once chunked uploads
+              are considered stable.
     UploadMaintenance:
         default: false
         description: 'To disable file delete/restore temporarily'
@@ -485,8 +496,11 @@ config-schema:
               - thumbScriptUrl   The URL for thumb.php (optional, not recommended)
               - transformVia404  Whether to skip media file transformation on parse and rely on a 404
                                  handler instead.
-              - thumbProxyUrl    Optional. URL of where to proxy thumb.php requests to. This is
-                                 also used internally for remote thumbnailing of upload stash files.
+              - thumbProxyUrl    Optional. The URL of a server which we will proxy thumbnailing requests
+                                 to. It should end with a slash. This endpoint can be served by a file
+                                 server with MediaWiki's thumb_handler.php as its 404 handler, but that
+                                 MediaWiki would need thumbProxyUrl to be null to avoid a loop. WMF uses
+                                 Thumbor with a custom plugin.
                                  Example: http://127.0.0.1:8888/wiki/dev/thumb/
               - thumbProxySecret Optional value of the X-Swift-Secret header to use in requests to
                                  thumbProxyUrl
@@ -545,7 +559,7 @@ config-schema:
               - abbrvThreshold    File names over this size will use the short form of thumbnail names.
                                   Short thumbnail names only have the width, parameters, and the extension.
             ForeignDBRepo:
-              - dbType, dbServer, dbUser, dbPassword, dbName, dbFlags
+              - dbType, dbServer, dbUser, dbPassword, dbName, dbFlags, dbSchema
                                   equivalent to the corresponding member of $wgDBservers
               - tablePrefix       Table prefix, the foreign wiki's $wgDBprefix
               - hasSharedCache    Set to true if the foreign wiki's $wgMainCacheType is identical to,
@@ -659,6 +673,15 @@ config-schema:
             Shortcut for the ForeignDBRepo 'tablePrefix' setting in $wgForeignFileRepos.
             Only used if $wgUseSharedUploads is enabled.
             @since 1.5
+    SharedUploadDBschema:
+        default: null
+        type:
+            - string
+            - 'null'
+        description: |-
+            Shortcut for the ForeignDBRepo 'dbSchema' setting in $wgForeignFileRepos.
+            Only used if $wgUseSharedUploads is enabled. Only relevant for PostgreSQL.
+            @since 1.47
     CacheSharedUploads:
         default: true
         type: boolean
@@ -745,6 +768,14 @@ config-schema:
               ],
             ];
             ```
+    DefaultLockManager:
+        default: null
+        type:
+            - string
+            - 'null'
+        description: |-
+            Name of the default lock manager from the list of conferred lock managers
+            If not set, none means the database will be used as the default lock management.
     ShowEXIF:
         dynamicDefault:
             callback: [MediaWiki\MainConfigSchema, getDefaultShowEXIF]
@@ -1006,7 +1037,7 @@ config-schema:
             Core media handlers are listed in MediaHandlerFactory,
             and extensions should use extension.json.
     NativeImageLazyLoading:
-        default: false
+        default: true
         type: boolean
         description: |-
             Toggles native image lazy loading, via the "loading" attribute.
@@ -1116,7 +1147,7 @@ config-schema:
             ImageMagick: '$path/convert -background "#ffffff00" $input -thumbnail $widthx$height\! PNG:$output'
             inkscape: '$path/inkscape -w $width -o $output $input'
             batik: 'java -Djava.awt.headless=true -jar $path/batik-rasterizer.jar -w $width -d $output $input'
-            rsvg: '$path/rsvg-convert -w $width -h $height -o $output $input'
+            rsvg: '$path/rsvg-convert -w $width -h $height -l $lang -o $output $input'
             ImagickExt: ['SvgHandler::rasterizeImagickExt']
         type: object
         description: |-
@@ -1192,6 +1223,30 @@ config-schema:
             frame instead of an animated thumbnail.  As of MW 1.17 this limit
             is checked against the total size of all frames in the animation.
             It probably makes sense to keep this equal to $wgMaxImageArea.
+    MaxAnimatedWebPArea:
+        default: 12500000
+        description: |-
+            Force thumbnailing of animated WebPs above this size to a single
+            frame instead of an animated thumbnail.
+            It probably makes sense to keep this equal to $wgMaxImageArea.
+    WebPThumbnailType:
+        default:
+            - webp
+            - image/webp
+        type: array
+        mergeStrategy: replace
+        description: |-
+            Extension and MIME type to use for WebP thumbnails.
+            Animated WebP files rendered as WebP thumbnails will remain animated;
+            rendered as PNG thumbnails, only the first frame will be used.
+            **Example:**
+            ```
+            // Keep thumbnails as WebP, preserving animation
+            $wgWebPThumbnailType = [ 'webp', 'image/webp' ];
+            // Convert thumbnails to PNG instead
+            $wgWebPThumbnailType = [ 'png', 'image/png' ];
+            ```
+            @since 1.46
     TiffThumbnailType:
         default: []
         type: array
@@ -1412,15 +1467,6 @@ config-schema:
             for any reason.
             @see MediaWiki\Media\ImageHandler::getSteppedThumbWidth
             @since 1.43.7
-    ThumbnailStepsRatio:
-        default: null
-        type:
-            - number
-            - 'null'
-        description: |-
-            Ratio of images that will use the thumbnail steps
-            This is to allow for gradual roll out of thumbnail steps. It should be a number between 0 and 1.
-            The precision of this value is up to 0.001, anything below that will be ignored.
     ThumbnailBuckets:
         default: null
         type:
@@ -1506,7 +1552,7 @@ config-schema:
             - captionLength:  Length to truncate filename to in caption when using "showfilename".
                               A value of 'true' will truncate the filename to one line using CSS
                               and will be the behaviour after deprecation.
-                              @deprecated since 1.28
+                              @deprecated since 1.28, hard-deprecated since 1.47
             - showBytes:      Show the filesize in bytes in categories
             - showDimensions: Show the dimensions (width x height) in categories
             - mode:           Gallery mode
@@ -2041,13 +2087,36 @@ config-schema:
         description: |-
             Mapping of virtual domain to external cluster db.
             If no entry is set, the code assumes local database.
-            For example, for routing queries of virtual domain 'vdomain'
+            For example, for routing queries of virtual domain 'virtual-example'
             to 'wikishared' database in 'extension1' cluster. The config should be like this:
-             [ 'vdomain' => [ 'cluster' => 'extension1', 'db' => 'wikishared' ] ]
+             [ 'virtual-example' => [ 'cluster' => 'extension1', 'db' => 'wikishared' ] ]
             If the database needs to be the local domain, just set the 'db' to false.
             If you want to get another db in the main cluster, just omit 'cluster'. For example:
-             [ 'centralauth' => [ 'db' => 'centralauth' ] ]
+             [ 'virtual-centralauth' => [ 'db' => 'centralauth' ] ]
+            The db key is mandatory, the cluster key is optional. See ILBFactory documentation.
             @since 1.41
+    RemoteVirtualDomainsMapping:
+        default: {  }
+        type: object
+        description: |-
+            Mapping of other wikis' virtual domains to external cluster databases.
+            The structure is similar to VirtualDomainsMapping, but organized by wiki ID.
+            For example, to route queries for the 'virtual-example' virtual domain on 'dewiki'
+            to the 'wikishared' database in the 'extension1' cluster:
+            [
+              'dewiki' => [
+                'virtual-example' => [ 'cluster' => 'extension1', 'db' => 'wikishared' ]
+              ]
+            ]
+            Unlike in VirtualDomainsMapping, 'db' should not be omitted or set to false here.
+            In VirtualDomainsMapping, false/omitted means "the local database domain", which
+            resolves to the current wiki because that mapping is only ever consulted while running
+            as that wiki. An entry here is consulted while running as some *other* wiki (whichever
+            one calls getRemotePrimaryDatabase()/getRemoteReplicaDatabase()), so false/omitted would
+            instead resolve to the domain of whichever wiki happens to be running the code, not to
+            the wiki ID this entry is keyed by. Always spell out the actual database name.
+            @see self::VirtualDomainsMapping
+            @since 1.47
     FileSchemaMigrationStage:
         default: 3
         type: integer
@@ -2056,8 +2125,10 @@ config-schema:
             Use the SCHEMA_COMPAT_XXX flags. Supported values:
               - SCHEMA_COMPAT_WRITE_OLD | SCHEMA_COMPAT_READ_OLD (SCHEMA_COMPAT_OLD)
               - SCHEMA_COMPAT_WRITE_BOTH | SCHEMA_COMPAT_READ_OLD
+              - SCHEMA_COMPAT_WRITE_BOTH | SCHEMA_COMPAT_READ_NEW
             History:
               - 1.44: Added
+              - 1.47: Added support for reading new schema
     ExternalLinksDomainGaps:
         default: {  }
         type: object
@@ -2078,10 +2149,10 @@ config-schema:
     ContentHandlers:
         default:
             wikitext: { class: MediaWiki\Content\WikitextContentHandler, services: [TitleFactory, ParserFactory, GlobalIdGenerator, LanguageNameUtils, LinkRenderer, MagicWordFactory, ParsoidParserFactory] }
-            javascript: { class: MediaWiki\Content\JavaScriptContentHandler, services: [MainConfig, ParserFactory, UserOptionsLookup] }
+            javascript: { class: MediaWiki\Content\JavaScriptContentHandler, services: [MainConfig, ParserFactory, UserOptionsLookup, CodeHighlighter] }
             json: { class: MediaWiki\Content\JsonContentHandler, services: [ParsoidParserFactory, TitleFactory] }
-            css: { class: MediaWiki\Content\CssContentHandler, services: [MainConfig, ParserFactory, UserOptionsLookup] }
-            vue: { class: MediaWiki\Content\VueContentHandler, services: [MainConfig, ParserFactory] }
+            css: { class: MediaWiki\Content\CssContentHandler, services: [MainConfig, ParserFactory, UserOptionsLookup, CodeHighlighter] }
+            vue: { class: MediaWiki\Content\VueContentHandler, services: [MainConfig, ParserFactory, CodeHighlighter] }
             text: MediaWiki\Content\TextContentHandler
             unknown: MediaWiki\Content\FallbackContentHandler
         type: object
@@ -2591,7 +2662,6 @@ config-schema:
         properties:
             StashType: { type: [integer, string, 'null'], default: null }
             StashDuration: { type: integer, default: 86400 }
-            WarmParsoidParserCache: { type: boolean, default: false }
         description: |-
             Configuration for the caching related to parsoid output. The configuration contains the
             following keys:
@@ -2606,8 +2676,6 @@ config-schema:
                   Should be long enough for users to finish editing,
                   since losing an entry from the stash may mean that the user can't save their edit.
                   This is set to one day by default.
-            - WarmParsoidParserCache: Setting this to true will pre-populate the parsoid parser cache
-                  with parsoid outputs on page edits. This speeds up loading HTML into Visual Editor.
             @since 1.39
             @unstable Per MediaWiki 1.39, the structure of this configuration is still subject to
                       change.
@@ -2621,6 +2689,13 @@ config-schema:
             be sampled".
             @warning This is EXPERIMENTAL and will disappear once analysis is
             complete.
+    SplitParsoidParserCache:
+        type: boolean
+        default: false
+        description: |-
+            Split the parser cache between Parsoid and the legacy parser.
+            @warning This is TEMPORARY to mitigate cache risk during
+            migration to Parsoid.
     ParserCacheFilterConfig:
         type: object
         default:
@@ -2679,21 +2754,6 @@ config-schema:
     ObjectCacheSessionExpiry:
         default: 3600
         description: 'The expiry time to use for session storage, in seconds.'
-    PHPSessionHandling:
-        default: warn
-        type: string
-        deprecated: |-
-            since 1.45 Integration with PHP session handling will be removed in the
-            future
-        description: |-
-            Whether to use PHP session handling ($_SESSION and session_*() functions)
-            If the constant MW_NO_SESSION is defined, this is forced to 'disable'.
-            If the constant MW_NO_SESSION_HANDLER is defined, this is ignored and PHP
-            session handling will function independently of SessionHandler.
-            SessionHandler and PHP's session handling may attempt to override each
-            others' cookies.
-            @since 1.27
-            @deprecated since 1.45 Integration with PHP session handling will be removed in the future
     SuspiciousIpExpiry:
         default: false
         type:
@@ -2932,11 +2992,6 @@ config-schema:
             Cache timeout for the CDN when a response is known to be wrong or incomplete (due to load)
             @see self::CdnMaxAge
             @since 1.27
-    ForcedRawSMaxage:
-        default: 300
-        description: |-
-            Default maximum age for raw CSS/JS accesses
-            300 seconds = 5 minutes.
     CdnServers:
         default: {  }
         type: object
@@ -3142,11 +3197,11 @@ config-schema:
         description: 'Maximum entry size in the message cache, in bytes'
     DisableLangConversion:
         default: false
-        description: 'Whether to enable language variant conversion.'
+        description: 'Whether to disable language variant conversion.'
     DisableTitleConversion:
         default: false
         description: |-
-            Whether to enable language variant conversion for links.
+            Whether to disable language variant conversion for links.
             Note that this option is slightly misnamed.
     DefaultLanguageVariant:
         default: false
@@ -3425,6 +3480,18 @@ config-schema:
                                 you can specify the size of image to use with these keys.
                                 Otherwise they will default to the standard 88x31.
             @todo Reformat documentation.
+    EnableSectionShare:
+        default: false
+        description: |-
+            Enable sharing links to sections. Next to edit section link.
+            Wider roll out on Wikimedia blocked on T431514
+            @unstable
+    PageShareSkinsEnabled:
+        default: []
+        type: array
+        description: |-
+            List of skins that show a link for sharing content pages, in the views menu.
+            @unstable
     UseCombinedLoginLink:
         default: false
         description: |-
@@ -3820,6 +3887,7 @@ config-schema:
               - versioned
               - unversioned
             @see \MediaWiki\ResourceLoader\ResourceLoader::__construct
+            @see \MediaWiki\Actions\RawAction
             @since 1.35
     ResourceLoaderDebug:
         default: false
@@ -4067,7 +4135,7 @@ config-schema:
             See Language.php for a list of namespaces.
             For example, namespaces with limited access can be added to avoid page contents
             being leaked in edit summaries.
-            @since 1.45
+            @since 1.46
     ContentNamespaces:
         default:
             - 0
@@ -4237,6 +4305,7 @@ config-schema:
         type: array
         description: |-
             URL schemes that should be recognized as valid by UrlUtils::parse().
+            Scheme names must be in lowercase.
             WARNING: Do not add 'file:' to this or internal file links will be broken.
             Instead, if you want to support file links, add 'file://'. The same applies
             to any other protocols with the same name as a namespace. See task T46011 for
@@ -4308,14 +4377,6 @@ config-schema:
             experiment with it locally.
             This is an experimental flag and might be removed without notice.
             @unstable EXPERIMENTAL
-    UseLegacyMediaStyles:
-        default: false
-        description: |-
-            Disable shipping the styles for the legacy media HTML structure.
-            This is to give time for templates and extensions that mimic the
-            legacy output to be migrated away.
-            @internal Temporary feature flag for T318433.
-            @since 1.41
     RawHtml:
         default: false
         description: |-
@@ -4326,11 +4387,9 @@ config-schema:
         default: false
         description: |-
             Set a default target for external links, e.g. _blank to pop up a new window.
-            This will also set the "noreferrer" and "noopener" link rel to prevent the
-            attack described at https://mathiasbynens.github.io/rel-noopener/ .
-            Some older browsers may not support these link attributes, hence
-            setting $wgExternalLinkTarget to _blank may represent a security risk
-            to some of your users.
+            For some very old browsers this could represent a security risk
+            (T427561) but this has not been the case for modern browsers since
+            ~2019-2021.
     NoFollowLinks:
         default: true
         description: |-
@@ -4591,7 +4650,7 @@ config-schema:
             auto-configure themselves should use $wgAuthManagerAutoConfig instead.
     AuthManagerAutoConfig:
         default:
-            preauth: { MediaWiki\Auth\ThrottlePreAuthenticationProvider: { class: MediaWiki\Auth\ThrottlePreAuthenticationProvider, sort: 0 } }
+            preauth: { MediaWiki\Auth\ThrottlePreAuthenticationProvider: { class: MediaWiki\Auth\ThrottlePreAuthenticationProvider, sort: 0 }, MediaWiki\Auth\PreviouslyRenamedAccountPreAuthenticationProvider: { class: MediaWiki\Auth\PreviouslyRenamedAccountPreAuthenticationProvider, services: [ConnectionProvider, UserFactory], sort: 0 } }
             primaryauth: { MediaWiki\Auth\TemporaryPasswordPrimaryAuthenticationProvider: { class: MediaWiki\Auth\TemporaryPasswordPrimaryAuthenticationProvider, services: [DBLoadBalancerFactory, UserOptionsLookup], args: [{ authoritative: false }], sort: 0 }, MediaWiki\Auth\LocalPasswordPrimaryAuthenticationProvider: { class: MediaWiki\Auth\LocalPasswordPrimaryAuthenticationProvider, services: [DBLoadBalancerFactory], args: [{ authoritative: true }], sort: 100 } }
             secondaryauth: { MediaWiki\Auth\CheckBlocksSecondaryAuthenticationProvider: { class: MediaWiki\Auth\CheckBlocksSecondaryAuthenticationProvider, sort: 0 }, MediaWiki\Auth\ResetPasswordSecondaryAuthenticationProvider: { class: MediaWiki\Auth\ResetPasswordSecondaryAuthenticationProvider, sort: 100 }, MediaWiki\Auth\EmailNotificationSecondaryAuthenticationProvider: { class: MediaWiki\Auth\EmailNotificationSecondaryAuthenticationProvider, services: [DBLoadBalancerFactory], sort: 200 } }
         type: object
@@ -4614,7 +4673,7 @@ config-schema:
             default: 3600
         type: object
         additionalProperties:
-            type: integer
+            type: [integer, array]
         description: |-
             Time frame for re-authentication.
             With only password-based authentication, you'd just ask the user to re-enter
@@ -4630,6 +4689,13 @@ config-schema:
             - Come up with a third option.
             MediaWiki currently takes the second option. This setting configures the
             "X seconds".
+            A rolling window can also be configured, where each time the user takes an action, that
+            resets the clock for that action. Setting the reauthentication time for an action to an array
+            like `[ X, Y ]` will allow the action if the user either reauthenticated within the last
+            X seconds, or if they previously took the action within the last X seconds and
+            reauthenticated in the last Y seconds. In other words, it gives the user an initial window
+            of X seconds, and restarts the clock every time they take the action again, but doesn't allow
+            the total time between reauthentications to exceed Y seconds.
             This allows for configuring different time frames for different
             "operations". The operations used in MediaWiki core include:
             - LinkAccounts
@@ -4645,22 +4711,6 @@ config-schema:
             AuthManagerSpecialPage.
             The key 'default' is used if a requested operation isn't defined in the array.
             @since 1.27
-    AllowSecuritySensitiveOperationIfCannotReauthenticate:
-        default:
-            default: true
-        type: object
-        additionalProperties:
-            type: boolean
-        description: |-
-            Whether to allow security-sensitive operations when re-authentication is not possible.
-            If AuthManager::canAuthenticateNow() is false (e.g. the current
-            SessionProvider is not able to change users, such as when OAuth is in use),
-            AuthManager::securitySensitiveOperationStatus() cannot sensibly return
-            SEC_REAUTH. Setting an operation true here will have it return SEC_OK in
-            that case, while setting it false will have it return SEC_FAIL.
-            The key 'default' is used if a requested operation isn't defined in the array.
-            @since 1.27
-            @see self::ReauthenticateTime
     ChangeCredentialsBlacklist:
         default:
             - MediaWiki\Auth\TemporaryPasswordAuthenticationRequest
@@ -4978,7 +5028,7 @@ config-schema:
                 temp accounts have been created on this wiki already. This setting allows
                 temp users to be recognized even if auto-creation is currently disabled.
                 If auto-creation is enabled via the 'enabled' property, then 'known' is
-                overriden to true.
+                overridden to true.
               - enabled: (bool) Whether auto-creation is enabled. If changing this
                 value from 'true' to 'false', you should also set 'known' to true, so
                 that relevant code can continue to identify temporary accounts as
@@ -5135,11 +5185,11 @@ config-schema:
             additionalProperties: { type: boolean }
         mergeStrategy: array_plus_2d
         default:
-            '*': { createaccount: true, read: true, edit: true, createpage: true, createtalk: true, viewmyprivateinfo: true, editmyprivateinfo: true, editmyoptions: true }
-            user: { move: true, move-subpages: true, move-rootuserpages: true, move-categorypages: true, movefile: true, read: true, edit: true, createpage: true, createtalk: true, upload: true, reupload: true, reupload-shared: true, minoredit: true, editmyusercss: true, editmyuserjson: true, editmyuserjs: true, editmyuserjsredirect: true, sendemail: true, applychangetags: true, changetags: true, viewmywatchlist: true, editmywatchlist: true, createwithcontentmodel: true, userrights-limited: true }
+            '*': { createaccount: true, autocreateaccount: true, read: true, edit: true, createpage: true, createtalk: true, viewmyprivateinfo: true, editmyprivateinfo: true, editmyoptions: true }
+            user: { move: true, move-subpages: true, move-rootuserpages: true, move-categorypages: true, movefile: true, read: true, edit: true, createpage: true, createtalk: true, upload: true, reupload: true, reupload-shared: true, minoredit: true, editmyusercss: true, editmyuserjson: true, editmyuserjs: true, editmyuserjsredirect: true, sendemail: true, applychangetags: true, changetags: true, viewmywatchlist: true, editmywatchlist: true, createwithcontentmodel: true, logout: true }
             autoconfirmed: { autoconfirmed: true, editsemiprotected: true }
             bot: { bot: true, autoconfirmed: true, editsemiprotected: true, nominornewtalk: true, autopatrol: true, suppressredirect: true, apihighlimits: true }
-            sysop: { block: true, createaccount: true, delete: true, bigdelete: true, deletedhistory: true, deletedtext: true, undelete: true, editcontentmodel: true, editinterface: true, editsitejson: true, edituserjson: true, import: true, importupload: true, move: true, move-subpages: true, move-rootuserpages: true, move-categorypages: true, patrol: true, autopatrol: true, protect: true, editprotected: true, rollback: true, upload: true, reupload: true, reupload-shared: true, unwatchedpages: true, autoconfirmed: true, editsemiprotected: true, ipblock-exempt: true, blockemail: true, markbotedits: true, apihighlimits: true, browsearchive: true, noratelimit: true, movefile: true, unblockself: true, suppressredirect: true, mergehistory: true, managechangetags: true, deletechangetags: true }
+            sysop: { block: true, createaccount: true, createpreviouslyrenamedaccount: true, delete: true, bigdelete: true, deletedhistory: true, deletedtext: true, undelete: true, editcontentmodel: true, editinterface: true, editsitejson: true, edituserjson: true, import: true, importupload: true, move: true, move-subpages: true, move-rootuserpages: true, move-categorypages: true, patrol: true, autopatrol: true, protect: true, editprotected: true, rollback: true, upload: true, reupload: true, reupload-shared: true, unwatchedpages: true, autoconfirmed: true, editsemiprotected: true, ipblock-exempt: true, blockemail: true, markbotedits: true, apihighlimits: true, browsearchive: true, noratelimit: true, movefile: true, unblockself: true, suppressredirect: true, mergehistory: true, managechangetags: true, deletechangetags: true }
             interface-admin: { editinterface: true, editsitecss: true, editsitejson: true, editsitejs: true, editusercss: true, edituserjson: true, edituserjs: true }
             bureaucrat: { userrights: true, noratelimit: true, renameuser: true }
             suppress: { hideuser: true, suppressrevision: true, viewsuppressed: true, suppressionlog: true, deleterevision: true, deletelogentry: true }
@@ -5229,8 +5279,6 @@ config-schema:
             ```
             This allows users in the '*' group (i.e. any user) to remove themselves from
             any group that they happen to be in.
-            The user also needs the 'userrights-limited' right for these settings to
-            have an effect.
     GroupsRemoveFromSelf:
         default: {  }
         type: object
@@ -5325,6 +5373,12 @@ config-schema:
             namespace.  If you list more than one permission, a user must
             have all of them to edit pages in that namespace.
             @note NS_MEDIAWIKI is implicitly restricted to 'editinterface'.
+    RestrictUserPageEditing:
+        default: false
+        type: boolean
+        description: |-
+            Whether to restrict editing user pages to the page owner and users with
+            the 'editalluserpages' right.
     NonincludableNamespaces:
         default: {  }
         type: object
@@ -5468,9 +5522,6 @@ config-schema:
             ```
             $wgRemoveGroups['sysop'] = [ 'sysop', 'bot' ];
             ```
-            The user making the change also needs the 'userrights-limited' right for
-            these settings to have an effect. Users with the 'userrights' right can
-            add and remove all groups.
     RemoveGroups:
         default: {  }
         type: object
@@ -5672,7 +5723,7 @@ config-schema:
         description: |-
             IP ranges that should be considered soft-blocked (anon-only, account
             creation allowed). The intent is to use this to prevent anonymous edits from
-            shared resources such as Wikimedia Labs.
+            shared resources such as Wikimedia Cloud Services.
             @since 1.29
     ApplyIpBlocksToXff:
         default: false
@@ -5770,7 +5821,7 @@ config-schema:
             results, MediaWiki will treat this external source as drop-in replacement
             for the database, not as replacement for the cache.
             This means if you enable $wgMiserMode, your external service does not
-            require high-availabilty and high-traffic support because you still benefit
+            require high-availability and high-traffic support because you still benefit
             from persistent cache (in the querycache table) and offline pull (via
             maintenance/updateSpecialPages.php, instead of a live user request).
             **Example:**
@@ -5826,6 +5877,7 @@ config-schema:
             createaccount: { createaccount: true }
             privateinfo: { viewmyprivateinfo: true }
             mergehistory: { mergehistory: true }
+            managesessions: { logout: true }
         type: object
         mergeStrategy: array_plus_2d
         additionalProperties:
@@ -5850,7 +5902,7 @@ config-schema:
             uploadeditmovefile: file-interaction
             sendemail: email
             viewmywatchlist: watchlist-interaction
-            editviewmywatchlist: watchlist-interaction
+            editmywatchlist: watchlist-interaction
             editmycssjs: customization
             editmyoptions: customization
             editinterface: administration
@@ -5867,6 +5919,7 @@ config-schema:
             import: administration
             highvolume: high-volume
             privateinfo: private-information
+            managesessions: private-information
         type: object
         additionalProperties:
             type: string
@@ -5888,7 +5941,7 @@ config-schema:
             uploadeditmovefile: low
             sendemail: security
             viewmywatchlist: low
-            editviewmywatchlist: low
+            editmywatchlist: low
             editmycssjs: security
             editmyoptions: security
             editinterface: vandalism
@@ -5905,6 +5958,7 @@ config-schema:
             import: security
             highvolume: low
             privateinfo: low
+            managesessions: low
         type: object
         description: |-
             Group grants by risk level. Keys are grant names (i.e. keys from GrantPermissions),
@@ -5956,7 +6010,7 @@ config-schema:
     JwtPublicKey:
         default: false
         description: |-
-            RSA private key for verifying JWTs, as a PEM string.
+            RSA public key for verifying JWTs, as a PEM string.
             Experimental, will probably be replaced by something more flexible.
             @since 1.45
             @see RsaJwtCodec
@@ -5966,6 +6020,18 @@ config-schema:
             Allow user Javascript page?
             This enables a lot of neat customizations, but may
             increase security risk to users and server load.
+    ReauthenticateForActions:
+        default:
+            edituserjs: edituserjscss
+            editusercss: edituserjscss
+            editsitejs: editsitejscss
+            editsitecss: editsitejscss
+        type: object
+        description: |-
+            Which actions require reauthentication.
+            This is a map where the keys are rights, and the values are "operations".
+            If multiple rights map to the same operation, then reauthenticating for one of those rights
+            also grants the others.
     AllowUserCss:
         default: false
         description: |-
@@ -6035,6 +6101,14 @@ config-schema:
         description: |-
             Controls Content-Security-Policy-Report-Only header
             @since 1.32
+    CSPUseReportURIDirective:
+        default: false
+        type:
+            - boolean
+            - object
+        description: |-
+            Controls the report-uri directive within a content security policy
+            @since 1.47
     CSPFalsePositiveUrls:
         default:
             'https://3hub.co': true
@@ -6452,11 +6526,6 @@ config-schema:
     EnableJavaScriptTest:
         default: false
         description: 'Allow running of QUnit tests via [[Special:JavaScriptTest]].'
-    CachePrefix:
-        default: false
-        description: |-
-            Overwrite the caching key prefix with custom value.
-            @since 1.19
     DebugToolbar:
         default: false
         description: |-
@@ -6568,6 +6637,7 @@ config-schema:
             sitemapsPerIndex: { type: int }
             pagesPerSitemap: { type: int }
             expiry: { type: int }
+            skipRedirects: { type: bool }
         description: |-
             Configuration for the sitemaps REST API endpoint /rest.php/site/v1/sitemap/0
             To use this API, set `$wgSitemapApiConfig['enabled'] = true` and then add
@@ -6591,6 +6661,8 @@ config-schema:
                Default: 10,000.
              - expiry: The cache expiry time in seconds.
                Default: 3600 (1 hour).
+             - skipRedirects: If true, do not include redirects in the sitemap.
+               Default: false.
             @see https://www.sitemaps.org/protocol.html
             @see \MediaWiki\Rest\Handler\SitemapHandlerBase
             @since 1.45
@@ -6956,6 +7028,7 @@ config-schema:
             mw-server-side-upload: true
             mw-ipblock-appeal: true
             mw-edited-other-users-js: true
+            mw-edited-other-users-css: true
         type: object
         additionalProperties:
             type: boolean
@@ -6976,6 +7049,17 @@ config-schema:
             @see \MediaWiki\ChangeTags\ChangeTags::TAG_REVERTED
             @see \MediaWiki\ChangeTags\ChangeTags::TAG_SERVER_SIDE_UPLOAD
             @see \MediaWiki\ChangeTags\ChangeTags::TAG_IPBLOCK_APPEAL
+    RestrictedTagViewRights:
+        default: {  }
+        type: object
+        description: |-
+            Maps a rights-restricted change tag name to the right(s) that can view it.
+            The rights can either be a single right or list of rights that can view the tag.
+            Tags are private if they are prefixed with `mw-private-` (as defined at
+            {@link ChangeTagsStore::PRIVATE_TAG_PREFIX}). Tags without this prefix that are listed here remain public,
+            and any tag with `mw-private-` without a definition here is visible to no-one.
+            Extensions can add entries via the {@link ListRestrictedTagsHook} hook.
+            @since 1.47
     UnwatchedPageThreshold:
         default: false
         description: |-
@@ -7017,6 +7101,12 @@ config-schema:
         description: |-
             Whether to enable the watchlist expiry feature.
             @since 1.35
+    EnableWatchstarPopover:
+        default: false
+        type: boolean
+        description: |-
+            Whether to enable the watchstar popover.
+            @since 1.47
     EnableWatchlistLabels:
         default: false
         type: boolean
@@ -7084,7 +7174,10 @@ config-schema:
         description: 'Override for copyright metadata.'
     UseCopyrightUpload:
         default: false
-        description: 'Set this to true if you want detailed copyright information forms on Upload.'
+        deprecated: 'since 1.47 This feature is being removed.'
+        description: |-
+            Set this to true if you want detailed copyright information forms on Upload.
+            See T430254 for deprecation.
     MaxCredits:
         default: 0
         description: |-
@@ -7328,9 +7421,10 @@ config-schema:
             named COPYING or LICENSE (optional .txt extension) and provides a link to
             view said file. When the 'license-name' key is specified, this file is
             interpreted as wikitext.
-            - $type: One of 'specialpage', 'parserhook', 'variable', 'media', 'antispam',
-               'skin', 'api', or 'other', or any additional types as specified through the
-               ExtensionTypes hook as used in SpecialVersion::getExtensionTypes().
+            - $type: One of 'specialpage', 'parserhook', 'wikifamily', 'variable', 'media',
+               'antispam', 'skin', 'api', or 'other', or any additional types as specified
+               through the ExtensionTypes hook as used in
+               SpecialVersion::getExtensionTypes().
             - name: Name of extension as an inline string instead of localizable message.
                Do not omit this even if 'namemsg' is provided, as it is used to override
                the path Special:Version uses to find extension's license info, and is
@@ -7408,7 +7502,7 @@ config-schema:
             categoryMembershipChange: { class: MediaWiki\RecentChanges\CategoryMembershipChangeJob, services: [RecentChangeFactory] }
             CategoryCountUpdateJob: { class: MediaWiki\JobQueue\Jobs\CategoryCountUpdateJob, services: [ConnectionProvider, NamespaceInfo] }
             clearUserWatchlist: MediaWiki\Watchlist\ClearUserWatchlistJob
-            watchlistExpiry: MediaWiki\Watchlist\WatchlistExpiryJob
+            watchlistExpiry: { class: MediaWiki\Watchlist\WatchlistExpiryJob, needsPage: false }
             cdnPurge: MediaWiki\JobQueue\Jobs\CdnPurgeJob
             userGroupExpiry: MediaWiki\User\UserGroupExpiryJob
             clearWatchlistNotifications: MediaWiki\Watchlist\ClearWatchlistNotificationsJob
@@ -7416,7 +7510,6 @@ config-schema:
             revertedTagUpdate: MediaWiki\JobQueue\Jobs\RevertedTagUpdateJob
             'null': MediaWiki\JobQueue\Jobs\NullJob
             userEditCountInit: MediaWiki\User\UserEditCountInitJob
-            parsoidCachePrewarm: { class: MediaWiki\JobQueue\Jobs\ParsoidCachePrewarmJob, services: [ParserOutputAccess, PageStore, RevisionLookup, ParsoidSiteConfig], needsPage: false }
             renameUserTable: { class: MediaWiki\RenameUser\Job\RenameUserTableJob, services: [MainConfig, DBLoadBalancerFactory] }
             renameUserDerived: { class: MediaWiki\RenameUser\Job\RenameUserDerivedJob, services: [RenameUserFactory, UserFactory] }
             renameUser: { class: MediaWiki\RenameUser\Job\RenameUserTableJob, services: [MainConfig, DBLoadBalancerFactory] }
@@ -7715,7 +7808,7 @@ config-schema:
             The same as above, but here values are class names or ObjectFactory specifications,
             not messages. The specification must resolve to a LogFormatter subclass,
             and will receive the LogEntry object as its first constructor argument.
-            The type can be specified as '*' (e.g. 'block/*') to handle all types.
+            The type can be specified as '*' (e.g. `block/*`) to handle all types.
             @see \MediaWiki\Logging\LogPage::actionText
             @see \MediaWiki\Logging\LogFormatter
     ActionFilteredLogs:
@@ -7993,6 +8086,7 @@ config-schema:
             - Origin
             - User-Agent
             - Api-User-Agent
+            - Promise-Non-Write-API-Action
             - Access-Control-Max-Age
             - Authorization
         type: array
@@ -8003,27 +8097,55 @@ config-schema:
         description: |-
             Additional REST API Route files.
             A common usage is to enable development/experimental endpoints only on test wikis.
-    RestSandboxSpecs:
+    RestLocalModuleTestBaseUrl:
+        default: null
+        type:
+            - string
+            - 'null'
+        description: |-
+            The absolute base URL of the local REST API entry point on the test server.
+            When set (e.g., 'https://test.wikipedia.org/w/rest.php'), the REST Sandbox
+            will display this sandbox server as an option for testing calls.
+            @since 1.47
+    RestModuleOverrides:
         default: {  }
         type: object
+        mergeStrategy: array_replace_recursive
         additionalProperties:
             type: object
-            properties: { url: { type: string, format: url }, name: { type: string }, file: { type: string }, msg: { type: string, description: 'a message key' } }
+            properties: { availability: { type: string }, groups: { type: array } }
         description: |-
-            A list of OpenAPI specs to be made available for exploration on
-            Special:RestSandbox. If none are given, Special:RestSandbox is disabled.
-            This is an associative array, arbitrary spec IDs to spec descriptions.
-            Each spec description is an array with the following keys:
-            - url: the URL that will return the OpenAPI spec.
-            - name: the name of the API, to be shown on Special:RestSandbox.
-              Ignored if msg is given.
-            - msg: a message key for the name of the API, to be shown on
-              Special:RestSandbox.
-            - file: optional module definition file name. If supplied, information therein is used for
-              name and/or url. Info supplied directly in config (via url/name/msg) takes precedence.
-            @unstable Introduced in 1.43. We may want to rename or change this to
-            accommodate the need to list external APIs in a central discovery
-            document.
+            A list of REST modules, by module id, and the desired availability for each.
+            By default, availability is determined by a module's audience designation (ex. "beta").
+            This variable allows assigning a different availability.
+            Each override is an array with an optional "availability" key indicating the desired
+            availability, and an optional "groups" key (an array of strings) replacing the module's
+            default groups. Hidden and disabled modules have no groups.
+            @unstable Introduced in 1.47. We may adjust this as we refine the available overrides.
+    RestExternalModules:
+        default: {  }
+        type: object
+        mergeStrategy: array_replace_recursive
+        additionalProperties:
+            type: object
+            properties: { info: { type: object, properties: { version: { type: string }, title: { type: string }, x-i18n-title: { type: string }, description: { type: string }, x-i18n-description: { type: string } }, required: [version] }, base: { type: string, format: uri }, spec: { type: string, format: uri } }
+            required: [info, base, spec]
+        description: |-
+            A list of "external" REST modules, by module id, and the details for each.
+            "External" modules are implemented outside MediaWiki and its extensions.
+            Listing them here allows them to appear in /discovery and the REST Sandbox.
+            As for local modules, the audience designation is taken from the module id.
+            @unstable Introduced in 1.47. We may adjust this as we refine this functionality.
+    RestTermsOfServiceUrl:
+        default: null
+        type:
+            - string
+            - 'null'
+        description: |-
+            URL to use for the OpenAPI termsOfService field in the REST API.
+            Defaults to null, which means the termsOfService field is omitted.
+            @see \MediaWiki\Rest\Handler\DiscoveryHandler
+            @since 1.47
     MaxShellMemory:
         default: 307200
         description: 'Maximum amount of virtual memory available to shell processes under linux, in KiB.'
@@ -8233,41 +8355,6 @@ config-schema:
         description: |-
             Allow redirection to another page when a user logs in.
             To enable, set to a string like 'Main Page'
-    VirtualRestConfig:
-        default:
-            paths: []
-            modules: []
-            global: { timeout: 360, forwardCookies: false, HTTPProxy: null }
-        mergeStrategy: array_plus_2d
-        type: object
-        description: |-
-            Global configuration variable for Virtual REST Services.
-            Use the 'path' key to define automatically mounted services. The value for this
-            key is a map of path prefixes to service configuration. The latter is an array of:
-              - class : the fully qualified class name
-              - options : map of arguments to the class constructor
-            Such services will be available to handle queries under their path from the VRS
-            singleton, e.g. MediaWikiServices::getInstance()->getVirtualRESTServiceClient();
-            Auto-mounting example for Parsoid:
-            $wgVirtualRestConfig['paths']['/parsoid/'] = [
-                'class' => ParsoidVirtualRESTService::class,
-                'options' => [
-                    'url' => 'http://localhost:8000',
-                    'prefix' => 'enwiki',
-                    'domain' => 'en.wikipedia.org'
-                ]
-            ];
-            Parameters for different services can also be declared inside the 'modules' value,
-            which is to be treated as an associative array. The parameters in 'global' will be
-            merged with service-specific ones. The result will then be passed to
-            VirtualRESTService::__construct() in the module.
-            Example config for Parsoid:
-              $wgVirtualRestConfig['modules']['parsoid'] = [
-                'url' => 'http://localhost:8000',
-                'prefix' => 'enwiki',
-                'domain' => 'en.wikipedia.org',
-              ];
-            @since 1.25
     EventRelayerConfig:
         default:
             default: { class: Wikimedia\EventRelayer\EventRelayerNull }
@@ -8414,20 +8501,14 @@ config-schema:
                 ],
               ],
             ];
-            @encdode
+            @endcode
             @since 1.44
-    CloneArticleParserOutput:
-        default: true
-        type: boolean
-        description: |-
-            Whether Article should clone the ParserOutput before postprocessing.
-            @unstable Temporary feature flag, T410923
-            @since 1.45
     UseLeximorph:
         default: false
         type: boolean
         description: |-
-            Whether parser functions should use Leximorph handlers instead of Language methods.
+            Whether MediaWiki should use Leximorph handlers and providers for language
+            transformations and plural-rule loading.
             @unstable Temporary feature flag, T389281
             @since 1.45
     UsePostprocCacheLegacy:
@@ -8455,3 +8536,60 @@ config-schema:
              complete.
             @unstable temporary statistics gathering
             @since 1.46
+    ReturnExperimentalPFragmentTypes:
+        default: []
+        type: array
+        description: |-
+            Which experimental PFragment types to return during preprocessing
+            @unstable Temporary feature flag, T391624
+            @since 1.47
+    UseParsoidLinksUpdate:
+        default: null
+        type:
+            - boolean
+            - 'null'
+        description: |-
+            Force Parsoid/legacy parser use for links updates
+            This covers every parse whose output updates the links tables and
+            other derived page metadata (page properties, categories, search
+            index): the canonical rendering done on edit, null edit, purge with
+            forcelinkupdate and other secondary data updates, RefreshLinksJob,
+            CategoryMembershipChangeJob, and ContentHandler::getParserOutputForIndexing().
+            When null, this follows the default canonical ParserOptions.
+            If set to true, will force Parsoid use for these parses, and
+            if set to false will force legacy parser use for these parses,
+            independent of the default canonical ParserOptions used elsewhere
+            in MediaWiki.
+            A separate config will allow overriding the default parser for messages
+            and articles.
+            @unstable Temporary flag, likely to be replaced by a single config in ParserOptions
+            @since 1.47
+    UseParsoidMessages:
+        default: false
+        type:
+            - boolean
+            - 'null'
+        description: |-
+            Force Parsoid/legacy parser use for message wikitext
+            When null, this follows the default canonical ParserOptions.
+            If set to true, will force Parsoid use for message wikitext, and
+            if set to false will force legacy parser use for message wikitext,
+            independent of the default canonical ParserOptions used elsewhere
+            in MediaWiki.
+            A separate config will control Parsoid use for articles and link updates
+            @unstable Temporary flag, likely to be replaced by a single config in ParserOptions
+            @experimental Using Parsoid for messages still very much experimental and untested
+            @since 1.47
+    UseParsoidParser:
+        default: true
+        type: boolean
+        description: |-
+            Set Parsoid as the default wikitext parser
+            A separate config controls Parsoid use for messages and link updates
+            @since 1.47
+    SiteLookup:
+        default: {  }
+        type: object
+        description: |-
+            Configuration setting on which sitelookup to use.
+            @since 1.47

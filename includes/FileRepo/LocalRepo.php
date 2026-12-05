@@ -25,7 +25,6 @@ use MediaWiki\User\UserIdentity;
 use MediaWiki\WikiMap\WikiMap;
 use stdClass;
 use Wikimedia\ObjectCache\WANObjectCache;
-use Wikimedia\Rdbms\Database;
 use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\IDatabase;
 use Wikimedia\Rdbms\IExpression;
@@ -134,6 +133,11 @@ class LocalRepo extends FileRepo {
 	public function newFromArchiveName( $title, $archiveName ) {
 		$title = File::normalizeTitle( $title );
 		return OldLocalFile::newFromArchiveName( $title, $this, $archiveName );
+	}
+
+	protected function getBackendOperationOptions(): array {
+		// See {@link LocalFile::acquireFileLock}
+		return [ 'nonLocking' => true ];
 	}
 
 	/**
@@ -262,10 +266,8 @@ class LocalRepo extends FileRepo {
 		$redirDbKey = $this->wanCache->getWithSetCallback(
 			$memcKey,
 			$expiry,
-			function ( $oldValue, &$ttl, array &$setOpts ) use ( $method, $title ) {
+			function () use ( $method, $title ) {
 				$dbr = $this->getReplicaDB(); // possibly remote DB
-
-				$setOpts += Database::getCacheSetOptions( $dbr );
 
 				$row = $dbr->newSelectQueryBuilder()
 					->select( [ 'rd_namespace', 'rd_title' ] )
@@ -498,6 +500,16 @@ class LocalRepo extends FileRepo {
 	}
 
 	/**
+	 * Get the database domain ID for this repository.
+	 *
+	 * @since 1.47
+	 * @return string
+	 */
+	public function getDbDomain(): string {
+		return $this->dbDomain;
+	}
+
+	/**
 	 * Get a connection to the replica DB
 	 * @return IReadableDatabase
 	 */
@@ -661,12 +673,12 @@ class LocalRepo extends FileRepo {
 		return $this->splitMetadataThreshold;
 	}
 
-	/** @inheritDoc */
+	/** @return bool */
 	public function isMetadataUpdateEnabled() {
 		return $this->updateCompatibleMetadata;
 	}
 
-	/** @inheritDoc */
+	/** @return bool */
 	public function isMetadataReserializeEnabled() {
 		return $this->reserializeMetadata;
 	}

@@ -6,14 +6,14 @@
 			"Chameleon222",
 			"EdoAug",
 			"Event",
+			"Fademaze",
 			"Jeblad",
 			"Jon Harald Søby",
 			"Kingu",
 			"Laaknor",
 			"Macofe",
 			"Matma Rex",
-			"Telaneo",
-			"Fademaze"
+			"Telaneo"
 		]
 	},
 	"apihelp-main-param-action": "Hvilken handling som skal utføres. Denne parameteren bør sendes som del av forespørselens URL (ikke POST-kroppen) for å gjøre det enklere å feilsøke, analysere og be om ruting eller filtrering.",

@@ -44,6 +44,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "Neil lehekülgedel on mitu sulgemata vormindussilti.",
 	"linter-category-obsolete-tag": "Aegunud HTML-sildid",
 	"linter-category-obsolete-tag-desc": "Need leheküljed kasutavad aegunud HTML-silte.",
+	"linter-category-pre-expansion": "Mallikasutus vikiteksti vormingu lisasildi \"pre\" sees",
+	"linter-category-pre-expansion-desc": "Neil lehekülgedel hõrendab vikiteksti vormingu lisasilt \"pre\" malle.",
 	"linter-category-pwrap-bug-workaround": "Vastukaal reamurdeta lõigu veale",
 	"linter-category-pwrap-bug-workaround-desc": "Neil lehekülgedel on reamurdeta lõigu viga, millele saab vastukaalu seada.",
 	"linter-category-self-closed-tag": "Endassesuletud sildid",
@@ -117,5 +119,6 @@
 	"category-by-template": "Mallikasutusi sisaldavad linteri vead: $1",
 	"category-by-template-view": "Vaata mallikasutusi, mis sisaldavad neid linteri vigu.",
 	"category-by-template-desc": "Nende lehekülgede mallina kasutamised sisaldavad linteri kategooria '''[[Special:LintErrors/$1|$1]]''' vigu.  ''Pane tähele, et osa mallikasutusi ei pruugi selles loendis kajastuda, sest mallikasutuse argumendid võivad sisalduda mallikasutuses endas, mitte selle allikas.''",
-	"linter-template-errors-index-desc": "Neis loendites on leheküljed, mis sisaldavad linteri vigu. ''Pane tähele, et osa mallikasutusi ei pruugi neis loendites kajastuda, sest mallikasutuse argumendid võivad sisalduda mallikasutuses endas, mitte selle allikas.''"
+	"linter-template-errors-index-desc": "Neis loendites on leheküljed, mis sisaldavad linteri vigu. ''Pane tähele, et osa mallikasutusi ei pruugi neis loendites kajastuda, sest mallikasutuse argumendid võivad sisalduda mallikasutuses endas, mitte selle allikas.''",
+	"linter-template-errors-pages-link": "leheküljed"
 }

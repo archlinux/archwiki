@@ -23,52 +23,29 @@ use Wikimedia\Timestamp\TimestampFormat as TS;
 /**
  * Class LanguageLinksHandler
  * REST API handler for /page/{title}/links/language endpoint.
- *
- * @package MediaWiki\Rest\Handler
  */
 class LanguageLinksHandler extends SimpleHandler {
-
-	private IConnectionProvider $dbProvider;
-	private LanguageNameUtils $languageNameUtils;
-	private TitleFormatter $titleFormatter;
-	private TitleParser $titleParser;
-	private PageLookup $pageLookup;
-	private PageRestHelperFactory $helperFactory;
 
 	/**
 	 * @var ExistingPageRecord|false|null
 	 */
 	private $page = false;
 
-	/**
-	 * @param IConnectionProvider $dbProvider
-	 * @param LanguageNameUtils $languageNameUtils
-	 * @param TitleFormatter $titleFormatter
-	 * @param TitleParser $titleParser
-	 * @param PageLookup $pageLookup
-	 * @param PageRestHelperFactory $helperFactory
-	 */
 	public function __construct(
-		IConnectionProvider $dbProvider,
-		LanguageNameUtils $languageNameUtils,
-		TitleFormatter $titleFormatter,
-		TitleParser $titleParser,
-		PageLookup $pageLookup,
-		PageRestHelperFactory $helperFactory
+		private readonly IConnectionProvider $dbProvider,
+		private readonly LanguageNameUtils $languageNameUtils,
+		private readonly TitleFormatter $titleFormatter,
+		private readonly TitleParser $titleParser,
+		private readonly PageLookup $pageLookup,
+		private readonly PageRestHelperFactory $helperFactory,
 	) {
-		$this->dbProvider = $dbProvider;
-		$this->languageNameUtils = $languageNameUtils;
-		$this->titleFormatter = $titleFormatter;
-		$this->titleParser = $titleParser;
-		$this->pageLookup = $pageLookup;
-		$this->helperFactory = $helperFactory;
 	}
 
 	private function getRedirectHelper(): PageRedirectHelper {
 		return $this->helperFactory->newPageRedirectHelper(
 			$this->getResponseFactory(),
 			$this->getRouter(),
-			$this->getPath(),
+			$this->getRoutePath(),
 			$this->getRequest()
 		);
 	}
@@ -98,7 +75,7 @@ class LanguageLinksHandler extends SimpleHandler {
 			);
 		}
 
-		'@phan-var \MediaWiki\Page\ExistingPageRecord $page';
+		'@phan-var ExistingPageRecord $page';
 		$redirectResponse = $this->getRedirectHelper()->createNormalizationRedirectResponseIfNeeded(
 			$page,
 			$params['title'] ?? null
@@ -156,6 +133,7 @@ class LanguageLinksHandler extends SimpleHandler {
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => true,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-language-links-title' ),
+				Handler::PARAM_EXAMPLE => 'Jupiter',
 			],
 		];
 	}

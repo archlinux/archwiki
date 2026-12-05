@@ -20,7 +20,6 @@ use MediaWiki\Page\File\FileDeleteForm;
 use MediaWiki\Page\RedirectLookup;
 use MediaWiki\Permissions\PermissionManager;
 use MediaWiki\Request\WebRequest;
-use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Status\Status;
 use MediaWiki\Title\NamespaceInfo;
@@ -30,7 +29,7 @@ use MediaWiki\User\Options\UserOptionsLookup;
 use MediaWiki\User\User;
 use MediaWiki\User\UserNamePrefixSearch;
 use MediaWiki\User\UserNameUtils;
-use stdClass;
+use Wikimedia\Codex\Localization\MediaWikiLocalization;
 use Wikimedia\Codex\Utility\Codex;
 use Wikimedia\IPUtils;
 use Wikimedia\Rdbms\IConnectionProvider;
@@ -226,19 +225,8 @@ class SpecialNuke extends SpecialPage {
 			$originalPages = [];
 		}
 
-		// Retrieve the maximum page size in kilobytes
-		$maxPageSizeKB = $this->getConfig()->get( 'MaxArticleSize' );
-
-		// Convert the size to bytes
-		$maxPageSizeBytes = $maxPageSizeKB * 1024;
-
-		$maxSizeUserConfig = $maxPageSizeBytes;
-
-		// getInt doesn't treat "" as null, so we need to manually do this instead of parsing
-		// $maxSizeUserConfig directly to getInt as the fallback
-		if ( $req->getRawVal( 'maxPageSize' ) != "" ) {
-			$maxSizeUserConfig = $req->getInt( 'maxPageSize', $maxSizeUserConfig );
-		}
+		$minPageSize = $req->getIntOrNull( 'minPageSize' );
+		$maxPageSize = $req->getIntOrNull( 'maxPageSize' );
 
 		return new NukeContext( [
 			'requestContext' => $this->getContext(),
@@ -263,8 +251,8 @@ class SpecialNuke extends SpecialPage {
 			'originalPages' => $originalPages,
 
 			// default to 0 (no limit) if the parameters are not set
-			'minPageSize' => $req->getInt( 'minPageSize', 0 ),
-			'maxPageSize' => $maxSizeUserConfig,
+			'minPageSize' => $minPageSize,
+			'maxPageSize' => $maxPageSize,
 		] );
 	}
 
@@ -286,7 +274,7 @@ class SpecialNuke extends SpecialPage {
 		// Possible values: 'codex', 'htmlform'
 		switch ( $formType ) {
 			case 'codex':
-				$codex = new Codex();
+				$codex = new Codex( new MediaWikiLocalization( $this->getContext() ) );
 				return new SpecialNukeCodexUIRenderer(
 					$context,
 					$this,
@@ -530,10 +518,6 @@ class SpecialNuke extends SpecialPage {
 
 		// Filter by actors, if applicable.
 		$nukeQueryBuilder->filterActor( array_filter( [ $target, ...$tempAccounts ] ) );
-		if ( $context->hasTarget() ) {
-			// Listing these rows would confirm that a hidden name created the pages
-			$nukeQueryBuilder->filterHiddenActors( $this->getAuthority() );
-		}
 
 		// Filter by namespace, if applicable.
 		$namespaces = $context->getNamespaces();
@@ -546,8 +530,12 @@ class SpecialNuke extends SpecialPage {
 			$namespaces
 		);
 
-		$nukeQueryBuilder->filterByMinPageSize( $context->getMinPageSize() );
-		$nukeQueryBuilder->filterByMaxPageSize( $context->getMaxPageSize() );
+		if ( $context->getMinPageSize() !== null ) {
+			$nukeQueryBuilder->filterByMinPageSize( (int)$context->getMinPageSize() );
+		}
+		if ( $context->getMaxPageSize() !== null ) {
+			$nukeQueryBuilder->filterByMaxPageSize( (int)$context->getMaxPageSize() );
+		}
 
 		$result = $nukeQueryBuilder
 			->build()
@@ -559,7 +547,6 @@ class SpecialNuke extends SpecialPage {
 		//
 		// The first element of each group must always be the main page.
 		// This array is keyed by the main page ID.
-		// Index 1 is the creator name, or false when hidden from the viewer.
 		/** @var array<array<int,array{0:Title,1:string|false,2?:string,3?:Title}>> $pageGroups */
 		$pageGroups = [];
 
@@ -571,7 +558,7 @@ class SpecialNuke extends SpecialPage {
 			// [ [ page title, actor name ], [ page title, actor name ], ... ]
 			$mainPage = [
 				Title::makeTitle( $row->page_namespace, $row->page_title ),
-				$this->getVisibleActorName( $row )
+				$row->actor_name
 			];
 			$pageGroups[ $row->page_id ] = [ $mainPage ];
 			$pages[] = $mainPage[0];
@@ -612,7 +599,7 @@ class SpecialNuke extends SpecialPage {
 							$talkPageRow->page_namespace,
 							$talkPageRow->page_title
 						),
-						$this->getVisibleActorName( $talkPageRow ),
+						$talkPageRow->actor_name,
 						"talk"
 					];
 				}
@@ -643,7 +630,7 @@ class SpecialNuke extends SpecialPage {
 							$redirectPageRow->page_namespace,
 							$redirectPageRow->page_title
 						),
-						$this->getVisibleActorName( $redirectPageRow ),
+						$redirectPageRow->actor_name,
 						"redirect"
 					];
 				}
@@ -694,22 +681,6 @@ class SpecialNuke extends SpecialPage {
 		}
 
 		return $finalPageGroups;
-	}
-
-	/**
-	 * Get the creator name of a result row, or false when the row's user field is
-	 * revision-deleted or suppressed and the viewer may not see it.
-	 *
-	 * @param stdClass $row A row with `actor_name` and `actor_deleted` fields
-	 * @return string|false False if the name is hidden from the viewer
-	 */
-	private function getVisibleActorName( stdClass $row ): string|false {
-		$canSee = RevisionRecord::userCanBitfield(
-			(int)$row->actor_deleted,
-			RevisionRecord::DELETED_USER,
-			$this->getAuthority()
-		);
-		return $canSee ? $row->actor_name : false;
 	}
 
 	/**
@@ -797,7 +768,7 @@ class SpecialNuke extends SpecialPage {
 			} else {
 				$job = new DeletePageJob( [
 					'namespace' => $title->getNamespace(),
-					'title' => $title->getDBKey(),
+					'title' => $title->getDBkey(),
 					'reason' => $reason,
 					'userId' => $user->getId(),
 					'wikiPageId' => $title->getId(),

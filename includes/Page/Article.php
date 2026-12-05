@@ -13,7 +13,6 @@ use MediaWiki\Cache\HTMLFileCache;
 use MediaWiki\CommentFormatter\CommentFormatter;
 use MediaWiki\Context\IContextSource;
 use MediaWiki\Context\RequestContext;
-use MediaWiki\Debug\DeprecationHelper;
 use MediaWiki\Diff\DifferenceEngine;
 use MediaWiki\EditPage\EditPage;
 use MediaWiki\Exception\PermissionsError;
@@ -21,7 +20,6 @@ use MediaWiki\HookContainer\HookRunner;
 use MediaWiki\HookContainer\ProtectedHookAccessorTrait;
 use MediaWiki\Html\Html;
 use MediaWiki\JobQueue\JobQueueGroup;
-use MediaWiki\JobQueue\Jobs\ParsoidCachePrewarmJob;
 use MediaWiki\Linker\Linker;
 use MediaWiki\Linker\LinkRenderer;
 use MediaWiki\Logging\LogEventsList;
@@ -41,6 +39,7 @@ use MediaWiki\Revision\ArchivedRevisionLookup;
 use MediaWiki\Revision\BadRevisionException;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\RevisionStore;
+use MediaWiki\ShadowPage\ShadowPageLoader;
 use MediaWiki\Skin\Skin;
 use MediaWiki\Status\Status;
 use MediaWiki\Title\Title;
@@ -66,12 +65,10 @@ use Wikimedia\Rdbms\IConnectionProvider;
 class Article implements Page {
 	use ProtectedHookAccessorTrait;
 	use NonSerializableTrait;
-	use DeprecationHelper;
 
 	/**
 	 * @var IContextSource|null The context this Article is executed in.
 	 * If null, RequestContext::getMain() is used.
-	 * @deprecated since 1.35, must be private, use {@link getContext}
 	 */
 	private $mContext;
 
@@ -122,6 +119,7 @@ class Article implements Page {
 	protected IConnectionProvider $dbProvider;
 	protected DatabaseBlockStore $blockStore;
 	protected RestrictionStore $restrictionStore;
+	private ShadowPageLoader $shadowPageLoader;
 	private bool $useLegacyPostprocCache;
 
 	/**
@@ -140,10 +138,7 @@ class Article implements Page {
 	 * @param int|null $oldId Revision ID, null to fetch from request, zero for current
 	 */
 	public function __construct( Title $title, $oldId = null ) {
-		$this->deprecatePublicProperty( 'mContext', '1.35', __CLASS__ );
-
 		$this->mOldId = $oldId;
-		$this->mPage = $this->newPage( $title );
 
 		$services = MediaWikiServices::getInstance();
 		$this->linkRenderer = $services->getLinkRenderer();
@@ -158,11 +153,17 @@ class Article implements Page {
 		$this->dbProvider = $services->getConnectionProvider();
 		$this->blockStore = $services->getDatabaseBlockStore();
 		$this->restrictionStore = $services->getRestrictionStore();
+		$this->shadowPageLoader = $services->getShadowPageLoader();
 		$this->parsoidPostprocCacheAvailable =
 			MediaWikiServices::getInstance()->getMainConfig()->get( MainConfigNames::UsePostprocCacheParsoid );
 		$this->legacyPostprocCacheAvailable =
 			MediaWikiServices::getInstance()->getMainConfig()->get( MainConfigNames::UsePostprocCacheLegacy );
 		$this->useLegacyPostprocCache = false;
+
+		// $this->newPage() makes use of wikiPageFactory service which
+		// needs to be set above before the being called, otherwise the
+		// service property will be uninitialized.
+		$this->mPage = $this->newPage( $title );
 	}
 
 	/**
@@ -170,7 +171,7 @@ class Article implements Page {
 	 * @return WikiPage
 	 */
 	protected function newPage( Title $title ) {
-		return new WikiPage( $title );
+		return $this->wikiPageFactory->newFromTitle( $title );
 	}
 
 	/**
@@ -501,17 +502,7 @@ class Article implements Page {
 		$parserOptions = $this->getParserOptions( $oldid );
 
 		$poOptions = [];
-		# Render printable version, use printable version cache
-		if ( $outputPage->isPrintable() ) {
-			$parserOptions->setIsPrintable( true );
-			$parserOptions->setSuppressSectionEditLinks();
-			$this->addMessageBoxStyles( $outputPage );
-			$outputPage->prependHTML(
-				Html::warningBox(
-					$outputPage->msg( 'printableversion-deprecated-warning' )->escaped()
-				)
-			);
-		} elseif ( $this->viewIsRenderAction || !$this->isCurrent() ||
+		if ( $this->viewIsRenderAction || !$this->isCurrent() ||
 			!$authority->probablyCan( 'edit', $this->getTitle() )
 		) {
 			$parserOptions->setSuppressSectionEditLinks();
@@ -722,13 +713,15 @@ class Article implements Page {
 
 		// Augment the parser options
 		$skin = $outputPage->getSkin();
+		$skin->setParserOptions( $parserOptions );
 		$skinOptions = $skin->getOptions();
 		$textOptions += [
 			// T371022, T410923
-			'allowClone' => $this->getContext()->getConfig()->get( MainConfigNames::CloneArticleParserOutput ),
+			'allowClone' => true,
 			'skin' => $skin,
 			'injectTOC' => $skinOptions['toc'],
 		];
+		$this->modifyTextOptions( $outputPage, $textOptions );
 		foreach ( $textOptions as $key => $value ) {
 			// allowClone will disappear and should not impact cache
 			// userLang is a duplicate of userlang and should be reconciled with it
@@ -885,36 +878,6 @@ class Article implements Page {
 			$rev,
 			$opt
 		);
-
-		// T327164: If parsoid cache warming is enabled, we want to ensure that the page
-		// the user is currently looking at has a cached parsoid rendering, in case they
-		// open visual editor. The cache entry would typically be missing if it has expired
-		// from the cache or it was invalidated by RefreshLinksJob. When "traditional"
-		// parser output has been invalidated by RefreshLinksJob, we will render it on
-		// the fly when a user requests the page, and thereby populate the cache again,
-		// per the code above.
-		// The code below is intended to do the same for parsoid output, but asynchronously
-		// in a job, so the user does not have to wait.
-		// Note that we get here if the traditional parser output was missing from the cache.
-		// We do not check if the parsoid output is present in the cache, because that check
-		// takes time. The assumption is that if we have traditional parser output
-		// cached, we probably also have parsoid output cached.
-		// So we leave it to ParsoidCachePrewarmJob to determine whether or not parsing is
-		// needed.
-		if ( $oldid === 0 || $oldid === $this->getPage()->getLatest() ) {
-			$parsoidCacheWarmingEnabled = $this->getContext()->getConfig()
-				->get( MainConfigNames::ParsoidCacheConfig )['WarmParsoidParserCache'];
-
-			if ( $parsoidCacheWarmingEnabled ) {
-				$parsoidJobSpec = ParsoidCachePrewarmJob::newSpec(
-					$rev->getId(),
-					$this->getPage()->toPageRecord(),
-					[ 'causeAction' => 'view' ]
-				);
-				$this->jobQueueGroup->lazyPush( $parsoidJobSpec );
-			}
-		}
-
 		$this->doOutputFromRenderStatus(
 			$renderStatus,
 			$outputPage,
@@ -931,6 +894,17 @@ class Article implements Page {
 		return true;
 	}
 
+	/**
+	 * Allow subclasses to adjust the post-processing options used when rendering
+	 * the page content (the parsed article body).
+	 *
+	 * @param OutputPage $outputPage
+	 * @param array &$textOptions Options passed to OutputTransformPipeline::run();
+	 *   see the keys listed in ParserOptions::$postprocOptions
+	 */
+	protected function modifyTextOptions( OutputPage $outputPage, array &$textOptions ): void {
+	}
+
 	private function doOutputMetaData( ?ParserOutput $pOutput, OutputPage $outputPage ) {
 		# Adjust title for main page & pages with displaytitle
 		if ( $pOutput ) {
@@ -938,7 +912,7 @@ class Article implements Page {
 
 			// It would be nice to automatically set this during the first call
 			// to OutputPage::addParserOutputMetadata, but we can't because doing
-			// so would break non-pageview actions where OutputPage::getContLangForJS
+			// so would break non-pageview actions where OutputPage::getContentLangForJS
 			// has different requirements.
 			$pageLang = $pOutput->getLanguage();
 			if ( $pageLang ) {
@@ -960,7 +934,7 @@ class Article implements Page {
 		$skinOptions = $skin->getOptions();
 		$textOptions += [
 			// T371022, T410923
-			'allowClone' => $this->getContext()->getConfig()->get( MainConfigNames::CloneArticleParserOutput ),
+			'allowClone' => true,
 			'skin' => $skin,
 			'injectTOC' => $skinOptions['toc'],
 		];
@@ -987,9 +961,11 @@ class Article implements Page {
 		}
 
 		# Preload timestamp to avoid a DB hit
+		# (::addPostProcessedParserOutput() above copies $cachedTimestamp
+		# to $outputPage, unless $outputPage already has a more recent
+		# timestamp.)
 		$cachedTimestamp = $pOutput->getRevisionTimestamp();
 		if ( $cachedTimestamp !== null ) {
-			$outputPage->getMetadata()->setRevisionTimestamp( $cachedTimestamp );
 			$this->mPage->setTimestamp( $cachedTimestamp );
 		}
 	}
@@ -1024,6 +1000,8 @@ class Article implements Page {
 			$cachedId = $pOutput->getCacheRevisionId();
 			if ( $cachedId !== null ) {
 				$outputPage->setRevisionId( $cachedId );
+				// The cached output can be for an older revision. Reset the
+				// timestamp here.
 				$outputPage->getMetadata()->setRevisionTimestamp( $pOutput->getRevisionTimestamp() );
 			}
 		}
@@ -1051,10 +1029,16 @@ class Article implements Page {
 		# Adjust the title if it was set by displaytitle, -{T|}- or language conversion
 		$titleText = $pOutput->getTitleText();
 		if ( $titleText !== '' ) {
-			# XXX T36514 / T314399 / T306440: we should have a language here
-			# and split the namespace
 			$out->setPageTitle( $titleText );
-			$out->setDisplayTitle( $titleText );
+			$displayTitleParts = $pOutput->getDisplayTitleParts();
+			if ( $displayTitleParts !== null ) {
+				$out->setDisplayTitleParts( ...[
+					...$displayTitleParts,
+					new HtmlArmor( $titleText ),
+				] );
+			} else {
+				$out->setDisplayTitle( $titleText );
+			}
 		}
 	}
 
@@ -1185,12 +1169,6 @@ class Article implements Page {
 				'index' => 'noindex',
 				'follow' => 'nofollow'
 			];
-		} elseif ( $context->getOutput()->isPrintable() ) {
-			# Discourage indexing of printable versions, but encourage following
-			return [
-				'index' => 'noindex',
-				'follow' => 'follow'
-			];
 		} elseif ( $context->getRequest()->getInt( 'curid' ) ) {
 			# For ?curid=x urls, disallow indexing
 			return [
@@ -1209,7 +1187,11 @@ class Article implements Page {
 				self::formatRobotPolicy( $namespaceRobotPolicies[$ns] )
 			);
 		}
-		if ( $title->canUseNoindex() && $pOutput && $pOutput->getIndexPolicy() ) {
+		$namespaceInfo = MediaWikiServices::getInstance()->getNamespaceInfo();
+		if (
+			$namespaceInfo->canUseNoindex( $title->getNamespace() ) &&
+			$pOutput && $pOutput->getIndexPolicy()
+		) {
 			# __INDEX__ and __NOINDEX__ magic words, if allowed. Incorporates
 			# a final check that we have really got the parser output.
 			$policy['index'] = $pOutput->getIndexPolicy();
@@ -1330,28 +1312,53 @@ class Article implements Page {
 	}
 
 	/**
-	 * Show a header specific to the namespace currently being viewed, such as
-	 * [[MediaWiki:Subjectpageheader]] on subject pages or
-	 * [[MediaWiki:Talkpageheader]] on talk pages.
+	 * Show a header specific to the page currently being viewed
+	 *
+	 * The header varies by content model, with a special case for
+	 * wikitext talk pages which has its own header message.
+	 *
+	 * - Subject page (since MediaWiki 1.47, T151682, T432882)
+	 *   [[MediaWiki:Subjectpageheader-json]]
+	 *   ...
+	 *
+	 * - Talk page  (since MediaWiki 1.16, T19163)
+	 *   [[MediaWiki:Talkpageheader]]
+	 *
+	 * This is disabled for wikitext pages, because:
+	 * - performance, due to bypassing the ParserCache (T432882).
+	 * - metadata like categories and link tables don't work,
+	 *   and no change propagation from templates contained within
+	 *   which is surprising (T408264, T432882#12209205).
+	 * - portability, this header appears in the skin exactly as if
+	 *   it is was part of the editable page content but is excluded
+	 *   when the page is rendered elsewhere (API, dumps, apps, etc.).
 	 *
 	 * This function is used in Article::view().
-	 *
-	 * For the addition of subject page headers, see T151682.
 	 */
 	public function showNamespaceHeader() {
+		$title = $this->getTitle();
 		if (
-			!$this->getTitle()->isTalkPage() &&
-			$this->getTitle()->exists() &&
-			!$this->getContext()->msg( 'subjectpageheader' )->isDisabled()
+			!$title->isTalkPage() &&
+			!$title->isContentPage() &&
+			!$title->isWikitextPage() &&
+			$title->exists()
 		) {
-			$this->getContext()->getOutput()->wrapWikiMsg(
-				"<div class=\"mw-subjectpageheader\">\n$1\n</div>",
-				[ 'subjectpageheader' ]
-			);
-		}
-
-		if (
-			$this->getTitle()->isTalkPage() &&
+			// The following messages are used here:
+			// * subjectpageheader-css
+			// * subjectpageheader-javascript
+			// * subjectpageheader-json
+			// * subjectpageheader-text
+			// * subjectpageheader-vue
+			// * subjectpageheader-...
+			$msgKey = 'subjectpageheader-' . $title->getContentModel();
+			if ( !$this->getContext()->msg( $msgKey )->isDisabled() ) {
+				$this->getContext()->getOutput()->wrapWikiMsg(
+					"<div class=\"mw-subjectpageheader\">\n$1\n</div>",
+					[ $msgKey ]
+				);
+			}
+		} elseif (
+			$title->isTalkPage() &&
 			!$this->getContext()->msg( 'talkpageheader' )->isDisabled()
 		) {
 			$this->getContext()->getOutput()->wrapWikiMsg(
@@ -1542,17 +1549,16 @@ class Article implements Page {
 		$outputPage->getMetadata()->setPreventClickjacking( true );
 		$outputPage->addModules( 'mediawiki.misc-authed-curate' );
 
-		$link = $this->linkRenderer->makeKnownLink(
-			$title,
-			new HtmlArmor( '<button class="cdx-button cdx-button--action-progressive">'
-				// @phan-suppress-next-line PhanPossiblyUndeclaredVariable $markPatrolledMsg is always set
-				. $markPatrolledMsg->escaped() . '</button>' ),
-			[],
-			[
-				'action' => 'markpatrolled',
-				'rcid' => $rc->getAttribute( 'rc_id' ),
-			]
-		);
+		$patrolUrl = $title->getLinkURL( [
+			'action' => 'markpatrolled',
+			'rcid' => $rc->getAttribute( 'rc_id' ),
+		] );
+		$link = Html::element( 'a', [
+			'href' => $patrolUrl,
+			'class' => 'cdx-button cdx-button--action-progressive ' .
+				'cdx-button--fake-button cdx-button--fake-button--enabled',
+			// @phan-suppress-next-line PhanPossiblyUndeclaredVariable $markPatrolledMsg is always set
+		], $markPatrolledMsg->text() );
 
 		$outputPage->addModuleStyles( 'mediawiki.action.styles' );
 		$outputPage->addHTML( "<div class='patrollink' data-mw-interface>$link</div>" );
@@ -1643,7 +1649,9 @@ class Article implements Page {
 					$this->getContext(),
 					$this->linkRenderer,
 					$user,
-					$title
+					$title,
+					[],
+					$this->getContext()
 				);
 				if ( $blockLogBox !== null ) {
 					$outputPage->addHTML( $blockLogBox );
@@ -1653,6 +1661,9 @@ class Article implements Page {
 
 		$this->getHookRunner()->onShowMissingArticle( $this );
 
+		$oldid = $this->getOldID();
+		$shadowPage = $oldid ? null : $this->shadowPageLoader->get( $title );
+
 		# Show delete and move logs if there were any such events.
 		# The logging query can DOS the site when bots/crawlers cause 404 floods,
 		# so be careful showing this. 404 pages must be cheap as they are hard to cache.
@@ -1661,7 +1672,9 @@ class Article implements Page {
 		$isRegistered = $contextUser->isRegistered();
 		$sessionExists = $context->getRequest()->getSession()->isPersistent();
 
-		if ( $isRegistered || $dbCache->get( $key ) || $sessionExists ) {
+		if ( ( !$shadowPage || $shadowPage->shouldShowLogExtract() )
+			&& ( $isRegistered || $dbCache->get( $key ) || $sessionExists )
+		) {
 			$logTypes = [ 'delete', 'move', 'protect', 'merge' ];
 
 			$dbr = $this->dbProvider->getReplicaDatabase();
@@ -1703,29 +1716,33 @@ class Article implements Page {
 			return;
 		}
 
-		# Show error message
-		$oldid = $this->getOldID();
-		if ( !$oldid && $title->getNamespace() === NS_MEDIAWIKI && $title->hasSourceText() ) {
-			$text = $this->getTitle()->getDefaultMessageText() ?? '';
-			$outputPage->addWikiTextAsContent( $text );
-		} else {
-			if ( $oldid ) {
-				$text = $this->getMissingRevisionMsg( $oldid )->plain();
-			} elseif ( $context->getAuthority()->probablyCan( 'edit', $title ) ) {
-				$message = $isRegistered ? 'noarticletext' : 'noarticletextanon';
-				$text = $context->msg( $message )->plain();
-			} else {
-				$text = $context->msg( 'noarticletext-nopermission' )->plain();
+		// Try shadow page
+		if ( $shadowPage ) {
+			$view = $shadowPage->getView( $this->getParserOptions() );
+			if ( $view ) {
+				$outputPage->addParserOutputContent(
+					$view->getParserOutput(), $view->getParserOptions() );
+				return;
 			}
-
-			$dir = $context->getLanguage()->getDir();
-			$lang = $context->getLanguage()->getHtmlCode();
-			$outputPage->addWikiTextAsInterface( Html::openElement( 'div', [
-				'class' => "noarticletext mw-content-$dir",
-				'dir' => $dir,
-				'lang' => $lang,
-			] ) . "\n$text\n</div>" );
 		}
+
+		// Show error message
+		if ( $oldid ) {
+			$text = $this->getMissingRevisionMsg( $oldid )->plain();
+		} elseif ( $context->getAuthority()->probablyCan( 'edit', $title ) ) {
+			$message = $isRegistered ? 'noarticletext' : 'noarticletextanon';
+			$text = $context->msg( $message )->plain();
+		} else {
+			$text = $context->msg( 'noarticletext-nopermission' )->plain();
+		}
+
+		$dir = $context->getLanguage()->getDir();
+		$lang = $context->getLanguage()->getHtmlCode();
+		$outputPage->addWikiTextAsInterface( Html::openElement( 'div', [
+			'class' => "noarticletext mw-content-$dir",
+			'dir' => $dir,
+			'lang' => $lang,
+		] ) . "\n$text\n</div>" );
 	}
 
 	/**
@@ -2080,11 +2097,13 @@ class Article implements Page {
 	 *
 	 * @param int|null $oldid Revision ID or null
 	 * @param UserIdentity|null $user The relevant user
+	 * @param array $options Extra ParserOutputAccess options; see
+	 *   ParserOutputAccess::getParserOutput()
 	 * @return ParserOutput|false ParserOutput or false if the given revision ID is not found
 	 */
-	public function getParserOutput( $oldid = null, ?UserIdentity $user = null ) {
+	public function getParserOutput( $oldid = null, ?UserIdentity $user = null, array $options = [] ) {
 		$parserOptions = $this->getParserOptions( $oldid, $user );
-		return $this->mPage->getParserOutput( $parserOptions, $oldid );
+		return $this->mPage->getParserOutput( $parserOptions, $oldid, options: $options );
 	}
 
 	/**

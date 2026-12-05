@@ -2,6 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"Abakar B",
+			"Alkmen-Alesia",
 			"Automatik",
 			"Cigaryno",
 			"Crochet.david",
@@ -40,9 +41,7 @@
 			"Weft",
 			"Wladek92",
 			"Wyz",
-			"לערי ריינהארט",
-			"Alkmen-Alesia",
-			"Eihel"
+			"לערי ריינהארט"
 		]
 	},
 	"preferences": "Préférences",
@@ -84,10 +83,11 @@
 	"prefs-user-downloaddata-info": "Mes données de compte sur ce projet",
 	"prefs-user-restoreprefs-label": "Réinitialiser la configuration :",
 	"prefs-user-restoreprefs-info": "Rétablir toutes les préférences par défaut (dans toutes les sections)",
+	"prefs-accountsecurity": "Sécurité du compte",
 	"prefs-i18n": "Préférences langagières",
 	"yourlanguage": "Langue :",
 	"yourgender": "Comment préférez-vous qu’on vous décrive ?",
-	"gender-notknown": "Personne modifiant des pages du wiki",
+	"gender-notknown": "Personne modifiant les pages du wiki",
 	"gender-unknown": "Le logiciel utilisera quand c’est possible des mots du genre neutre pour vous mentionner",
 	"gender-female": "Elle modifie des pages du wiki",
 	"gender-male": "Il modifie des pages du wiki",
@@ -169,6 +169,10 @@
 	"prefs-files": "Fichiers",
 	"imagemaxsize": "Taille maximale des images sur les pages de description de fichier :",
 	"thumbsize": "Taille des vignettes :",
+	"thumbsize-small": "Petites",
+	"thumbsize-regular": "Normales",
+	"thumbsize-large": "Grandes",
+	"thumbsize-help": "Certains utilisateurs peuvent préférer des vignettes plus petites ou plus grandes que la normale. La taille standard est $1 pixels.",
 	"prefs-diffs": "Différences",
 	"tog-diffonly": "Ne pas afficher le contenu des pages sous les diffs",
 	"tog-norollbackdiff": "Ne pas afficher le diff après avoir révoqué",

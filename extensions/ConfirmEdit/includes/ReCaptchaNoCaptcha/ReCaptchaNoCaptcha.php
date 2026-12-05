@@ -1,12 +1,14 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\ReCaptchaNoCaptcha;
 
 use MediaWiki\Api\ApiBase;
 use MediaWiki\Auth\AuthenticationRequest;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\ConfirmEdit\Auth\CaptchaAuthenticationRequest;
-use MediaWiki\Extension\ConfirmEdit\Hooks;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha;
 use MediaWiki\Html\Html;
 use MediaWiki\Json\FormatJson;
@@ -219,6 +221,11 @@ HTML;
 	}
 
 	/** @inheritDoc */
+	public function getApiParams(): array {
+		return [ 'g-recaptcha-response' ];
+	}
+
+	/** @inheritDoc */
 	public function getError() {
 		return $this->error;
 	}
@@ -271,7 +278,12 @@ HTML;
 		}
 
 		// ugly way to retrieve error information
-		$captcha = Hooks::getInstance( $req->getAction() );
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = MediaWikiServices::getInstance()->get( 'ConfirmEditCaptchaFactory' );
+		$captcha = $captchaFactory->getGlobalInstanceFromAuthenticationRequest(
+			$req,
+			RequestContext::getMain()->getRequest()->getSession()
+		);
 
 		$formDescriptor['captchaWord'] = [
 			'class' => HTMLReCaptchaNoCaptchaField::class,

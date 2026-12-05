@@ -11,7 +11,7 @@
  */
 ve.dm.InternalListNodeGroup = function VeDmInternalListNodeGroup() {
 	/**
-	 * @private Please access via {@link getAllReuses} etc. if possible
+	 * @private Please access via {@link #getAllReuses} etc. if possible
 	 * @property {Object.<string,ve.dm.Node[]>} keyedNodes Indexed by the internal listKey.
 	 *
 	 * Practically, one of these arrays can contain multiple elements when a reference (with the
@@ -20,14 +20,14 @@ ve.dm.InternalListNodeGroup = function VeDmInternalListNodeGroup() {
 	this.keyedNodes = {};
 
 	/**
-	 * @private Please access via {@link getFirstNodeByListIndex} etc. if possible
+	 * @private Please access via {@link #getFirstNodeByListIndex} etc. if possible
 	 * @property {Array.<ve.dm.Node|undefined>} firstNodes When {@link #keyedNodes} contains more
 	 * than one node per listKey then firstNodes can be used to identify the node that appears first
 	 * in the document. If there is only one node it's just that node. Array keys correspond to the
 	 * values in the {@link #indexOrder} array. Order is meaningless but dictated by indexOrder
 	 * instead.
 	 *
-	 * Practically, this is the first occurence of a reused reference (with the same group and name)
+	 * Practically, this is the first occurrence of a reused reference (with the same group and name)
 	 * in a document. That document position dictates the reference's footnote number and the order
 	 * in which references are rendered in their reference list.
 	 *
@@ -37,7 +37,7 @@ ve.dm.InternalListNodeGroup = function VeDmInternalListNodeGroup() {
 	this.firstNodes = [];
 
 	/**
-	 * @private Please access via {@link getFirstNodesInIndexOrder} etc. if possible
+	 * @private Please access via {@link #getFirstNodesInIndexOrder} etc. if possible
 	 * @property {number[]} indexOrder Sorted to reflect the order of first appearance in the
 	 * document. Values are indexes for the {@link #firstNodes} array.
 	 *
@@ -46,6 +46,31 @@ ve.dm.InternalListNodeGroup = function VeDmInternalListNodeGroup() {
 	 */
 	this.indexOrder = [];
 };
+
+/* Inheritance */
+
+OO.initClass( ve.dm.InternalListNodeGroup );
+
+/* Types */
+
+/**
+ * @typedef {Object} ve.dm.InternalListNodeGroup.RefInfo
+ * @property {number} internalListIndex list index of the ve.dm.InternalItemNode
+ *   in a ve.dm.InternalList.
+ * @property {string} label Rendered footnote number including any sub-reference
+ *   number.
+ * @property {number} [mainListIndex] List index of a sub-reference's parent, or
+ *   omitted for a main reference.
+ * @property {number} topLevelNumber Main footnote number.  For a sub-reference,
+ *   this is the number of the parent.
+ * @property {number} [subrefNumber] Sub-reference footnote number, or omitted
+ *   for a main reference.
+ * @property {ve.dm.InternalListNodeGroup.RefInfo[]} [subrefs] Only
+ *   included in the "buildReflistStructure" output flavor. This is a list of
+ *   sub-references on a main ref, in document order.
+ */
+
+/* Methods */
 
 /**
  * @return {boolean}
@@ -57,12 +82,12 @@ ve.dm.InternalListNodeGroup.prototype.isEmpty = function () {
 };
 
 /**
- * @param {string} key
+ * @param {string} listKey
  * @return {ve.dm.Node[]|undefined} All reference nodes (1 or more, never 0) that (re)use the same
  *  key. Undefined when the key is unknown.
  */
-ve.dm.InternalListNodeGroup.prototype.getAllReuses = function ( key ) {
-	return this.keyedNodes[ key ];
+ve.dm.InternalListNodeGroup.prototype.getAllReuses = function ( listKey ) {
+	return this.keyedNodes[ listKey ];
 };
 
 /**
@@ -81,10 +106,9 @@ ve.dm.InternalListNodeGroup.prototype.getKeysInIndexOrder = function () {
 	const remainingKeys = Object.keys( this.keyedNodes );
 	return this.getFirstNodesInIndexOrder().map(
 		// FIXME: This should be a fast lookup, but we currently don't have a map for that
-		( node ) => remainingKeys.find( ( key, i ) => {
-			// TODO: Can we be sure the first node via this.firstNodes is always at position 0?
-			// If this is guaranteed we can replace this search with a single comparison.
-			if ( this.keyedNodes[ key ].includes( node ) ) {
+		( firstNode ) => remainingKeys.find( ( listKey, i ) => {
+			// Note: This works with the guarantee that the "first node" is actually the first
+			if ( firstNode === this.keyedNodes[ listKey ][ 0 ] ) {
 				// Performance optimization: Don't search again for the key we just found
 				remainingKeys.splice( i, 1 );
 				return true;
@@ -107,11 +131,11 @@ ve.dm.InternalListNodeGroup.prototype.getFirstNodesInIndexOrder = function () {
 };
 
 /**
- * @param {string} key
+ * @param {string} listKey
  * @return {ve.dm.Node|undefined} Undefined in case there are no known nodes with this key
  */
-ve.dm.InternalListNodeGroup.prototype.getFirstNode = function ( key ) {
-	const nodes = this.getAllReuses( key );
+ve.dm.InternalListNodeGroup.prototype.getFirstNode = function ( listKey ) {
+	const nodes = this.getAllReuses( listKey );
 	// Note: This works with the guarantee that the "first node" is actually the first
 	return nodes && nodes[ 0 ];
 };
@@ -126,14 +150,14 @@ ve.dm.InternalListNodeGroup.prototype.getFirstNodeByListIndex = function ( listI
 
 /**
  * @private
- * @param {string} key
+ * @param {string} listKey
  * @return {number|undefined} Corresponding listIndex for the given listKey
  */
-ve.dm.InternalListNodeGroup.prototype.getListIndex = function ( key ) {
-	const nodes = this.getAllReuses( key );
+ve.dm.InternalListNodeGroup.prototype.getListIndex = function ( listKey ) {
+	const nodes = this.getAllReuses( listKey );
 	// Note: This works with the guarantee that the "first node" is actually the first
-	const index = nodes && this.firstNodes.indexOf( nodes[ 0 ] );
-	return index === -1 ? undefined : index;
+	const listIndex = nodes && this.firstNodes.indexOf( nodes[ 0 ] );
+	return listIndex === -1 ? undefined : listIndex;
 };
 
 /**
@@ -144,9 +168,9 @@ ve.dm.InternalListNodeGroup.prototype.getListIndex = function ( key ) {
 ve.dm.InternalListNodeGroup.prototype.getListKeyForListIndex = function ( listIndex ) {
 	const firstNode = this.getFirstNodeByListIndex( listIndex );
 	if ( firstNode ) {
-		for ( const key in this.keyedNodes ) {
-			if ( this.getFirstNode( key ) === firstNode ) {
-				return key;
+		for ( const listKey in this.keyedNodes ) {
+			if ( this.getFirstNode( listKey ) === firstNode ) {
+				return listKey;
 			}
 		}
 	}
@@ -175,55 +199,62 @@ ve.dm.InternalListNodeGroup.prototype.sortGroupIndexes = function () {
 		} else if ( node2.getAttribute( 'placeholder' ) ) {
 			return -1;
 		}
-		return node1.getRange().start - node2.getRange().start;
+		return node1.getOffset() - node2.getOffset();
 	} );
 };
 
 /**
- * @param {string} key
+ * @private
+ * @param {string} listKey
  * @param {ve.dm.Node} newNode New node to append to the end of the list of nodes with the same key
  */
-ve.dm.InternalListNodeGroup.prototype.appendNode = function ( key, newNode ) {
-	this.appendNodeWithKnownIndex( key, newNode, this.firstNodes.length );
+ve.dm.InternalListNodeGroup.prototype.appendNode = function ( listKey, newNode ) {
+	this.appendNodeWithKnownIndex( listKey, newNode, this.firstNodes.length );
 };
 
 /**
- * @param {string} key
+ * @param {string} listKey
  * @param {ve.dm.Node} newNode Reference node to add
- * @param {number} index Existing listIndex; ignored when this is not the first node for this key
+ * @param {number} listIndex Existing listIndex; ignored when this is not the first node for this key
  */
-ve.dm.InternalListNodeGroup.prototype.appendNodeWithKnownIndex = function ( key, newNode, index ) {
-	if ( !( key in this.keyedNodes ) ) {
-		this.keyedNodes[ key ] = [];
+ve.dm.InternalListNodeGroup.prototype.appendNodeWithKnownIndex = function ( listKey, newNode, listIndex ) {
+	if ( !( listKey in this.keyedNodes ) ) {
+		this.keyedNodes[ listKey ] = [];
 		// This is literally the first node, so record it as such
-		this.firstNodes[ index ] = newNode;
-		this.indexOrder.push( index );
+		this.firstNodes[ listIndex ] = newNode;
+		this.indexOrder.push( listIndex );
 	}
-	this.keyedNodes[ key ].push( newNode );
+	this.keyedNodes[ listKey ].push( newNode );
 };
 
 /**
- * @param {string} key
+ * @param {string} listKey
  * @param {ve.dm.Node} newNode Reference node to insert at document position
- * @param {number} [index] Existing listIndex; ignored when this is not the first node for this key
+ * @param {number} [listIndex] Existing listIndex; ignored when this is not the first node for this key
  */
-ve.dm.InternalListNodeGroup.prototype.insertNodeInDocumentOrder = function ( key, newNode, index ) {
-	const nodes = this.getAllReuses( key );
+ve.dm.InternalListNodeGroup.prototype.insertNodeInDocumentOrder = function ( listKey, newNode, listIndex ) {
+	const nodes = this.getAllReuses( listKey );
 	// Fall back to the cheaper method if possible
 	if ( !nodes ) {
-		if ( index === undefined ) {
-			this.appendNode( key, newNode );
+		if ( listIndex === undefined ) {
+			this.appendNode( listKey, newNode );
 		} else {
-			this.appendNodeWithKnownIndex( key, newNode, index );
+			this.appendNodeWithKnownIndex( listKey, newNode, listIndex );
 		}
 		return;
 	}
 
-	const start = newNode.getRange().start;
-	let i = 0;
-	// Warning, this assumes the nodes array is in document order!
-	while ( nodes[ i ] && nodes[ i ].getRange().start <= start ) {
-		i++;
+	const newOffset = newNode.getOffset();
+	let i = nodes.length;
+	// Search from the end, for optimal performance when nodes are added in order
+	while ( i && nodes[ i - 1 ].getOffset() > newOffset ) {
+		i--;
+	}
+
+	// Nodes are apparently added in order, just append to the end and be done
+	if ( !nodes[ i ] ) {
+		nodes.push( newNode );
+		return;
 	}
 
 	// Check if the old node we are going to move was a first node
@@ -237,32 +268,33 @@ ve.dm.InternalListNodeGroup.prototype.insertNodeInDocumentOrder = function ( key
 };
 
 /**
- * @param {string} key
+ * @param {string} listKey
  * @param {ve.dm.Node} node Reference node to remove
  */
-ve.dm.InternalListNodeGroup.prototype.unsetNode = function ( key, node ) {
-	const nodes = this.getAllReuses( key );
+ve.dm.InternalListNodeGroup.prototype.unsetNode = function ( listKey, node ) {
+	const nodes = this.getAllReuses( listKey );
 	if ( !nodes ) {
 		return;
 	}
 
-	let i = nodes.indexOf( node );
-	if ( i !== -1 ) {
-		nodes.splice( i, 1 );
+	// Drop node from the primary data structure, and possibly drop the key when nothing is left
+	const reuse = nodes.indexOf( node );
+	if ( reuse !== -1 ) {
+		nodes.splice( reuse, 1 );
 		if ( !nodes.length ) {
-			delete this.keyedNodes[ key ];
+			delete this.keyedNodes[ listKey ];
 		}
 	}
 
 	// This is extra defensive for the moment because we have no control over all callers
-	i = this.firstNodes.indexOf( node );
-	if ( i !== -1 ) {
-		this.firstNodes[ i ] = nodes[ 0 ];
+	const listIndex = this.firstNodes.indexOf( node );
+	if ( listIndex !== -1 ) {
+		this.firstNodes[ listIndex ] = nodes[ 0 ];
 		if ( !nodes.length ) {
 			// This intentionally leaves a gap in the array behind. Needed so that the numbers of
 			// the other elements don't change.
-			delete this.firstNodes[ i ];
-			i = this.indexOrder.indexOf( i );
+			delete this.firstNodes[ listIndex ];
+			const i = this.indexOrder.indexOf( listIndex );
 			if ( i !== -1 ) {
 				this.indexOrder.splice( i, 1 );
 			}
@@ -279,25 +311,112 @@ ve.dm.InternalListNodeGroup.prototype.unsetNode = function ( key, node ) {
  *
  * @param {string} oldListKey Current list key (typically something like "auto/0") to associate the
  *  generated list key with
- * @param {string} prefix Prefix for the generated key. Must match the prefix used in
+ * @param {string} [prefix="literal/:"] Prefix for the generated key. Must match the prefix used in
  *  {@link #keyedNodes} (typically "literal/") for the duplicate detection to work.
  * @return {string} Generated unique list key, or existing unique key associated with oldListKey
  */
-ve.dm.InternalListNodeGroup.prototype.getUniqueListKey = function ( oldListKey, prefix ) {
+ve.dm.InternalListNodeGroup.prototype.getUniqueListKey = function ( oldListKey, prefix = 'literal/:' ) {
 	// Initialize properties dynamically; nobody needs to see this before it's used
 	if ( !this.uniqueListKeys ) {
 		this.uniqueListKeys = {};
-		this.uniqueNameSequence = 0;
-	} else if ( oldListKey in this.uniqueListKeys ) {
-		return this.uniqueListKeys[ oldListKey ];
+		this.uniqueNameSequence = {};
+	}
+
+	if ( !( prefix in this.uniqueListKeys ) ) {
+		this.uniqueListKeys[ prefix ] = {};
+		this.uniqueNameSequence[ prefix ] = 1;
+	} else if ( oldListKey in this.uniqueListKeys[ prefix ] ) {
+		return this.uniqueListKeys[ prefix ][ oldListKey ];
 	}
 
 	let result;
 	do {
-		result = prefix + this.uniqueNameSequence++;
+		result = prefix + this.uniqueNameSequence[ prefix ]++;
 		// Skip values that already appear in the document, e.g. from previous edits
-	} while ( this.keyedNodes[ result ] );
+	} while ( this.isKnownMainListKey( result ) );
 
-	this.uniqueListKeys[ oldListKey ] = result;
+	this.uniqueListKeys[ prefix ][ oldListKey ] = result;
 	return result;
+};
+
+/**
+ * @private
+ * @param {string} newListKey
+ * @return {boolean}
+ */
+ve.dm.InternalListNodeGroup.prototype.isKnownMainListKey = function ( newListKey ) {
+	// The cheapest possible way to check existing listKeys of normal main references
+	return newListKey in this.keyedNodes ||
+		// Sub-references are tracked as "auto/0" etc., their main ref's listKey is somewhere else
+		this.firstNodes.some(
+			( node ) => node.getAttribute( 'mainListKey' ) === newListKey
+		);
+};
+
+/**
+ * @return {ve.dm.InternalListNodeGroup.RefInfo[]}
+ */
+ve.dm.InternalListNodeGroup.prototype.getSortedReflistNumbering = function () {
+	return this.buildReflistNumbering()
+		.sort( ( a, b ) => ( a.topLevelNumber - b.topLevelNumber ) ||
+			( a.subrefNumber || 0 ) - ( b.subrefNumber || 0 )
+		);
+};
+
+/**
+ * Calculate the numbering that will be assigned to each reference in the internal list group.
+ *
+ * @return {ve.dm.InternalListNodeGroup.RefInfo[]}
+ */
+ve.dm.InternalListNodeGroup.prototype.buildReflistNumbering = function () {
+	const footnoteNumberLookup = {};
+	const subRefsByMain = {};
+	let topLevelCounter = 1;
+
+	const getOrAllocateTopLevelNumber = function ( listIndex ) {
+		if ( !( listIndex in footnoteNumberLookup ) ) {
+			const topLevelNumber = topLevelCounter++;
+			footnoteNumberLookup[ listIndex ] = {
+				internalListIndex: listIndex,
+				label: ve.init.platform.formatNumberWithoutSeparators( topLevelNumber ),
+				topLevelNumber
+			};
+		}
+		return footnoteNumberLookup[ listIndex ].topLevelNumber;
+	};
+
+	const addSubref = function ( mainListIndex, subRefIndex, subRefNode ) {
+		if ( !( mainListIndex in subRefsByMain ) ) {
+			subRefsByMain[ mainListIndex ] = [];
+		}
+		subRefsByMain[ mainListIndex ].push( subRefNode );
+		const subrefNumber = subRefsByMain[ mainListIndex ].length;
+
+		const topLevelNumber = getOrAllocateTopLevelNumber( mainListIndex );
+		footnoteNumberLookup[ subRefIndex ] = {
+			internalListIndex: subRefIndex,
+			label: ve.init.platform.formatNumberWithoutSeparators( topLevelNumber ) +
+				// FIXME: RTL, and customization of the separator like with mw:referencedBy
+				'.' + ve.init.platform.formatNumberWithoutSeparators( subrefNumber ),
+			mainListIndex,
+			topLevelNumber,
+			subrefNumber
+		};
+
+		return footnoteNumberLookup[ subRefIndex ];
+	};
+
+	this.getFirstNodesInIndexOrder()
+		.filter( ( node ) => !node.getAttribute( 'placeholder' ) )
+		.forEach( ( node ) => {
+			const listIndex = node.getAttribute( 'listIndex' );
+			const mainListIndex = node.getAttribute( 'mainListIndex' );
+			if ( mainListIndex !== undefined ) {
+				addSubref( mainListIndex, listIndex, node );
+			} else {
+				getOrAllocateTopLevelNumber( listIndex );
+			}
+		} );
+
+	return Object.values( footnoteNumberLookup );
 };

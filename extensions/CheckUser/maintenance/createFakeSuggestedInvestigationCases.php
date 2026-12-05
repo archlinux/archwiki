@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Maintenance;
 
 use LogicException;
@@ -88,7 +90,7 @@ class CreateFakeSuggestedInvestigationCases extends Maintenance {
 			$signalData = self::VALID_SIGNALS[$randomSignalIndex];
 
 			$signalValue = match ( $signalData['valueType'] ) {
-				'boolean' => true,
+				'boolean' => '1',
 				'string' => 'abc',
 				default => throw new LogicException( "Unknown value type provided for signal {$signalData['name']}" )
 			};

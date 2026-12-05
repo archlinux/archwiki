@@ -2,9 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"Aca",
-			"BadDog",
-			"Kizule",
-			"Zoranzoki21"
+			"Kizule"
 		]
 	},
 	"apihelp-query+oath-param-user": "Корисник за којег је потребно добити информацију. Подразумеван је тренутни корисник.",

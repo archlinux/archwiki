@@ -27,7 +27,12 @@ use MediaWiki\Title\Title;
 class SpecialDiff extends RedirectSpecialPage {
 	public function __construct() {
 		parent::__construct( 'Diff' );
-		$this->mAllowedRedirectParams = [];
+		$this->mAllowedRedirectParams = [ // T419253
+			'action',
+			'bot',
+			'diffonly',
+			'unhide'
+		];
 	}
 
 	/**
@@ -131,5 +136,7 @@ class SpecialDiff extends RedirectSpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( SpecialDiff::class, 'SpecialDiff' );
+// @codeCoverageIgnoreEnd

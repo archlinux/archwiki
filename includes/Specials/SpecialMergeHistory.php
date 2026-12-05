@@ -6,6 +6,7 @@
 
 namespace MediaWiki\Specials;
 
+use MediaWiki\ChangeTags\ChangeTagsFormatter;
 use MediaWiki\ChangeTags\ChangeTagsStore;
 use MediaWiki\CommentFormatter\CommentFormatter;
 use MediaWiki\HTMLForm\HTMLForm;
@@ -76,6 +77,7 @@ class SpecialMergeHistory extends SpecialPage {
 		private readonly RevisionStore $revisionStore,
 		private readonly CommentFormatter $commentFormatter,
 		private readonly ChangeTagsStore $changeTagsStore,
+		private readonly ChangeTagsFormatter $changeTagsFormatter,
 	) {
 		parent::__construct( 'MergeHistory' );
 	}
@@ -85,7 +87,10 @@ class SpecialMergeHistory extends SpecialPage {
 		return 'mergehistory';
 	}
 
-	/** @inheritDoc */
+	/**
+	 * @codeCoverageIgnore Merely declarative
+	 * @inheritDoc
+	 */
 	public function doesWrites() {
 		return true;
 	}
@@ -242,6 +247,7 @@ class SpecialMergeHistory extends SpecialPage {
 			$this->revisionStore,
 			$this->commentFormatter,
 			$this->changeTagsStore,
+			$this->changeTagsFormatter,
 			[],
 			$this->mTargetObj,
 			$this->mDestObj,
@@ -301,7 +307,7 @@ class SpecialMergeHistory extends SpecialPage {
 				],
 				'submit' => [
 					'type' => 'submit',
-					'default' => $this->msg( 'mergehistory-submit' ),
+					'buttonlabel' => $this->msg( 'mergehistory-submit' ),
 					'section' => 'mergehistory-submit',
 					'id' => 'mw-merge-submit',
 					'name' => 'merge'
@@ -396,14 +402,19 @@ class SpecialMergeHistory extends SpecialPage {
 		return true;
 	}
 
-	/** @inheritDoc */
+	/**
+	 * @codeCoverageIgnore Merely declarative
+	 * @inheritDoc
+	 */
 	protected function getGroupName() {
 		return 'pagetools';
 	}
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialMergeHistory::class, 'SpecialMergeHistory' );
+// @codeCoverageIgnoreEnd

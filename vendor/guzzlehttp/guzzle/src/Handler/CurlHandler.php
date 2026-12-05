@@ -82,14 +82,7 @@ class CurlHandler
         // so the transfer cannot share its connection with a concurrent
         // transfer.
         $easy = $this->factory->create($request, $options);
-
-        try {
-            \curl_exec($easy->handle);
-        } catch (\Throwable $e) {
-            // Thrown by a raw cURL callback, which nothing wraps.
-            $easy->callbackException = $easy->callbackException ?? $e;
-        }
-
+        \curl_exec($easy->handle);
         $easy->errno = \curl_errno($easy->handle);
 
         return CurlFactory::finish($this, $easy, $this->factory);

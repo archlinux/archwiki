@@ -57,7 +57,7 @@
 	/* stylelint-disable selector-class-pattern */
 	.ext-discussiontools-emptystate,
 	.mw-body-content > .cdx-message--warning {
-		// Top level warnings, such as "User account --- is not registered" will re-apppear
+		// Top level warnings, such as "User account --- is not registered" will re-appear
 		// in the new topic tool, so we can hide the original. (T289354#7312789)
 		display: none;
 	}
@@ -91,8 +91,6 @@
 
 	// Avoid smooshing with content / empty state (T320755)
 	margin-top: 32px;
-	// (it's not redundant longhand, some margins are !important and some aren't)
-	// stylelint-disable-next-line declaration-block-no-redundant-longhand-properties
 	margin-bottom: -32px;
 
 	@media print {

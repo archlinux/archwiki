@@ -25,6 +25,7 @@
 			"Mannivu",
 			"Maria victoria",
 			"Martinligabue",
+			"Matroz",
 			"Minerva Titani",
 			"Mpiva",
 			"Nemo bis",
@@ -47,8 +48,7 @@
 			"Valepert",
 			"Vivbod",
 			"Wikitoni",
-			"ZandDev",
-			"Matroz"
+			"ZandDev"
 		]
 	},
 	"collabpad-disabled": "CollabPad non è abilitato su questo wiki.",
@@ -347,6 +347,9 @@
 	"visualeditor-savedialog-title-save": "Salva le modifiche",
 	"visualeditor-section-body-placeholder": "Nuova sezione",
 	"visualeditor-section-title-placeholder": "Oggetto",
+	"visualeditor-sourceswitch-popup-title": "Sapevi che esiste un altro modo per modificare?",
+	"visualeditor-sourceswitch-popup-dismiss": "Non adesso",
+	"visualeditor-sourceswitch-popup-trysource": "Prova a modificare il sorgente",
 	"visualeditor-settings-tool": "Impostazioni pagina",
 	"visualeditor-special-characters-group-other": "Usato spesso",
 	"visualeditor-templatesused-tool": "Template utilizzati",

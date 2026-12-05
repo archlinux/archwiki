@@ -7,8 +7,6 @@ use MediaWiki\MainConfigNames;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\Specials\SpecialMyLanguage;
 use MediaWiki\Specials\SpecialPageLanguage;
-use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
-use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\Title\Title;
 
 /**
@@ -16,9 +14,6 @@ use MediaWiki\Title\Title;
  * @covers \MediaWiki\Specials\SpecialMyLanguage
  */
 class SpecialMyLanguageTest extends SpecialPageTestBase {
-	use MockAuthorityTrait;
-	use TempUserTestTrait;
-
 	/** @inheritDoc */
 	protected function newSpecialPage() {
 		return new SpecialMyLanguage(
@@ -65,22 +60,6 @@ class SpecialMyLanguageTest extends SpecialPageTestBase {
 		}
 	}
 
-	public function testRawActionNotRedirected(): void {
-		$this->disableAutoCreateTempUser();
-		[ $html, $response ] = $this->executeSpecialPage(
-			'Testing',
-			new FauxRequest( [ 'action' => 'raw', 'ctype' => 'text/css' ] ),
-			null,
-			$this->mockRegisteredNullAuthority()
-		);
-		$this->assertNull( $response->getHeader( 'LOCATION' ), 'action=raw must not redirect' );
-		$this->assertStringContainsString(
-			'(special-disallowed-raw-action)',
-			$html,
-			'The refusal message is shown'
-		);
-	}
-
 	/**
 	 * @covers \MediaWiki\Specials\SpecialMyLanguage::findTitle
 	 * @dataProvider provideFindTitle
@@ -91,7 +70,6 @@ class SpecialMyLanguageTest extends SpecialPageTestBase {
 	 */
 	public function testFindTitle( $expected, $subpage, $contLang, $userLang ) {
 		$this->setContentLang( $contLang );
-		$services = $this->getServiceContainer();
 		$special = $this->newSpecialPage();
 		$special->getContext()->setLanguage( $userLang );
 		$this->overrideConfigValue( MainConfigNames::PageLanguageUseDB, true );
@@ -153,7 +131,6 @@ class SpecialMyLanguageTest extends SpecialPageTestBase {
 	 */
 	public function testFindTitleForTransclusion( $expected, $subpage, $langCode, $userLang ) {
 		$this->setContentLang( $langCode );
-		$services = $this->getServiceContainer();
 		$special = $this->newSpecialPage();
 		$special->getContext()->setLanguage( $userLang );
 		// Test with subpages both enabled and disabled

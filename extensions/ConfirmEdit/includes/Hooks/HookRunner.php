@@ -1,4 +1,6 @@
 <?php
+
+declare( strict_types=1 );
 /**
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,9 +22,11 @@
 
 namespace MediaWiki\Extension\ConfirmEdit\Hooks;
 
+use MediaWiki\Context\IContextSource;
 use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\Page\PageIdentity;
 use MediaWiki\User\User;
+use MediaWiki\User\UserIdentity;
 
 /**
  * Run hooks provided by ConfirmEdit.
@@ -32,7 +36,10 @@ use MediaWiki\User\User;
 class HookRunner implements
 	ConfirmEditTriggersCaptchaHook,
 	ConfirmEditCanUserSkipCaptchaHook,
-	ConfirmEditCaptchaClassHook
+	ConfirmEditCaptchaClassHook,
+	ConfirmEditHCaptchaRiskScoreRetrievedForBlocksHook,
+	ConfirmEditBeforeForceShowCaptchaHook,
+	ConfirmEditGetGlobalInstanceFromContextHook
 {
 	public function __construct( private readonly HookContainer $hookContainer ) {
 	}
@@ -73,5 +80,37 @@ class HookRunner implements
 				&$className
 			]
 		);
+	}
+
+	/** @inheritDoc */
+	public function onConfirmEditHCaptchaRiskScoreRetrievedForBlocks(
+		float $riskScore,
+		array $relevantBlocks,
+		UserIdentity $user,
+		string $pageViewId,
+		$request
+	): void {
+		$this->hookContainer->run(
+			'ConfirmEditHCaptchaRiskScoreRetrievedForBlocks',
+			[ $riskScore, $relevantBlocks, $user, $pageViewId, $request ],
+			[ 'abortable' => false ]
+		);
+	}
+
+	/** @inheritDoc */
+	public function onConfirmEditBeforeForceShowCaptcha(
+		UserIdentity $userIdentity,
+		string $action,
+		bool &$actionSupportedForForceShowCaptcha
+	) {
+		return $this->hookContainer->run(
+			'ConfirmEditBeforeForceShowCaptcha',
+			[ $userIdentity, $action, &$actionSupportedForForceShowCaptcha ]
+		);
+	}
+
+	/** @inheritDoc */
+	public function onConfirmEditGetGlobalInstanceFromContext( IContextSource $context, string &$action ) {
+		return $this->hookContainer->run( 'ConfirmEditGetGlobalInstanceFromContext', [ $context, &$action ] );
 	}
 }

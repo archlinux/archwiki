@@ -1,6 +1,4 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * @private
  */
@@ -13,7 +11,10 @@ class Less_Tree_UnicodeDescriptor extends Less_Tree implements Less_Tree_HasValu
 		$this->value = $value;
 	}
 
-	public function genCSS( ?Less_Environment $context, $output ) {
+	/**
+	 * @see Less_Tree::genCSS
+	 */
+	public function genCSS( $output ) {
 		$output->add( $this->value );
 	}
 }

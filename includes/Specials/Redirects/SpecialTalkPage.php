@@ -8,6 +8,7 @@ namespace MediaWiki\Specials\Redirects;
 
 use MediaWiki\HTMLForm\HTMLForm;
 use MediaWiki\MainConfigNames;
+use MediaWiki\Search\SearchEngineFactory;
 use MediaWiki\SpecialPage\FormSpecialPage;
 use MediaWiki\Status\Status;
 use MediaWiki\Title\MalformedTitleException;
@@ -21,7 +22,10 @@ use MediaWiki\Title\TitleParser;
  */
 class SpecialTalkPage extends FormSpecialPage {
 
-	public function __construct( private readonly TitleParser $titleParser ) {
+	public function __construct(
+		private readonly TitleParser $titleParser,
+		private readonly SearchEngineFactory $searchEngineFactory,
+	) {
 		parent::__construct( 'TalkPage' );
 	}
 
@@ -68,6 +72,11 @@ class SpecialTalkPage extends FormSpecialPage {
 	}
 
 	/** @inheritDoc */
+	public function prefixSearchSubpages( $search, $limit, $offset ) {
+		return $this->prefixSearchString( $search, $limit, $offset, $this->searchEngineFactory );
+	}
+
+	/** @inheritDoc */
 	protected function getDisplayFormat() {
 		return 'ooui';
 	}
@@ -82,7 +91,10 @@ class SpecialTalkPage extends FormSpecialPage {
 		return false;
 	}
 
-	/** @inheritDoc */
+	/**
+	 * @codeCoverageIgnore Merely declarative
+	 * @inheritDoc
+	 */
 	public function isListed() {
 		return false;
 	}

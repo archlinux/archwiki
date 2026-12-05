@@ -1,6 +1,4 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * @private
  */
@@ -29,8 +27,7 @@ class Less_Tree_Mixin_Definition extends Less_Tree_Ruleset {
 	public $optionalParameters = [];
 
 	public function __construct( $name, $params, $rules, $condition, $variadic = false, $frames = [] ) {
-		// NOTE: Used by Less_Tree_Mixin_Call
-		$this->name = $name !== '' ? $name : 'anonymous mixin';
+		$this->name = $name;
 		$this->selectors = [ new Less_Tree_Selector( [ new Less_Tree_Element( null, $name ) ] ) ];
 
 		$this->params = $params;
@@ -51,7 +48,6 @@ class Less_Tree_Mixin_Definition extends Less_Tree_Ruleset {
 		}
 
 		$this->frames = $frames;
-		$this->allowRoot = true;
 		$this->SetRulesetIndex();
 	}
 
@@ -110,6 +106,7 @@ class Less_Tree_Mixin_Definition extends Less_Tree_Ruleset {
 					$expression = new Less_Tree_Expression( $varargs );
 					array_unshift( $frame->rules, new Less_Tree_Declaration( $name, $expression->compile( $env ) ) );
 				} else {
+					// @phan-suppress-next-line PhanTypePossiblyInvalidDimOffset
 					$val = ( $arg && $arg['value'] ) ? $arg['value'] : false;
 
 					if ( $val ) {
@@ -237,9 +234,10 @@ class Less_Tree_Mixin_Definition extends Less_Tree_Ruleset {
 
 	/**
 	 * @param array[] $args
-	 * @see less-3.13.1.js#Definition.prototype.matchArgs
+	 * @param Less_Environment|null $env
+	 * @see less-2.5.3.js#Definition.prototype.matchArgs
 	 */
-	public function matchArgs( $args, Less_Environment $context ) {
+	public function matchArgs( $args, $env = null ) {
 		$allArgsCnt = count( $args );
 		$requiredArgsCnt = 0;
 		foreach ( $args as $arg ) {
@@ -262,11 +260,11 @@ class Less_Tree_Mixin_Definition extends Less_Tree_Ruleset {
 			}
 		}
 
-		// check patterns
 		$len = min( $requiredArgsCnt, $this->arity );
+
 		for ( $i = 0; $i < $len; $i++ ) {
 			if ( !isset( $this->params[$i]['name'] ) && !isset( $this->params[$i]['variadic'] ) ) {
-				if ( $args[$i]['value']->compile( $context )->toCSS() != $this->params[$i]['value']->compile( $context )->toCSS() ) {
+				if ( $args[$i]['value']->compile( $env )->toCSS() != $this->params[$i]['value']->compile( $env )->toCSS() ) {
 					return false;
 				}
 			}

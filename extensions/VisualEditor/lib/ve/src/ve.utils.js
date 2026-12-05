@@ -490,7 +490,7 @@ ve.dir = ve.dir || function () {
  * This implementation does nothing, to add a real implementation ve.freeze needs to be loaded.
  *
  * @param {Object} obj
- * @param {boolean} onlyProperties
+ * @param {boolean} [onlyProperties=false]
  * @return {Object}
  */
 ve.deepFreeze = ve.deepFreeze || function ( obj ) {
@@ -1119,8 +1119,7 @@ ve.compareDocumentOrder = function ( node1, offset1, node2, offset2 ) {
  * @see ve.isHardCursorStep
  */
 ve.adjacentDomPosition = function ( position, direction, options ) {
-	let node = position.node,
-		offset = position.offset;
+	let { node, offset } = position;
 	const steps = [];
 
 	const noDescend = options.noDescend || ve.rejectsCursor;
@@ -1298,7 +1297,7 @@ ve.countEdgeMatches = function ( before, after, equals ) {
  * Wait for a transitionend on an element
  *
  * @param {jQuery} $element
- * @param {function} callback
+ * @param {Function} callback
  * @param {number} [timeout=500] fallback timer to run the callback regardless
  */
 ve.waitForTransition = function ( $element, callback, timeout = 500 ) {
@@ -1308,8 +1307,13 @@ ve.waitForTransition = function ( $element, callback, timeout = 500 ) {
 		return;
 	}
 	let fallback;
-	$element.one( 'transitionend.waitForTransition', () => {
+	$element.on( 'transitionend.waitForTransition', ( e ) => {
+		// transitionend bubbles, so ignore the transitions of descendants
+		if ( e.target !== e.currentTarget ) {
+			return;
+		}
 		clearTimeout( fallback );
+		$element.off( 'transitionend.waitForTransition' );
 		callback();
 	} );
 	if ( timeout ) {

@@ -10,7 +10,6 @@
 
 namespace MediaWiki\Extension\VisualEditor;
 
-use Deflate;
 use FlaggablePageView;
 use MediaWiki\Api\ApiBase;
 use MediaWiki\Api\ApiMain;
@@ -20,7 +19,7 @@ use MediaWiki\Context\RequestContext;
 use MediaWiki\Diff\DifferenceEngine;
 use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\Logger\LoggerFactory;
-use MediaWiki\MediaWikiServices;
+use MediaWiki\ObjectCache\ObjectCacheFactory;
 use MediaWiki\Page\WikiPageFactory;
 use MediaWiki\Parser\Sanitizer;
 use MediaWiki\Registration\ExtensionRegistry;
@@ -31,6 +30,7 @@ use MediaWiki\SpecialPage\SpecialPageFactory;
 use MediaWiki\Storage\PageEditStash;
 use MediaWiki\Title\Title;
 use MediaWiki\User\UserIdentity;
+use Wikimedia\Deflate;
 use Wikimedia\ObjectCache\BagOStuff;
 use Wikimedia\ParamValidator\ParamValidator;
 use Wikimedia\Rdbms\IDBAccessObject;
@@ -49,6 +49,7 @@ class ApiVisualEditorEdit extends ApiBase {
 		string $name,
 		HookContainer $hookContainer,
 		StatsFactory $statsFactory,
+		private readonly ObjectCacheFactory $objectCacheFactory,
 		private readonly PageEditStash $pageEditStash,
 		private readonly SkinFactory $skinFactory,
 		private readonly WikiPageFactory $wikiPageFactory,
@@ -109,6 +110,7 @@ class ApiVisualEditorEdit extends ApiBase {
 		// TODO: This doesn't exclude params from the formatter
 		$allParams = $this->getRequest()->getValues();
 		if ( isset( $allParams['wpWatchlistLabels'] ) ) {
+			$allParams['wpWatchlistLabelsSubmitted'] = '1';
 			if ( is_array( $allParams['wpWatchlistLabels'] ) ) {
 				$allParams['wpWatchlistLabels'] = array_values( array_filter(
 					array_map( static fn ( $id ) => (int)$id, $allParams['wpWatchlistLabels'] ),
@@ -134,13 +136,10 @@ class ApiVisualEditorEdit extends ApiBase {
 			new DerivativeRequest(
 				$context->getRequest(),
 				$apiParams + $allParams,
-				/* was posted? */ true
+				wasPosted: true
 			)
 		);
-		$api = new ApiMain(
-			$context,
-			/* enable write? */ true
-		);
+		$api = new ApiMain( $context, enableWrite: true );
 
 		$api->execute();
 
@@ -173,13 +172,10 @@ class ApiVisualEditorEdit extends ApiBase {
 			new DerivativeRequest(
 				$context->getRequest(),
 				$apiParams,
-				/* was posted? */ true
+				wasPosted: true
 			)
 		);
-		$api = new ApiMain(
-			$context,
-			/* enable write? */ true
-		);
+		$api = new ApiMain( $context, enableWrite: true );
 
 		$api->execute();
 		$result = $api->getResult()->getResultData( null, [
@@ -272,7 +268,7 @@ class ApiVisualEditorEdit extends ApiBase {
 			return false;
 		}
 
-		$cache = MediaWikiServices::getInstance()->getObjectCacheFactory()->getLocalClusterInstance();
+		$cache = $this->objectCacheFactory->getLocalClusterInstance();
 
 		// Store the corresponding wikitext, referenceable by a new key
 		$hash = md5( $wikitext );
@@ -329,7 +325,7 @@ class ApiVisualEditorEdit extends ApiBase {
 	 * @return string|false The wikitext
 	 */
 	protected function trySerializationCache( $hash ) {
-		$cache = MediaWikiServices::getInstance()->getObjectCacheFactory()->getLocalClusterInstance();
+		$cache = $this->objectCacheFactory->getLocalClusterInstance();
 		$key = $cache->makeKey( 'visualeditor', 'serialization', $hash );
 		$value = $cache->get( $key );
 
@@ -369,13 +365,10 @@ class ApiVisualEditorEdit extends ApiBase {
 			new DerivativeRequest(
 				$context->getRequest(),
 				$apiParams,
-				/* was posted? */ true
+				wasPosted: true
 			)
 		);
-		$api = new ApiMain(
-			$context,
-			/* enable write? */ false
-		);
+		$api = new ApiMain( $context, enableWrite: false );
 		$api->execute();
 		$result = $api->getResult()->getResultData();
 

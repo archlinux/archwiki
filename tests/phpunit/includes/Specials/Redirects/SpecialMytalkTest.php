@@ -47,37 +47,25 @@ class SpecialMytalkTest extends SpecialPageTestBase {
 		);
 	}
 
-	public function testRawActionNotRedirected(): void {
-		$this->disableAutoCreateTempUser();
-		[ $html, $response ] = $this->executeSpecialPage(
-			'Testing',
-			new FauxRequest( [ 'action' => 'raw', 'ctype' => 'text/css' ] ),
-			null,
-			$this->mockRegisteredNullAuthority()
-		);
-		$this->assertNull( $response->getHeader( 'LOCATION' ), 'action=raw must not redirect' );
-		$this->assertStringContainsString(
-			'(special-disallowed-raw-action)',
-			$html,
-			'The refusal message is shown'
-		);
-	}
-
-	private function testRedirect( Authority $user ) {
+	private function testRedirect( Authority $user, string $subpage = '' ) {
 		[ , $response ] = $this->executeSpecialPage(
-			'',
+			$subpage,
 			null,
 			null,
 			$user
 		);
 		$this->assertStringContainsString(
-			'User_talk:' . $user->getUser()->getName(),
+			'User_talk:' . $user->getUser()->getName() . ( $subpage ? '/' . $subpage : '' ),
 			$response->getHeader( 'LOCATION' )
 		);
 	}
 
 	public function testLoggedIn() {
 		$this->testRedirect( $this->mockRegisteredNullAuthority() );
+	}
+
+	public function testLoggedInWithSubpage() {
+		$this->testRedirect( $this->mockRegisteredNullAuthority(), 'Testing' );
 	}
 
 	public function testTempAccount() {
@@ -274,5 +262,14 @@ class SpecialMytalkTest extends SpecialPageTestBase {
 				],
 			],
 		];
+	}
+
+	public function testGetRedirectForLoggedOutUser(): void {
+		$this->enableAutoCreateTempUser();
+
+		$context = RequestContext::getMain();
+		$context->setUser( $this->getServiceContainer()->getUserFactory()->newAnonymous( '1.2.3.4' ) );
+
+		$this->assertFalse( $this->newSpecialPage()->getRedirect( '' ) );
 	}
 }

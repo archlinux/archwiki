@@ -8,7 +8,6 @@ use MediaWiki\MainConfigNames;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Revision\MutableRevisionRecord;
-use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Title\Title;
 use Wikimedia\CSS\Parser\Parser as CSSParser;
 
@@ -20,7 +19,7 @@ use Wikimedia\CSS\Parser\Parser as CSSParser;
 class TemplateStylesHooksTest extends MediaWikiLangTestCase {
 
 	protected function addPage( $page, $text, $model ) {
-		$title = Title::newFromText( 'Template:TemplateStyles test/' . $page );
+		$title = Title::makeTitle( NS_TEMPLATE, 'TemplateStyles test/' . $page );
 		$content = ContentHandler::makeContent( $text, $title, $model );
 
 		$page = $this->getServiceContainer()->getWikiPageFactory()->newFromTitle( $title );
@@ -157,14 +156,16 @@ class TemplateStylesHooksTest extends MediaWikiLangTestCase {
 			static function ( Title $title, $parser = null ) use ( &$oldCurrentRevisionRecordCallback ) {
 				if ( $title->getPrefixedText() === 'Template:Test replacement' ) {
 					$user = RequestContext::getMain()->getUser();
-					$revRecord = new MutableRevisionRecord( $title );
-					$revRecord->setUser( $user );
-					$revRecord->setContent(
-						SlotRecord::MAIN,
-						new TemplateStylesContent( '.baz { color:orange; bogus:bogus; }' )
+					return MutableRevisionRecord::newFromContent(
+						$title,
+						new TemplateStylesContent(
+							'.baz { color:orange; bogus:bogus; }'
+						)
+					)->setUser(
+						$user
+					)->setParentId(
+						$title->getLatestRevID()
 					);
-					$revRecord->setParentId( $title->getLatestRevID() );
-					return $revRecord;
 				}
 				return $oldCurrentRevisionRecordCallback( $title, $parser );
 			}
@@ -176,10 +177,10 @@ class TemplateStylesHooksTest extends MediaWikiLangTestCase {
 		if ( !in_array( 'templatestyles', $parser->getTags(), true ) ) {
 			throw new Exception( 'templatestyles tag hook is not in the parser' );
 		}
-		$out = $parser->parse( $wikitext, Title::newFromText( 'Test' ), $popt );
+		$out = $parser->parse( $wikitext, Title::makeTitle( NS_MAIN, 'Test' ), $popt );
 
 		$expect = preg_replace_callback( '/\{\{REV:(.*?)\}\}/', static function ( $m ) {
-			return Title::newFromText( 'Template:TemplateStyles test/' . $m[1] )->getLatestRevID();
+			return Title::makeTitle( NS_TEMPLATE, 'TemplateStyles test/' . $m[1] )->getLatestRevID();
 		}, $expect );
 		$this->assertEquals( $expect, $out->runOutputPipeline( $popt, $getTextOptions )->getContentHolderText() );
 	}

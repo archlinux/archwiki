@@ -6,10 +6,10 @@
 			"Danvintius Bookix",
 			"Irus",
 			"Node ue",
+			"Orbitminis",
 			"TheChampionMan1234",
 			"לערי ריינהארט",
-			"아라",
-			"Orbitminis"
+			"아라"
 		]
 	},
 	"pagecategories": "{{PLURAL:$1|Категорие|Категорий}}",
@@ -118,7 +118,6 @@
 	"userlogout": "Ынкиде сесиуня",
 	"createaccount": "Креаря контулуй",
 	"createacct-emailrequired": "Пошта електроникэ",
-	"createacct-emailoptional": "Пошта електроникэ (опционалэ)",
 	"createacct-email-ph": "Ынтродучець адреса де поштэ електроникэ",
 	"createacct-submit": "Кряря контулуй",
 	"loginlanguagelabel": "Лимба: $1",

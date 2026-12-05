@@ -11,19 +11,25 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "specialpage",
 	"requires": {
-		"MediaWiki": ">= 1.46",
+		"MediaWiki": ">= 1.47.0",
 		"platform": {
 			"ext-openssl": "*"
 		}
 	},
 	"suggests": {
 		"extensions": {
-			"EventLogging": "*"
+			"EventLogging": "*",
+			"TestKitchen": "*"
 		}
 	},
 	"ExtensionMessagesFiles": {
-		"CheckUserAliases": "CheckUser.alias.php"
+		"CheckUserAliases": "CheckUser.alias.php",
+		"CheckUserMagic": "CheckUser.i18n.magic.php"
 	},
+	"TrackingCategories": [
+		"checkuser-uic-invalid-username-category",
+		"checkuser-uic-ip-target-category"
+	],
 	"config": {
 		"CheckUserCIDRLimit": {
 			"value": {
@@ -104,12 +110,17 @@
 			"value": true,
 			"description": "General on/off switch for User-Agent Client Hints functionality. When set to true, CheckUser will request Client Hints headers specified in the CheckUserClientHintsHeaders config variable."
 		},
+		"CheckUserClientHintsInEditRequest": {
+			"value": false,
+			"description": "If set to true, editors send high entropy Client Hints data with the edit request itself, so that server side code can read the data before the edit is saved. Needs CheckUserClientHintsEnabled."
+		},
 		"CheckUserClientHintsRestApiMaxTimeLag": {
 			"value": 1800,
 			"description": "The amount of time in seconds that a user has to submit a request to /checkuser/v0/useragent-clienthints/{type}/{id} to store client hints data."
 		},
 		"CheckUserClientHintsSpecialPages": {
 			"value": {
+				"ChangeCredentials": "header",
 				"CreateAccount": "header",
 				"Emailuser": "js",
 				"PasswordReset": "js",
@@ -126,7 +137,7 @@
 				"Sec-CH-UA": "brands",
 				"Sec-CH-UA-Arch": "architecture",
 				"Sec-CH-UA-Bitness": "bitness",
-				"Sec-CH-UA-Form-Factor": "",
+				"Sec-CH-UA-Form-Factors": "",
 				"Sec-CH-UA-Full-Version-List": "fullVersionList",
 				"Sec-CH-UA-Mobile": "mobile",
 				"Sec-CH-UA-Model": "model",
@@ -237,9 +248,41 @@
 			"value": false,
 			"description": "Whether the local 'contribs' link in Special:SuggestedInvestigations should instead be a link to Special:GlobalContributions. By default this is not the case and this will have no effect if Special:GlobalContributions is not enabled on the wiki."
 		},
+		"CheckUserSuggestedInvestigationsRequestHeaders": {
+			"value": [],
+			"description": "List of HTTP request header names whose values are captured into the 'headers' key of the extra data attached to Suggested Investigations signals. Header names are matched case-insensitively and stored lowercased. Default: no headers captured."
+		},
 		"CheckUserLogMaxRangeToShowInLog": {
 			"value": false,
 			"description": "When set, this limits the results of the Special:CheckUserLog or associated API to hide range checks above a specified limit (unless directly searched for). This is intended to hide very old invalid checks which used a /1 or similar CIDR, as these entries often confuse scripts which show some visual indicator based on whether a given IP address has been checked before. When set the format should be similar to $wgCheckUserCIDRLimit."
+		},
+		"CheckUserSuggestedInvestigationsDefaultQueueView": {
+			"value": "all",
+			"description": "Default queue view to use on Special:SuggestedInvestigations"
+		},
+		"CheckUserSuggestedInvestigationsQueueViews": {
+			"value": {
+				"all": {
+					"filters": {
+						"editAndBlockFilter": "edits-only",
+						"lastUpdated": null,
+						"showCasesWithEditsOnSharedPages": false,
+						"signal": [],
+						"status": []
+					},
+					"msgKeys": {
+						"defaultName": "checkuser-suggestedinvestigations-queue-view-all",
+						"editedName": "checkuser-suggestedinvestigations-queue-view-all-edited",
+						"filterDialogTitle": "checkuser-suggestedinvestigations-queue-view-all-filter-dialog-title"
+					}
+				}
+			},
+			"description": "All the data needed to generate all queue views for Special:SuggestedInvestigations. See SuggestedInvestigationsCasesPager for details on schema formatting. Setting this config will merge the defined queues into this default."
+		},
+		"CheckUserSuggestedInvestigationsEnabledQueueViews": {
+			"value": [ "all" ],
+			"description": "Queues that are enabled for Special:SuggestedInvestigations in the order they should be displayed. Setting this config will override this default.",
+			"merge_strategy": "provide_default"
 		}
 	},
 	"DefaultUserOptions": {
@@ -278,124 +321,8 @@
 			]
 		}
 	},
-	"RestRoutes": [
-		{
-			"path": "/checkuser/v0/suggestedinvestigations/case/{caseId}/update",
-			"method": "POST",
-			"class": "MediaWiki\\Extension\\CheckUser\\Api\\Rest\\Handler\\SuggestedInvestigations\\UpdateCaseHandler",
-			"services": [
-				"MainConfig",
-				"ContentLanguage",
-				"CheckUserSuggestedInvestigationsCaseManager",
-				"CheckUserStatusReasonFormatter"
-			]
-		},
-		{
-			"path": "/checkuser/v0/userinfo",
-			"method": "POST",
-			"class": "MediaWiki\\Extension\\CheckUser\\Api\\Rest\\Handler\\UserInfoHandler",
-			"services": [
-				"CheckUserUserInfoCardService",
-				"UserFactory"
-			]
-		},
-		{
-			"path": "/checkuser/v0/userinfo/blocked/{name}",
-			"method": "GET",
-			"class": "MediaWiki\\Extension\\CheckUser\\Api\\Rest\\Handler\\UserInfoBlockedHandler",
-			"services": [
-				"UserFactory",
-				"CheckUserUserInfoCardBlockStatusCache"
-			]
-		},
-		{
-			"path": "/checkuser/v0/temporaryaccount/{name}",
-			"method": "POST",
-			"class": "MediaWiki\\Extension\\CheckUser\\Api\\Rest\\Handler\\TemporaryAccountHandler",
-			"services": [
-				"MainConfig",
-				"JobQueueGroup",
-				"PermissionManager",
-				"UserNameUtils",
-				"ConnectionProvider",
-				"ActorStore",
-				"BlockManager",
-				"CheckUserPermissionManager",
-				"CheckUserTemporaryAccountAutoRevealLookup",
-				"CheckUserTemporaryAccountLoggerFactory",
-				"ReadOnlyMode"
-			]
-		},
-		{
-			"path": "/checkuser/v0/temporaryaccount/ip/{ip}",
-			"method": "POST",
-			"class": "MediaWiki\\Extension\\CheckUser\\Api\\Rest\\Handler\\TemporaryAccountIPHandler",
-			"services": [
-				"MainConfig",
-				"JobQueueGroup",
-				"PermissionManager",
-				"UserNameUtils",
-				"ConnectionProvider",
-				"ActorStore",
-				"BlockManager",
-				"TempUserConfig",
-				"CheckUserTemporaryAccountsByIPLookup",
-				"CheckUserPermissionManager",
-				"ReadOnlyMode"
-			]
-		},
-		{
-			"path": "/checkuser/v0/batch-temporaryaccount",
-			"method": "POST",
-			"class": "MediaWiki\\Extension\\CheckUser\\Api\\Rest\\Handler\\BatchTemporaryAccountHandler",
-			"services": [
-				"MainConfig",
-				"JobQueueGroup",
-				"PermissionManager",
-				"UserNameUtils",
-				"ConnectionProvider",
-				"ActorStore",
-				"BlockManager",
-				"RevisionStore",
-				"CheckUserPermissionManager",
-				"CheckUserTemporaryAccountAutoRevealLookup",
-				"CheckUserTemporaryAccountLoggerFactory",
-				"ReadOnlyMode",
-				"ExtensionRegistry",
-				"CheckUserExpiredIdsLookupService"
-			]
-		},
-		{
-			"path": "/checkuser/v0/connectedtemporaryaccounts/{name}",
-			"method": "POST",
-			"class": "MediaWiki\\Extension\\CheckUser\\Api\\Rest\\Handler\\ConnectedTemporaryAccountsHandler",
-			"services": [
-				"MainConfig",
-				"JobQueueGroup",
-				"PermissionManager",
-				"UserNameUtils",
-				"ConnectionProvider",
-				"ActorStore",
-				"BlockManager",
-				"CheckUserPermissionManager",
-				"CheckUserTemporaryAccountAutoRevealLookup",
-				"CheckUserTemporaryAccountLoggerFactory",
-				"ReadOnlyMode",
-				"CheckUserTemporaryAccountsByIPLookup"
-			]
-		},
-		{
-			"path": "/checkuser/v0/useragent-clienthints/{type}/{id}",
-			"method": "POST",
-			"class": "MediaWiki\\Extension\\CheckUser\\Api\\Rest\\Handler\\UserAgentClientHintsHandler",
-			"services": [
-				"MainConfig",
-				"RevisionStore",
-				"UserAgentClientHintsManager",
-				"ConnectionProvider",
-				"ActorStore"
-			]
-		}
+	"RestModuleFiles": [
+		"src/Api/Rest/checkuser.v0.json"
 	],
 	"HookHandlers": {
 		"clienthints": {
@@ -405,7 +332,8 @@
 				"SpecialPageFactory",
 				"UserAgentClientHintsManager",
 				"JobQueueGroup",
-				"CheckUserLogger"
+				"CheckUserLogger",
+				"SuggestedInvestigationsTrigger"
 			]
 		},
 		"preferences": {
@@ -443,11 +371,14 @@
 				"UserOptionsLookup",
 				"ExtensionRegistry",
 				"UserIdentityUtils",
-				"PreferencesFactory"
+				"PreferencesFactory",
+				"CheckUserSuggestedInvestigationsInstrumentationClient",
+				"CheckUserLogger",
+				"CheckUserUserInfoCardButtonRenderer"
 			]
 		},
-		"CheckUserPrivateEvents": {
-			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\CheckUserPrivateEventsHandler",
+		"CheckUserEvents": {
+			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\CheckUserEventsHandler",
 			"services": [
 				"CheckUserInsert",
 				"MainConfig",
@@ -563,7 +494,8 @@
 				"SpecialPageFactory",
 				"UserIdentityLookup",
 				"DatabaseBlockStore",
-				"StatsFactory"
+				"StatsFactory",
+				"UserLinkRenderer"
 			]
 		},
 		"SpecialLogAddIPRevealLogTypeAliasHandler": {
@@ -580,16 +512,26 @@
 		"UserInfoCardVariablesHandler": {
 			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\UserInfoCardVariablesHandler",
 			"services": [
-				"UserOptionsLookup"
+				"CheckUserUserInfoCardButtonRenderer"
+			]
+		},
+		"UserInfoCardNavigationHandler": {
+			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\UserInfoCardNavigationHandler",
+			"services": [
+				"CheckUserUserInfoCardButtonRenderer"
 			]
 		},
 		"UserLinkRendererUserLinkPostRenderHandler": {
 			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\UserLinkRendererUserLinkPostRenderHandler",
 			"services": [
-				"UserOptionsLookup",
+				"CheckUserUserInfoCardButtonRenderer"
+			]
+		},
+		"ParserFunctionsHandler": {
+			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\ParserFunctionsHandler",
+			"services": [
 				"UserNameUtils",
-				"MainConfig",
-				"CheckUserUserInfoCardBlockStatusCache"
+				"CheckUserUserInfoCardButtonRenderer"
 			]
 		},
 		"IPInfoHandler": {
@@ -608,7 +550,7 @@
 		"SuggestedInvestigationsHandler": {
 			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\SuggestedInvestigationsHandler",
 			"services": [
-				"JobQueueGroup"
+				"SuggestedInvestigationsTrigger"
 			]
 		},
 		"SuggestedInvestigationsAutoCloseOnUsersBlockedHandler": {
@@ -638,20 +580,11 @@
 				"CheckUserCrossWikiAutoCloseJobDispatcher"
 			]
 		},
-		"GlobalContributionsBlockHandler": {
-			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\GlobalContributionsBlockHandler",
+		"SuggestedInvestigationsCasePropertiesHandler": {
+			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\SuggestedInvestigationsCasePropertiesHandler",
 			"services": [
-				"CentralIdLookup",
-				"MainWANObjectCache",
-				"SpecialPageFactory"
-			]
-		},
-		"GlobalContributionsGlobalBlockHandler": {
-			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\GlobalContributionsGlobalBlockHandler",
-			"services": [
-				"CentralIdLookup",
-				"MainWANObjectCache",
-				"SpecialPageFactory"
+				"CheckUserSuggestedInvestigationsCaseLookup",
+				"CheckUserSuggestedInvestigationsCasePropertyManager"
 			]
 		},
 		"UserInfoCardCacheInvalidationHandler": {
@@ -677,40 +610,46 @@
 		"AbuseFilterCustomProtectedVariables": "AbuseFilterHandler",
 		"AbuseFilterLogProtectedVariableValueAccess": "AbuseFilterHandler",
 		"AbuseFilterCanViewProtectedVariables": "AbuseFilterHandler",
-		"AuthManagerLoginAuthenticateAudit": "CheckUserPrivateEvents",
+		"AuthManagerLoginAuthenticateAudit": "CheckUserEvents",
 		"BeforePageDisplay": [
 			"clienthints",
 			"pageDisplay"
 		],
+		"OutputPageParserOutput": "pageDisplay",
 		"ApiBlockSucceeded": "BlockConnectedAccounts",
 		"ApiQuery::moduleManager": "ConditionalRegistration",
 		"APIGetAllowedParams": [
 			"BlockConnectedAccounts",
 			"clienthints"
 		],
+		"ChangeAuthenticationDataAudit": "CheckUserEvents",
 		"ChangesListInsertLogEntry": "LogDisplayHandler",
 		"ContributionsToolLinks": "ToolLinks",
-		"EmailUser": "CheckUserPrivateEvents",
+		"EmailUser": "CheckUserEvents",
 		"GetPreferences": "preferences",
 		"GlobalBlockingGetRetroactiveAutoblockIPs": "GlobalBlockingHandler",
 		"GlobalPreferencesSetGlobalPreferences": "GlobalPreferencesHandler",
 		"LoadExtensionSchemaUpdates": "SchemaChanges",
 		"LocalUserCreated": [
 			"SuggestedInvestigationsHandler",
-			"CheckUserPrivateEvents"
+			"CheckUserEvents"
 		],
 		"LogEventsListLineEnding": "LogDisplayHandler",
 		"MakeGlobalVariablesScript": "UserInfoCardVariablesHandler",
+		"MarkPatrolledAudit": "CheckUserEvents",
 		"PageSaveComplete": [
 			"clienthints",
 			"SuggestedInvestigationsHandler"
 		],
+		"ParserFirstCallInit": "ParserFunctionsHandler",
 		"PerformRetroactiveAutoblock": "RetroactiveAutoBlock",
 		"RecentChange_save": "RecentChangeSaveHandler",
 		"RenameUserSQL": "RenameUserSQLHandler",
 		"ResourceLoaderRegisterModules": "RLRegisterModules",
+		"RevisionFromEditComplete": "SuggestedInvestigationsCasePropertiesHandler",
 		"SaveUserOptions": "preferences",
 		"SidebarBeforeOutput": "SidebarLinksHandler",
+		"SkinTemplateNavigation::Universal": "UserInfoCardNavigationHandler",
 		"SpecialContributionsBeforeMainOutput": [
 			"SpecialContributions",
 			"ToolLinks"
@@ -727,30 +666,23 @@
 		"UserGroupsChanged": "groups",
 		"BlockIpComplete": [
 			"SuggestedInvestigationsAutoCloseOnUsersBlockedHandler",
-			"UserInfoCardCacheInvalidationHandler",
-			"GlobalContributionsBlockHandler"
+			"UserInfoCardCacheInvalidationHandler"
 		],
-		"UnblockUserComplete": [
-			"UserInfoCardCacheInvalidationHandler",
-			"GlobalContributionsBlockHandler"
-		],
+		"UnblockUserComplete": "UserInfoCardCacheInvalidationHandler",
 		"GlobalBlockingGlobalBlockAudit": [
 			"SuggestedInvestigationsAutoCloseOnGlobalBlockHandler",
-			"UserInfoCardCacheInvalidationOnGlobalBlockHandler",
-			"GlobalContributionsGlobalBlockHandler"
+			"UserInfoCardCacheInvalidationOnGlobalBlockHandler"
 		],
-		"GlobalBlockingGlobalUnblockAudit": [
-			"UserInfoCardCacheInvalidationOnGlobalBlockHandler",
-			"GlobalContributionsGlobalBlockHandler"
-		],
+		"GlobalBlockingGlobalUnblockAudit": "UserInfoCardCacheInvalidationOnGlobalBlockHandler",
+		"GlobalBlockingGlobalBlockLocalStatusChangeAudit": "UserInfoCardCacheInvalidationOnGlobalBlockHandler",
 		"CentralAuthGlobalUserLockStatusChanged": [
 			"SuggestedInvestigationsAutoCloseOnGlobalLockHandler",
 			"UserInfoCardCacheInvalidationOnGlobalLockHandler"
 		],
 		"UserGetDefaultOptions": "preferences",
-		"User::mailPasswordInternal": "CheckUserPrivateEvents",
+		"User::mailPasswordInternal": "CheckUserEvents",
 		"UserLinkRendererUserLinkPostRender": "UserLinkRendererUserLinkPostRenderHandler",
-		"UserLogoutComplete": "CheckUserPrivateEvents",
+		"UserLogoutComplete": "CheckUserEvents",
 		"UserMergeAccountFields": "UserMerge",
 		"UserSetEmail": "SuggestedInvestigationsHandler",
 		"UserSetEmailAuthenticationTimestamp": "SuggestedInvestigationsHandler",
@@ -819,24 +751,32 @@
 						"cdxIconClose",
 						"cdxIconAlert",
 						"cdxIconEdit",
+						"cdxIconEditLock",
 						"cdxIconArticles",
-						"cdxIconArticlesSearch",
 						"cdxIconHeart",
 						"cdxIconSearch",
+						"cdxIconSuggestedInvestigations",
 						"cdxIconNotice",
+						"cdxIconRecentChanges",
 						"cdxIconUserTemporaryLocation",
 						"cdxIconUserTemporary",
-						"cdxIconUserBlocked"
+						"cdxIconUserBlocked",
+						"cdxIconCopy",
+						"cdxIconCheck"
 					]
 				}
 			],
 			"messages": [
 				"checkuser-userinfocard-toggle-button-aria-label",
 				"checkuser-userinfocard-close-button-aria-label",
+				"checkuser-userinfocard-copy-username-button-aria-label",
+				"checkuser-userinfocard-copy-username-copied",
+				"checkuser-userinfocard-copy-username-error",
 				"checkuser-userinfocard-open-menu-aria-label",
 				"checkuser-userinfocard-joined",
 				"checkuser-userinfocard-joined-unknowndate",
 				"checkuser-userinfocard-active-blocks-from-all-wikis",
+				"checkuser-userinfocard-active-blocks-from-all-wikis-with-local",
 				"checkuser-userinfocard-past-blocks",
 				"checkuser-userinfocard-global-edits",
 				"checkuser-userinfocard-local-edits",
@@ -877,7 +817,9 @@
 				"checkuser-temporary-account-bucketcount-min",
 				"checkuser-temporary-account-bucketcount-range",
 				"checkuser-temporary-account-bucketcount-max",
-				"checkuser-userinfocard-suggested-investigations"
+				"checkuser-userinfocard-suggested-investigations",
+				"checkuser-userinfocard-abusefilter-hits",
+				"checkuser-userinfocard-has-checkuser-data"
 			],
 			"dependencies": [
 				"mediawiki.api",
@@ -887,7 +829,8 @@
 				"mediawiki.user",
 				"mediawiki.util",
 				"mediawiki.DateFormatter",
-				"mediawiki.jqueryMsg"
+				"mediawiki.jqueryMsg",
+				"ext.checkUser.styles"
 			]
 		},
 		"ext.checkUser.clientHints": {
@@ -1083,6 +1026,7 @@
 				"checkuser-centralauth-multilock-list-item",
 				"checkuser-cidr-too-small",
 				"checkuser-cidr-affected-ips",
+				"checkuser-cidr-mixed-address-families",
 				"checkuser-helper-copy-success",
 				"checkuser-helper-copy-failed",
 				"checkuser-helper-user",
@@ -1095,6 +1039,7 @@
 				"checkuser-cidr-tool-links-checkuser",
 				"checkuser-cidr-tool-links-checkuserlog",
 				"checkuser-cidr-tool-links-prefix",
+				"contribslink",
 				"checkuser-investigate-compare-copy-button-label",
 				"checkuser-investigate-compare-copy-button-label-hide",
 				"checkuser-investigate-compare-copy-message-label",
@@ -1122,12 +1067,19 @@
 				"temporaryaccount.less",
 				"cidr.less",
 				"temporaryaccountonboarding.less",
-				"userInfoCard.less"
+				"userInfoCard.less",
+				"userinfocard.navigation.less"
 			],
 			"skinStyles": {
 				"minerva": [
 					"temporaryaccount.minerva.less",
 					"userinfocard.minerva.less"
+				],
+				"vector": [
+					"userinfocard.navigation.vector.less"
+				],
+				"timeless": [
+					"userinfocard.navigation.timeless.less"
 				]
 			},
 			"lessMessages": [
@@ -1151,6 +1103,7 @@
 			"tests/qunit/ext.checkUser/checkuser/checkUserHelper/createTable.test.js",
 			"tests/qunit/ext.checkUser/checkuser/checkUserHelper/createTableText.test.js",
 			"tests/qunit/ext.checkUser/checkuser/checkUserHelper/generateData.test.js",
+			"tests/qunit/ext.checkUser/checkuser/checkUserHelper/addCopyElement.test.js",
 			"tests/qunit/ext.checkUser/checkuser/checkUserHelper/cases/buildUserElement.json",
 			"tests/qunit/ext.checkUser/checkuser/checkUserHelper/cases/calculateIPNumber.json",
 			"tests/qunit/ext.checkUser/checkuser/checkUserHelper/cases/compareIPs.json",
@@ -1187,6 +1140,7 @@
 			"tests/qunit/ext.checkUser.userInfoCard/composables/useInstrument.test.js",
 			"tests/qunit/ext.checkUser.userInfoCard/composables/useWatchList.test.js",
 			"tests/qunit/ext.checkUser.suggestedInvestigations/rest.test.js",
+			"tests/qunit/ext.checkUser.suggestedInvestigations/SpecialBlock.test.js",
 			"tests/qunit/ext.checkUser.suggestedInvestigations/utils.test.js",
 			"tests/qunit/ext.checkUser.suggestedInvestigations/SpecialSuggestedInvestigations.test.js",
 			"tests/qunit/ext.checkUser.suggestedInvestigations/instrumentation.test.js",
@@ -1204,6 +1158,7 @@
 				"name": "tests/qunit/ext.checkUser.userInfoCard/components/icons.json",
 				"callback": "MediaWiki\\ResourceLoader\\CodexModule::getIcons",
 				"callbackParam": [
+					"cdxIconSuggestedInvestigations",
 					"cdxIconUserAvatar",
 					"cdxIconUserBlocked",
 					"cdxIconUserTemporary"
@@ -1303,7 +1258,8 @@
 				"DatabaseBlockStore",
 				"TempUserConfig",
 				"CheckUserSuggestedInvestigationsMessageRenderer",
-				"CheckUserSuggestedInvestigationsCaseLookup"
+				"CheckUserSuggestedInvestigationsCaseLookup",
+				"CheckUserMultiLockUrlLookup"
 			]
 		},
 		"CheckUserLog": {
@@ -1345,10 +1301,13 @@
 				"BlockUserFactory",
 				"BlockPermissionCheckerFactory",
 				"PermissionManager",
-				"TitleFormatter",
+				"TitleFactory",
 				"UserFactory",
 				"CheckUserEventLogger"
 			]
+		},
+		"RangeCalculator": {
+			"class": "MediaWiki\\Extension\\CheckUser\\RangeCalculator\\SpecialRangeCalculator"
 		}
 	},
 	"LogTypes": [
@@ -1409,7 +1368,8 @@
 				"CheckUserDataPurger",
 				"MainConfig",
 				"ConnectionProvider",
-				"UserAgentClientHintsManager"
+				"UserAgentClientHintsManager",
+				"LockManager"
 			]
 		},
 		"checkuserSuggestedInvestigationsAutoCloseForCase": {
@@ -1442,7 +1402,8 @@
 		"checkuserUpdateUserCentralIndexJob": {
 			"class": "MediaWiki\\Extension\\CheckUser\\Jobs\\UpdateUserCentralIndexJob",
 			"services": [
-				"ConnectionProvider"
+				"ConnectionProvider",
+				"LockManager"
 			]
 		},
 		"checkuserStoreClientHintsDataJob": {
@@ -1493,6 +1454,7 @@
 		"MediaWiki\\Extension\\CheckUser\\Maintenance\\PopulateSicUrlIdentifier": "maintenance/populateSicUrlIdentifier.php",
 		"MediaWiki\\Extension\\CheckUser\\Maintenance\\PopulateUserAgentTable": "maintenance/populateUserAgentTable.php",
 		"MediaWiki\\Extension\\CheckUser\\Maintenance\\PopulateSicUpdatedTimestamp": "maintenance/populateSicUpdatedTimestamp.php",
+		"MediaWiki\\Extension\\CheckUser\\Maintenance\\PopulateSiCaseProperties": "maintenance/populateSiCaseProperties.php",
 		"MediaWiki\\Extension\\CheckUser\\Maintenance\\QueueAutoCloseSICases": "maintenance/queueAutoCloseSICases.php"
 	},
 	"ServiceWiringFiles": [

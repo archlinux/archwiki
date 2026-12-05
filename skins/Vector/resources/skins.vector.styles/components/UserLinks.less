@@ -25,20 +25,6 @@
 	.vector-dropdown-content .mw-list-item {
 		margin: 0;
 	}
-
-	// <T400946>
-	// Our header currently doesn't support having reading list AND watchlist icons
-	// To be revisited at later date.
-	// stylelint-disable selector-max-specificity, declaration-no-important
-	#pt-readinglists-2 ~ #pt-watchlist-2 {
-		display: none !important;
-	}
-
-	#pt-readinglists ~ #pt-watchlist {
-		display: block !important;
-	}
-	// stylelint-enable selector-max-specificity, declaration-no-important
-	// </T400946>
 }
 
 /**
@@ -52,8 +38,8 @@
 
 	// Used to hide collapsible items inside the dropdown menu
 	// as well as the dropdown menu itself when the menu is empty
-	&.user-links-collapsible-item,
-	.user-links-collapsible-item {
+	.vector-menu-item--collapsible,
+	&.vector-user-links-dropdown--collapsible {
 		@media ( min-width: @min-width-breakpoint-tablet ) {
 			display: none;
 		}
@@ -84,41 +70,11 @@
 	}
 
 	.after-portlet-user-page,
-	.user-links-collapsible-item {
+	.vector-menu-item--collapsible {
 		@media ( max-width: @max-width-breakpoint-mobile ) {
 			display: none;
 		}
 	}
-
-	// color the donate link progressive equal to a fake quiet progressive Codex Button component
-	/* stylelint-disable selector-max-specificity */
-	#pt-sitesupport-2 .cdx-button--fake-button--enabled.cdx-button--weight-quiet {
-		color: @color-progressive;
-
-		.mw-ui-icon-heart {
-			background-color: @background-color-progressive;
-		}
-
-		&:hover {
-			background-color: @background-color-progressive-subtle--hover;
-			color: @color-progressive--hover;
-
-			.mw-ui-icon-heart {
-				background-color: @background-color-progressive--hover;
-			}
-		}
-
-		&:active,
-		&.cdx-button--is-active {
-			background-color: @background-color-progressive-subtle--active;
-			color: @color-progressive--active;
-
-			.mw-ui-icon-heart {
-				background-color: @background-color-progressive--active;
-			}
-		}
-	}
-	/* stylelint-enable selector-max-specificity */
 }
 
 /**
@@ -126,6 +82,14 @@
  */
 .vector-user-menu-logged-in .vector-dropdown-label {
 	.mixin-vector-arrowed-dropdown-toggle();
+
+	// With the dropdown arrow, the min-width is no longer enough
+	// so use equivalent horizontal padding.
+	padding: 0 @spacing-35;
+
+	@media ( max-width: @max-width-breakpoint-tablet ) {
+		padding: 0 @spacing-75;
+	}
 }
 
 /**

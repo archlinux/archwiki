@@ -29,14 +29,14 @@ class NormalizeNukeTagsTest extends MaintenanceBaseTestCase {
 		$this->insertPage( 'Test' );
 		$user = $this->getTestSysop();
 		$delete = $services->getDeletePageFactory()->newDeletePage(
-			Title::newFromText( 'Test' )->toPageIdentity(),
+			Title::makeTitle( NS_MAIN, 'Test' )->toPageIdentity(),
 			$user->getUser()
 		)
 			->setTags( [ 'Nuke' ] )
 			->forceImmediate( true );
 		$delete->deleteUnsafe( "Test deletion" );
 		$successfulDeletionsIDs = $delete->getSuccessfulDeletionsIDs();
-		$this->runJobs();
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'recentChangesUpdate' ] );
 
 		if ( !$successfulDeletionsIDs[ DeletePage::PAGE_BASE ] ) {
 			$this->fail( "Test condition failure: no successful deletion ID for page 'Test'" );
@@ -87,7 +87,7 @@ class NormalizeNukeTagsTest extends MaintenanceBaseTestCase {
 		$logIDs = [];
 		for ( $i = 0; $i < 51; $i++ ) {
 			$delete = $services->getDeletePageFactory()->newDeletePage(
-				Title::newFromText( "Test$i" )->toPageIdentity(),
+				Title::makeTitle( NS_MAIN, "Test$i" )->toPageIdentity(),
 				$user->getUser()
 			)
 				->setTags( [ 'Nuke' ] )
@@ -99,7 +99,7 @@ class NormalizeNukeTagsTest extends MaintenanceBaseTestCase {
 			}
 			$logIDs[] = $successfulDeletionsIDs[ DeletePage::PAGE_BASE ];
 		}
-		$this->runJobs();
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'recentChangesUpdate' ] );
 		$this->assertCount( 51, $logIDs );
 
 		// This sets `ctd_user_defined` to 0.
@@ -141,7 +141,7 @@ class NormalizeNukeTagsTest extends MaintenanceBaseTestCase {
 		$this->insertPage( 'Test' );
 		$user = $this->getTestSysop();
 		$delete = $services->getDeletePageFactory()->newDeletePage(
-			Title::newFromText( 'Test' )->toPageIdentity(),
+			Title::makeTitle( NS_MAIN, 'Test' )->toPageIdentity(),
 			$user->getUser()
 		)
 			->setTags( [ 'nuke' ] )
@@ -169,7 +169,7 @@ class NormalizeNukeTagsTest extends MaintenanceBaseTestCase {
 			}
 		}
 		$logIDs = $delete->getSuccessfulDeletionsIDs();
-		$this->runJobs();
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'recentChangesUpdate' ] );
 
 		// Run the maintenance script
 		$this->maintenance->execute();

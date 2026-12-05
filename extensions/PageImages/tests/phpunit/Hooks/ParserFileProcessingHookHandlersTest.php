@@ -7,16 +7,16 @@ use MediaWiki\FileRepo\File\File;
 use MediaWiki\FileRepo\RepoGroup;
 use MediaWiki\Http\HttpRequestFactory;
 use MediaWiki\Linker\LinksMigration;
+use MediaWiki\Page\PageReferenceValue;
 use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\ParserOptions;
-use MediaWiki\Title\Title;
 use MediaWiki\Title\TitleFactory;
 use MediaWikiIntegrationTestCase;
 use PageImages\Hooks\ParserFileProcessingHookHandlers;
 use PageImages\PageImageCandidate;
 use PageImages\PageImages;
 use Wikimedia\ObjectCache\WANObjectCache;
-use Wikimedia\Rdbms\IConnectionProvider;
+use Wikimedia\Rdbms\ILBFactory;
 use Wikimedia\TestingAccessWrapper;
 
 /**
@@ -35,7 +35,7 @@ class ParserFileProcessingHookHandlersTest extends MediaWikiIntegrationTestCase 
 	 */
 	private function getParser( array $images ): Parser {
 		$parser = $this->getServiceContainer()->getParser();
-		$title = Title::newFromText( 'test' );
+		$title = PageReferenceValue::localReference( NS_MAIN, 'Test' );
 		$options = ParserOptions::newFromAnon();
 		$parser->startExternalParse( $title, $options, Parser::OT_HTML );
 		$parser->getOutput()->setExtensionData( 'pageImages', $images );
@@ -216,7 +216,7 @@ class ParserFileProcessingHookHandlersTest extends MediaWikiIntegrationTestCase 
 					$this->getRepoGroup(),
 					$this->createMock( WANObjectCache::class ),
 					$this->createMock( HttpRequestFactory::class ),
-					$this->createMock( IConnectionProvider::class ),
+					$this->createMock( ILBFactory::class ),
 					$this->createMock( TitleFactory::class ),
 					$this->createMock( LinksMigration::class ),
 				] )
@@ -307,7 +307,7 @@ class ParserFileProcessingHookHandlersTest extends MediaWikiIntegrationTestCase 
 				$this->getRepoGroup(),
 				$this->createMock( WANObjectCache::class ),
 				$this->createMock( HttpRequestFactory::class ),
-				$this->createMock( IConnectionProvider::class ),
+				$this->createMock( ILBFactory::class ),
 				$this->createMock( TitleFactory::class ),
 				$this->createMock( LinksMigration::class )
 			)
@@ -372,7 +372,7 @@ class ParserFileProcessingHookHandlersTest extends MediaWikiIntegrationTestCase 
 					$this->getRepoGroup(),
 					$this->createMock( WANObjectCache::class ),
 					$this->createMock( HttpRequestFactory::class ),
-					$this->createMock( IConnectionProvider::class ),
+					$this->createMock( ILBFactory::class ),
 					$this->createMock( TitleFactory::class ),
 					$this->createMock( LinksMigration::class ),
 				] )

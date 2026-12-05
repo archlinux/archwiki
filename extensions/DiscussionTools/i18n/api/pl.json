@@ -3,9 +3,9 @@
 		"authors": [
 			"Matma Rex",
 			"Nux",
+			"PanWor",
 			"Rail",
-			"Woytecr",
-			"PanWor"
+			"Woytecr"
 		]
 	},
 	"apierror-discussiontools-commentid-notfound": "Nie odnaleziono komentarza z ID „$1”.",
@@ -18,7 +18,6 @@
 	"apihelp-discussiontoolscompare-summary": "Uzyskaj informacje o zmianach komentarzy pomiędzy dwiema wersjami strony.",
 	"apihelp-discussiontoolsedit-param-commentid": "ID komentarza, na który odpowiedzieć. Parametr używany tylko wtedy, gdy wartość <var>paction</var> to <var>addcomment</var>. Ma pierwszeństwo nad parametrem <var>commentname</var>.",
 	"apihelp-discussiontoolsedit-param-commentname": "Nazwa komentarza, na który odpowiedzieć. Parametr używany tylko wtedy, gdy wartość <var>paction</var> to <var>addcomment</var>.",
-	"apihelp-discussiontoolsedit-param-autosubscribe": "Czy automatycznie zasubskrybować użytkownika do wątku na stronie dyskusji?",
 	"apihelp-discussiontoolsedit-param-formtoken": "Opcjonalny unikalny identyfikator wygenerowany przez oprogramowanie klienckie służący do zapobiegania wysyłania zdublowanych komentarzy.",
 	"apihelp-discussiontoolsedit-param-html": "Treść do dodania, jako HTML. Nie może być użyte wraz z <var>wikitext</var>.",
 	"apihelp-discussiontoolsedit-param-sectiontitle": "{{int:apihelp-edit-param-sectiontitle}} Parametr używany tylko wtedy, gdy wartość <var>paction</var> to <var>addtopic</var>.",

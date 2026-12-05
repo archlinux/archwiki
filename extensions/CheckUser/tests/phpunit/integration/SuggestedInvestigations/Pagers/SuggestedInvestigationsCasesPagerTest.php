@@ -1,4 +1,7 @@
 <?php
+
+declare( strict_types=1 );
+
 /*
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,14 +23,16 @@
 
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\SuggestedInvestigations\Pagers;
 
+use InvalidArgumentException;
 use MediaWiki\Context\IContextSource;
 use MediaWiki\Context\RequestContext;
-use MediaWiki\Deferred\DeferredUpdates;
 use MediaWiki\Extension\CentralAuth\CentralAuthEditCounter;
 use MediaWiki\Extension\CentralAuth\User\CentralAuthUser;
 use MediaWiki\Extension\CheckUser\Investigate\SpecialInvestigate;
-use MediaWiki\Extension\CheckUser\Services\CheckUserLogService;
+use MediaWiki\Extension\CheckUser\Services\CheckUserMultiLockUrlLookup;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Model\CaseStatus;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Model\SuggestedInvestigationsCaseMetadata;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Model\SuggestedInvestigationsSharedPagesSummary;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Pagers\SuggestedInvestigationsCasesPager;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsCaseManagerService;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Signals\SuggestedInvestigationsSignalMatchResult;
@@ -35,12 +40,13 @@ use MediaWiki\Extension\CheckUser\Tests\Integration\SuggestedInvestigations\Sugg
 use MediaWiki\MainConfigNames;
 use MediaWiki\Pager\IndexPager;
 use MediaWiki\Parser\ParserOutput;
+use MediaWiki\Tests\Unit\HtmlAssertionHelperTrait;
 use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
-use MediaWiki\User\UserEditTracker;
 use MediaWiki\User\UserIdentity;
 use MediaWikiIntegrationTestCase;
+use Wikimedia\Message\MessageValue;
 use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Ext\DOMUtils;
 use Wikimedia\TestingAccessWrapper;
@@ -54,6 +60,7 @@ use Wikimedia\Timestamp\TimestampFormat;
 class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase {
 	use SuggestedInvestigationsTestTrait;
 	use MockAuthorityTrait;
+	use HtmlAssertionHelperTrait;
 
 	private static User $testUser1;
 	private static User $testUser2;
@@ -114,7 +121,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		);
 
 		$context = RequestContext::getMain();
-		$context->setTitle( Title::newFromText( 'Special:SuggestedInvestigations' ) );
+		$context->setTitle( Title::makeTitle( NS_SPECIAL, 'SuggestedInvestigations' ) );
 		$context->setAuthority( $this->mockRegisteredUltimateAuthority() );
 		$pager = $this->getPager( $context );
 
@@ -175,29 +182,11 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		$context = $this->makeQqxContext();
 		$context->setAuthority( $this->mockRegisteredUltimateAuthority() );
 
-		// Mock the edit counts for our test users so that the first test user has no edits
-		// and all other users have one edit
-		$mockUserEditTracker = $this->createMock( UserEditTracker::class );
-		$mockUserEditTracker->method( 'getUserEditCount' )
-			->willReturnCallback(
-				static fn ( UserIdentity $user ) => self::$testUser1->equals( $user ) ? 0 : 1
-			);
-		$this->setService( 'UserEditTracker', $mockUserEditTracker );
-
-		// Expect that the global edit count is never fetched, as we are using the local one.
-		// If CentralAuth is loaded, use a no-op mock. Otherwise a use of the service should
-		// mean trying to access methods on `null` (which will fail)
-		if ( $this->getServiceContainer()->getExtensionRegistry()->isLoaded( 'CentralAuth' ) ) {
-			$this->setService(
-				'CentralAuth.CentralAuthEditCounter',
-				$this->createNoOpMock( CentralAuthEditCounter::class )
-			);
-		}
-
 		$pager = $this->getPager( $context );
 
 		$parserOutput = $pager->getFullOutput();
 		$html = $parserOutput->getContentHolder()->getAsHtmlString();
+		$htmlDoc = DOMUtils::parseHTML( $html );
 
 		// 1 data row + 1 header row
 		$this->assertSame( 2, substr_count( $html, '<tr' ) );
@@ -206,25 +195,13 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		$this->assertStringContainsString( '(checkuser-suggestedinvestigations-signal-' . self::SIGNAL . ')', $html );
 		$this->assertStringContainsString( '(checkuser-suggestedinvestigations-status-open)', $html );
 
+		// The details of the user line rendering are covered by SuggestedInvestigationsUserLinkRendererTest;
+		// this only checks that the pager passes the case ID and detail view link on to the renderer.
 		$this->assertStringContainsString(
 			'?title=Special:CheckUser/' . str_replace( ' ', '_', self::$testUser1->getName() ) .
 				'&amp;reason=%28checkuser-suggestedinvestigations-user-check-reason-prefill',
 			$html,
-			'Should contain link to Special:CheckUser for the first user'
-		);
-		$this->assertStringContainsString(
-			'?title=Special:CheckUser/' . str_replace( ' ', '_', self::$testUser2->getName() ) .
-				'&amp;reason=%28checkuser-suggestedinvestigations-user-check-reason-prefill',
-			$html,
-			'Should contain link to Special:CheckUser for the second user'
-		);
-
-		$this->commonTestContribsToolLinks( 'Contributions', $html );
-
-		$this->assertStringNotContainsString(
-			'checkuser-suggestedinvestigations-user-past-checks-link-text',
-			$html,
-			'Links to Special:CheckUserLog should not be added unless a user has been checked'
+			'Should contain link to Special:CheckUser with a prefilled reason'
 		);
 
 		$name1 = urlencode( self::$testUser1->getName() );
@@ -237,21 +214,31 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		);
 		$this->assertStringContainsString( 'title="(checkuser-suggestedinvestigations-action-investigate)"', $html );
 
-		$changeStatusButtonHtml = $this->assertAndGetByElementClass(
-			$html,
-			'mw-checkuser-suggestedinvestigations-change-status-button'
+		$changeStatusButton = $this->assertSelectorMatchesOneElementInNode(
+			$htmlDoc,
+			'.mw-checkuser-suggestedinvestigations-change-status-button'
 		);
-		$this->assertStringContainsString( 'data-case-id="' . $caseId . '"', $changeStatusButtonHtml );
-		$this->assertStringContainsString( 'data-case-status="open"', $changeStatusButtonHtml );
-		$this->assertStringContainsString( 'data-case-status-reason=""', $changeStatusButtonHtml );
-		$this->assertStringContainsString( 'data-case-signals="' . self::SIGNAL . '"', $changeStatusButtonHtml );
+		$this->assertEquals( $caseId, $changeStatusButton->getAttribute( 'data-case-id' ) );
+		$this->assertEquals( 'open', $changeStatusButton->getAttribute( 'data-case-status' ) );
+		$this->assertSame( '', $changeStatusButton->getAttribute( 'data-case-status-reason' ) );
+		$this->assertEquals( self::SIGNAL, $changeStatusButton->getAttribute( 'data-case-signals' ) );
 
-		// Validate the timestamp cell contains the correct data and also links to the detail view
+		// Validate the "View case details" link is shown in the signals cell and points to the detail view
 		$urlIdentifier = $this->getCaseURLIdentifier( $caseId );
+		$viewCaseDetailsCell = $this->assertSelectorMatchesOneElementInNode(
+			$htmlDoc,
+			'.mw-checkuser-suggestedinvestigations-view-case-details',
+			true
+		);
 		$this->assertStringContainsString(
 			'Special:SuggestedInvestigations/detail/' . $urlIdentifier,
-			$html,
-			'The detail view link for the case is missing'
+			$viewCaseDetailsCell,
+			'The detail view link for the case is missing from the signals cell'
+		);
+		$this->assertStringContainsString(
+			'(checkuser-suggestedinvestigations-view-case-details)',
+			$viewCaseDetailsCell,
+			'The "View case details" link label is missing'
 		);
 
 		$context = RequestContext::getMain();
@@ -263,17 +250,17 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 
 		// Validate that both the status reason and status cells have the associated suggested investigations case
 		// ID as data attributes.
-		$statusReasonCell = $this->assertAndGetByElementClass(
-			$html,
-			'mw-checkuser-suggestedinvestigations-status-reason'
+		$statusReasonCell = $this->assertSelectorMatchesOneElementInNode(
+			$htmlDoc,
+			'.mw-checkuser-suggestedinvestigations-status-reason'
 		);
-		$this->assertStringContainsString( 'data-case-id="' . $caseId . '"', $statusReasonCell );
+		$this->assertEquals( $caseId, $statusReasonCell->getAttribute( 'data-case-id' ) );
 
-		$statusCell = $this->assertAndGetByElementClass(
-			$html,
-			'mw-checkuser-suggestedinvestigations-status'
+		$statusCell = $this->assertSelectorMatchesOneElementInNode(
+			$htmlDoc,
+			'.mw-checkuser-suggestedinvestigations-status'
 		);
-		$this->assertStringContainsString( 'data-case-id="' . $caseId . '"', $statusCell );
+		$this->assertEquals( $caseId, $statusCell->getAttribute( 'data-case-id' ) );
 
 		$this->assertStringContainsString(
 			'(checkuser-suggestedinvestigations-filter-button)',
@@ -281,6 +268,183 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 			'Filter button is not present in the page or has an unexpected label'
 		);
 		$this->assertActiveFiltersJsConfigVar( [], $parserOutput );
+	}
+
+	public function testMetadataShownWhenAccountsShareEditedPages(): void {
+		// We only want to check that metadata is shown when it should be
+		// Mocking a situation when no metadata should be there would be quite brittle, especially when we add more
+		// data points there
+		$this->overrideConfigValues( [
+			MainConfigNames::LanguageCode => 'qqx',
+		] );
+
+		$this->addCaseWithTwoUsers();
+
+		// Both accounts edit the same page, making it a "shared" page for the case.
+		$this->editPage( 'SharedMetadataPage', 'first', '', NS_MAIN, self::$testUser1 );
+		$this->editPage( 'SharedMetadataPage', 'second', '', NS_MAIN, self::$testUser2 );
+
+		$context = $this->makeQqxContext();
+		$context->setAuthority( $this->mockRegisteredUltimateAuthority() );
+
+		$html = $this->getPager( $context )->getBody();
+
+		// The shared-pages metadata line is rendered in the signals cell, reporting
+		// the two edits on the one shared page.
+		$metadataElem = $this->assertSelectorMatchesOneElement(
+			$html,
+			'.mw-checkuser-suggestedinvestigations-metadata'
+		);
+		$this->assertStringContainsString(
+			'(checkuser-suggestedinvestigations-shared-pages-summary: 2, 1)',
+			$metadataElem,
+			'The shared-pages metadata message should report 2 edits on 1 shared page'
+		);
+	}
+
+	public function testDetailViewMetadataOnlyPopulatedInDetailView(): void {
+		$caseId = $this->addCaseWithTwoUsers();
+
+		// Both accounts edit the same page, making it a "shared" page for the case.
+		$this->editPage( 'SharedDetailPage', 'first', '', NS_MAIN, self::$testUser1 );
+		$this->editPage( 'SharedDetailPage', 'second', '', NS_MAIN, self::$testUser2 );
+
+		$context = $this->makeQqxContext();
+		$context->setAuthority( $this->mockRegisteredUltimateAuthority() );
+
+		// In the main (non detail) view, no detail-view metadata is exposed.
+		$mainPager = $this->getPager( $context );
+		$mainPager->getBody();
+		$this->assertSame( [], $mainPager->getDetailViewMetadata() );
+
+		// In the detail view, the shared-pages summary for the case is exposed.
+		$detailPager = $this->getPager( $context, [], $caseId );
+		$detailPager->getBody();
+
+		$summary = null;
+		foreach ( $detailPager->getDetailViewMetadata() as $metadata ) {
+			if ( $metadata instanceof SuggestedInvestigationsSharedPagesSummary ) {
+				$summary = $metadata;
+				break;
+			}
+		}
+		$this->assertInstanceOf( SuggestedInvestigationsSharedPagesSummary::class, $summary );
+		$this->assertCount( 2, $summary->getRevisionIds() );
+		$this->assertCount( 2, $summary->getRevisionIds() );
+	}
+
+	public function testMetadataHookCanModifyMessage(): void {
+		$this->overrideConfigValues( [
+			MainConfigNames::LanguageCode => 'qqx',
+		] );
+
+		$caseId = $this->addCaseWithTwoUsers();
+
+		// Create a real shared page so a metadata message would render and we can change it
+		$this->editPage( 'HookModifyPage', 'first', '', NS_MAIN, self::$testUser1 );
+		$this->editPage( 'HookModifyPage', 'second', '', NS_MAIN, self::$testUser2 );
+
+		$receivedCaseId = null;
+		$receivedMetadata = null;
+		$this->setTemporaryHook(
+			'CheckUserSuggestedInvestigationsCaseMetadataBeforeDisplay',
+			static function ( int $hookCaseId, array &$metadata )
+				use ( &$receivedCaseId, &$receivedMetadata ) {
+				$receivedCaseId = $hookCaseId;
+				$receivedMetadata = $metadata;
+				foreach ( $metadata as $item ) {
+					$item->overrideMessage( new MessageValue( 'injected-by-hook' ) );
+				}
+			}
+		);
+
+		$context = $this->makeQqxContext();
+		$context->setAuthority( $this->mockRegisteredUltimateAuthority() );
+
+		$metadataElem = $this->assertSelectorMatchesOneElement(
+			$this->getPager( $context )->getBody(),
+			'.mw-checkuser-suggestedinvestigations-metadata'
+		);
+
+		$this->assertSame( $caseId, $receivedCaseId, 'Hook should receive the case id' );
+		$this->assertContainsOnlyInstancesOf(
+			SuggestedInvestigationsCaseMetadata::class,
+			$receivedMetadata,
+			'Hook should receive the metadata objects for the case'
+		);
+		$this->assertStringContainsString(
+			'(injected-by-hook)',
+			$metadataElem,
+			'The metadata line should include the string injected by the hook'
+		);
+	}
+
+	public function testMetadataHookCanSuppressMessage(): void {
+		$this->overrideConfigValues( [
+			MainConfigNames::LanguageCode => 'qqx',
+		] );
+
+		$this->addCaseWithTwoUsers();
+
+		// Create a real shared page so a metadata message would normally render.
+		$this->editPage( 'HookSuppressPage', 'first', '', NS_MAIN, self::$testUser1 );
+		$this->editPage( 'HookSuppressPage', 'second', '', NS_MAIN, self::$testUser2 );
+
+		$this->setTemporaryHook(
+			'CheckUserSuggestedInvestigationsCaseMetadataBeforeDisplay',
+			static function ( int $caseId, array &$metadata ) {
+				foreach ( $metadata as $item ) {
+					$item->overrideMessage( null );
+				}
+			}
+		);
+
+		$context = $this->makeQqxContext();
+		$context->setAuthority( $this->mockRegisteredUltimateAuthority() );
+
+		$html = $this->getPager( $context )->getBody();
+
+		// With every parsed message set to null, the metadata line is filtered out entirely.
+		$document = DOMUtils::parseHTML( $html );
+		$this->assertCount(
+			0,
+			DOMCompat::querySelectorAll( $document, '.mw-checkuser-suggestedinvestigations-metadata' ),
+			'The metadata line should not be rendered when the hook suppresses all items'
+		);
+	}
+
+	public function testRelatedCasesMetadataRenderedWhenCasesAreRelated(): void {
+		$this->overrideConfigValue( MainConfigNames::LanguageCode, 'qqx' );
+
+		// Two cases with the identical user set and a shared signal (name+value) are related.
+		$user1 = $this->getMutableTestUser()->getUser();
+		$user2 = $this->getMutableTestUser()->getUser();
+		foreach ( [ $user1, $user2 ] as $user ) {
+			$this->setUserEditCount( $user, 1 );
+		}
+
+		$signal = SuggestedInvestigationsSignalMatchResult::newPositiveResult( self::SIGNAL, 'Test value', false );
+		$caseManager = $this->getCaseManager();
+		$caseManager->createCase( [ $user1, $user2 ], [ $signal ] );
+		$caseManager->createCase( [ $user1, $user2 ], [ $signal ] );
+
+		$context = $this->makeQqxContext();
+		$context->setAuthority( $this->mockRegisteredUltimateAuthority() );
+
+		$html = $this->getPager( $context )->getBody();
+
+		// The related-cases summary renders in the metadata cell, reporting one related case
+		// for each of the two cases.
+		$this->assertStringContainsString(
+			'(checkuser-suggestedinvestigations-related-cases-summary: 1)',
+			$html,
+			'The related-cases metadata message should report one related case'
+		);
+		$this->assertStringContainsString(
+			'mw-checkuser-suggestedinvestigations-metadata',
+			$html,
+			'The metadata container should be present when a case has a related case'
+		);
 	}
 
 	public function testOutputShowsCaseUpdateTimestamp(): void {
@@ -317,25 +481,33 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 
 		$parserOutput = $this->getPager( $context )->getFullOutput();
 		$html = $parserOutput->getContentHolder()->getAsHtmlString();
+		$htmlDoc = DOMUtils::parseHTML( $html );
 
 		// 1 data row + 1 header row
 		$this->assertSame( 2, substr_count( $html, '<tr' ) );
 
-		$changeStatusButtonHtml = $this->assertAndGetByElementClass(
-			$html,
-			'mw-checkuser-suggestedinvestigations-change-status-button'
+		$changeStatusButton = $this->assertSelectorMatchesOneElementInNode(
+			$htmlDoc,
+			'.mw-checkuser-suggestedinvestigations-change-status-button'
 		);
-		$this->assertStringContainsString(
-			"data-case-id=\"{$caseId}\"",
-			$changeStatusButtonHtml
-		);
+		$this->assertEquals( $caseId, $changeStatusButton->getAttribute( 'data-case-id' ) );
 
-		// Validate the timestamp cell contains the correct data and also links to the detail view
+		// Validate the "View case details" link is shown in the signals cell and points to the detail view
 		$urlIdentifier = $this->getCaseURLIdentifier( $caseId );
+		$viewCaseDetailsCell = $this->assertSelectorMatchesOneElementInNode(
+			$htmlDoc,
+			'.mw-checkuser-suggestedinvestigations-view-case-details',
+			true
+		);
 		$this->assertStringContainsString(
 			'Special:SuggestedInvestigations/detail/' . $urlIdentifier,
-			$html,
-			'The detail view link for the case is missing'
+			$viewCaseDetailsCell,
+			'The detail view link for the case is missing from the signals cell'
+		);
+		$this->assertStringContainsString(
+			'(checkuser-suggestedinvestigations-view-case-details)',
+			$viewCaseDetailsCell,
+			'The "View case details" link label is missing'
 		);
 
 		$context = RequestContext::getMain();
@@ -353,42 +525,6 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 			$data->sic_created_timestamp,
 			$data->sic_updated_timestamp,
 		);
-	}
-
-	/**
-	 * Verifies that the contribs toollinks are present for a two user case and that they use the provided
-	 * contributions special page.
-	 */
-	private function commonTestContribsToolLinks(
-		string $expectedContributionsSpecialPageName,
-		string $html
-	): void {
-		$specialPageDocument = DOMUtils::parseHTML( $html );
-		$contributionsToolLinks = DOMCompat::querySelectorAll( $specialPageDocument, '.mw-usertoollinks-contribs' );
-		$this->assertCount( 2, $contributionsToolLinks, 'Expected two contributions toollinks' );
-		foreach ( $contributionsToolLinks as $contributionsToolLink ) {
-			$toolLinkHtml = DOMCompat::getOuterHTML( $contributionsToolLink );
-
-			// Check if the tool link has the class for indicating that the user has no edits:
-			// * If it does, then the first test user is the user we should expect be associated
-			//   with this tool link.
-			// * If it does not, then the second test user should be expected
-			// This is because we mock in the test for the first test user to have no edits
-			// and all other users to have one edit
-			$expectedUserName = str_contains( $toolLinkHtml, 'mw-usertoollinks-contribs-no-edits' ) ?
-				self::$testUser1->getName() : self::$testUser2->getName();
-
-			$this->assertStringContainsString(
-				$expectedUserName,
-				$toolLinkHtml,
-				"Expected tool link to be for user $expectedUserName"
-			);
-			$this->assertStringContainsString(
-				"Special:$expectedContributionsSpecialPageName/$expectedUserName",
-				$toolLinkHtml
-			);
-			$this->assertStringContainsString( "(contribslink: $expectedUserName)", $toolLinkHtml );
-		}
 	}
 
 	/** @dataProvider provideSignalNameForVaryingSignalsArray */
@@ -431,160 +567,6 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		];
 	}
 
-	public function testOutputWhenGlobalContributionsUsedAsContribsLink(): void {
-		$this->markTestSkippedIfExtensionNotLoaded( 'CentralAuth' );
-
-		$isGlobalContributionsEnabled = $this->getServiceContainer()->getSpecialPageFactory()
-			->exists( 'GlobalContributions' );
-		if ( !$isGlobalContributionsEnabled ) {
-			$this->markTestSkipped( 'Test requires GlobalContributions dependencies to be met' );
-		}
-
-		$this->overrideConfigValues( [
-			'CheckUserSuggestedInvestigationsUseGlobalContributionsLink' => true,
-			MainConfigNames::LanguageCode => 'qqx',
-		] );
-
-		$this->addCaseWithTwoUsers();
-		$context = RequestContext::getMain();
-		$context->setTitle( Title::newFromText( 'Special:SuggestedInvestigations' ) );
-		$context->setAuthority( $this->mockRegisteredUltimateAuthority() );
-
-		// Mock the global edit counts for our test users so that the first test user has no edits
-		// and all other users have one edit
-		$mockCentralAuthEditCounter = $this->createMock( CentralAuthEditCounter::class );
-		$mockCentralAuthEditCounter->method( 'getCount' )
-			->willReturnCallback(
-				static fn ( CentralAuthUser $centralUser ) =>
-					self::$testUser1->getName() === $centralUser->getName() ? 0 : 1
-			);
-		$this->setService( 'CentralAuth.CentralAuthEditCounter', $mockCentralAuthEditCounter );
-
-		// Expect that the local edit count is never fetched, as we are using the global one
-		$this->setService( 'UserEditTracker', $this->createNoOpMock( UserEditTracker::class ) );
-
-		// Check that the pager uses Special:GlobalContributions as the "contribs" tool link
-		$html = $this->getPager( $context )->getBody();
-		$this->commonTestContribsToolLinks( 'GlobalContributions', $html );
-	}
-
-	public function testOutputWhenUserHasBeenCheckedBefore(): void {
-		$this->overrideConfigValue( MainConfigNames::LanguageCode, 'qqx' );
-
-		$this->addCaseWithTwoUsers();
-		$context = RequestContext::getMain();
-		$context->setTitle( Title::newFromText( 'Special:SuggestedInvestigations' ) );
-		$context->setAuthority( $this->mockRegisteredUltimateAuthority() );
-
-		$this->addCheckUserLogEntryForFirstUser();
-
-		$html = $this->getPager( $context )->getBody();
-
-		// Expect that the table pager shows the "past checks" link for the first test user
-		$this->assertStringContainsString( 'Special:CheckUserLog/' . self::$testUser1->getName(), $html );
-		$this->assertStringContainsString(
-			'(checkuser-suggestedinvestigations-user-past-checks-link-text: ' . self::$testUser1->getName(),
-			$html
-		);
-
-		// Expect that the table pager does not show the "past checks" link for the second test user
-		$this->assertStringNotContainsString( 'Special:CheckUserLog/' . self::$testUser2->getName(), $html );
-		$this->assertStringNotContainsString(
-			'(checkuser-suggestedinvestigations-user-past-checks-link-text: ' . self::$testUser2->getName(),
-			$html
-		);
-	}
-
-	/**
-	 * Add a CheckUserLog entry where the target of the check is the first test user
-	 * (as set by {@link self::addCaseWithTwoUsers})
-	 */
-	private function addCheckUserLogEntryForFirstUser(): void {
-		/** @var CheckUserLogService $checkUserLogService */
-		$checkUserLogService = $this->getServiceContainer()->get( 'CheckUserLogService' );
-		$checkUserLogService->addLogEntry(
-			self::$testUser2,
-			'userips',
-			'user',
-			self::$testUser1->getName(),
-			'test',
-			self::$testUser1->getId()
-		);
-		DeferredUpdates::doUpdates();
-	}
-
-	/** @dataProvider provideToolLinksThatVaryBasedOnRights */
-	public function testToolLinksThatVaryBasedOnRights(
-		array $authorityRights,
-		bool $shouldSeeCheckUserToolLink,
-		bool $shouldSeeCheckUserLogToolLink
-	) {
-		$this->addCaseWithTwoUsers();
-		$context = RequestContext::getMain();
-		$context->setTitle( Title::newFromText( 'Special:SuggestedInvestigations' ) );
-		$context->setAuthority( $this->mockRegisteredAuthorityWithPermissions( $authorityRights ) );
-		$context->setLanguage( 'qqx' );
-
-		$this->addCheckUserLogEntryForFirstUser();
-
-		// If the user has the 'checkuser' right, then the tool links should include a link to
-		// Special:CheckUser. Otherwise the tool link should not be displayed
-		$html = $this->getPager( $context )->getBody();
-
-		if ( $shouldSeeCheckUserToolLink ) {
-			$this->assertStringContainsString(
-				'checkuser-suggestedinvestigations-user-check-link-text',
-				$html,
-				'Should have checkuser tool link as user has the checkuser right'
-			);
-		} else {
-			$this->assertStringNotContainsString(
-				'checkuser-suggestedinvestigations-user-check-link-text',
-				$html,
-				'Should not have checkuser tool link as user lacks the checkuser right'
-			);
-		}
-
-		if ( $shouldSeeCheckUserLogToolLink ) {
-			$this->assertStringContainsString(
-				'checkuser-suggestedinvestigations-user-past-checks-link-text',
-				$html,
-				'Should have checkuser log tool link as user has the checkuser right'
-			);
-		} else {
-			$this->assertStringNotContainsString(
-				'checkuser-suggestedinvestigations-user-past-checks-link-text',
-				$html,
-				'Should not have checkuser log tool link as user lacks the checkuser right'
-			);
-		}
-	}
-
-	public static function provideToolLinksThatVaryBasedOnRights(): array {
-		return [
-			'User has the checkuser and checkuser-log rights' => [
-				'authorityRights' => [ 'checkuser-suggested-investigations', 'checkuser', 'checkuser-log' ],
-				'shouldSeeCheckUserToolLink' => true,
-				'shouldSeeCheckUserLogToolLink' => true,
-			],
-			'User lacks the checkuser-log right' => [
-				'authorityRights' => [ 'checkuser-suggested-investigations', 'checkuser' ],
-				'shouldSeeCheckUserToolLink' => true,
-				'shouldSeeCheckUserLogToolLink' => false,
-			],
-			'User lacks the checkuser right' => [
-				'authorityRights' => [ 'checkuser-suggested-investigations', 'checkuser-log' ],
-				'shouldSeeCheckUserToolLink' => false,
-				'shouldSeeCheckUserLogToolLink' => true,
-			],
-			'User lacks the checkuser and checkuser-log rights' => [
-				'authorityRights' => [ 'checkuser-suggested-investigations' ],
-				'shouldSeeCheckUserToolLink' => false,
-				'shouldSeeCheckUserLogToolLink' => false,
-			],
-		];
-	}
-
 	public function testOutputWhenCaseIdFilterSet(): void {
 		ConvertibleTimestamp::setFakeTime( '20250403020100' );
 
@@ -600,7 +582,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 
 		// Test that only the case ID filter is applied when using the case ID filter (T421312)
 		$context->getRequest()->setVal( 'status', 'invalid' );
-		$context->getRequest()->setVal( 'hideCasesWithNoBlockedUsers', 1 );
+		$context->getRequest()->setVal( 'editAndBlockFilter', 'blocks-only' );
 
 		$pager = $this->getPager( $context, [], $firstCaseId );
 
@@ -714,15 +696,18 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 			'All usernames should be replaced with the rev-deleted-user message'
 		);
 
-		$investigateButtonHtml = $this->assertAndGetByElementClass(
-			$html,
-			'mw-checkuser-suggestedinvestigations-investigate-action'
+		$investigateButton = $this->assertSelectorMatchesOneElementInNode(
+			DOMUtils::parseHTML( $html ),
+			'.mw-checkuser-suggestedinvestigations-investigate-action'
+		);
+		$this->assertEquals(
+			'(checkuser-suggestedinvestigations-action-investigate)',
+			$investigateButton->getAttribute( 'title' )
 		);
 		$this->assertStringContainsString(
-			'title="(checkuser-suggestedinvestigations-action-investigate)"',
-			$investigateButtonHtml
+			'cdx-button--fake-button--disabled',
+			$investigateButton->className
 		);
-		$this->assertStringContainsString( 'cdx-button--fake-button--disabled', $investigateButtonHtml );
 
 		$this->assertStringNotContainsString(
 			self::$testUser1->getName(),
@@ -746,6 +731,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		$pager = $this->getPager( $context );
 
 		$html = $pager->getBody();
+		$htmlDoc = DOMUtils::parseHTML( $html );
 
 		// 1 data row + 1 header row
 		$this->assertSame( 2, substr_count( $html, '<tr' ) );
@@ -753,16 +739,68 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		$this->assertStringNotContainsString( '?title=Special:Investigate', $html );
 
 		$usersLimit = SpecialInvestigate::MAX_TARGETS;
-		$this->assertStringContainsString(
-			'title="(checkuser-suggestedinvestigations-action-investigate-disabled: ' . $usersLimit . ')"',
-			$html
+		$investigateButton = $this->assertSelectorMatchesOneElementInNode(
+			$htmlDoc,
+			'.mw-checkuser-suggestedinvestigations-investigate-action'
+		);
+		$this->assertEquals(
+			"(checkuser-suggestedinvestigations-action-investigate-disabled: $usersLimit)",
+			$investigateButton->getAttribute( 'title' )
 		);
 
-		$changeStatusButtonHtml = $this->assertAndGetByElementClass(
-			$html,
-			'mw-checkuser-suggestedinvestigations-change-status-button'
+		$changeStatusButton = $this->assertSelectorMatchesOneElementInNode(
+			$htmlDoc,
+			'.mw-checkuser-suggestedinvestigations-change-status-button'
 		);
-		$this->assertStringContainsString( 'data-case-id="' . $caseId . '"', $changeStatusButtonHtml );
+		$this->assertEquals( $caseId, $changeStatusButton->getAttribute( 'data-case-id' ) );
+	}
+
+	public function testMultiLockActionNotShownWhenUserCannotUseMultiLock(): void {
+		$this->mockMultiLockUrlLookup( null );
+		$this->addCaseWithTwoUsers();
+
+		$html = $this->getPager( $this->makeQqxContext() )->getBody();
+
+		$this->assertNull(
+			DOMCompat::querySelector(
+				DOMUtils::parseHTML( $html ),
+				'.mw-checkuser-suggestedinvestigations-multilock-action'
+			),
+			'The MultiLock action should not be shown when the user cannot use Special:MultiLock'
+		);
+	}
+
+	public function testMultiLockActionShownForCaseUsers(): void {
+		$this->mockMultiLockUrlLookup( 'https://example.com/wiki/Special:MultiLock' );
+		$this->addCaseWithTwoUsers();
+
+		$html = $this->getPager( $this->makeQqxContext() )->getBody();
+
+		$buttons = DOMCompat::querySelectorAll(
+			DOMUtils::parseHTML( $html ),
+			'.mw-checkuser-suggestedinvestigations-multilock-action'
+		);
+		$this->assertCount( 1, $buttons, 'There should be one MultiLock action for the case' );
+		$button = array_pop( $buttons );
+		$this->assertSame(
+			'(checkuser-suggestedinvestigations-action-multilock)',
+			$button->getAttribute( 'title' ),
+			'The MultiLock action has an unexpected title'
+		);
+		$this->assertSame(
+			wfAppendQuery(
+				'https://example.com/wiki/Special:MultiLock',
+				[ 'wpTarget' => self::$testUser2->getName() . "\n" . self::$testUser1->getName() ]
+			),
+			$button->getAttribute( 'href' ),
+			'The MultiLock action should link to the URL from CheckUserMultiLockUrlLookup'
+		);
+	}
+
+	private function mockMultiLockUrlLookup( ?string $multiLockUrl ): void {
+		$multiLockUrlLookup = $this->createMock( CheckUserMultiLockUrlLookup::class );
+		$multiLockUrlLookup->method( 'getMultiLockUrl' )->willReturn( $multiLockUrl );
+		$this->setService( 'CheckUserMultiLockUrlLookup', $multiLockUrlLookup );
 	}
 
 	/** @dataProvider provideStatusReasonDisplayedInPager */
@@ -782,9 +820,9 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		$html = $pager->getBody();
 
 		// Validate that the status reason contains the default for the invalid status
-		$statusReasonCell = $this->assertAndGetByElementClass(
+		$statusReasonCell = $this->assertSelectorMatchesOneElement(
 			$html,
-			'mw-checkuser-suggestedinvestigations-status-reason'
+			'.mw-checkuser-suggestedinvestigations-status-reason'
 		);
 		$this->assertStringContainsString( $reasonDisplayedInPager, $statusReasonCell );
 	}
@@ -806,6 +844,240 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 			CaseStatus::Open,
 			$wikitextReason,
 			$this->getServiceContainer()->getCommentFormatter()->format( $wikitextReason )
+		);
+	}
+
+	public function testInvalidEnabledQueueViewsConfigThrowsException(): void {
+		$this->expectException( InvalidArgumentException::class );
+
+		$this->overrideConfigValues( [
+			'CheckUserSuggestedInvestigationsEnabledQueueViews' => [ 'foo' ],
+			'CheckUserSuggestedInvestigationsDefaultQueueView' => 'all',
+		] );
+		$context = $this->makeQqxContext();
+		$parserOutput = $this->getPager( $context )->getFullOutput();
+	}
+
+	/** @dataProvider provideTestQueueViewSetsDefaultFilters */
+	public function testQueueViewSetsDefaultFilters( array $filterChanges ): void {
+		$queueViewFilters = array_merge( [
+			'editAndBlockFilter' => 'edits-only',
+			'lastUpdated' => null,
+			'showCasesWithEditsOnSharedPages' => false,
+			'signal' => [],
+			'status' => [],
+		], $filterChanges );
+		$this->overrideConfigValues( [
+			'CheckUserSuggestedInvestigationsEnabledQueueViews' => [ 'all' ],
+			'CheckUserSuggestedInvestigationsDefaultQueueView' => 'all',
+			'CheckUserSuggestedInvestigationsQueueViews' => [
+				'all' => [
+					'filters' => $queueViewFilters,
+					'msgKeys' => [
+						'defaultName' => 'defaultName',
+						'editedName' => 'editedName',
+						'filterDialogTitle' => 'filterDialogTitle',
+					],
+				],
+			],
+		] );
+
+		$context = $this->makeQqxContext();
+		$parserOutput = $this->getPager( $context )->getFullOutput();
+		$html = $parserOutput->getContentHolder()->getAsHtmlString();
+
+		// Assert the filter is applied
+		$this->assertActiveFiltersJsConfigVar(
+			$filterChanges,
+			$parserOutput
+		);
+	}
+
+	public static function provideTestQueueViewSetsDefaultFilters(): array {
+		return [
+			'update editAndBlockFilter' => [ [ 'editAndBlockFilter' => 'none' ] ],
+			'update lastUpdated' => [ [ 'lastUpdated' => 7 ] ],
+			'update showCasesWithEditsOnSharedPages' => [ [ 'showCasesWithEditsOnSharedPages' => true ] ],
+			'update signal' => [ [ 'signal' => [ 'dev-signal-1' ] ] ],
+			'update status' => [ [ 'status' => [ 'resolved' ] ] ],
+		];
+	}
+
+	/** @dataProvider provideTestQueueViewButtonState */
+	public function testQueueViewButtonState( array $activeFilters, array $expectedButtonState ): void {
+		// Set 2 default queues to test active/edited states against
+		$queueViews = [
+			'foo' => [
+				'filters' => [
+					'editAndBlockFilter' => 'edits-only',
+					'lastUpdated' => null,
+					'showCasesWithEditsOnSharedPages' => false,
+					'signal' => [],
+					'status' => [],
+				],
+				'msgKeys' => [
+					'defaultName' => 'foo-defaultName',
+					'editedName' => 'foo-editedName',
+					'filterDialogTitle' => 'foo-filterDialogTitle',
+				],
+			],
+			'bar' => [
+				'filters' => [
+					'editAndBlockFilter' => 'edits-only',
+					'lastUpdated' => null,
+					'showCasesWithEditsOnSharedPages' => false,
+					'signal' => [],
+					'status' => [],
+				],
+				'msgKeys' => [
+					'defaultName' => 'bar-defaultName',
+					'editedName' => 'bar-editedName',
+					'filterDialogTitle' => 'bar-filterDialogTitle',
+				],
+			],
+		];
+		$this->overrideConfigValues( [
+			'CheckUserSuggestedInvestigationsEnabledQueueViews' => [ 'foo', 'bar' ],
+			'CheckUserSuggestedInvestigationsDefaultQueueView' => 'foo',
+			'CheckUserSuggestedInvestigationsQueueViews' => $queueViews,
+		] );
+
+		$context = $this->makeQqxContext();
+		foreach ( $activeFilters as $filterName => $filterValue ) {
+			$context->getRequest()->setVal( $filterName, $filterValue );
+		}
+		$parserOutput = $this->getPager( $context )->getFullOutput();
+		$html = $parserOutput->getContentHolder()->getAsHtmlString();
+		$htmlDoc = DOMUtils::parseHTML( $html );
+
+		foreach ( [ 'foo', 'bar' ] as $queueView ) {
+			$isEdited = $expectedButtonState[ 'edited' ] === $queueView;
+			$editedMsgKey = $isEdited ? 'editedName' : 'defaultName';
+			$this->assertStringContainsString(
+				$queueViews[ $queueView ][ 'msgKeys' ][ $editedMsgKey ],
+				$html,
+				'Queue view button reflects whether or not filters have been edited'
+			);
+
+			$buttonTitle = $isEdited ? "$queueView-editedName" : "$queueView-defaultName";
+			$classSelector = $expectedButtonState[ 'active' ] === $queueView ?
+				'.mw-checkuser-suggestedinvestigations-queue-view-button.cdx-button--action-progressive' :
+				'.mw-checkuser-suggestedinvestigations-queue-view-button:not(\'.cdx-button--action-progressive\')';
+			$queueViewButtonUnderTest = $this->assertSelectorMatchesOneElementInNode(
+				$htmlDoc,
+				$classSelector,
+				false
+			);
+			$this->assertEquals( $queueView, DomCompat::getAttribute( $queueViewButtonUnderTest, 'data-queue-view' ) );
+			$this->assertEquals( "($buttonTitle)", DomCompat::getAttribute( $queueViewButtonUnderTest, 'title' ) );
+		}
+	}
+
+	public static function provideTestQueueViewButtonState(): array {
+		return [
+			'default (foo), no changes to filter' => [
+				'activeFilters' => [],
+				'expectedButtonState' => [
+					'active' => 'foo',
+					'edited' => null,
+				],
+			],
+			'default (foo), changes to filter' => [
+				'activeFilters' => [ 'editAndBlockFilter' => 'none' ],
+				'expectedButtonState' => [
+					'active' => 'foo',
+					'edited' => 'foo',
+				],
+			],
+			'manually set same as default, no changes to filter' => [
+				'activeFilters' => [ 'queueView' => 'foo' ],
+				'expectedButtonState' => [
+					'active' => 'foo',
+					'edited' => null,
+				],
+			],
+			'manually set same as default, changes to filter' => [
+				'activeFilters' => [ 'editAndBlockFilter' => 'none', 'queueView' => 'foo' ],
+				'expectedButtonState' => [
+					'active' => 'foo',
+					'edited' => 'foo',
+				],
+			],
+			'set to non-default, no changes to filter' => [
+				'activeFilters' => [ 'queueView' => 'bar' ],
+				'expectedButtonState' => [
+					'active' => 'bar',
+					'edited' => null,
+				],
+			],
+			'set to non-default, changes to filter' => [
+				'activeFilters' => [ 'editAndBlockFilter' => 'none', 'queueView' => 'bar' ],
+				'expectedButtonState' => [
+					'active' => 'bar',
+					'edited' => 'bar',
+				],
+			],
+		];
+	}
+
+	public function testDefaultQueueViewFiltersApplied(): void {
+		// Set a default queue view which shows only open cases
+		$this->overrideConfigValues( [
+			'CheckUserSuggestedInvestigationsEnabledQueueViews' => [ 'open' ],
+			'CheckUserSuggestedInvestigationsDefaultQueueView' => 'open',
+			'CheckUserSuggestedInvestigationsQueueViews' => [
+				'open' => [
+					'filters' => [
+						'editAndBlockFilter' => 'none',
+						'lastUpdated' => null,
+						'showCasesWithEditsOnSharedPages' => false,
+						'signal' => [],
+						'status' => [ 'open' ],
+					],
+					'msgKeys' => [
+						'defaultName' => 'defaultName',
+						'editedName' => 'editedName',
+						'filterDialogTitle' => 'filterDialogTitle',
+					],
+				],
+			],
+		] );
+
+		// Create two cases, where one is then closed
+		$caseManager = $this->getCaseManager();
+		$signal = SuggestedInvestigationsSignalMatchResult::newPositiveResult(
+			self::SIGNAL,
+			'Test value',
+			false
+		);
+		$firstCaseId = $caseManager->createCase( [ $this->getTestUser()->getUserIdentity() ], [ $signal ] );
+		$secondCaseId = $caseManager->createCase( [ $this->getTestUser()->getUserIdentity() ], [ $signal ] );
+
+		// First case is closed
+		$caseManager->setCaseStatus( $firstCaseId, CaseStatus::Resolved );
+
+		$context = $this->makeQqxContext();
+		$parserOutput = $this->getPager( $context )->getFullOutput();
+		$html = $parserOutput->getContentHolder()->getAsHtmlString();
+
+		// Expect that the table pager only shows the open case by checking
+		// only the second case ID is present as a data attribute
+		$this->assertStringNotContainsString( 'data-case-id="' . $firstCaseId . '"', $html );
+		$this->assertStringContainsString( 'data-case-id="' . $secondCaseId . '"', $html );
+
+		$this->assertStringContainsString(
+			'(checkuser-suggestedinvestigations-filter-button)',
+			$html,
+			'Filter button is not present in the page or has an unexpected label'
+		);
+		$this->assertStringContainsString(
+			'mw-checkuser-suggestedinvestigations-filter-button-filters-applied-chip',
+			$html,
+			'The info chip indicating how many filters were applied was not present'
+		);
+		$this->assertActiveFiltersJsConfigVar(
+			[ 'editAndBlockFilter' => 'none', 'queueView' => 'open', 'status' => [ 'open' ] ],
+			$parserOutput
 		);
 	}
 
@@ -981,7 +1253,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 	}
 
 	/** @dataProvider provideLimitValues */
-	public function testWhenHideCasesWithNoUserEditsFilterIsSetForLocalEditCounts( int $limit ) {
+	public function testWhenEditAndBlockFilterIsSetForLocalEditsOnly( int $limit ) {
 		$this->overrideConfigValue( 'CheckUserSuggestedInvestigationsUseGlobalContributionsLink', false );
 
 		// Create two cases each with a different user
@@ -1000,9 +1272,8 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		$firstCaseId = $caseManager->createCase( [ $firstUser ], [ $signal ] );
 		$secondCaseId = $caseManager->createCase( [ $secondUser ], [ $signal ] );
 
-		// Load the pager with the 'hideCasesWithNoUserEdits' query param set to 1
 		$context = $this->makeQqxContext();
-		$context->getRequest()->setVal( 'hideCasesWithNoUserEdits', 1 );
+		$context->getRequest()->setVal( 'editAndBlockFilter', 'edits-only' );
 		$context->getRequest()->setVal( 'limit', $limit );
 
 		$parserOutput = $this->getPager( $context )->getFullOutput();
@@ -1013,7 +1284,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		// has users with edits in it.
 		$this->assertStringContainsString( 'data-case-id="' . $firstCaseId . '"', $html );
 		$this->assertStringNotContainsString( 'data-case-id="' . $secondCaseId . '"', $html );
-		$this->assertActiveFiltersJsConfigVar( [ 'hideCasesWithNoUserEdits' => true ], $parserOutput );
+		$this->assertActiveFiltersJsConfigVar( [ 'editAndBlockFilter' => 'edits-only' ], $parserOutput );
 		$this->assertFalse(
 			$jsConfigVars['wgCheckUserSuggestedInvestigationsGlobalEditCountsUsed'],
 			'Value of JS config var wgCheckUserSuggestedInvestigationsGlobalEditCountsUsed ' .
@@ -1021,7 +1292,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		);
 	}
 
-	public function testWhenNoFiltersSetHideCasesWithNoUserEditsDefaultsToTrue(): void {
+	public function testWhenNoFiltersSetEditAndBlockFilterDefaultsToEditsOnly(): void {
 		$this->overrideConfigValue( 'CheckUserSuggestedInvestigationsUseGlobalContributionsLink', false );
 
 		$signal = SuggestedInvestigationsSignalMatchResult::newPositiveResult(
@@ -1045,9 +1316,14 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		$html = $parserOutput->getContentHolder()->getAsHtmlString();
 
 		// Expect that the table pager only shows the first case, as only the first case
-		// has users with edits in it (hideCasesWithNoUserEdits defaults to true).
+		// has users with edits in it (editAndBlockFilter defaults to 'edits-only').
 		$this->assertStringContainsString( 'data-case-id="' . $firstCaseId . '"', $html );
 		$this->assertStringNotContainsString( 'data-case-id="' . $secondCaseId . '"', $html );
+		$this->assertStringNotContainsString(
+			'mw-checkuser-suggestedinvestigations-filter-button-filters-applied-chip',
+			$html,
+			'The info chip indicating filters were applied should not be present for default filters'
+		);
 		$this->assertActiveFiltersJsConfigVar( [], $parserOutput );
 	}
 
@@ -1060,7 +1336,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 	}
 
 	/** @dataProvider provideLimitValues */
-	public function testWhenHideCasesWithNoUserEditsFilterIsSetForGlobalEditCounts( int $limit ) {
+	public function testWhenEditAndBlockFilterIsSetForGlobalEditsOnly( int $limit ) {
 		$this->markTestSkippedIfExtensionNotLoaded( 'CentralAuth' );
 
 		$isGlobalContributionsEnabled = $this->getServiceContainer()->getSpecialPageFactory()
@@ -1095,9 +1371,9 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 			);
 		$this->setService( 'CentralAuth.CentralAuthEditCounter', $mockCentralAuthEditCounter );
 
-		// Load the pager with the 'hideCasesWithNoUserEdits' query param set to 1
+		// Load the pager with the 'editAndBlockFilter' query param set to 'edits-only'
 		$context = $this->makeQqxContext();
-		$context->getRequest()->setVal( 'hideCasesWithNoUserEdits', 1 );
+		$context->getRequest()->setVal( 'editAndBlockFilter', 'edits-only' );
 		$context->getRequest()->setVal( 'limit', $limit );
 
 		$parserOutput = $this->getPager( $context )->getFullOutput();
@@ -1108,7 +1384,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		// has users with edits in it.
 		$this->assertStringNotContainsString( 'data-case-id="' . $firstCaseId . '"', $html );
 		$this->assertStringContainsString( 'data-case-id="' . $secondCaseId . '"', $html );
-		$this->assertActiveFiltersJsConfigVar( [ 'hideCasesWithNoUserEdits' => true ], $parserOutput );
+		$this->assertActiveFiltersJsConfigVar( [ 'editAndBlockFilter' => 'edits-only' ], $parserOutput );
 		$this->assertTrue(
 			$jsConfigVars['wgCheckUserSuggestedInvestigationsGlobalEditCountsUsed'],
 			'Value of JS config var wgCheckUserSuggestedInvestigationsGlobalEditCountsUsed ' .
@@ -1116,7 +1392,90 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		);
 	}
 
-	public function testWhenHideCasesWithNoUserEditsFilterIsSetForMultipleMainQueries(): void {
+	public static function provideEditAndBlockFilterValues(): array {
+		return [
+			[
+				'filterValue' => 'edits-only',
+				'expectedFilteredCases' => [ 2, 4 ],
+			], [
+				'filterValue' => 'blocks-only',
+				'expectedFilteredCases' => [ 3, 4 ],
+			], [
+				'filterValue' => 'edits-or-blocks',
+				'expectedFilteredCases' => [ 2, 3, 4 ],
+			], [
+				'filterValue' => 'edits-and-blocks',
+				'expectedFilteredCases' => [ 4 ],
+			], [
+				'filterValue' => 'none',
+				'expectedFilteredCases' => [ 1, 2, 3, 4 ],
+			],
+		];
+	}
+
+	/** @dataProvider provideEditAndBlockFilterValues */
+	public function testWhenEditAndBlockFilterValues( string $filterValue, array $expectedCases ): void {
+		$this->overrideConfigValue( 'CheckUserSuggestedInvestigationsUseGlobalContributionsLink', false );
+
+		$caseManager = $this->getCaseManager();
+		$signal = SuggestedInvestigationsSignalMatchResult::newPositiveResult(
+			self::SIGNAL,
+			'Test value',
+			false
+		);
+
+		// Create the following cases:
+		// 1. A user with no edits or blocks
+		// 2. A user with edits but no blocks
+		// 3. A blocked user with no edits
+		// 4. A blocked user with edits
+		$firstUser = $this->getMutableTestUser()->getUserIdentity();
+		$secondUser = $this->getMutableTestUser()->getUserIdentity();
+		$this->setUserEditCount( $secondUser, 2 );
+		$thirdUser = $this->getMutableTestUser()->getUserIdentity();
+		$this->getServiceContainer()->getBlockUserFactory()
+			->newBlockUser(
+				$thirdUser,
+				$this->mockRegisteredUltimateAuthority(),
+				'indefinite'
+			)
+			->placeBlock();
+		$fourthUser = $this->getMutableTestUser()->getUserIdentity();
+		$this->setUserEditCount( $fourthUser, 2 );
+		$this->getServiceContainer()->getBlockUserFactory()
+			->newBlockUser(
+				$fourthUser,
+				$this->mockRegisteredUltimateAuthority(),
+				'indefinite'
+			)
+			->placeBlock();
+
+		$firstCaseId = $caseManager->createCase( [ $firstUser ], [ $signal ] );
+		$secondCaseId = $caseManager->createCase( [ $secondUser ], [ $signal ] );
+		$thirdCaseId = $caseManager->createCase( [ $thirdUser ], [ $signal ] );
+		$fourthCaseId = $caseManager->createCase( [ $fourthUser ], [ $signal ] );
+
+		// Load the pager with the 'editAndBlockFilter' query param
+		$context = $this->makeQqxContext();
+		$context->getRequest()->setVal( 'editAndBlockFilter', $filterValue );
+
+		$parserOutput = $this->getPager( $context )->getFullOutput();
+		$html = $parserOutput->getContentHolder()->getAsHtmlString();
+
+		// Expect that the table pager shows the filtered cases
+		$cases = [ $firstCaseId, $secondCaseId, $thirdCaseId, $fourthCaseId ];
+		foreach ( $cases as $caseIndex => $caseId ) {
+			// For legibility in data provider, expected index is index-1
+			if ( in_array( $caseIndex + 1, $expectedCases ) ) {
+				$this->assertStringContainsString( 'data-case-id="' . $caseId . '"', $html );
+			} else {
+				$this->assertStringNotContainsString( 'data-case-id="' . $caseId . '"', $html );
+			}
+		}
+		$this->assertActiveFiltersJsConfigVar( [ 'editAndBlockFilter' => $filterValue ], $parserOutput );
+	}
+
+	public function testWhenEditAndBlockFilterIsSetForMultipleMainQueries(): void {
 		$this->overrideConfigValue( 'CheckUserSuggestedInvestigationsUseGlobalContributionsLink', false );
 
 		// Create two cases each with a different user
@@ -1137,9 +1496,9 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		$thirdCaseId = $caseManager->createCase( [ $secondUser ], [ $signal ] );
 		$fourthCaseId = $caseManager->createCase( [ $firstUser ], [ $signal ] );
 
-		// Load the pager with the 'hideCasesWithNoUserEdits' query param set to 1
+		// Load the pager with the 'editAndBlockFilter' query param set to 'edits-only'
 		$context = $this->makeQqxContext();
-		$context->getRequest()->setVal( 'hideCasesWithNoUserEdits', 1 );
+		$context->getRequest()->setVal( 'editAndBlockFilter', 'edits-only' );
 		$context->getRequest()->setVal( 'limit', 2 );
 
 		$parserOutput = $this->getPager( $context )->getFullOutput();
@@ -1160,60 +1519,39 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 			'Case with ID of 1 should be before the case with ID of 3'
 		);
 
-		$this->assertActiveFiltersJsConfigVar( [ 'hideCasesWithNoUserEdits' => true ], $parserOutput );
+		$this->assertActiveFiltersJsConfigVar( [ 'editAndBlockFilter' => 'edits-only' ], $parserOutput );
 	}
 
-	public function testWhenHideCasesWithNoBlockedUsersFilterIsSet(): void {
-		// Create three cases where:
-		// * The first case has a user that is not blocked
-		// * The second case has a user that is blocked with an indefinite block
-		// * The third case has a user that is blocked temporarily and an unblocked user
+	public function testWhenShowCasesWithEditsOnSharedPagesFilterIsSet(): void {
+		// Create a case where both accounts edit the same page, making it a "shared" page for the case
+		$sharedPagesEditCaseId = $this->addCaseWithTwoUsers();
+		$this->editPage( 'SharedMetadataPage', 'first', '', NS_MAIN, self::$testUser1 );
+		$this->editPage( 'SharedMetadataPage', 'second', '', NS_MAIN, self::$testUser2 );
+
+		// Create another case with edits but without any shared page edits
+		// so that it is expected to appear on the default view
+		$anotherUser = $this->getTestUser()->getUserIdentity();
+		$this->setUserEditCount( $anotherUser, 1 );
 		$signal = SuggestedInvestigationsSignalMatchResult::newPositiveResult(
 			self::SIGNAL,
 			'Test value',
 			false
 		);
-		$firstUser = $this->getMutableTestUser()->getUserIdentity();
-		$secondUser = $this->getMutableTestUser()->getUserIdentity();
-		$thirdUser = $this->getMutableTestUser()->getUserIdentity();
-		$this->setUserEditCount( $secondUser, 1 );
-		$this->setUserEditCount( $thirdUser, 1 );
-
 		$caseManager = $this->getCaseManager();
-		$firstCaseId = $caseManager->createCase( [ $firstUser ], [ $signal ] );
-		$secondCaseId = $caseManager->createCase( [ $secondUser ], [ $signal ] );
-		$thirdCaseId = $caseManager->createCase( [ $thirdUser ], [ $signal ] );
-		$caseManager->updateCase( $thirdCaseId, [ $firstUser ], [] );
+		$anotherCaseId = $caseManager->createCase( [ $anotherUser ], [ $signal ] );
 
-		$this->getServiceContainer()->getBlockUserFactory()
-			->newBlockUser(
-				$secondUser,
-				$this->mockRegisteredUltimateAuthority(),
-				'indefinite'
-			)
-			->placeBlock();
-		$this->getServiceContainer()->getBlockUserFactory()
-			->newBlockUser(
-				$thirdUser,
-				$this->mockRegisteredUltimateAuthority(),
-				'3 months'
-			)
-			->placeBlock();
-
-		// Load the pager with the 'hideCasesWithNoBlockedUsers' query param set to 1
+		// Set the filter and the context
 		$context = $this->makeQqxContext();
-		$context->getRequest()->setVal( 'hideCasesWithNoBlockedUsers', 1 );
+		$context->getRequest()->setVal( 'showCasesWithEditsOnSharedPages', 1 );
+		$context->setAuthority( $this->mockRegisteredUltimateAuthority() );
 
 		$parserOutput = $this->getPager( $context )->getFullOutput();
 		$html = $parserOutput->getContentHolder()->getAsHtmlString();
 
-		// Expect that the table pager shows the second and third case, as these contain at least one user
-		// with an active block
-		$this->assertStringNotContainsString( 'data-case-id="' . $firstCaseId . '"', $html );
-		$this->assertStringContainsString( 'data-case-id="' . $secondCaseId . '"', $html );
-		$this->assertStringContainsString( 'data-case-id="' . $thirdCaseId . '"', $html );
+		$this->assertStringContainsString( 'data-case-id="' . $sharedPagesEditCaseId . '"', $html );
+		$this->assertStringNotContainsString( 'data-case-id="' . $anotherCaseId . '"', $html );
 
-		$this->assertActiveFiltersJsConfigVar( [ 'hideCasesWithNoBlockedUsers' => true ], $parserOutput );
+		$this->assertActiveFiltersJsConfigVar( [ 'showCasesWithEditsOnSharedPages' => true ], $parserOutput );
 	}
 
 	public function testWhenPHPFiltersLimitReached(): void {
@@ -1392,7 +1730,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		$this->setCaseUpdatedTimestamp( $recentCaseId, $recentTimestamp );
 
 		$context = $this->makeQqxContext();
-		$context->getRequest()->setVal( 'hideCasesWithNoUserEdits', 0 );
+		$context->getRequest()->setVal( 'editAndBlockFilter', 'none' );
 		if ( $filterParam !== null ) {
 			$context->getRequest()->setVal( 'lastUpdated', $filterParam );
 		}
@@ -1478,10 +1816,11 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 
 		$context = $this->makeQqxContext();
 		$context->getRequest()->setVal( 'lastUpdated', '7' );
+		$context->getRequest()->setVal( 'editAndBlockFilter', 'none' );
 
 		$pager = $this->getPager( $context );
 		$parserOutput = $pager->getFullOutput();
-		$html = $parserOutput->getRawText();
+		$html = $parserOutput->getContentHolderText();
 
 		$this->assertStringContainsString(
 			'mw-checkuser-suggestedinvestigations-filter-button-filters-applied-chip',
@@ -1490,7 +1829,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 		);
 
 		$this->assertActiveFiltersJsConfigVar(
-			[ 'lastUpdated' => 7 ],
+			[ 'lastUpdated' => 7, 'editAndBlockFilter' => 'none' ],
 			$parserOutput
 		);
 	}
@@ -1503,14 +1842,17 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 
 		$pager = $this->getPager( $context );
 		$parserOutput = $pager->getFullOutput();
-		$html = $parserOutput->getRawText();
+		$html = $parserOutput->getContentHolderText();
 
 		$this->assertStringNotContainsString(
 			'mw-checkuser-suggestedinvestigations-filter-button-filters-applied-chip',
 			$html,
 			'The info chip indicating filters were applied should not be present for an invalid filter'
 		);
-		$this->assertActiveFiltersJsConfigVar( [ 'lastUpdated' => null ], $parserOutput );
+		$this->assertActiveFiltersJsConfigVar(
+			[ 'lastUpdated' => null ],
+			$parserOutput
+		);
 	}
 
 	/**
@@ -1525,31 +1867,17 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 			array_merge( [
 				'status' => [],
 				'username' => [],
-				'hideCasesWithNoUserEdits' => true,
-				'hideCasesWithNoBlockedUsers' => false,
+				'editAndBlockFilter' => 'edits-only',
+				'showCasesWithEditsOnSharedPages' => false,
 				'signal' => [],
 				'lastUpdated' => null,
+				'queueView' => 'all',
 			], $expected ),
 			$parserOutput->getJsConfigVars()['wgCheckUserSuggestedInvestigationsActiveFilters'],
 			false,
 			true,
 			'Active filters on the page is not as expected'
 		);
-	}
-
-	/**
-	 * Calls DOMCompat::querySelectorAll, expects that it returns one valid Element object and then returns
-	 * the HTML of that Element.
-	 *
-	 * @param string $html The HTML to search through
-	 * @param string $class The CSS class to search for, excluding the "." character
-	 * @return string
-	 */
-	private function assertAndGetByElementClass( string $html, string $class ): string {
-		$specialPageDocument = DOMUtils::parseHTML( $html );
-		$element = DOMCompat::querySelectorAll( $specialPageDocument, '.' . $class );
-		$this->assertCount( 1, $element, "Could not find only one element with CSS class $class in $html" );
-		return DOMCompat::getOuterHTML( $element[0] );
 	}
 
 	private function addCaseWithTwoUsers(): int {
@@ -1588,7 +1916,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 			->caller( __METHOD__ )
 			->fetchField();
 
-		return dechex( $urlIdentifier );
+		return dechex( (int)$urlIdentifier );
 	}
 
 	private function getCaseDataFromDB(
@@ -1614,7 +1942,7 @@ class SuggestedInvestigationsCasesPagerTest extends MediaWikiIntegrationTestCase
 
 	private function makeQqxContext(): RequestContext {
 		$context = RequestContext::getMain();
-		$context->setTitle( Title::newFromText( 'Special:SuggestedInvestigations' ) );
+		$context->setTitle( Title::makeTitle( NS_SPECIAL, 'SuggestedInvestigations' ) );
 		$context->setLanguage( 'qqx' );
 
 		return $context;

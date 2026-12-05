@@ -301,12 +301,12 @@ class ApiQueryImageInfo extends ApiQueryBase {
 	/**
 	 * From parameters, construct a 'scale' array
 	 * @param array $params Parameters passed to api.
-	 * @return array{width?: int, height?: int}|null Key-val array of 'width' and 'height', or null
+	 * @return array|null Key-val array of 'width' and 'height', or null
 	 */
 	public function getScale( $params ) {
-		if ( $params['urlwidth'] > 0 ) {
+		if ( $params['urlwidth'] != -1 ) {
 			return [ 'width' => $params['urlwidth'], 'height' => $params['urlheight'] ];
-		} elseif ( $params['urlheight'] > 0 ) {
+		} elseif ( $params['urlheight'] != -1 ) {
 			// Height is specified but width isn't
 			// Don't set $scale['width']; this signals mergeThumbParams() to fill it with the image's width
 			return [ 'height' => $params['urlheight'] ];
@@ -323,7 +323,7 @@ class ApiQueryImageInfo extends ApiQueryBase {
 	 * We do this later than getScale, since we need the image
 	 * to know which handler, since handlers can make their own parameters.
 	 * @param File $image Image that params are for.
-	 * @param array{width?: int, height?: int}|null $thumbParams Thumbnail parameters from getScale
+	 * @param array|null $thumbParams Thumbnail parameters from getScale
 	 * @param string $otherParams String of otherParams (iiurlparam).
 	 * @return array|null Array of parameters for transform.
 	 */
@@ -455,16 +455,20 @@ class ApiQueryImageInfo extends ApiQueryBase {
 			];
 		}
 		$version = $opts['version'];
-		$vals = [
-			ApiResult::META_TYPE => 'assoc',
-		];
+		$vals = [];
+		ApiResult::setArrayType( $vals, 'assoc' );
 
 		// Some information will be unavailable if the file does not exist. T221812
 		$exists = $file->exists();
 
+		// A file may have DB metadata even when the storage blob is missing
+		// (e.g. old file revisions with empty archive names). T221812 T239213 T426802
+		$hasDbMetadata = $exists
+			|| ( $file instanceof OldLocalFile && $file->hasDbRecord() );
+
 		// Timestamp is shown even if the file is revdelete'd in interface
 		// so do same here.
-		if ( isset( $prop['timestamp'] ) && $exists ) {
+		if ( isset( $prop['timestamp'] ) && $hasDbMetadata ) {
 			$vals['timestamp'] = wfTimestamp( TS::ISO_8601, $file->getTimestamp() );
 		}
 
@@ -483,7 +487,7 @@ class ApiQueryImageInfo extends ApiQueryBase {
 		$user = isset( $prop['user'] );
 		$userid = isset( $prop['userid'] );
 
-		if ( ( $user || $userid ) && $exists ) {
+		if ( ( $user || $userid ) && $hasDbMetadata ) {
 			if ( $file->isDeleted( File::DELETED_USER ) ) {
 				$vals['userhidden'] = true;
 				$anyHidden = true;
@@ -508,28 +512,32 @@ class ApiQueryImageInfo extends ApiQueryBase {
 
 		// This is shown even if the file is revdelete'd in interface
 		// so do same here.
-		if ( ( isset( $prop['size'] ) || isset( $prop['dimensions'] ) ) && $exists ) {
+		if ( ( isset( $prop['size'] ) || isset( $prop['dimensions'] ) ) && $hasDbMetadata ) {
 			$vals['size'] = (int)$file->getSize();
 			$vals['width'] = (int)$file->getWidth();
 			$vals['height'] = (int)$file->getHeight();
 
-			$pageCount = $file->pageCount();
-			if ( $pageCount !== false ) {
-				$vals['pagecount'] = $pageCount;
-			}
+			// pageCount and duration require the file handler which may
+			// access the file blob, so they need the file to exist. T221812
+			if ( $exists ) {
+				$pageCount = $file->pageCount();
+				if ( $pageCount !== false ) {
+					$vals['pagecount'] = $pageCount;
+				}
 
-			// length as in how many seconds long a video is.
-			$length = $file->getLength();
-			if ( $length ) {
-				// Call it duration, because "length" can be ambiguous.
-				$vals['duration'] = (float)$length;
+				// length as in how many seconds long a video is.
+				$length = $file->getLength();
+				if ( $length ) {
+					// Call it duration, because "length" can be ambiguous.
+					$vals['duration'] = (float)$length;
+				}
 			}
 		}
 
 		$pcomment = isset( $prop['parsedcomment'] );
 		$comment = isset( $prop['comment'] );
 
-		if ( ( $pcomment || $comment ) && $exists ) {
+		if ( ( $pcomment || $comment ) && $hasDbMetadata ) {
 			if ( $file->isDeleted( File::DELETED_COMMENT ) ) {
 				$vals['commenthidden'] = true;
 				$anyHidden = true;
@@ -617,6 +625,10 @@ class ApiQueryImageInfo extends ApiQueryBase {
 						foreach ( $mto->responsiveUrls as $density => $url ) {
 							$vals['responsiveUrls'][$density] = (string)$urlUtils->expand( $url, PROTO_CURRENT );
 						}
+
+						// Report HTML attributes (including 'extra' attributes
+						// like for lazy loading)
+						$vals['thumbattribs'] = $mto->getAttribs();
 					} elseif ( $mto && $mto->isError() ) {
 						/** @var MediaTransformError $mto */
 						'@phan-var MediaTransformError $mto';
@@ -683,7 +695,7 @@ class ApiQueryImageInfo extends ApiQueryBase {
 					'url' => $thumburl,
 					'width' => $mto->getWidth(),
 					'height' => $mto->getHeight(),
-				];
+				] + $mto->getAttribs();
 			}
 		}
 
@@ -809,14 +821,6 @@ class ApiQueryImageInfo extends ApiQueryBase {
 
 	/** @inheritDoc */
 	public function getAllowedParams() {
-		$thumbnailSteps = $this->getConfig()->get( MainConfigNames::ThumbnailSteps );
-		if ( $thumbnailSteps ) {
-			$maxWidth = max( $thumbnailSteps );
-		} else {
-			$imageLimits = $this->getConfig()->get( MainConfigNames::ImageLimits );
-			$maxWidth = max( array_column( $imageLimits, 0 ) );
-		}
-
 		return [
 			'prop' => [
 				ParamValidator::PARAM_ISMULTI => true,
@@ -840,8 +844,6 @@ class ApiQueryImageInfo extends ApiQueryBase {
 			'urlwidth' => [
 				ParamValidator::PARAM_TYPE => 'integer',
 				ParamValidator::PARAM_DEFAULT => -1,
-				IntegerDef::PARAM_MIN => -1,
-				IntegerDef::PARAM_MAX => $maxWidth,
 				ApiBase::PARAM_HELP_MSG => [
 					'apihelp-query+imageinfo-param-urlwidth',
 					self::TRANSFORM_LIMIT,
@@ -849,8 +851,7 @@ class ApiQueryImageInfo extends ApiQueryBase {
 			],
 			'urlheight' => [
 				ParamValidator::PARAM_TYPE => 'integer',
-				ParamValidator::PARAM_DEFAULT => -1,
-				IntegerDef::PARAM_MIN => -1,
+				ParamValidator::PARAM_DEFAULT => -1
 			],
 			'metadataversion' => [
 				ParamValidator::PARAM_TYPE => 'string',

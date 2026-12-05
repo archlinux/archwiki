@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * @license GPL-2.0-or-later
  *
@@ -22,6 +23,7 @@ use MediaWiki\Tests\Specials\SpecialPageTestBase;
 /**
  * @author Taavi Väänänen & Dreamy Jazz
  * @group Database
+ * @covers \MediaWiki\Extension\OATHAuth\Notifications\Manager
  * @covers \MediaWiki\Extension\OATHAuth\Special\DisableOATHForUser
  */
 class DisableOATHForUserTest extends SpecialPageTestBase {

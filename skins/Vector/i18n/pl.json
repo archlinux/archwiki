@@ -7,12 +7,12 @@
 			"Msz2001",
 			"Nux",
 			"Openbk",
+			"PanWor",
 			"Rail",
 			"Sp5uhe",
 			"Tar Lócesilion",
 			"WaldiSt",
-			"Woytecr",
-			"PanWor"
+			"Woytecr"
 		]
 	},
 	"skinname-vector": "Stary Wektor (2010)",
@@ -93,5 +93,7 @@
 	"vector-night-mode-issue-reporting-link-notification": "Raport otrzymany!",
 	"vector-night-mode-issue-reporting-preload-title": "Błąd trybu ciemnego na stronie $1",
 	"vector-night-mode-issue-reporting-preload-content": "<!-- \nInstrukcje\n\nOpisz, jak kolory w trybie ciemnym utrudniają czytanie Wikipedii.\nPodaj, w której sekcji artykułu występuje problem. \n-->\n'''Opis problemu'''",
-	"vector-night-mode-beta-tag": "(beta)"
+	"vector-night-mode-beta-tag": "(beta)",
+	"vector-pin-element-aria-label": "Przenieś przycisk „$1” do paska bocznego",
+	"vector-unpin-element-aria-label": "Ukryj „$1”"
 }

@@ -8,6 +8,7 @@
 
 namespace MediaWiki\Api;
 
+use MediaWiki\Content\CodeHighlighterOptions;
 use MediaWiki\Context\DerivativeContext;
 use MediaWiki\Html\Html;
 use MediaWiki\Json\FormatJson;
@@ -281,12 +282,8 @@ abstract class ApiFormatBase extends ApiBase {
 				// When the format without suffix 'fm' is defined, there is a non-html version
 				if ( $this->getMain()->getModuleManager()->isDefined( $lcformat, 'format' ) ) {
 					if ( !$this->getRequest()->wasPosted() ) {
-						// Do not use the request URL here: the client chooses its path, and
-						// this message is parsed as wikitext, also on a read-denied error.
-						$urlUtils = MediaWikiServices::getInstance()->getUrlUtils();
-						$apiUrl = $urlUtils->expand( wfScript( 'api' ), PROTO_CURRENT ) ?? '';
-						$query = $this->getRequest()->appendQueryValue( 'format', $lcformat );
-						$nonHtmlUrl = $apiUrl . '?' . $query;
+						$nonHtmlUrl = strtok( $this->getRequest()->getFullRequestURL(), '?' )
+							. '?' . $this->getRequest()->appendQueryValue( 'format', $lcformat );
 						$msg = $context->msg( 'api-format-prettyprint-header-hyperlinked',
 							$format, $lcformat, $nonHtmlUrl );
 					} else {
@@ -317,9 +314,19 @@ abstract class ApiFormatBase extends ApiBase {
 			}
 
 			if ( $this->getHookRunner()->onApiFormatHighlight( $context, $result, $mime, $format ) ) {
-				$out->addHTML(
-					Html::element( 'pre', [ 'class' => 'api-pretty-content' ], $result )
-				);
+				$codeHighlighter = MediaWikiServices::getInstance()->getCodeHighlighter();
+				$codeLang = match ( $mime ) {
+					'text/javascript', 'application/json' => 'javascript',
+					'text/xml' => 'xml',
+					// pass unknown mime type as-is
+					default => $mime,
+				};
+				$highlightOutput = $codeHighlighter->highlight( $result, new CodeHighlighterOptions(
+					language: $codeLang,
+					classes: [ 'api-pretty-content' ],
+				) );
+				$out->addHTML( $highlightOutput->getHtml() );
+				$highlightOutput->getMetadata()->addToOutputPage( $out );
 			}
 
 			if ( $this->getIsWrappedHtml() ) {

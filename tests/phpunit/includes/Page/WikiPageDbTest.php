@@ -16,9 +16,9 @@ use MediaWiki\Page\Event\PageProtectionChangedEvent;
 use MediaWiki\Page\PageIdentity;
 use MediaWiki\Page\PageIdentityValue;
 use MediaWiki\Page\WikiPage;
+use MediaWiki\Page\WikiPageFactory;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutput;
-use MediaWiki\Permissions\Authority;
 use MediaWiki\Revision\MutableRevisionRecord;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
@@ -32,14 +32,17 @@ use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
+use MediaWiki\User\UserIdentity;
 use MediaWiki\Utils\MWTimestamp;
 use PHPUnit\Framework\Assert;
 use Wikimedia\Rdbms\IDBAccessObject;
 use Wikimedia\TestingAccessWrapper;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 use Wikimedia\Timestamp\TimestampFormat as TS;
 
 /**
  * @covers \MediaWiki\Page\WikiPage
+ * @covers \MediaWiki\Page\WikiPageFactory
  * @group Database
  */
 class WikiPageDbTest extends MediaWikiLangTestCase {
@@ -51,6 +54,12 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 	use LocalizationUpdateSpyTrait;
 	use ExpectCallbackTrait;
 
+	private WikiPageFactory $wikiPageFactory;
+
+	public function setUp(): void {
+		$this->wikiPageFactory = $this->getServiceContainer()->getWikiPageFactory();
+	}
+
 	protected function tearDown(): void {
 		ParserOptions::clearStaticCache();
 		parent::tearDown();
@@ -58,32 +67,31 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 
 	/**
 	 * @param Title|string $title
-	 * @param string|null $model
 	 * @return WikiPage
 	 */
-	private function newPage( $title, $model = null ) {
+	private function newPage( $title ) {
 		if ( is_string( $title ) ) {
 			$ns = $this->getDefaultWikitextNS();
 			$title = Title::newFromText( $title, $ns );
 		}
 
-		return new WikiPage( $title );
+		return $this->wikiPageFactory->newFromTitle( $title );
 	}
 
 	/**
 	 * @param string|Title|WikiPage $page
 	 * @param string|Content|Content[] $content
 	 * @param int|null $model
-	 * @param Authority|null $performer
+	 * @param UserIdentity|null $performer
 	 *
 	 * @return WikiPage
 	 */
-	protected function createPage( $page, $content, $model = null, ?Authority $performer = null ) {
+	protected function createPage( $page, $content, $model = null, ?UserIdentity $performer = null ) {
 		if ( !$page instanceof WikiPage ) {
-			$page = $this->newPage( $page, $model );
+			$page = $this->newPage( $page );
 		}
 
-		$performer ??= $this->getTestUser()->getUser();
+		$performer ??= $this->getTestUser()->getUserIdentity();
 
 		if ( is_string( $content ) ) {
 			$content = ContentHandler::makeContent( $content, $page->getTitle(), $model );
@@ -124,17 +132,14 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 	public function testConstructionWithPageThatCannotExist( $ns, $text ) {
 		$title = Title::makeTitle( $ns, $text );
 		$this->expectException( InvalidArgumentException::class );
-		new WikiPage( $title );
+		$this->newPage( $title );
 	}
 
 	public function testPrepareContentForEdit() {
-		$performer = $this->mockUserAuthorityWithPermissions(
-			$this->getTestUser()->getUserIdentity(),
-			[ 'edit' ]
-		);
+		$user = $this->getTestUser()->getUserIdentity();
 		$sysop = $this->getTestUser( [ 'sysop' ] )->getUserIdentity();
 
-		$page = $this->createPage( __METHOD__, __METHOD__, null, $performer );
+		$page = $this->createPage( __METHOD__, __METHOD__, null, $user );
 		$title = $page->getTitle();
 
 		$content = ContentHandler::makeContent(
@@ -150,17 +155,17 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 			CONTENT_MODEL_WIKITEXT
 		);
 
-		$edit = $page->prepareContentForEdit( $content, null, $performer->getUser(), null, false );
+		$edit = $page->prepareContentForEdit( $content, null, $user, null, false );
 
 		$this->assertInstanceOf(
 			ParserOptions::class,
 			$edit->popts,
 			"pops"
 		);
-		$this->assertStringContainsString( '</a>', $edit->output->getRawText(), "output" );
+		$this->assertStringContainsString( '</a>', $edit->output->getContentHolderText(), "output" );
 		$this->assertStringContainsString(
 			'consetetur sadipscing elitr',
-			$edit->output->getRawText(), "output"
+			$edit->output->getContentHolderText(), "output"
 		);
 
 		$this->assertTrue( $content->equals( $edit->newContent ), "newContent field" );
@@ -174,7 +179,7 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 		$this->assertSame( $edit->output, $update->getCanonicalParserOutput() );
 
 		// Re-using the prepared info if possible
-		$sameEdit = $page->prepareContentForEdit( $content, null, $performer->getUser(), null, false );
+		$sameEdit = $page->prepareContentForEdit( $content, null, $user, null, false );
 		$this->assertPreparedEditEquals( $edit, $sameEdit, 'equivalent PreparedEdit' );
 		$this->assertSame( $edit->pstContent, $sameEdit->pstContent, 're-use output' );
 		$this->assertSame( $edit->output, $sameEdit->output, 're-use output' );
@@ -183,7 +188,7 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 		$this->assertSame( $update, $page->getCurrentUpdate() );
 
 		// Not re-using the same PreparedEdit if not possible
-		$edit2 = $page->prepareContentForEdit( $content2, null, $performer->getUser(), null, false );
+		$edit2 = $page->prepareContentForEdit( $content2, null, $user, null, false );
 		$this->assertPreparedEditNotEquals( $edit, $edit2 );
 		$this->assertStringContainsString( 'At vero eos', $edit2->pstContent->serialize(), "content" );
 
@@ -222,14 +227,13 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 			->getContentHandler( CONTENT_MODEL_WIKITEXT )
 			->unserializeContent( __METHOD__ . ' [[|foo]][[bar]]' );
 
-		$revRecord = new MutableRevisionRecord( $page->getTitle() );
-		$revRecord->setContent( SlotRecord::MAIN, $content );
-		$revRecord->setUser( $user );
-		$revRecord->setTimestamp( '20170707040404' );
-		$revRecord->setPageId( $page->getId() );
-		$revRecord->setId( 9989 );
-		$revRecord->setMinorEdit( true );
-		$revRecord->setComment( $comment );
+		$revRecord = MutableRevisionRecord::newFromContent( $page->getTitle(), $content )
+			->setUser( $user )
+			->setTimestamp( '20170707040404' )
+			->setPageId( $page->getId() )
+			->setId( 9989 )
+			->setMinorEdit( true )
+			->setComment( $comment );
 
 		$page->doEditUpdates( $revRecord, $user );
 
@@ -317,13 +321,13 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 		$this->assertSame( 1, $n, 'pagelinks should contain one link from the page' );
 
 		# ------------------------
-		$page = new WikiPage( $title );
+		$page = $this->newPage( $title );
 
 		$retrieved = $page->getContent();
 		$this->assertTrue( $content->equals( $retrieved ), 'retrieved content doesn\'t equal original' );
 
 		# ------------------------
-		$page = new WikiPage( $title );
+		$page = $this->newPage( $title );
 
 		// try null edit, with a different user
 		$status = $page->doUserEditContent( $content, $user2, 'This changes nothing', EDIT_UPDATE, false );
@@ -364,7 +368,7 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 		$this->assertSame( $revRecord->getId(), (int)$recentChange->getAttribute( 'rc_this_oldid' ) );
 
 		# ------------------------
-		$page = new WikiPage( $title );
+		$page = $this->newPage( $title );
 
 		$retrieved = $page->getContent();
 		$newText = $retrieved->serialize();
@@ -424,7 +428,7 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 
 	public function testDoUserEditContent_twice() {
 		$title = Title::newFromText( __METHOD__ );
-		$page = $this->getServiceContainer()->getWikiPageFactory()->newFromTitle( $title );
+		$page = $this->newPage( $title );
 		$content = ContentHandler::makeContent( '$1 van $2', $title );
 
 		$user = $this->getTestUser()->getUser();
@@ -483,7 +487,7 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 		);
 
 		// Run the job queue
-		$this->runJobs();
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'recentChangesUpdate' ] );
 
 		# ------------------------
 		$res = $this->getDb()->newSelectQueryBuilder()
@@ -565,7 +569,7 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 			] );
 
 		$lookup = $this->getServiceContainer()->getArchivedRevisionLookup();
-		$archivedRevs = $lookup->listRevisions( $page->getTitle() );
+		$archivedRevs = $lookup->listArchivedRevisions( $page->getTitle(), $this->mockRegisteredUltimateAuthority() );
 		if ( !$archivedRevs || $archivedRevs->numRows() !== 1 ) {
 			$this->fail( 'Unexpected number of archived revisions' );
 		}
@@ -612,13 +616,13 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 		$this->createPage( $page, "some text", CONTENT_MODEL_WIKITEXT );
 		$this->assertTrue( $page->exists() );
 
-		$page = new WikiPage( $page->getTitle() );
+		$page = $this->newPage( $page->getTitle() );
 		$this->assertTrue( $page->exists() );
 
 		$this->deletePage( $page, "done testing" );
 		$this->assertFalse( $page->exists() );
 
-		$page = new WikiPage( $page->getTitle() );
+		$page = $this->newPage( $page->getTitle() );
 		$this->assertFalse( $page->exists() );
 	}
 
@@ -641,7 +645,7 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 			$this->createPage( $page, "some text", CONTENT_MODEL_WIKITEXT );
 			$this->assertTrue( $page->hasViewableContent() );
 
-			$page = new WikiPage( $page->getTitle() );
+			$page = $this->newPage( $page->getTitle() );
 			$this->assertTrue( $page->hasViewableContent() );
 		}
 	}
@@ -942,12 +946,12 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 			[
 				CONTENT_MODEL_JAVASCRIPT,
 				"var test='<h2>not really a heading</h2>';",
-				"<pre class=\"mw-code mw-js\" dir=\"ltr\">\nvar test='&lt;h2>not really a heading&lt;/h2>';\n</pre>",
+				"<pre dir=\"ltr\" class=\"mw-code mw-js\">\nvar test='&lt;h2>not really a heading&lt;/h2>';\n</pre>",
 			],
 			[
 				CONTENT_MODEL_CSS,
 				"/* Not ''wikitext'' */",
-				"<pre class=\"mw-code mw-css\" dir=\"ltr\">\n/* Not ''wikitext'' */\n</pre>",
+				"<pre dir=\"ltr\" class=\"mw-code mw-css\">\n/* Not ''wikitext'' */\n</pre>",
 			],
 			// @todo more...?
 		];
@@ -960,6 +964,8 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 		$page = $this->createPage( __METHOD__, $text, $model );
 
 		$opt = $page->makeParserOptions( 'canonical' );
+		// The expected HTML is the output of the legacy parser.
+		$opt->setUseParsoid( false );
 		$po = $page->getParserOutput( $opt );
 		$pipeline = MediaWikiServices::getInstance()->getDefaultOutputPipeline();
 		$text = $pipeline->run( $po, $opt, [] )->getContentHolderText();
@@ -970,8 +976,24 @@ class WikiPageDbTest extends MediaWikiLangTestCase {
 		$this->assertEquals( $expectedHtml, $text );
 	}
 
+	public function testGetParserOutput_parsoid() {
+		$page = $this->createPage( __METHOD__, "hello ''world''\n", CONTENT_MODEL_WIKITEXT );
+
+		$opt = $page->makeParserOptions( 'canonical' );
+		$opt->setUseParsoid( true );
+		$po = $page->getParserOutput( $opt );
+		$pipeline = MediaWikiServices::getInstance()->getDefaultOutputPipeline();
+		$text = $pipeline->run( $po, $opt, [] )->getContentHolderText();
+
+		$this->assertMatchesRegularExpression(
+			'!^<div class="mw-content-ltr mw-parser-output" lang="en" dir="ltr"[^>]*>' .
+			'<section[^>]*><p[^>]*>hello <i[^>]*>world</i></p></section></div>$!',
+			trim( preg_replace( '/<!--.*?-->/sm', '', $text ) )
+		);
+	}
+
 	public function testGetParserOutput_nonexisting() {
-		$page = new WikiPage( Title::newFromText( __METHOD__ ) );
+		$page = $this->newPage( Title::newFromText( __METHOD__ ) );
 
 		$opt = ParserOptions::newFromAnon();
 		$po = $page->getParserOutput( $opt );
@@ -1047,7 +1069,7 @@ more stuff
 				"new",
 				"No more",
 				"New",
-				trim( self::SECTIONS ) . "\n\n== New ==\n\nNo more"
+				trim( self::SECTIONS ) . "\n\n== New ==\nNo more"
 			],
 		];
 	}
@@ -1154,7 +1176,7 @@ more stuff
 	/**
 	 * @dataProvider provideGetAutoDeleteReason
 	 */
-	public function testGetAutoDeleteReason( $edits, $expectedResult, $expectedHistory ) {
+	public function testGetAutoDeleteReason( $edits, $expectedResult ) {
 		$this->disableAutoCreateTempUser();
 
 		// NOTE: assume Help namespace to contain wikitext
@@ -1178,9 +1200,7 @@ more stuff
 			$c++;
 		}
 
-		$this->hideDeprecated( WikiPage::class . '::getAutoDeleteReason:' );
-		$this->hideDeprecated( ContentHandler::class . '::getAutoDeleteReason:' );
-		$reason = $page->getAutoDeleteReason( $hasHistory );
+		$reason = $page->getAutoDeleteReason();
 
 		if ( is_bool( $expectedResult ) || $expectedResult === null ) {
 			$this->assertEquals( $expectedResult, $reason );
@@ -1188,9 +1208,6 @@ more stuff
 			$this->assertTrue( (bool)preg_match( $expectedResult, $reason ),
 				"Autosummary didn't match expected pattern $expectedResult: $reason" );
 		}
-
-		$this->assertEquals( $expectedHistory, $hasHistory,
-			"expected \$hasHistory to be " . var_export( $expectedHistory, true ) );
 	}
 
 	public static function providePreSaveTransform() {
@@ -1206,7 +1223,7 @@ more stuff
 
 	public function testLoadPageData() {
 		$title = Title::makeTitle( NS_MAIN, 'SomePage' );
-		$page = $this->getServiceContainer()->getWikiPageFactory()->newFromTitle( $title );
+		$page = $this->newPage( $title );
 
 		$this->assertFalse( $page->wasLoadedFrom( IDBAccessObject::READ_NORMAL ) );
 		$this->assertFalse( $page->wasLoadedFrom( IDBAccessObject::READ_LATEST ) );
@@ -1331,18 +1348,14 @@ more stuff
 		$user = $this->getTestSysop()->getUser();
 		$page = $this->createPage( __METHOD__, 'StartText' );
 
-		$revisionRecord = new MutableRevisionRecord( $page );
-		$revisionRecord->setContent(
-			SlotRecord::MAIN,
-			new WikitextContent( __METHOD__ . '-text' )
-		);
-		$revisionRecord->setUser( $user );
-		$revisionRecord->setTimestamp( '20170707040404' );
-		$revisionRecord->setPageId( $page->getId() );
-		$revisionRecord->setId( 9989 );
-		$revisionRecord->setSize( strlen( __METHOD__ . '-text' ) );
-		$revisionRecord->setMinorEdit( true );
-		$revisionRecord->setComment( CommentStoreComment::newUnsavedComment( __METHOD__ ) );
+		$revisionRecord = MutableRevisionRecord::newFromContent( $page, new WikitextContent( __METHOD__ . '-text' ) )
+			->setUser( $user )
+			->setTimestamp( '20170707040404' )
+			->setPageId( $page->getId() )
+			->setId( 9989 )
+			->setSize( strlen( __METHOD__ . '-text' ) )
+			->setMinorEdit( true )
+			->setComment( CommentStoreComment::newUnsavedComment( __METHOD__ ) );
 
 		$result = $page->updateRevisionOn( $this->getDb(), $revisionRecord );
 		$this->assertTrue( $result );
@@ -1355,30 +1368,28 @@ more stuff
 		$page = $this->createPage( __METHOD__, 'StartText' );
 		$this->deletePage( $page, '', $user );
 
-		$revisionRecord = new MutableRevisionRecord( $page );
-		$revisionRecord->setContent(
-			SlotRecord::MAIN,
-			new WikitextContent( __METHOD__ . '-text' )
-		);
-		$revisionRecord->setUser( $user );
-		$revisionRecord->setTimestamp( '20170707040404' );
-		$revisionRecord->setPageId( $page->getId() );
-		$revisionRecord->setId( 9989 );
-		$revisionRecord->setSize( strlen( __METHOD__ . '-text' ) );
-		$revisionRecord->setMinorEdit( true );
-		$revisionRecord->setComment( CommentStoreComment::newUnsavedComment( __METHOD__ ) );
+		$revisionRecord = MutableRevisionRecord::newFromContent( $page, new WikitextContent( __METHOD__ . '-text' ) )
+			->setUser( $user )
+			->setTimestamp( '20170707040404' )
+			->setPageId( $page->getId() )
+			->setId( 9989 )
+			->setSize( strlen( __METHOD__ . '-text' ) )
+			->setMinorEdit( true )
+			->setComment( CommentStoreComment::newUnsavedComment( __METHOD__ ) );
 
 		$result = $page->updateRevisionOn( $this->getDb(), $revisionRecord );
 		$this->assertFalse( $result );
 	}
 
 	public function testInsertOn() {
+		ConvertibleTimestamp::setFakeTime( '2011-01-01T08:01:00Z' );
 		$title = Title::newFromText( __METHOD__ );
-		$page = new WikiPage( $title );
+		$page = $this->newPage( $title );
 
-		$startTimeStamp = wfTimestampNow();
+		ConvertibleTimestamp::setFakeTime( '2011-01-01T08:02:00Z' );
 		$result = $page->insertOn( $this->getDb() );
-		$endTimeStamp = wfTimestampNow();
+
+		ConvertibleTimestamp::setFakeTime( '2011-01-01T08:03:00Z' );
 
 		$this->assertIsInt( $result );
 		$this->assertGreaterThan( 0, $result );
@@ -1420,14 +1431,7 @@ more stuff
 			->from( 'page' )
 			->where( $condition )
 			->fetchField();
-		$this->assertTrue(
-			wfTimestamp( TS::UNIX, $startTimeStamp )
-			<= wfTimestamp( TS::UNIX, $pageTouched )
-		);
-		$this->assertTrue(
-			wfTimestamp( TS::UNIX, $endTimeStamp )
-			>= wfTimestamp( TS::UNIX, $pageTouched )
-		);
+		$this->assertSame( '20110101080200', wfTimestamp( TS::MW, $pageTouched ) );
 
 		// Try inserting the same page again and checking the result is false (no change)
 		$result = $page->insertOn( $this->getDb() );
@@ -1436,7 +1440,7 @@ more stuff
 
 	public function testInsertOn_idSpecified() {
 		$title = Title::newFromText( __METHOD__ );
-		$page = new WikiPage( $title );
+		$page = $this->newPage( $title );
 		$id = 1478952189;
 
 		$result = $page->insertOn( $this->getDb(), $id );
@@ -1799,7 +1803,7 @@ more stuff
 		$page = $this->createPage( $title, $content );
 
 		// clear the queue
-		$this->runJobs();
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'recentChangesUpdate' ] );
 
 		// Expect only non-edit recent changes entry
 		$this->expectChangeTrackingUpdates( 0, 1, 0, 0, 0 );
@@ -1968,14 +1972,10 @@ more stuff
 		$page = $this->newPage( $title );
 		$page->insertOn( $dbw );
 
-		$revision = new MutableRevisionRecord( $page );
-		$revision->setContent(
-			SlotRecord::MAIN,
-			new WikitextContent( '#REDIRECT [[Target]]' )
-		);
-		$revision->setTimestamp( wfTimestampNow() );
-		$revision->setComment( CommentStoreComment::newUnsavedComment( '' ) );
-		$revision->setUser( $this->getTestUser()->getUser() );
+		$revision = MutableRevisionRecord::newFromContent( $page, new WikitextContent( '#REDIRECT [[Target]]' ) )
+			->setTimestamp( wfTimestampNow() )
+			->setComment( CommentStoreComment::newUnsavedComment( '' ) )
+			->setUser( $this->getTestUser()->getUser() );
 
 		$revision = $store->insertRevisionOn( $revision, $dbw );
 

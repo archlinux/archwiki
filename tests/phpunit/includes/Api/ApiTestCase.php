@@ -16,8 +16,8 @@ use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Request\FauxRequest;
+use MediaWiki\Request\WebRequest;
 use MediaWiki\Session\Session;
-use MediaWiki\Session\SessionManager;
 use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWikiLangTestCase;
 use PHPUnit\Framework\Constraint\Constraint;
@@ -107,7 +107,7 @@ abstract class ApiTestCase extends MediaWikiLangTestCase {
 	 * @param string|null $tokenType Set to a string like 'csrf' to send an
 	 *   appropriate token
 	 * @param string|null $paramPrefix Prefix to prepend to parameters
-	 * @return array List of:
+	 * @return array{0:array,1:WebRequest,2:array,3?:ApiBase} List of:
 	 * - the result data (array)
 	 * - the request (WebRequest)
 	 * - the session data of the request (array)
@@ -121,9 +121,9 @@ abstract class ApiTestCase extends MediaWikiLangTestCase {
 		global $wgRequest;
 
 		// re-use existing global session by default
-		$session ??= $wgRequest->getSessionArray();
+		$session ??= RequestContext::getMain()->getRequest()->getSessionArray();
 
-		$sessionObj = SessionManager::singleton()->getEmptySession();
+		$sessionObj = $this->getServiceContainer()->getSessionManager()->getEmptySession();
 
 		if ( $session !== null ) {
 			foreach ( $session as $key => $value ) {

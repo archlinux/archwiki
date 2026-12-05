@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\CheckUser;
 
 use MediaWiki\CommentFormatter\CommentFormatter;
@@ -265,6 +267,7 @@ class SpecialCheckUserLog extends SpecialPage {
 	}
 
 	/**
+	 * @codeCoverageIgnore Merely declarative
 	 * @inheritDoc
 	 */
 	protected function getGroupName() {

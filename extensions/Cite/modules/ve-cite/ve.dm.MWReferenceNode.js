@@ -7,7 +7,7 @@
  * @license MIT
  */
 
-const MWDocumentReferences = require( './ve.dm.MWDocumentReferences.js' );
+const MWGroupReferences = require( './ve.dm.MWGroupReferences.js' );
 const MWReferenceKeyGenerator = require( './ve.dm.MWReferenceKeyGenerator.js' );
 
 /**
@@ -97,16 +97,16 @@ ve.dm.MWReferenceNode.static.lookupSubRefIndex = function ( converter, refListIt
  * @param {ve.dm.ModelFromDomConverter} converter
  * @param {string|null} [refListItemId]
  * @param {string} listKey
- * @param {number} index
+ * @param {number} listIndex
  */
-ve.dm.MWReferenceNode.static.insertSubRefIndex = function ( converter, refListItemId, listKey, index ) {
+ve.dm.MWReferenceNode.static.insertSubRefIndex = function ( converter, refListItemId, listKey, listIndex ) {
 	if ( !refListItemId ) {
 		return;
 	}
 	if ( !converter.subrefLookup ) {
 		converter.subrefLookup = {};
 	}
-	converter.subrefLookup[ refListItemId ] = [ listKey, index ];
+	converter.subrefLookup[ refListItemId ] = [ listKey, listIndex ];
 };
 
 /**
@@ -141,18 +141,20 @@ ve.dm.MWReferenceNode.static.toDataElement = function ( domElements, converter )
 		ve.dm.converter.modelFromDomConverter.subrefLookup = null;
 	}
 
-	let listKey, index, isNew;
-	const lookupResult = mwData.mainRef && this.lookupSubRefIndex( converter, refListItemId );
+	let listKey, listIndex;
+	let isNew = false;
+	// for now, let's not try to deduplicate sub-refs from the clipboard
+	const lookupResult = !converter.isFromClipboard() &&
+		mwData.mainRef && this.lookupSubRefIndex( converter, refListItemId );
 	if ( lookupResult ) {
-		[ listKey, index ] = lookupResult;
-		isNew = false;
+		[ listKey, listIndex ] = lookupResult;
 	} else {
 		listKey = MWReferenceKeyGenerator.makeListKey( internalList, refName );
-		const { index: qIndex, isNew: qNew } = internalList.queueItemHtml( listGroup, listKey, body );
-		index = qIndex;
-		isNew = qNew;
+		const result = internalList.queueItemHtml( listGroup, listKey, body );
+		listIndex = result.index;
+		isNew = result.isNew;
 		if ( mwData.mainRef ) {
-			this.insertSubRefIndex( converter, refListItemId, listKey, index );
+			this.insertSubRefIndex( converter, refListItemId, listKey, listIndex );
 		}
 	}
 
@@ -167,7 +169,7 @@ ve.dm.MWReferenceNode.static.toDataElement = function ( domElements, converter )
 			originalMw: mwDataJSON,
 			listGroup,
 			listKey,
-			listIndex: index,
+			listIndex,
 			refGroup,
 			contentsUsed
 		}
@@ -180,25 +182,20 @@ ve.dm.MWReferenceNode.static.toDataElement = function ( domElements, converter )
 			mwData.mainRef
 		);
 		dataElement.attributes.mainListKey = mainListKey;
-		let mainHtml;
-		if ( mw.config.get( 'wgCiteRemoveSyntheticRefsUnsafe' ) ) {
-			// If this is a non-synthetic main+details then read its contents from the
-			// list item fragment.  We skip synthetic refs because they may have been
-			// produced by a transclusion.
-			mainHtml = !mwData.isSyntheticMainRef &&
-				mwData.mainBody &&
-				this.getBodyFromReflist( converter, mwData.mainBody );
-		}
-		const { index: mainListIndex } = internalList.queueItemHtml( listGroup, mainListKey, mainHtml || '' );
+
+		// Get content for the main ref internalListItem
+		// FIXME: mainBody could be deprecated here but maybe it's a useful backup worth keeping
+		const mainHtmlFromId = mwData.mainBody && this.getBodyFromReflist( converter, mwData.mainBody );
+		const { index: mainListIndex } = internalList.queueItemHtml(
+			listGroup,
+			mainListKey,
+			mwData.mainBodyHtml || mainHtmlFromId || ''
+		);
 		dataElement.attributes.mainListIndex = mainListIndex;
 	}
 
 	if ( refListItemId ) {
 		dataElement.attributes.refListItemId = refListItemId;
-	}
-
-	if ( mw.config.get( 'wgCiteRemoveSyntheticRefsUnsafe' ) && ve.getProp( mwData, 'isSyntheticMainRef' ) ) {
-		return [];
 	}
 
 	return dataElement;
@@ -242,7 +239,12 @@ ve.dm.MWReferenceNode.static.toDomElements = function ( dataElement, doc, conver
 
 		// Generate and add name to data-mw
 		const isReused = nodeReuses.length > 1 || this.hasSubRefs( attributes, internalList );
-		const name = MWReferenceKeyGenerator.generateName( attributes, internalList, isReused );
+		const name = MWReferenceKeyGenerator.generateName(
+			attributes,
+			internalList,
+			isReused,
+			mw.config.get( 'wgCiteCitationTypeAutoNames' )
+		);
 		if ( name !== undefined ) {
 			ve.setProp( mwData, 'attrs', 'name', name );
 		}
@@ -257,7 +259,7 @@ ve.dm.MWReferenceNode.static.toDomElements = function ( dataElement, doc, conver
 
 		// Set reference content on data-mw
 		if ( isSubRef ||
-			( !this.shouldAvoidContentOverride( dataElement, nodeReuses ) && shouldGetMainContent )
+			( !this.shouldAvoidContentOverride( dataElement, nodeGroup ) && shouldGetMainContent )
 		) {
 			// get the current content html of the node
 			const currentHtmlWrapper = doc.createElement( 'div' );
@@ -281,12 +283,18 @@ ve.dm.MWReferenceNode.static.toDomElements = function ( dataElement, doc, conver
 		}
 
 		// Set flags for sub-refs with body content on data-mw
-		if ( isSubRef && shouldGetMainContent ) {
-			const mainKeyReuses = nodeGroup.getAllReuses( attributes.mainListKey ) || [];
-			const refListNode = mainKeyReuses.find( ( node ) => node.getAttribute( 'refListItemId' ) );
-			const refListItemId = ( refListNode && refListNode.getAttribute( 'refListItemId' ) ) ||
-				MWReferenceKeyGenerator.makeRefListItemId( attributes.mainListIndex );
-			ve.setProp( mwData, 'mainBody', refListItemId );
+		if ( isSubRef && shouldGetMainContent && !this.shouldAvoidContentOverride( dataElement, nodeGroup ) ) {
+			// Add main body content to mw-data
+			const mainItemNode = internalList.getItemNode( attributes.mainListIndex );
+			if ( mainItemNode && mainItemNode.length ) {
+				const mainItemNodeRange = mainItemNode.getRange();
+				const mainItemNodeWrapper = doc.createElement( 'div' );
+				converter.getDomSubtreeFromData(
+					mainItemNode.getDocument().getFullData( mainItemNodeRange, 'roundTrip' ),
+					mainItemNodeWrapper
+				);
+				ve.setProp( mwData, 'mainBodyHtml', mainItemNodeWrapper.innerHTML );
+			}
 		}
 
 		// Set or clear group on data-mw
@@ -343,35 +351,36 @@ ve.dm.MWReferenceNode.static.toDomElements = function ( dataElement, doc, conver
 	return [ domElement ];
 };
 
-/***
+/**
  * Check if a previous node with the same key has already set the content.
- * If so, we don't overwrite the content of this node.
- * FIXME: I guess this method needs to take sub-refs with the main key into
- * consideration, not only reuses?
+ * If so, we don't overwrite the content of this node.  Works also for sub-refs
+ * that are connected to main content.
  *
  * @private
  * @static
  * @param {Object} dataElement
- * @param {ve.dm.Node[]} nodeReuses
+ * @param {ve.dm.InternalListNodeGroup} nodeGroup
  * @return {boolean}
- * */
-ve.dm.MWReferenceNode.static.shouldAvoidContentOverride = function ( dataElement, nodeReuses ) {
-	// Avoiding an override is irrelevant when our node had content before or is a sub-ref
-	if ( !dataElement.attributes.contentsUsed ||
-		this.isSubRef( dataElement.attributes )
-	) {
+ */
+ve.dm.MWReferenceNode.static.shouldAvoidContentOverride = function ( dataElement, nodeGroup ) {
+	// Avoiding an override is irrelevant when our node had no content before
+	if ( !dataElement.attributes.contentsUsed ) {
 		return false;
 	}
 
+	const attributes = dataElement.attributes;
+	const mainListIndex = this.isSubRef( attributes ) ? attributes.mainListIndex : attributes.listIndex;
+	const mainReuses = this.getRefsWithSameMain( mainListIndex, nodeGroup );
+
 	const current = this.getInstanceHashObject( dataElement );
-	for ( let i = 0; i < nodeReuses.length; i++ ) {
+	for ( let i = 0; i < mainReuses.length; i++ ) {
 		// Stop at the current node, we are only interested in earlier nodes
-		if ( ve.compare( current, this.getInstanceHashObject( nodeReuses[ i ].element ) ) ) {
+		if ( ve.compare( current, this.getInstanceHashObject( mainReuses[ i ].element ) ) ) {
 			break;
 		}
 
 		// Yes, an earlier node is already marked as holding the content
-		if ( nodeReuses[ i ].getAttribute( 'contentsUsed' ) ) {
+		if ( mainReuses[ i ].getAttribute( 'contentsUsed' ) ) {
 			return true;
 		}
 	}
@@ -379,31 +388,7 @@ ve.dm.MWReferenceNode.static.shouldAvoidContentOverride = function ( dataElement
 	return false;
 };
 
-/***
- * Check if the node is already storing the body content.  Returns false for unused
- * synthetic main refs.
- *
- * @private
- * @static
- * @param {Object} attributes
- * @param {ve.dm.InternalListNodeGroup} nodeGroup
- * @return {boolean}
- * */
-ve.dm.MWReferenceNode.static.doesHoldBodyContent = function ( attributes, nodeGroup ) {
-	// Trivial handling for normal main refs
-	if ( !ve.getProp( attributes, 'mw', 'isSyntheticMainRef' ) ) {
-		return ve.getProp( attributes, 'contentsUsed' );
-	}
-
-	const mainListIndex = ve.getProp( attributes, 'listIndex' );
-	const subRefs = this.getSubRefs( mainListIndex, nodeGroup );
-	return subRefs.some(
-		// Is there a sub-ref that already holds the main body?
-		( node ) => ve.getProp( node.getAttribute( 'mw' ), 'mainBody' )
-	);
-};
-
-/***
+/**
  * Check if the node should get the body content.  Either it had it before, is the last remaining
  * reuse or is the first node and get's it because no other node holds it.
  *
@@ -412,7 +397,7 @@ ve.dm.MWReferenceNode.static.doesHoldBodyContent = function ( attributes, nodeGr
  * @param {Object} dataElement
  * @param {ve.dm.InternalListNodeGroup} nodeGroup
  * @return {boolean}
- * */
+ */
 ve.dm.MWReferenceNode.static.shouldGetMainContent = function ( dataElement, nodeGroup ) {
 	const attributes = dataElement.attributes;
 	const mainListIndex = this.isSubRef( attributes ) ? attributes.mainListIndex : attributes.listIndex;
@@ -436,35 +421,29 @@ ve.dm.MWReferenceNode.static.shouldGetMainContent = function ( dataElement, node
 		// We only want to give this node the main content if there's no other main node after the
 		// first that holds it already.
 		!mainReuses.slice( 1 ).some(
-			( node ) => {
-				if ( node.isSubRef() ) {
-					return node.getAttribute( 'contentsUsed' );
-				}
-				return this.doesHoldBodyContent( node.element.attributes, nodeGroup );
-			}
+			( node ) => node.getAttribute( 'contentsUsed' )
 		);
 };
 
 /**
  * Return a list of nodes sharing the same main content.  This can be sub-refs or main refs.
- * This list includes all nodes in index.  Reuses are expaned in the list according to the
- * first occurence of the first node.  So the list is not in document order.
+ * This list includes all nodes in index.  Reuses are expanded in the list according to the
+ * first occurrence of the first node.  So the list is not in document order.
  *
- * @private
  * @static
  * @param {number} mainListIndex
  * @param {ve.dm.InternalListNodeGroup} nodeGroup
  * @return {ve.dm.MWReferenceNode[]}
  */
 ve.dm.MWReferenceNode.static.getRefsWithSameMain = function ( mainListIndex, nodeGroup ) {
-	const keys = nodeGroup.getKeysInIndexOrder();
+	const listKeys = nodeGroup.getKeysInIndexOrder();
 	const results = [];
-	keys.forEach( ( key ) => {
-		const reuses = nodeGroup.getAllReuses( key ) || [];
+	listKeys.forEach( ( listKey ) => {
+		const reuses = nodeGroup.getAllReuses( listKey ) || [];
 		// Sub-ref reuses share the mainListIndex, that's why stopping after the first match is fine
-		if ( reuses.some( ( node ) => ( node.getAttribute( 'mainListIndex' ) === mainListIndex ) ||
-			node.getAttribute( 'listIndex' ) === mainListIndex )
-		) {
+		if ( reuses.some( ( node ) => node.getAttribute( 'mainListIndex' ) === mainListIndex ||
+			node.getAttribute( 'listIndex' ) === mainListIndex
+		) ) {
 			results.push( ...reuses );
 		}
 	} );
@@ -479,10 +458,10 @@ ve.dm.MWReferenceNode.static.getRefsWithSameMain = function ( mainListIndex, nod
  * @return {ve.dm.Node[]}
  */
 ve.dm.MWReferenceNode.static.getSubRefs = function ( mainListIndex, nodeGroup ) {
-	const keys = nodeGroup.getKeysInIndexOrder();
+	const listKeys = nodeGroup.getKeysInIndexOrder();
 	const results = [];
-	keys.forEach( ( key ) => {
-		const reuses = nodeGroup.getAllReuses( key ) || [];
+	listKeys.forEach( ( listKey ) => {
+		const reuses = nodeGroup.getAllReuses( listKey ) || [];
 		// Sub-ref reuses share the mainListIndex, that's why stopping after the first match is fine
 		if ( reuses.some( ( node ) => node.getAttribute( 'mainListIndex' ) === mainListIndex ) ) {
 			results.push( ...reuses );
@@ -514,9 +493,7 @@ ve.dm.MWReferenceNode.static.hasSubRefs = function ( attributes, internalList ) 
  * @return {boolean}
  */
 ve.dm.MWReferenceNode.static.isSubRef = function ( attributes ) {
-	return attributes.mainListIndex !== undefined ||
-		// TODO: Temporary redundancy, please remove as soon as possible
-		!!attributes.mainListKey;
+	return attributes.mainListIndex !== undefined;
 };
 
 /**
@@ -524,14 +501,21 @@ ve.dm.MWReferenceNode.static.isSubRef = function ( attributes ) {
  * internal list autoincrement counter.
  *
  * @param {Object} dataElement Ref node data to modify
- * @param {Object<number,number>} mapping Stable map from old to new list index
+ * @param {Object.<number,number>} listIndexMap Stable map from old to new listIndex
  * @param {ve.dm.InternalList} newInternalList Target document internal list
  */
 ve.dm.MWReferenceNode.static.remapInternalListIndexes = function (
-	dataElement, mapping, newInternalList
+	dataElement, listIndexMap, newInternalList
 ) {
 	// Remap listIndex
-	dataElement.attributes.listIndex = mapping[ dataElement.attributes.listIndex ];
+	if ( dataElement.attributes.listIndex in listIndexMap ) {
+		dataElement.attributes.listIndex = listIndexMap[ dataElement.attributes.listIndex ];
+	}
+
+	// Remap mainListIndex
+	if ( dataElement.attributes.mainListIndex in listIndexMap ) {
+		dataElement.attributes.mainListIndex = listIndexMap[ dataElement.attributes.mainListIndex ];
+	}
 
 	// Remap listKey if it was automatically generated
 	if ( !MWReferenceKeyGenerator.isLiteralListKey( dataElement.attributes.listKey ) ) {
@@ -542,28 +526,52 @@ ve.dm.MWReferenceNode.static.remapInternalListIndexes = function (
 };
 
 /**
+ * Returns true if a node uses the given key as listKey or mainListKey
+ *
+ * @private
+ * @static
+ * @param {string} mainListKey
+ * @param {ve.dm.InternalListNodeGroup} nodeGroup
+ * @return {boolean}
+ */
+ve.dm.MWReferenceNode.static.isListKeyUsed = function ( mainListKey, nodeGroup ) {
+	return nodeGroup.getFirstNodesInIndexOrder().some(
+		( node ) => node.getAttribute( 'listKey' ) === mainListKey ||
+			node.getAttribute( 'mainListKey' ) === mainListKey
+	);
+};
+
+/**
  * Change conflicting ref names pasted from an external document
  *
  * If a ref with name "ref-name" is pasted into a document which already has a
  * ref by that name, the new ref will be given a new name like "ref-name2" with
- * a suffix incremented until the name is unique.
+ * a suffix incremented until the name is unique.  For sub-refs this applies to
+ * the mainListKey because on these that's the name used in the tag.
  *
  * @param {Object} dataElement new ref data
  * @param {ve.dm.InternalList} newInternalList Target document's existing internalList
  */
 ve.dm.MWReferenceNode.static.remapInternalListKeys = function ( dataElement, newInternalList ) {
-	const group = newInternalList.getNodeGroup( dataElement.attributes.listGroup );
-	if ( !group ) {
+	const nodeGroup = newInternalList.getNodeGroup( dataElement.attributes.listGroup );
+	if ( !nodeGroup ) {
 		return;
 	}
 
+	const keyToDeduplicate = dataElement.attributes.mainListKey || dataElement.attributes.listKey;
 	let suffix = '';
+
 	// Try name, name2, name3, ... until unique
-	while ( group.getAllReuses( dataElement.attributes.listKey + suffix ) ) {
+	while ( ve.dm.MWReferenceNode.static.isListKeyUsed( keyToDeduplicate + suffix, nodeGroup ) ) {
 		suffix = suffix ? suffix + 1 : 2;
 	}
+
 	if ( suffix ) {
-		dataElement.attributes.listKey += suffix;
+		if ( this.isSubRef( dataElement.attributes ) ) {
+			dataElement.attributes.mainListKey += suffix;
+		} else {
+			dataElement.attributes.listKey += suffix;
+		}
 	}
 };
 
@@ -603,12 +611,12 @@ ve.dm.MWReferenceNode.static.getFormattedRefLinkLabel = function ( dataElement, 
  * @private
  * @param {Object} dataElement data for the node to be looked up
  * @param {ve.dm.InternalList} internalList document internalList
- * @return {string|undefined} footnote number ready for rendering
+ * @return {string} Rendered footnote marker like "1" or "1.1"
  */
 ve.dm.MWReferenceNode.static.findIndexNumber = function ( dataElement, internalList ) {
+	// This "overrideIndex" property comes from ve.dm.VisualDiff from the VisualEditor lib
 	return ve.getProp( dataElement, 'internal', 'overrideIndex' ) ||
-		MWDocumentReferences.static.refsForDoc( internalList.getDocument() )
-			.getGroupRefs( dataElement.attributes.refGroup )
+		MWGroupReferences.static.makeGroupRefs( internalList.getNodeGroup( dataElement.attributes.listGroup ) )
 			.getIndexLabel( dataElement.attributes.listIndex );
 };
 
@@ -726,11 +734,10 @@ ve.dm.MWReferenceNode.prototype.getGroup = function () {
 };
 
 /**
- * @private
  * @return {boolean}
  */
 ve.dm.MWReferenceNode.prototype.isSubRef = function () {
-	return this.constructor.static.isSubRef( this.element.attributes );
+	return this.constructor.static.isSubRef( this.element.attributes || {} );
 };
 
 /**
@@ -746,61 +753,13 @@ ve.dm.MWReferenceNode.prototype.getFormattedRefLinkLabel = function () {
 /**
  * FIXME: This will be replaced by a simple property.
  *
- * @return {string|undefined} Footnote number ready for rendering
+ * @return {string} Rendered footnote marker like "1" or "1.1"
  */
 ve.dm.MWReferenceNode.prototype.getIndexNumber = function () {
 	return this.constructor.static.findIndexNumber(
 		this.element,
 		this.getDocument().getInternalList()
 	);
-};
-
-/**
- * Save a copy of this ref in the reflist as a backup
- *
- * This mechanism should be used whenever a ref becomes the main ref for a new
- * subref.  It allows the main ref to be deleted without losing a connection to
- * the main ref content.
- *
- * @param {ve.dm.Surface} surface
- */
-ve.dm.MWReferenceNode.prototype.copySyntheticRefIntoReferencesList = function ( surface ) {
-	if ( mw.config.get( 'wgCiteRemoveSyntheticRefsUnsafe' ) ) {
-		return;
-	}
-
-	// Get the ReferencesList we want to move the node into
-	const docChildren = this.getDocument().getDocumentNode().getChildren();
-	const refListNode = docChildren.find(
-		( node ) => node.type === 'mwReferencesList' &&
-			node.getAttribute( 'refGroup' ) === this.getGroup()
-	);
-	if ( !refListNode ) {
-		// FIXME: There is no guarantee we have a corresponding reflist in the document when it's
-		// not the default group. What to do then?
-		return;
-	}
-	const refListNodeRange = refListNode.getRange();
-
-	const attributes = ve.copy( this.element.attributes );
-	ve.setProp( attributes, 'mw', 'isSyntheticMainRef', true );
-	ve.setProp( attributes, 'contentsUsed', true );
-	if ( !ve.getProp( attributes, 'refListItemId' ) ) {
-		// This will be the value of the `id` attribute of the reference list item
-		const refListItemId = MWReferenceKeyGenerator.makeRefListItemId( attributes.listIndex );
-		ve.setProp( attributes, 'refListItemId', refListItemId );
-	}
-	const txInsert = ve.dm.TransactionBuilder.static.newFromInsertion(
-		this.getDocument(), refListNodeRange.to, [
-			{
-				type: 'mwReference',
-				attributes,
-				originalDomElementsHash: Math.random()
-			},
-			{ type: '/mwReference' }
-		]
-	);
-	surface.change( txInsert );
 };
 
 /**
@@ -830,15 +789,63 @@ ve.dm.MWReferenceNode.prototype.onUnroot = function ( oldRoot ) {
  */
 ve.dm.MWReferenceNode.prototype.addToInternalList = function () {
 	if ( this.getRoot() === this.getDocument().getDocumentNode() ) {
+		const internalList = this.getDocument().getInternalList();
+
 		const attributes = this.element.attributes;
 		this.registeredListGroup = attributes.listGroup;
 		this.registeredListKey = attributes.listKey;
 		this.registeredListIndex = attributes.listIndex;
-		this.getDocument().getInternalList().addNode(
+		internalList.addNode(
 			this.registeredListGroup,
 			this.registeredListKey,
 			this.registeredListIndex,
 			this
+		);
+
+		// don't set a prefix when it's a literal key already
+		const mainListKey = attributes.mainListKey || attributes.listKey;
+		if ( ve.dm.MWReferenceKeyGenerator.isLiteralListKey( mainListKey ) ) {
+			return;
+		}
+
+		const mainListIndex = attributes.mainListIndex !== undefined ? attributes.mainListIndex : attributes.listIndex;
+		const mainReuses = ve.dm.MWReferenceNode.static.getRefsWithSameMain(
+			mainListIndex,
+			internalList.getNodeGroup( attributes.listGroup )
+		);
+
+		// only update the prefix on the first re-use
+		if ( !mainReuses || mainReuses.length !== 2 ) {
+			return;
+		}
+
+		let internalItem;
+		try {
+			// it seems that this can fail in some cases
+			internalItem = this.getInternalItem();
+		} catch ( e ) {
+			return;
+		}
+
+		const transclusion = ve.ui.MWCitationDialog.static.findFirstTemplateTransclusionNode(
+			internalItem
+		);
+		const template = transclusion && transclusion.getSingleTemplateName();
+		if ( !template ) {
+			return;
+		}
+
+		ve.dm.MWReferenceKeyGenerator.getAutonamePrefixFromTemplate(
+			transclusion,
+			this.getDocument(),
+			ve.dm.MWReferenceKeyGenerator.getCitationAutonameTemplate( template )
+		).then( ( autonamePrefix ) => {
+			ve.dm.MWReferenceKeyGenerator.setStoredAutonamePrefix(
+				autonamePrefix,
+				this.getDocument(),
+				mainListIndex
+			);
+		}
 		);
 	}
 };

@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\Investigate;
 
 use MediaWiki\Context\RequestContext;
@@ -27,15 +29,21 @@ class SpecialInvestigateBlockTest extends FormSpecialPageTestCase {
 
 	/** @dataProvider provideUserRightsForFailure */
 	public function testViewSpecialPageWhenMissingNecessaryRights( $rights ) {
+		// ::checkPermissions takes a User object, so we cannot use a mock authority with specific rights
+		// and instead have to create a group with just the rights we want
+		foreach ( $rights as $right ) {
+			$this->setGroupPermissions( 'new-group', $right, true );
+		}
+
 		// Expect that a PermissionsError is thrown, which indicates that the special page correctly identified that
 		// the authority viewing the page does not have the necessary rights to do so.
 		$this->expectException( PermissionsError::class );
-		// Execute the special page.
+
 		$this->executeSpecialPage(
 			'',
 			new FauxRequest(),
 			null,
-			$this->mockRegisteredAuthorityWithPermissions( $rights )
+			$this->getTestUser( [ 'new-group' ] )->getUser()
 		);
 	}
 
@@ -48,12 +56,15 @@ class SpecialInvestigateBlockTest extends FormSpecialPageTestCase {
 
 	/** @dataProvider provideUserRightsForFailure */
 	public function testUserCanExecute( $rights ) {
+		// ::checkPermissions takes a User object, so we cannot use a mock authority with specific rights
+		// and instead have to create a group with just the rights we want
+		foreach ( $rights as $right ) {
+			$this->setGroupPermissions( 'new-group', $right, true );
+		}
+
 		$specialPage = $this->newSpecialPage();
-		$userIdentity = $this->getServiceContainer()->getUserFactory()->newFromUserIdentity(
-			$this->mockRegisteredAuthorityWithPermissions( $rights )->getUser()
-		);
 		$this->assertFalse(
-			$specialPage->userCanExecute( $userIdentity ),
+			$specialPage->userCanExecute( $this->getTestUser( [ 'new-group' ] )->getUser() ),
 			'User should not be able to execute the special page if they are missing checkuser and block rights.'
 		);
 	}
@@ -152,7 +163,8 @@ class SpecialInvestigateBlockTest extends FormSpecialPageTestCase {
 		$this->markTestSkippedIfSocialProfileExtensionInstalled();
 		// Set-up the valid request and get a test user which has the necessary rights.
 		$testPerformer = $this->getUserForSuccess();
-		RequestContext::getMain()->setUser( $testPerformer );
+		$context = RequestContext::getMain();
+		$context->setUser( $testPerformer );
 		$testTargetUser = $this->getTestUser()->getUser();
 		$fauxRequest = new FauxRequest(
 			[
@@ -165,18 +177,24 @@ class SpecialInvestigateBlockTest extends FormSpecialPageTestCase {
 				'wpEditToken' => $testPerformer->getEditToken(),
 			],
 			true,
-			RequestContext::getMain()->getRequest()->getSession()
+			$context->getRequest()->getSession()
 		);
 		// Assign the fake valid request to the main request context, as well as updating the session user
 		// so that the CSRF token is a valid token for the request user.
-		RequestContext::getMain()->setRequest( $fauxRequest );
-		RequestContext::getMain()->getRequest()->getSession()->setUser( $testPerformer );
+		$context->setRequest( $fauxRequest );
+		$context->getRequest()->getSession()->setUser( $testPerformer );
+		$context->setLanguage( 'qqx' );
 
 		// Execute the special page and get the HTML output.
-		[ $html ] = $this->executeSpecialPage( '', $fauxRequest, null, $testPerformer );
+		[ $html ] = $this->executeSpecialPage( '', null, null, null, false, $context );
+
+		$blockedUsersListHtml = $this->assertSelectorMatchesOneElement(
+			$html,
+			'#mw-checkuser-investigateblock-blocked-users'
+		);
 		// Assert that the success message is shown.
-		$this->assertStringContainsString( '(checkuser-investigateblock-success', $html );
-		$this->assertStringNotContainsString( '(checkuser-investigateblock-notices-failed', $html );
+		$this->assertStringContainsString( '(checkuser-investigateblock-success', $blockedUsersListHtml );
+		$this->assertStringNotContainsString( '(checkuser-investigateblock-notices-failed', $blockedUsersListHtml );
 
 		// Assert that the user is blocked
 		$block = $this->getServiceContainer()->getDatabaseBlockStore()->newFromTarget( $testTargetUser );
@@ -208,6 +226,100 @@ class SpecialInvestigateBlockTest extends FormSpecialPageTestCase {
 				->getWikitextForTransclusion(),
 			'The user talk page notice was not as expected'
 		);
+
+		$jsConfigVars = RequestContext::getMain()->getOutput()->getJsConfigVars();
+		$this->assertArrayHasKey( 'wgCheckUserInvestigateBlockBlockedTargets', $jsConfigVars );
+		$this->assertSame(
+			[ $testTargetUser->getName() ],
+			$jsConfigVars['wgCheckUserInvestigateBlockBlockedTargets']
+		);
+	}
+
+	/** @dataProvider provideOnSubmitOneUserTargetWithTalkNotice */
+	public function testOnSubmitOneUserTargetWithTalkNotice(
+		bool $talkPageAlreadyExists,
+		string $position,
+		string $providedText,
+		string $expectedText
+	): void {
+		$this->markTestSkippedIfSocialProfileExtensionInstalled();
+
+		$testPerformer = $this->getUserForSuccess();
+		RequestContext::getMain()->setUser( $testPerformer );
+		$testTargetUser = $this->getTestUser()->getUser();
+
+		if ( $talkPageAlreadyExists ) {
+			$this->editPage(
+				$testTargetUser->getTalkPage(),
+				'Existing content'
+			);
+		}
+
+		$fauxRequest = new FauxRequest(
+			[
+				'wpTargets' => $testTargetUser->getName(), 'wpTalkPageNotice' => 1,
+				'wpTalkPageNoticeText' => $providedText, 'wpTalkPageNoticePosition' => $position,
+				'wpReason' => 'other', 'wpReason-other' => 'Test reason', 'wpExpiry' => 'infinite',
+			],
+			true
+		);
+
+		// Execute the special page and get the HTML output.
+		[ $html ] = $this->executeSpecialPage( '', $fauxRequest, null, $testPerformer );
+
+		// Assert that the success message is shown.
+		$this->assertStringContainsString( '(checkuser-investigateblock-success', $html );
+		$this->assertStringNotContainsString( '(checkuser-investigateblock-notices-failed', $html );
+
+		// Assert that the talk page notice is as expected
+		$this->assertFalse(
+			$testTargetUser->getUserPage()->exists(),
+			'The user page notice should not have been added as only a talk page notice was requested.'
+		);
+		$this->assertSame(
+			$expectedText,
+			$this->getServiceContainer()->getWikiPageFactory()
+				->newFromTitle( $testTargetUser->getTalkPage() )
+				->getRevisionRecord()
+				->getContentOrThrow( SlotRecord::MAIN )
+				->getWikitextForTransclusion(),
+			'The user talk page notice was not as expected'
+		);
+	}
+
+	public static function provideOnSubmitOneUserTargetWithTalkNotice(): array {
+		return [
+			'Talk page notice replaces existing content' => [
+				'talkPageAlreadyExists' => true,
+				'position' => 'text',
+				'providedText' => 'Test talk page text',
+				'expectedText' => 'Test talk page text',
+			],
+			'Talk page notice appends to existing content' => [
+				'talkPageAlreadyExists' => true,
+				'position' => 'appendtext',
+				'providedText' => 'Test talk page text',
+				'expectedText' => "Existing content\nTest talk page text",
+			],
+			'Talk page notice appends, but no existing content on talk page' => [
+				'talkPageAlreadyExists' => false,
+				'position' => 'appendtext',
+				'providedText' => 'Test talk page text',
+				'expectedText' => 'Test talk page text',
+			],
+			'Talk page notice prepends to existing content' => [
+				'talkPageAlreadyExists' => true,
+				'position' => 'prependtext',
+				'providedText' => 'Test talk page text',
+				'expectedText' => "Test talk page text\nExisting content",
+			],
+			'Talk page notice prepends, but no existing content on talk page' => [
+				'talkPageAlreadyExists' => false,
+				'position' => 'prependtext',
+				'providedText' => 'Test talk page text',
+				'expectedText' => 'Test talk page text',
+			],
+		];
 	}
 
 	public function testOnSubmitForIPTargetsWithFailedNotices() {

@@ -2,6 +2,8 @@
 
 namespace MediaWiki\Tests\Api;
 
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\Psr7\Response;
 use MediaWiki\FileRepo\LocalRepo;
 use MediaWiki\FileRepo\RepoGroup;
 use MediaWiki\MainConfigNames;
@@ -11,6 +13,7 @@ use MediaWiki\WikiMap\WikiMap;
 use MockHttpTrait;
 use Wikimedia\FileBackend\FSFileBackend;
 use Wikimedia\Mime\MimeAnalyzer;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 /**
  * @group API
@@ -86,6 +89,36 @@ class ApiUploadTest extends ApiUploadTestCase {
 		$this->assertSame( filesize( $filePath ), (int)$result['upload']['imageinfo']['size'] );
 		$this->assertEquals( $mimeType, $result['upload']['imageinfo']['mime'] );
 		$this->assertTrue( $this->getServiceContainer()->getWatchlistManager()->isTempWatched( $user, $title ) );
+	}
+
+	public function testUploadNewFileUsesWatchcreationsExpiryPreference() {
+		// Fake current time to be 2019-06-05T19:50:42Z
+		ConvertibleTimestamp::setFakeTime( 1559764242 );
+
+		$title = Title::makeTitle( NS_FILE, 'TestUploadExpiryPref.jpg' );
+		$user = $this->getTestUser()->getUser();
+
+		$optionsManager = $this->getServiceContainer()->getUserOptionsManager();
+		$optionsManager->setOption( $user, 'watchcreations', 1 );
+		$optionsManager->setOption( $user, 'watchcreations-expiry', '1 week' );
+		// Must not be used for a file that doesn't exist yet (T432106).
+		$optionsManager->setOption( $user, 'watchdefault-expiry', '1 year' );
+		$optionsManager->saveOptions( $user );
+
+		$this->fakeUploadFile( 'file', $title->getText(), 'image/jpeg', $this->filePath( 'yuv420.jpg' ) );
+		[ $result ] = $this->doApiRequestWithToken( [
+			'action' => 'upload',
+			'filename' => $title->getText(),
+			'file' => 'dummy content',
+			'comment' => 'dummy comment',
+			'text' => "This is the page text for {$title->getText()}",
+			'watchlist' => 'preferences',
+		], null, $user );
+
+		$this->assertSame( 'Success', $result['upload']['result'] );
+		$item = $this->getServiceContainer()->getWatchedItemStore()->getWatchedItem( $user, $title );
+		$this->assertNotNull( $item );
+		$this->assertSame( '20190612195042', $item->getExpiry() );
 	}
 
 	public function testUploadErrorZeroLength() {
@@ -436,6 +469,44 @@ class ApiUploadTest extends ApiUploadTestCase {
 		$this->assertEquals( 'Success', $result['upload']['result'] );
 	}
 
+	public function testUploadAutotextGeneration() {
+		$this->overrideConfigValue( MainConfigNames::UseCopyrightUpload, true );
+		$this->setTemporaryHook( 'UploadForm:getInitialPageText',
+			static function ( &$pageText, $msg, $config ) {
+				$pageText .= "\n[[Category:Hook-added category]]";
+			}
+		);
+
+		$fileName = 'TestUploadAutotext.jpg';
+		$this->fakeUploadFile( 'file', $fileName, 'image/jpeg', $this->filePath( 'yuv420.jpg' ) );
+
+		[ $result ] = $this->doApiRequestWithToken( [
+			'action' => 'upload',
+			'filename' => $fileName,
+			'file' => 'dummy content',
+			'comment' => 'A test file',
+			'text' => 'This client-supplied text should be overridden.',
+			'autotext' => 1,
+			'license' => 'self|cc-by-sa-4.0',
+			'copystatus' => 'Own work',
+			'source' => 'My camera',
+		], null, $this->uploader );
+
+		$this->assertArrayHasKey( 'upload', $result );
+		$this->assertEquals( 'Success', $result['upload']['result'] );
+
+		$title = Title::makeTitle( NS_FILE, $fileName );
+		$page = $this->getServiceContainer()->getWikiPageFactory()->newFromTitle( $title );
+		$text = $page->getContent()->getText();
+
+		$this->assertStringContainsString( 'A test file', $text );
+		$this->assertStringContainsString( '{{self|cc-by-sa-4.0}}', $text );
+		$this->assertStringContainsString( 'Own work', $text );
+		$this->assertStringContainsString( 'My camera', $text );
+		$this->assertStringContainsString( '[[Category:Hook-added category]]', $text );
+		$this->assertStringNotContainsString( 'This client-supplied text should be overridden.', $text );
+	}
+
 	public function testUploadStashPublishWithWarnings() {
 		$fileName = 'TestUploadStash.jpg';
 		$mimeType = 'image/jpeg';
@@ -769,7 +840,9 @@ class ApiUploadTest extends ApiUploadTestCase {
 		$mimeType = 'image/jpeg';
 		$filePath = $this->filePath( 'yuv420.jpg' );
 
-		$this->installMockHttp( file_get_contents( $filePath ) );
+		$this->installMockHttp( new MockHandler( [
+			new Response( 200, [], file_get_contents( $filePath ) )
+		] ) );
 		[ $result ] = $this->doApiRequestWithToken( [
 			'action' => 'upload',
 			'url' => 'https://example.com/' . $fileName,
@@ -799,7 +872,9 @@ class ApiUploadTest extends ApiUploadTestCase {
 		$mimeType = 'image/jpeg';
 		$filePath = $this->filePath( 'yuv420.jpg' );
 
-		$this->installMockHttp( file_get_contents( $filePath ) );
+		$this->installMockHttp( new MockHandler( [
+			new Response( 200, [], file_get_contents( $filePath ) )
+		] ) );
 		[ $result ] = $this->doApiRequestWithToken( [
 			'action' => 'upload',
 			'async' => 1,
@@ -827,5 +902,53 @@ class ApiUploadTest extends ApiUploadTestCase {
 		$this->assertSame( filesize( $filePath ), (int)$result['upload']['imageinfo']['size'] );
 		$this->assertEquals( $mimeType, $result['upload']['imageinfo']['mime'] );
 		$this->assertArrayNotHasKey( 'html', $result['upload']['imageinfo'] );
+	}
+
+	public function testTextIgnoredWhenStashing() {
+		$fileName = 'TestUploadTextIgnoredWhenStashing.jpg';
+		$mimeType = 'image/jpeg';
+		$filePath = $this->filePath( 'yuv420.jpg' );
+
+		$this->fakeUploadFile( 'file', $fileName, $mimeType, $filePath );
+		[ $result ] = $this->doApiRequestWithToken( [
+			'action' => 'upload',
+			'comment' => 'dummy comment',
+			'filename' => $fileName,
+			'stash' => 1,
+			'text' => 'This page text should not be set.',
+			'errorformat' => 'raw',
+		], null, $this->uploader );
+
+		// The 'upload-textwithstash' warning is informational and meant to
+		// curb parameter misuse, so the result should be 'Success'.
+		$this->assertArrayHasKey( 'upload', $result );
+		$this->assertSame( 'Success', $result['upload']['result'] );
+		$this->assertArrayHasKey( 'warnings', $result );
+		$warnings = array_column( $result['warnings'], 'code' );
+		$this->assertContains( 'upload-textwithstash', $warnings );
+	}
+
+	public function testAutotextIgnoredWhenStashing() {
+		$fileName = 'TestUploadAutotextIgnoredWhenStashing.jpg';
+		$mimeType = 'image/jpeg';
+		$filePath = $this->filePath( 'yuv420.jpg' );
+
+		$this->fakeUploadFile( 'file', $fileName, $mimeType, $filePath );
+		[ $result ] = $this->doApiRequestWithToken( [
+			'action' => 'upload',
+			'comment' => 'dummy comment',
+			'filename' => $fileName,
+			'stash' => 1,
+			'autotext' => 1,
+			'errorformat' => 'raw',
+		], null, $this->uploader );
+
+		// The 'upload-autotextwithstash' warning is informational and meant to
+		// curb parameter misuse, so the result should be 'Success'.
+		$this->assertArrayHasKey( 'upload', $result );
+		$this->assertSame( 'Success', $result['upload']['result'] );
+		$this->assertArrayHasKey( 'warnings', $result );
+		$warnings = array_column( $result['warnings'], 'code' );
+		$this->assertContains( 'upload-autotextwithstash', $warnings );
 	}
 }

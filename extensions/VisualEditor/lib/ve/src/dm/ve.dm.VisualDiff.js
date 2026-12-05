@@ -87,6 +87,40 @@ ve.dm.VisualDiff.static.getDataFromNode = function ( node, innerRange ) {
 };
 
 /**
+ * @typedef {Object} ve.dm.VisualDiff.NodeComparisonData
+ * @property {ve.dm.LinearData.Item[]} data Outer-range linear data
+ * @property {string} json JSON serialisation of the data
+ */
+
+/**
+ * Cache for stringified linear data for nodes, to avoid repeated JSON.stringify calls.
+ *
+ * As we are using a WeakMap, we don't need to worry about
+ * garbage collection across multiple diff instances.
+ *
+ * @private
+ * @type {WeakMap.<ve.dm.Node,ve.dm.VisualDiff.NodeComparisonData>}
+ */
+ve.dm.VisualDiff.static.jsonCache = new WeakMap();
+
+/**
+ * Get a node's outer-range linear data together with its JSON serialisation,
+ * memoized per node.
+ *
+ * @param {ve.dm.Node} node Node
+ * @return {ve.dm.VisualDiff.NodeComparisonData} Cached comparison data
+ */
+ve.dm.VisualDiff.static.getComparisonData = function ( node ) {
+	let comparison = this.jsonCache.get( node );
+	if ( !comparison ) {
+		const data = this.getDataFromNode( node );
+		comparison = { data, json: JSON.stringify( data ) };
+		this.jsonCache.set( node, comparison );
+	}
+	return comparison;
+};
+
+/**
  * Compare the linear data for two nodes
  *
  * @param {ve.dm.Node} oldNode Node from the old document
@@ -98,10 +132,10 @@ ve.dm.VisualDiff.static.compareNodes = function ( oldNode, newNode ) {
 		return false;
 	}
 
-	const oldData = this.getDataFromNode( oldNode );
-	const newData = this.getDataFromNode( newNode );
+	const oldComparison = this.getComparisonData( oldNode );
+	const newComparison = this.getComparisonData( newNode );
 
-	if ( JSON.stringify( oldData ) === JSON.stringify( newData ) ) {
+	if ( oldComparison.json === newComparison.json ) {
 		return true;
 	}
 
@@ -110,7 +144,7 @@ ve.dm.VisualDiff.static.compareNodes = function ( oldNode, newNode ) {
 	const oldStore = oldNode.getRoot().getDocument().getStore();
 	const newStore = newNode.getRoot().getDocument().getStore();
 
-	return oldData.every( ( oldItem, i ) => ve.dm.LinearData.static.compareElements( oldItem, newData[ i ], oldStore, newStore ) );
+	return oldComparison.data.every( ( oldItem, i ) => ve.dm.LinearData.static.compareElements( oldItem, newComparison.data[ i ], oldStore, newStore ) );
 };
 
 /**
@@ -121,17 +155,26 @@ ve.dm.VisualDiff.static.compareNodes = function ( oldNode, newNode ) {
  * @param {ve.dm.Document} doc
  */
 ve.dm.VisualDiff.prototype.freezeInternalListIndices = function ( doc ) {
-	const internalListGroups = doc.getInternalList().getNodeGroups();
+	const internalList = doc.getInternalList();
+	const internalListGroups = internalList.getNodeGroups();
 
 	for ( const groupName in internalListGroups ) {
 		const group = internalListGroups[ groupName ];
-		group.getKeysInIndexOrder().forEach( ( key, i ) => {
-			const reuses = group.getAllReuses( key ) || [];
+		group.buildReflistNumbering().forEach( ( ref ) => {
+			const reuses = group.getAllReusesByListIndex( ref.internalListIndex ) || [];
 			reuses.forEach( ( node ) => {
 				doc.data.modifyData( node.getOffset(), ( item ) => {
-					ve.setProp( item, 'internal', 'overrideIndex', i + 1 );
+					ve.setProp( item, 'internal', 'overrideIndex', ref.label );
 				} );
 			} );
+			const internalItemNode = internalList.getItemNode( ref.internalListIndex );
+			if ( internalItemNode ) {
+				// TODO: doc.data.modifyData the internalItemNode like above, once T428580 is resolved.
+				ve.setProp( internalItemNode, 'internal', 'overrideIndex', ref.label );
+				if ( ref.subrefNumber ) {
+					ve.setProp( internalItemNode, 'internal', 'isSubref', true );
+				}
+			}
 		} );
 	}
 };
@@ -144,11 +187,11 @@ ve.dm.VisualDiff.prototype.freezeInternalListIndices = function ( doc ) {
  */
 
 /**
- * Diff two nodes as documents, comaparing their children as lists.
+ * Diff two nodes as documents, comparing their children as lists.
  *
  * @param {ve.dm.Node} oldRoot Old root
  * @param {ve.dm.Node} newRoot New root
- * @param {boolean} skipInternalLists Skip internal list nodes
+ * @param {boolean} [skipInternalLists=false] Skip internal list nodes
  * @return {ve.dm.VisualDiff.DocDiff} Object containing diff information
  */
 ve.dm.VisualDiff.prototype.diffDocs = function ( oldRoot, newRoot, skipInternalLists ) {
@@ -168,7 +211,7 @@ ve.dm.VisualDiff.prototype.diffDocs = function ( oldRoot, newRoot, skipInternalL
 	if (
 		oldRoot && newRoot &&
 		// Actual document nodes don't have attributes as they
-		// don'texist in the linear data
+		// don't exist in the linear data
 		!( oldRoot instanceof ve.dm.DocumentNode )
 	) {
 		diff.attributeChange = this.diffAttributes( oldRoot, newRoot );
@@ -181,8 +224,8 @@ ve.dm.VisualDiff.prototype.diffDocs = function ( oldRoot, newRoot, skipInternalL
  * @typedef {Object} ve.dm.VisualDiff.ListDiff
  * @property {ve.dm.Node[]} oldNodes
  * @property {ve.dm.Node[]} newNodes
- * @property {Object.<number,number|Object>} oldToNew
- * @property {Object.<number,number|Object>} newToOld
+ * @property {Object.<string,number|Object>} oldToNew
+ * @property {Object.<string,number|Object>} newToOld
  * @property {number[]} remove
  * @property {number[]} insert
  * @property {Array.<number|string>} moves
@@ -269,10 +312,10 @@ ve.dm.VisualDiff.prototype.diffList = function ( oldNodes, newNodes ) {
  * indices. Those indices in the longest increasing subsequence represent the unmoved
  * nodes.
  *
- * @param {Object.<number,number|Object>} oldToNew Map of oldDoc nodes to corresponding newDoc nodes.
+ * @param {Object.<string,number|Object>} oldToNew Map of oldDoc nodes to corresponding newDoc nodes.
  *   Keys are indices of nodes in the list. Values are either indices of nodes in the list for
  *   unchanged nodes, or objects where the `node` property is the index for changed nodes.
- * @param {Object.<number,number|Object>} newToOld Map of newDoc nodes to corresponding oldDoc nodes.
+ * @param {Object.<string,number|Object>} newToOld Map of newDoc nodes to corresponding oldDoc nodes.
  *   Same format at oldToNew.
  * @return {Array.<number|string>} Record of whether and how each newDoc node has moved (0, 'up', 'down')
  */
@@ -556,7 +599,7 @@ ve.dm.VisualDiff.prototype.diffListNodes = function ( oldNode, newNode ) {
 
 		if ( listNodeAttributeChange || listItemAttributeChange || depthChange ) {
 			// Some attributes have changed for this item
-			// This item may already have attribute changes (e.g. heading attribute change inlist)
+			// This item may already have attribute changes (e.g. heading attribute change in list)
 			const attributeChange = ( !isNewItemIndex && newItem.diff.attributeChange ) || {};
 			if ( listNodeAttributeChange ) {
 				attributeChange.listNodeAttributeChange = listNodeAttributeChange;
@@ -942,27 +985,36 @@ ve.dm.VisualDiff.prototype.getInternalListDiff = function ( oldInternalList, new
 		newDocInternalListNode = newInternalList.getListNode();
 
 	/**
-	 * @param {number[]} indexOrder Possibly a sparse array
+	 * @param {ve.dm.InternalListNodeGroup} nodeGroup
 	 * @param {ve.dm.Node[]} nodes
-	 * @param {number} [action] One of the {@link ve.DiffMatchPatch}.static.DIFF_… constants
-	 * @return {{toDiff: ve.dm.Node[], indices: Object[]}}
+	 * @param {number} action One of the {@link ve.DiffMatchPatch}.static.DIFF_… constants
+	 * @return {Object} An array of diff items, annotated with additional properties
 	 */
-	function getInternalListItemsToDiff( indexOrder, nodes, action ) {
-		const toDiff = [];
-		const indices = [];
+	function getSortedInternalListDiff( nodeGroup, nodes, action ) {
+		const refInfos = nodeGroup.getSortedReflistNumbering();
+		const indices = refInfos.map( ( ref ) => ( {
+			diff: action,
+			// TODO: replace with the fully-rendered label
+			indexOrder: ref.topLevelNumber - 1,
+			nodeIndex: ref.internalListIndex
+		} ) );
 
-		indexOrder.forEach( ( nodeIndex, j ) => {
-			if ( nodeIndex !== null ) {
-				toDiff.push( nodes[ nodeIndex ] );
-				indices.push( {
-					diff: action,
-					indexOrder: j,
-					nodeIndex
-				} );
-			}
-		} );
+		if ( action === ve.DiffMatchPatch.static.DIFF_DELETE ) {
+			indices.oldNodes = getSortedNodes( refInfos, nodes );
+		} else {
+			indices.newNodes = getSortedNodes( refInfos, nodes );
+		}
 
-		return { toDiff, indices };
+		return indices;
+	}
+
+	/**
+	 * @param {ve.dm.InternalListNodeGroup.RefInfo[]} refInfos
+	 * @param {ve.dm.Node[]} nodes
+	 * @return {ve.dm.Node[]}
+	 */
+	function getSortedNodes( refInfos, nodes ) {
+		return refInfos.map( ( ref ) => nodes[ ref.internalListIndex ] );
 	}
 
 	// Find all groups common to old and new docs
@@ -995,14 +1047,14 @@ ve.dm.VisualDiff.prototype.getInternalListDiff = function ( oldInternalList, new
 			case 'diff':
 				// Diff internal list items
 				diff = this.diffList(
-					getInternalListItemsToDiff(
-						oldDocNodeGroups[ group.group ].indexOrder,
+					getSortedNodes(
+						oldDocNodeGroups[ group.group ].getSortedReflistNumbering(),
 						oldDocInternalListNode.children
-					).toDiff,
-					getInternalListItemsToDiff(
-						newDocNodeGroups[ group.group ].indexOrder,
+					),
+					getSortedNodes(
+						newDocNodeGroups[ group.group ].getSortedReflistNumbering(),
 						newDocInternalListNode.children
-					).toDiff
+					)
 				);
 
 				if ( !this.hasChanges( diff, true ) ) {
@@ -1012,25 +1064,21 @@ ve.dm.VisualDiff.prototype.getInternalListDiff = function ( oldInternalList, new
 
 			case 'insert': {
 				// Get new doc internal list items for this group and mark as inserted
-				const listItems = getInternalListItemsToDiff(
-					newDocNodeGroups[ group.group ].indexOrder,
+				diff = getSortedInternalListDiff(
+					newDocNodeGroups[ group.group ],
 					newDocInternalListNode.children,
 					ve.DiffMatchPatch.static.DIFF_INSERT
 				);
-				diff = listItems.indices;
-				diff.newNodes = listItems.toDiff;
 				break;
 			}
 
 			case 'remove': {
 				// Get old doc internal list items for this group and mark as removed
-				const listItems = getInternalListItemsToDiff(
-					oldDocNodeGroups[ group.group ].indexOrder,
+				diff = getSortedInternalListDiff(
+					oldDocNodeGroups[ group.group ],
 					oldDocInternalListNode.children,
 					ve.DiffMatchPatch.static.DIFF_DELETE
 				);
-				diff = listItems.indices;
-				diff.oldNodes = listItems.toDiff;
 				break;
 			}
 		}

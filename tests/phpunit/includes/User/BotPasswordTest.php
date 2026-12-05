@@ -1,7 +1,9 @@
 <?php
 
+use MediaWiki\Auth\AuthenticationResponse;
 use MediaWiki\Config\HashConfig;
 use MediaWiki\Config\MultiConfig;
+use MediaWiki\Context\RequestContext;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Password\InvalidPassword;
 use MediaWiki\Password\Password;
@@ -10,6 +12,7 @@ use MediaWiki\Session\SessionManager;
 use MediaWiki\Status\Status;
 use MediaWiki\User\BotPassword;
 use MediaWiki\User\CentralId\CentralIdLookup;
+use MediaWiki\User\User;
 use MediaWiki\Utils\MWRestrictions;
 use Wikimedia\Rdbms\IDBAccessObject;
 use Wikimedia\TestingAccessWrapper;
@@ -42,20 +45,26 @@ class BotPasswordTest extends MediaWikiIntegrationTestCase {
 
 		$this->mergeMwGlobalArrayValue( 'wgCentralIdLookupProviders', [
 			'BotPasswordTest OkMock' => [ 'factory' => function () {
-				$mock1 = $this->getMockForAbstractClass( CentralIdLookup::class );
-				$mock1->method( 'isAttached' )
-					->willReturn( true );
+				$mock1 = $this->getMockForAbstractClass( CentralIdLookup::class, mockedMethods: [ 'isOwned' ] );
 				$mock1->method( 'lookupUserNamesWithFilter' )
-					->willReturn( [ $this->testUserName => 42, 'UTDummy' => 43, 'UTInvalid' => 0 ] );
+					->willReturnCallback( fn ( $nameToId, $filter ) => [
+						$this->testUserName => 42, // Exists, attached
+						'UTDummy' => $filter === CentralIdLookup::FILTER_ATTACHED ? 0 : 43, // Exists globally, owned but not attached locally
+						'UTInvalid' => 0 // Does not exist
+					] + $nameToId );
+				// Methods not used by the current implementation - may need to be mocked in the future:
+				$mock1->expects( $this->never() )->method( 'isOwned' );
+				$mock1->expects( $this->never() )->method( 'isAttached' );
 				$mock1->expects( $this->never() )->method( 'lookupCentralIds' );
 				return $mock1;
 			} ],
 			'BotPasswordTest FailMock' => [ 'factory' => function () {
-				$mock2 = $this->getMockForAbstractClass( CentralIdLookup::class );
-				$mock2->method( 'isAttached' )
-					->willReturn( false );
+				$mock2 = $this->getMockForAbstractClass( CentralIdLookup::class, mockedMethods: [ 'isOwned' ] );
 				$mock2->method( 'lookupUserNamesWithFilter' )
 					->willReturnArgument( 0 );
+				// Methods not used by the current implementation - may need to be mocked in the future:
+				$mock2->expects( $this->never() )->method( 'isOwned' );
+				$mock2->expects( $this->never() )->method( 'isAttached' );
 				$mock2->expects( $this->never() )->method( 'lookupCentralIds' );
 				return $mock2;
 			} ],
@@ -270,6 +279,7 @@ class BotPasswordTest extends MediaWikiIntegrationTestCase {
 			$mainConfig,
 			new Psr\Log\NullLogger,
 			$this->getServiceContainer()->getCentralIdLookup(),
+			$this->getServiceContainer()->getCentralIdLookupFactory()->getLocalLookup(),
 			$this->getServiceContainer()->getHookContainer(),
 			$this->getServiceContainer()->getObjectFactory(),
 			$this->getServiceContainer()->getProxyLookup(),
@@ -301,6 +311,7 @@ class BotPasswordTest extends MediaWikiIntegrationTestCase {
 			new MultiConfig( [ $config, $mainConfig ] ),
 			new Psr\Log\NullLogger,
 			$this->getServiceContainer()->getCentralIdLookup(),
+			$this->getServiceContainer()->getCentralIdLookupFactory()->getLocalLookup(),
 			$this->getServiceContainer()->getHookContainer(),
 			$this->getServiceContainer()->getObjectFactory(),
 			$this->getServiceContainer()->getProxyLookup(),
@@ -314,9 +325,25 @@ class BotPasswordTest extends MediaWikiIntegrationTestCase {
 		$status = BotPassword::login( $this->testUserName, 'foobaz', new FauxRequest );
 		$this->assertStatusError( 'botpasswords-invalid-name', $status );
 
+		// Invalid username
+		$status = BotPassword::login( '<invalid>@BotPassword', 'foobaz', new FauxRequest );
+		$this->assertStatusError( 'noname', $status );
+
 		// No base user
-		$status = BotPassword::login( 'UTDummy@BotPassword', 'foobaz', new FauxRequest );
+		$status = BotPassword::login( 'UTInvalid@BotPassword', 'foobaz', new FauxRequest );
 		$this->assertStatusError( 'nosuchuser', $status );
+
+		// Auto-create local user on successful login
+		$this->assertFalse(
+			User::newFromName( 'UTDummy' )->isRegistered(),
+			'User does not exist locally before login'
+		);
+		$status = BotPassword::login( 'UTDummy@BotPassword', 'foobaz', new FauxRequest );
+		$this->assertStatusGood( $status );
+		$this->assertTrue(
+			User::newFromName( 'UTDummy' )->isRegistered(),
+			'User should have been auto-created locally upon successful login'
+		);
 
 		// No bot password
 		$status = BotPassword::login( "{$this->testUserName}@DoesNotExist", 'foobaz', new FauxRequest );
@@ -348,6 +375,73 @@ class BotPasswordTest extends MediaWikiIntegrationTestCase {
 			MediaWiki\Session\BotPasswordSessionProvider::class, $session->getProvider()
 		);
 		$this->assertSame( $session->getId(), $request->getSession()->getId() );
+	}
+
+	public function testLoginOnAutoCreateFailureDueToIPBlock(): void {
+		$mainConfig = $this->getServiceContainer()->getMainConfig();
+		$config = new HashConfig( [
+			MainConfigNames::SessionProviders => $mainConfig->get( MainConfigNames::SessionProviders ) + [
+					MediaWiki\Session\BotPasswordSessionProvider::class => [
+						'class' => MediaWiki\Session\BotPasswordSessionProvider::class,
+						'args' => [ [ 'priority' => 40 ] ],
+						'services' => [ 'GrantsInfo' ],
+					]
+				],
+		] );
+
+		$manager = new SessionManager(
+			new MultiConfig( [ $config, $mainConfig ] ),
+			new Psr\Log\NullLogger,
+			$this->getServiceContainer()->getCentralIdLookup(),
+			$this->getServiceContainer()->getCentralIdLookupFactory()->getLocalLookup(),
+			$this->getServiceContainer()->getHookContainer(),
+			$this->getServiceContainer()->getObjectFactory(),
+			$this->getServiceContainer()->getProxyLookup(),
+			$this->getServiceContainer()->getUrlUtils(),
+			$this->getServiceContainer()->getUserNameUtils(),
+			$this->getServiceContainer()->getSessionStore()
+		);
+		$this->setService( 'SessionManager', $manager );
+
+		$this->getServiceContainer()->getBlockUserFactory()
+			->newBlockUser(
+				'1.2.3.4',
+				$this->getTestSysop()->getAuthority(),
+				'indefinite',
+				'Test reason',
+				[ 'isCreateAccountBlocked' => true ]
+			)
+			->placeBlock();
+		RequestContext::getMain()->getRequest()->setIP( '1.2.3.4' );
+
+		$hookProvidedAuthenticationResponse = null;
+		$hookProvidedUser = null;
+		$hookProvidedUsername = null;
+		$this->setTemporaryHook(
+			'AuthManagerLoginAuthenticateAudit',
+			static function ( AuthenticationResponse $response, ?User $user, ?string $name ) use (
+				&$hookProvidedAuthenticationResponse, &$hookProvidedUser, &$hookProvidedUsername
+			) {
+				$hookProvidedAuthenticationResponse = $response;
+				$hookProvidedUser = $user;
+				$hookProvidedUsername = $name;
+			}
+		);
+
+		$this->assertFalse(
+			User::newFromName( 'UTDummy' )->isRegistered(),
+			'User does not exist locally before login'
+		);
+		$status = BotPassword::login( 'UTDummy@BotPassword', 'foobaz', new FauxRequest );
+		$this->assertStatusError( 'blockedtext', $status );
+		$this->assertFalse(
+			User::newFromName( 'UTDummy' )->isRegistered(),
+			'User does not exist locally after failed login'
+		);
+
+		$this->assertSame( AuthenticationResponse::FAIL, $hookProvidedAuthenticationResponse->status );
+		$this->assertSame( 'UTDummy', $hookProvidedUser->getName() );
+		$this->assertSame( 'UTDummy', $hookProvidedUsername );
 	}
 
 	/**

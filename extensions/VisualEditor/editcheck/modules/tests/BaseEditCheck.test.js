@@ -625,14 +625,26 @@ QUnit.test( 'doesConfigMatch respects inCategory and notInCategory', ( assert ) 
 			notInCategory: [ 'bar' ],
 			matches: false,
 			description: 'does not match when forbidden category present (with title normalization)'
+		},
+		{
+			categories: [ 'Bar' ],
+			inCategory: false,
+			notInCategory: false,
+			matches: true,
+			description: 'matches when category filters are explicitly unset with false'
 		}
 	];
 
-	const doc = new ve.dm.Document( [ { type: 'paragraph' }, { type: '/paragraph' } ] );
-	const originalCategories = mw.config.values.wgCategories;
-
 	cases.forEach( ( caseItem ) => {
-		mw.config.values.wgCategories = caseItem.categories;
+		const doc = new ve.dm.Document( [
+			{ type: 'paragraph' },
+			{ type: '/paragraph' },
+			// eslint-disable-next-line es-x/no-array-prototype-flat
+			...caseItem.categories.flatMap( ( category ) => ( [
+				{ type: 'mwCategory', attributes: { category: 'Category:' + category, sortkey: '' } },
+				{ type: '/mwCategory' }
+			] ) )
+		] );
 		assert.strictEqual(
 			mw.editcheck.BaseEditCheck.static.doesConfigMatch(
 				ve.extendObject( {}, mw.editcheck.BaseEditCheck.static.defaultConfig, {
@@ -645,6 +657,343 @@ QUnit.test( 'doesConfigMatch respects inCategory and notInCategory', ( assert ) 
 			caseItem.description
 		);
 	} );
+} );
 
-	mw.config.values.wgCategories = originalCategories;
+QUnit.test( 'doesConfigMatch respects template-generated categories', ( assert ) => {
+	mw.config.set( {
+		wgServer: 'http://example.com',
+		wgScript: '/w/index.php',
+		wgArticlePath: '/wiki/$1'
+	} );
+	const htmlDoc = ve.createDocumentFromHtml(
+		'<base href="http://example.com/wiki/">' +
+		'<body>' +
+		'<div about="#mwt1" typeof="mw:Transclusion" data-mw=\'{"parts":[{"template":{"target":{"wt":"Test","href":"./Template:Test"},"params":{},"i":0}}]}\'>Hello</div>' +
+		'<link rel="mw:PageProp/Category" href="./Category:Foo#Sortkey" about="#mwt1">' +
+		'</body>'
+	);
+	const doc = ve.dm.converter.getModelFromDom( htmlDoc );
+	const doesConfigMatch = ( inCategory, notInCategory ) => mw.editcheck.BaseEditCheck.static.doesConfigMatch(
+		ve.extendObject( {}, mw.editcheck.BaseEditCheck.static.defaultConfig, { inCategory, notInCategory } ),
+		doc
+	);
+
+	assert.true( doesConfigMatch( [ 'Foo' ], [] ), 'matches when template adds a required category' );
+	assert.false( doesConfigMatch( [], [ 'Foo' ] ), 'does not match when template adds a forbidden category' );
+} );
+
+QUnit.test( 'doesConfigMatch treats hasTemplate and lacksTemplate false as unset', ( assert ) => {
+	// TODO: Test hasTemplate/lacksTemplate properly
+	const doc = {
+		getOrInsertCachedData: ( fn ) => fn()
+	};
+
+	assert.strictEqual(
+		mw.editcheck.BaseEditCheck.static.doesConfigMatch(
+			ve.extendObject( {}, mw.editcheck.BaseEditCheck.static.defaultConfig, {
+				hasTemplate: false,
+				lacksTemplate: false
+			} ),
+			doc
+		),
+		true,
+		'matches when template filters are explicitly unset with false'
+	);
+} );
+
+QUnit.test( 'doesConfigMatch applies account/editcount config by mode', ( assert ) => {
+	const baseConfig = ve.extendObject( {}, mw.editcheck.BaseEditCheck.static.defaultConfig, {
+		showAsCheck: true,
+		showAsSuggestion: true
+	} );
+
+	const cases = [
+		{
+			description: 'Legacy scalar account',
+			config: { account: 'loggedout' },
+			isNamed: true,
+			editCount: 5,
+			expected: {
+				checkMode: false,
+				suggestionMode: true
+			}
+		},
+		{
+			description: 'Mode object account',
+			config: {
+				account: {
+					checkMode: false,
+					suggestionMode: 'loggedout'
+				}
+			},
+			isNamed: true,
+			editCount: 5,
+			expected: {
+				checkMode: true,
+				suggestionMode: false
+			}
+		},
+		{
+			description: 'Legacy scalar maximumEditCount',
+			config: { maximumEditCount: 10 },
+			isNamed: false,
+			editCount: 100,
+			expected: {
+				checkMode: false,
+				suggestionMode: true
+			}
+		},
+		{
+			description: 'Mode object maximumEditCount',
+			config: {
+				maximumEditCount: {
+					checkMode: false,
+					suggestionMode: 10
+				}
+			},
+			isNamed: false,
+			editCount: 100,
+			expected: {
+				checkMode: true,
+				suggestionMode: false
+			}
+		},
+		{
+			description: 'Mode object minimumEditCount',
+			config: {
+				minimumEditCount: {
+					checkMode: false,
+					suggestionMode: 100
+				}
+			},
+			isNamed: false,
+			editCount: 10,
+			expected: {
+				checkMode: true,
+				suggestionMode: false
+			}
+		},
+		{
+			description: 'Partial mode object',
+			config: {
+				minimumEditCount: {
+					suggestionMode: 100
+				}
+			},
+			isNamed: false,
+			editCount: 10,
+			expected: {
+				checkMode: true,
+				suggestionMode: false
+			}
+		}
+	];
+
+	const originalIsNamed = mw.user.isNamed;
+	const originalEditCount = mw.config.values.wgUserEditCount;
+
+	cases.forEach( ( caseItem ) => {
+		mw.user.isNamed = () => caseItem.isNamed;
+		mw.config.values.wgUserEditCount = caseItem.editCount;
+
+		[ false, true ].forEach( ( suggestion ) => {
+			assert.strictEqual(
+				mw.editcheck.BaseEditCheck.static.doesConfigMatch(
+					ve.extendObject( {}, baseConfig, caseItem.config ),
+					undefined,
+					suggestion
+				),
+				caseItem.expected[ suggestion ? 'suggestionMode' : 'checkMode' ],
+				caseItem.description + ': ' + ( suggestion ? 'suggestion mode' : 'check mode' )
+			);
+		} );
+	} );
+
+	mw.user.isNamed = originalIsNamed;
+	mw.config.values.wgUserEditCount = originalEditCount;
+} );
+
+QUnit.test( 'tagFragments', ( assert ) => {
+	const doc = ve.dm.example.createExampleDocumentFromData( [
+		{ type: 'paragraph' }, ...'abc', { type: '/paragraph' },
+		{ type: 'internalList' }, { type: '/internalList' }
+	] );
+	const surface = new ve.dm.Surface( doc );
+	const fragment = surface.getLinearFragment( new ve.Range( 1, 3 ) );
+
+	const ephemeralCalls = [];
+	const controller = {
+		taggedFragments: {},
+		registerEphemeralTag: function ( name, tag, frag ) {
+			ephemeralCalls.push( { name, tag, frag } );
+		}
+	};
+	const check = new mw.editcheck.BaseEditCheck( controller, {}, false );
+	const name = check.constructor.static.name;
+
+	check.tagFragments( 'plain', [ fragment ] );
+	assert.strictEqual( controller.taggedFragments[ name ].plain.length, 1, 'Fragment stored under the check name' );
+	assert.strictEqual( ephemeralCalls.length, 0, 'Non-ephemeral tag is not registered for auto-clearing' );
+
+	check.tagFragments( 'temporary', [ fragment ], true );
+	assert.strictEqual( controller.taggedFragments[ name ].temporary.length, 1, 'Ephemeral fragment stored' );
+	assert.strictEqual( ephemeralCalls.length, 1, 'Ephemeral tag is registered for auto-clearing' );
+	assert.strictEqual( ephemeralCalls[ 0 ].tag, 'temporary', 'Registered under the right tag' );
+	assert.strictEqual(
+		ephemeralCalls[ 0 ].frag, controller.taggedFragments[ name ].temporary[ 0 ],
+		'Registered the same clone that was stored'
+	);
+} );
+
+QUnit.test( 'tagFragments includeInsertions and untagFragments', ( assert ) => {
+	const doc = ve.dm.example.createExampleDocumentFromData( [
+		{ type: 'paragraph' }, ...'abcdef', { type: '/paragraph' },
+		{ type: 'internalList' }, { type: '/internalList' }
+	] );
+	const surface = new ve.dm.Surface( doc );
+	const controller = {
+		taggedFragments: {},
+		ephemeralTags: [],
+		registerEphemeralTag: ve.test.utils.EditCheck.dummyController.registerEphemeralTag,
+		unregisterEphemeralTag: ve.test.utils.EditCheck.dummyController.unregisterEphemeralTag
+	};
+	const check = new mw.editcheck.BaseEditCheck( controller, {}, false );
+
+	check.tagFragments( 'excluding', [ surface.getLinearFragment( new ve.Range( 1, 3 ) ) ] );
+	check.tagFragments( 'including', [ surface.getLinearFragment( new ve.Range( 1, 3 ) ) ], true, null, true );
+	surface.getLinearFragment( new ve.Range( 3 ) ).insertContent( 'x' );
+
+	assert.strictEqual( check.isTaggedRange( 'excluding', new ve.Range( 1, 4 ) ), false, 'Default tag does not grow at its edge' );
+	assert.strictEqual( check.isTaggedRange( 'including', new ve.Range( 1, 4 ) ), true, 'Tag with includeInsertions grows at its edge' );
+
+	check.untagFragments( 'including', [ surface.getLinearFragment( new ve.Range( 2, 3 ) ) ] );
+	assert.strictEqual( check.isTaggedRange( 'including', new ve.Range( 1, 4 ) ), false, 'Tag covering the fragment is removed' );
+	assert.strictEqual( controller.ephemeralTags.length, 0, 'Ephemeral tag is unregistered' );
+	assert.strictEqual( check.isTaggedRange( 'excluding', new ve.Range( 1, 3 ) ), true, 'Other tags are kept' );
+} );
+
+QUnit.test( 'tag stores under the action tag name', ( assert ) => {
+	const doc = ve.dm.example.createExampleDocumentFromData( [
+		{ type: 'paragraph' }, ...'abc', { type: '/paragraph' },
+		{ type: 'internalList' }, { type: '/internalList' }
+	] );
+	const surface = new ve.dm.Surface( doc );
+	const range = new ve.Range( 1, 3 );
+	const controller = { taggedFragments: {}, taggedIds: {} };
+	const check = new mw.editcheck.BaseEditCheck( controller, {}, false );
+
+	// An action whose getTagName differs from the check's own name, as
+	// TextMatchEditCheckAction does. The tag must land under that name, not the check's.
+	const action = {
+		getTagName: () => 'customNamespace',
+		fragments: [ surface.getLinearFragment( range ) ]
+	};
+	check.tag( 'dismissed', action );
+
+	assert.strictEqual(
+		check.isTaggedRange( 'dismissed', range, 'customNamespace' ), true,
+		'Tag stored under the action tag name'
+	);
+	assert.strictEqual(
+		check.isTaggedRange( 'dismissed', range ), false,
+		'Tag not stored under the check name'
+	);
+} );
+
+QUnit.test( 'inAllowedNamespace', ( assert ) => {
+	// itwiki-like setup, with English aliases for the draft namespaces
+	/* eslint-disable camelcase */
+	const namespaceIds = {
+		'': 0,
+		talk: 1,
+		user: 2,
+		user_talk: 3,
+		bozza: 118,
+		discussioni_bozza: 119,
+		draft: 118,
+		draft_talk: 119
+	};
+	/* eslint-enable camelcase */
+	const cases = [
+		{
+			name: 'Main namespace is always allowed',
+			namespace: 0,
+			extraNamespaces: {},
+			expected: true
+		},
+		{
+			name: 'Main namespace cannot be disabled',
+			namespace: 0,
+			extraNamespaces: { user: false },
+			expected: true
+		},
+		{
+			name: 'Other namespace is not allowed by default',
+			namespace: 2,
+			extraNamespaces: {},
+			expected: false
+		},
+		{
+			name: 'Configured namespace is allowed',
+			namespace: 118,
+			extraNamespaces: { bozza: true },
+			expected: true
+		},
+		{
+			name: 'Configured namespace does not allow a different namespace',
+			namespace: 2,
+			extraNamespaces: { bozza: true },
+			expected: false
+		},
+		{
+			name: 'Namespace name is case-insensitive',
+			namespace: 118,
+			extraNamespaces: { Bozza: true },
+			expected: true
+		},
+		{
+			name: 'Namespace name with spaces',
+			namespace: 119,
+			extraNamespaces: { 'Discussioni bozza': true },
+			expected: true
+		},
+		{
+			name: 'Namespace name with underscores',
+			namespace: 119,
+			// eslint-disable-next-line camelcase
+			extraNamespaces: { discussioni_bozza: true },
+			expected: true
+		},
+		{
+			name: 'Namespace alias is allowed',
+			namespace: 118,
+			extraNamespaces: { Draft: true },
+			expected: true
+		},
+		{
+			name: 'Disabled namespace is not allowed',
+			namespace: 118,
+			extraNamespaces: { bozza: false },
+			expected: false
+		},
+		{
+			name: 'Unknown namespace name is ignored',
+			namespace: 118,
+			extraNamespaces: { nonexistent: true },
+			expected: false
+		},
+		{
+			name: 'Config override object counts as enabled',
+			namespace: 118,
+			extraNamespaces: { bozza: {} },
+			expected: true
+		}
+	];
+
+	mw.config.set( 'wgNamespaceIds', namespaceIds );
+	cases.forEach( ( caseItem ) => {
+		mw.config.set( 'wgNamespaceNumber', caseItem.namespace );
+		const check = new mw.editcheck.BaseEditCheck( {}, { extraNamespaces: caseItem.extraNamespaces }, false );
+		assert.strictEqual( check.inAllowedNamespace(), caseItem.expected, caseItem.name );
+	} );
 } );

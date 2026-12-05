@@ -62,8 +62,8 @@ use Wikimedia\Parsoid\Wikitext\Consts;
  */
 class WikitextSerializer {
 
-	/** @var string[] */
-	private const IGNORED_ATTRIBUTES = [
+	/** @var array<string,true> */
+	private const array IGNORED_ATTRIBUTES = [
 		'data-parsoid' => true,
 		'data-ve-changed' => true,
 		'data-parsoid-changed' => true,
@@ -72,31 +72,28 @@ class WikitextSerializer {
 		DOMDataUtils::DATA_OBJECT_ATTR_NAME => true,
 	];
 
-	/** @var string Regexp */
-	private const TRAILING_COMMENT_OR_WS_AFTER_NL_REGEXP
+	private const string TRAILING_COMMENT_OR_WS_AFTER_NL_REGEXP
 		= '/\n(\s|' . Utils::COMMENT_REGEXP_FRAGMENT . ')*$/D';
 
-	/** @var string Regexp */
-	private const FORMATSTRING_REGEXP =
+	private const string FORMATSTRING_BLOCK = "{{_\n| _ = _\n}}";
+	private const string FORMATSTRING_INLINE = '{{_|_=_}}';
+	private const string FORMATSTRING_REGEXP =
 		'/^(\n)?(\{\{ *_+)(\n? *\|\n? *_+ *= *)(_+)(\n? *\}\})(\n)?$/D';
 
 	/** @var string Regexp for testing whether nowiki added around heading-like wikitext is needed */
-	private const HEADING_NOWIKI_REGEXP = '/^(?:' . Utils::COMMENT_REGEXP_FRAGMENT . ')*'
+	private const string HEADING_NOWIKI_REGEXP = '/^(?:' . Utils::COMMENT_REGEXP_FRAGMENT . ')*'
 		. '<nowiki>(=+[^=]+=+)<\/nowiki>(.+)$/D';
 
-	/** @var array string[] */
-	private static $separatorREs = [
-		'pureSepRE' => '/^[ \t\r\n]*$/D',
-		'sepPrefixWithNlsRE' => '/^[ \t]*\n+[ \t\r\n]*/',
-		'sepSuffixWithNlsRE' => '/\n[ \t\r\n]*$/D',
-	];
+	private const string PURE_SEPARATOR_RE = '/^[ \t\r\n]*$/D';
+	private const string SEPARATOR_PREFIX_WITH_NLS_RE = '/^[ \t]*\n+[ \t\r\n]*/';
+	private const string SEPARATOR_SUFFIX_WITH_NLS_RE = '/\n[ \t\r\n]*$/D';
 
-	/** @var string[] attribute name => value regexp */
+	/** @var array<string,string> attribute name => value regexp */
 	private array $parsoidAttributes;
 	public Env $env;
 	private SerializerState $state;
 	public WikitextEscapeHandlers $wteHandlers;
-	private ?string $commentsOrAnnotationsRE = null;
+	private ?string $commentsOrAnnotationsRE;
 
 	/** Trace type for Env::trace() */
 	public string $logType;
@@ -107,7 +104,7 @@ class WikitextSerializer {
 	 *   - logType: (string)
 	 *   - extName: (string)
 	 */
-	public function __construct( Env $env, $options ) {
+	public function __construct( Env $env, array $options = [] ) {
 		// This is non-static because we cannot init it statically
 		$this->parsoidAttributes = [
 			'about' => "/^" . CounterType::TRANSCLUSION_ABOUT->getRE() . "$/D",
@@ -349,9 +346,14 @@ class WikitextSerializer {
 	 * @param ?array $attrs Optional attributes array to serialize in the
 	 *   context of $node instead of using the default DOMCompat::attributes
 	 *   call on $node.
+	 * @param bool $extensionTag
+	 *   If true, empty attributes emit: foo (preferred by extensions - see T101841)
+	 *   If false, empty attributes emit: foo=""
 	 * @return string
 	 */
-	public function serializeAttributes( Element $node, ?array $attrs = null ): string {
+	public function serializeAttributes(
+		Element $node, ?array $attrs = null, bool $extensionTag = false
+	): string {
 		$out = [];
 		$attrs ??= DOMCompat::attributes( $node );
 		foreach ( $attrs as $k => $v ) {
@@ -452,6 +454,7 @@ class WikitextSerializer {
 								$vsi = Utils::escapeWtEntities( $vsi );
 								$vsi = str_replace( '>', '&gt;', $vsi );
 								$vsi = str_replace( '"', '&quot;', $vsi );
+								$vsi = str_replace( "\u{00A0}", '&nbsp;', $vsi );
 								$vv .= $vsi;
 							} else {
 								// Don't escape annotation tags
@@ -466,7 +469,7 @@ class WikitextSerializer {
 					// Templated, <*include*>, or <ext-tag> generated
 					$out[] = $kk;
 				} else {
-					$out[] = $kk . '=""';
+					$out[] = $kk . ( $extensionTag ? '' : '=""' );
 				}
 				continue;
 			} elseif ( strlen( $v ) ) {
@@ -644,21 +647,19 @@ class WikitextSerializer {
 		?array $tplData, $prevPart, $nextPart
 	): string {
 		// Parse custom format specification, if present.
-		$defaultBlockSpc = "{{_\n| _ = _\n}}"; // "block"
-		$defaultInlineSpc = '{{_|_=_}}'; // "inline"
-		$isPF = $part->type === 'parserfunction' ||
+		$isParserFunction = $part->type === 'parserfunction' ||
 			$part->type === 'old-parserfunction';
 
 		$format = isset( $tplData['format'] ) ? strtolower( $tplData['format'] ) : null;
 		if ( $format === 'block' ) {
-			$format = $defaultBlockSpc;
+			$format = self::FORMATSTRING_BLOCK;
 		} elseif ( $format === 'inline' ) {
-			$format = $defaultInlineSpc;
+			$format = self::FORMATSTRING_INLINE;
 		}
 		// Check format string for validity.
 		preg_match( self::FORMATSTRING_REGEXP, $format ?? '', $parsedFormat );
 		if ( !$parsedFormat ) {
-			preg_match( self::FORMATSTRING_REGEXP, $defaultInlineSpc, $parsedFormat );
+			preg_match( self::FORMATSTRING_REGEXP, self::FORMATSTRING_INLINE, $parsedFormat );
 			$format = null; // Indicates that no valid custom format was present.
 		}
 		$formatSOL = $parsedFormat[1] ?? '';
@@ -667,12 +668,8 @@ class WikitextSerializer {
 		$formatParamValue = $parsedFormat[4] ?? '';
 		$formatEnd = $parsedFormat[5] ?? '';
 		$formatEOL = $parsedFormat[6] ?? '';
-		$forceTrim = ( $format !== null ) || WTUtils::isNewElt( $node );
-		if ( $isPF ) {
-			// Parser functions have all positional parameters w/ significant
-			// whitespace.
-			$forceTrim = false;
-		}
+		// Parser functions have all positional parameters with significant whitespace.
+		$forceTrim = !$isParserFunction && ( $format !== null || WTUtils::isNewElt( $node ) );
 
 		// Shoehorn formatting of top-level templatearg wikitext into this code.
 		if ( $part->type === 'templatearg' ) {
@@ -862,7 +859,7 @@ class WikitextSerializer {
 				$modFormatParamName = substr( $formatParamName, 1 );
 			}
 			// Parser functions are weird! First separator is a colon not a bar
-			if ( $first && $isPF ) {
+			if ( $first && $isParserFunction ) {
 				# Use the same colon that original used (T415405)
 				$colon = is_string( $dp->colon ?? null ) ? $dp->colon : ':';
 				$modFormatParamName = preg_replace( '/[|]/', $colon, $modFormatParamName, 1 );
@@ -1006,7 +1003,7 @@ class WikitextSerializer {
 		// because attribute parsing is more lenient than setting and
 		// the keys from getExtAttribs can come directly from parsing.
 		// See the parser test, "Less than in attribute position"
-		$attrStr = $this->serializeAttributes( $extTag, $attrs );
+		$attrStr = $this->serializeAttributes( $extTag, $attrs, true /* extensionTag */ );
 		$src = '<' . $extTagName;
 		if ( $attrStr ) {
 			$src .= ' ' . $attrStr;
@@ -1046,12 +1043,12 @@ class WikitextSerializer {
 		$state = $this->state;
 
 		// Deal with trailing separator-like text (at least 1 newline and other whitespace)
-		preg_match( self::$separatorREs['sepSuffixWithNlsRE'], $res, $newSepMatch );
-		$res = preg_replace( self::$separatorREs['sepSuffixWithNlsRE'], '', $res, 1 );
+		preg_match( self::SEPARATOR_SUFFIX_WITH_NLS_RE, $res, $newSepMatch );
+		$res = preg_replace( self::SEPARATOR_SUFFIX_WITH_NLS_RE, '', $res, 1 );
 
 		if ( !$state->inIndentPre ) {
 			// Strip leading newlines and other whitespace
-			if ( preg_match( self::$separatorREs['sepPrefixWithNlsRE'], $res, $match ) ) {
+			if ( preg_match( self::SEPARATOR_PREFIX_WITH_NLS_RE, $res, $match ) ) {
 				$state->appendSep( $match[0] );
 				$res = substr( $res, strlen( $match[0] ) );
 			}
@@ -1303,7 +1300,7 @@ class WikitextSerializer {
 				if ( !$state->inIndentPre
 					// PORT-FIXME: original uses this->state->serializer->separatorREs
 					// but that does not seem useful
-					&& preg_match( self::$separatorREs['pureSepRE'], $text )
+					&& preg_match( self::PURE_SEPARATOR_RE, $text )
 				) {
 					$state->appendSep( $text );
 					return $node->nextSibling;
@@ -1511,7 +1508,7 @@ class WikitextSerializer {
 					continue;
 				}
 			} else {
-				if ( $tagLen > 0 && $tag[0] === '/' && substr( $tag, 1 ) === $nonHtmlTag ) {
+				if ( str_starts_with( $tag, '/' ) && substr( $tag, 1 ) === $nonHtmlTag ) {
 					$nonHtmlTag = null;
 				}
 				continue;
@@ -1639,9 +1636,10 @@ class WikitextSerializer {
 		}
 
 		if ( $state->redirectText && $state->redirectText !== 'unbuffered' ) {
-			$firstLine = explode( "\n", $state->out, 1 )[0];
-			$nl = preg_match( '/^(\s|$)/D', $firstLine ) ? '' : "\n";
-			$state->out = $state->redirectText . $nl . $state->out;
+			if ( !preg_match( '/^\s/', $state->out ) ) {
+				$state->out = "\n" . $state->out;
+			}
+			$state->out = $state->redirectText . $state->out;
 		}
 
 		return $state->out;

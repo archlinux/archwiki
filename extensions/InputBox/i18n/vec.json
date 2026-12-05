@@ -3,8 +3,7 @@
 		"authors": [
 			"Candalua",
 			"Fierodelveneto",
-			"GatoSelvadego",
-			"Vajotwo"
+			"GatoSelvadego"
 		]
 	},
 	"inputbox-desc": "Consente l'inserimento de moduli HTML predefinìi",
@@ -13,8 +12,5 @@
 	"inputbox-tryexact": "Sercar el titoło coreto",
 	"inputbox-searchfulltext": "Çerca nel testo",
 	"inputbox-createarticle": "Crea pagina",
-	"inputbox-movearticle": "Sposta ła pàjina",
-	"inputbox-postcomment": "Nova sesion",
-	"inputbox-postcommenttitle": "Nova sesion",
 	"inputbox-ns-main": "Prinsipałe"
 }

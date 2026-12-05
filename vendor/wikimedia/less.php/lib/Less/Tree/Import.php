@@ -1,6 +1,4 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * CSS `@import` node
  *
@@ -48,7 +46,6 @@ class Less_Tree_Import extends Less_Tree {
 		$this->index = $index;
 		$this->path = $path;
 		$this->features = $features;
-		$this->allowRoot = true;
 		$this->currentFileInfo = $currentFileInfo;
 
 		if ( isset( $this->options['less'] ) || $this->options['inline'] ) {
@@ -88,13 +85,13 @@ class Less_Tree_Import extends Less_Tree {
 		}
 	}
 
-	public function genCSS( ?Less_Environment $context, $output ) {
+	public function genCSS( $output ) {
 		if ( $this->css && !isset( $this->path->currentFileInfo["reference"] ) ) {
 			$output->add( '@import ', $this->currentFileInfo, $this->index );
-			$this->path->genCSS( $context, $output );
+			$this->path->genCSS( $output );
 			if ( $this->features ) {
 				$output->add( ' ' );
-				$this->features->genCSS( $context, $output );
+				$this->features->genCSS( $output );
 			}
 			$output->add( ';' );
 		}

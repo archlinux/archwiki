@@ -63,12 +63,13 @@
 	"minerva-page-actions-overflow": "بیشتر",
 	"minerva-page-actions-language-switcher": "زبان‌ها",
 	"minerva-page-actions-history": "تاریخچه",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 بحث}}",
+	"minerva-page-tags-talkpage-generic": "بحث",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue بحث]",
 	"skinname-minerva": "مینروانوئه",
 	"minerva-skin-desc": "پوستۀ واکنش‌گرای موبایل",
 	"skin-minerva-issue-learn-more": "بیشتر بدانید",
 	"skin-minerva-mobile-option-MinervaShowCategories": "رده‌ها",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "نمایش رده‌های صفحات",
-	"skin-minerva-recentchanges-warning-enhanced-not-supported": "متأسفانه، دسته‌بندی نتایج بر اساس صفحه در نسخهٔ موبایل ممکن نیست. اگر می‌خواهید نتایج را بر اساس صفحه دسته‌بندی کنید لطفاً نسخهٔ رایانه را بازدید کنید.",
-	"skin-minerva-night-mode-unavailable": "این صفحه فقط در تم رنگ «روشن» موجود است."
+	"skin-minerva-recentchanges-warning-enhanced-not-supported": "متأسفانه، دسته‌بندی نتایج بر اساس صفحه در نسخهٔ موبایل ممکن نیست. اگر می‌خواهید نتایج را بر اساس صفحه دسته‌بندی کنید لطفاً نسخهٔ رایانه را بازدید کنید."
 }

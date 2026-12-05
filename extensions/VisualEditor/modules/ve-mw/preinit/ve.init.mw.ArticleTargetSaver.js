@@ -17,6 +17,23 @@
 ( function () {
 	mw.libs.ve = mw.libs.ve || {};
 
+	/**
+	 * Get the cache key type for tracking.
+	 *
+	 * A paction=save, diff or serialize response does not repeat the cache key.
+	 * Thus the request, not the response, shows if a cache key was used.
+	 *
+	 * @param {Object} data Request data sent to the API
+	 * @param {string} [code] API error code, if the request failed
+	 * @return {string} 'badcachekey', 'cachekey' or 'nocachekey'
+	 */
+	function getCacheKeyType( data, code ) {
+		if ( code === 'badcachekey' ) {
+			return 'badcachekey';
+		}
+		return data.cachekey ? 'cachekey' : 'nocachekey';
+	}
+
 	mw.libs.ve.targetSaver = {
 		/**
 		 * Preload the library required for deflating so the user doesn't
@@ -151,7 +168,7 @@
 		 * @param {Object} [options]
 		 * @param {mw.Api} [options.api] Api to use
 		 * @param {Function} [options.now] Function returning current time in milliseconds for tracking, e.g. ve.now
-		 * @param {Function} [options.track] Tracking function
+		 * @param {Function} [options.trackTiming] Tracking function
 		 * @param {string} [options.eventName] Event name for tracking
 		 * @return {jQuery.Promise} Promise which resolves with API save data, or rejects with error details
 		 */
@@ -210,7 +227,7 @@
 		 * @param {Object} [options]
 		 * @param {mw.Api} [options.api] Api to use
 		 * @param {Function} [options.now] Function returning current time in milliseconds for tracking, e.g. ve.now
-		 * @param {Function} [options.track] Tracking function
+		 * @param {Function} [options.trackTiming] Tracking function
 		 * @param {string} [options.eventName] Event name for tracking
 		 * @return {jQuery.Promise} Promise which resolves with API save data, or rejects with error details
 		 */
@@ -248,18 +265,16 @@
 			} );
 
 			return request.then(
-				( response, jqxhr ) => {
+				( response ) => {
 					const responseData = response[ action ];
 
 					// Log data about the request if eventName was set
-					if ( options.track && options.eventName ) {
+					if ( options.trackTiming && options.eventName ) {
 						const eventData = {
-							bytes: require( 'mediawiki.String' ).byteLength( jqxhr.responseText ),
-							duration: options.now() - start
+							duration: options.now() - start,
+							type: getCacheKeyType( data )
 						};
-						const fullEventName = 'performance.system.' + options.eventName +
-							( responseData.cachekey ? '.withCacheKey' : '.withoutCacheKey' );
-						options.track( fullEventName, eventData );
+						options.trackTiming( 'performance_system_' + options.eventName, eventData );
 					}
 
 					let error;
@@ -304,18 +319,12 @@
 				( code, response ) => {
 					const responseText = OO.getProp( response, 'xhr', 'responseText' );
 
-					if ( responseText && options.track && options.eventName ) {
+					if ( responseText && options.trackTiming && options.eventName ) {
 						const eventData = {
-							bytes: require( 'mediawiki.String' ).byteLength( responseText ),
-							duration: options.now() - start
+							duration: options.now() - start,
+							type: getCacheKeyType( data, code )
 						};
-						let fullEventName;
-						if ( code === 'badcachekey' ) {
-							fullEventName = 'performance.system.' + options.eventName + '.badCacheKey';
-						} else {
-							fullEventName = 'performance.system.' + options.eventName + '.withoutCacheKey';
-						}
-						options.track( fullEventName, eventData );
+						options.trackTiming( 'performance_system_' + options.eventName, eventData );
 					}
 					return $.Deferred().reject( code, response ).promise();
 				}

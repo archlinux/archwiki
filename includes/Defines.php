@@ -20,7 +20,7 @@ use Wikimedia\Rdbms\IDatabase;
  *
  * @since 1.35 (also backported to 1.33.3 and 1.34.1)
  */
-define( 'MW_VERSION', '1.46.5' );
+define( 'MW_VERSION', '1.47.0' );
 
 /** @{
  * Obsolete IDatabase::makeList() constants
@@ -72,7 +72,7 @@ define( 'NS_CATEGORY_TALK', 15 );
 define( 'CACHE_ANYTHING', -1 ); // Use anything, as long as it works
 define( 'CACHE_NONE', 0 ); // Do not cache
 define( 'CACHE_DB', 1 ); // Store cache objects in the DB
-define( 'CACHE_MEMCACHED', 'memcached-php' ); // Backwards-compatability alias for Memcached
+define( 'CACHE_MEMCACHED', 'memcached-php' ); // Backwards-compatibility alias for Memcached
 define( 'CACHE_ACCEL', 3 ); // APC or APCu
 define( 'CACHE_HASH', 'hash' ); // A HashBagOStuff, mostly useful for testing. Not configurable
 /** @} */

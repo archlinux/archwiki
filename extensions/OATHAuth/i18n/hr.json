@@ -96,15 +96,14 @@
 	"oathmanage": "Upravljanje dvofaktorskom autentifikacijom",
 	"accountsecurity": "Sigurnost računa",
 	"oathauth-enable-generic": "Omogući",
-	"oathauth-disable-generic": "Onemogući",
 	"oathauth-invalid-data-format": "Naveden je nevrijedeći davatelj podataka za stvaranje ključa namijenjenoga izabranoj metodi autentifikacije",
 	"oathauth-disable-page-title": "Onemogućavanje $1",
 	"oathauth-enable-page-title": "Omogućavanje $1",
 	"oathauth-action-exclusive-to-2fa": "Radnju mogu izvršiti samo suradnici/suradnice koji/koje imaju omogućenu dvofaktorsku autentifikaciju.",
 	"oathauth-totp-description": "Jednokratna zaporka/kôd (TOTP) bazirana na vremenu kreiranja, proširenje je mogućnosti algoritma jednokratne zaporke zasnovane na HMAC-u (HOTP), koja uključuje generiranje jednokratne zaporke bez preuzimanja jedinstvenosti kôda iz trenutačnog vremena kad je zaporka kreirana.",
-	"oathauth-disable-method-warning": "Ako onemogućite dvofaktorsku autentifikacijsku metodu naziva $1, više nećete biti u mogućnosti rabiti tu metodu pri prijavljivanju, a svi će podatci povezani s tom autentifikacijskom metodom biti izbrisani.",
 	"oathauth-invalidrequest": "Nevaljan zahtjev",
 	"oathauth-notifications-disable-help": "Pomoć",
+	"oathauth-notifications-twofactor-required-help": "Pomoć",
 	"oathauth-verify-enabled": "$1 je {{GENDER:$1|omogućio|omogućila}} dvofaktorsku autentifikaciju.",
 	"oathauth-verify-disabled": "{{GENDER:$1|$1}} nema omogućenu dvofaktorsku autentifikaciju.",
 	"oathauth-qrcode-alt": "Tajni ključ u obliku QR kôda koji se može skenirati.",
@@ -120,5 +119,6 @@
 	"oathauth-delete-warning-final": "Uklanjanjem ove metode onemogućit ćete dvofaktorsku autentifikaciju.\n\nTime ćete također izbrisati sve kodove za oporavak i pristupne ključeve.\n\n<strong>Time će vam račun postati ranjiviji.</strong>",
 	"oathauth-delete-success": "Uklonjeno!",
 	"oathauth-2fa-groups-notice-unknown-page": "Nepoznata stranica",
-	"oathauth-remove-lastkey-required": "Ne možete ukloniti svoju sadašnju metodu autentifikacije ako imate ulogu za koju je nužna dvofaktorska autentifikacija. Dodajte još jednu metodu autentifikacije prije nego što uklonite ovu."
+	"oathauth-remove-lastkey-required": "Ne možete ukloniti svoju sadašnju metodu autentifikacije ako imate ulogu za koju je nužna dvofaktorska autentifikacija. Dodajte još jednu metodu autentifikacije prije nego što uklonite ovu.",
+	"userlogin-reauth-banner-oathmanage": "<strong>Pregledavate ili mijenjate svoje postavke dvofaktorske autentifikacije</strong><br>Potvdite da ste to vi za nastavak."
 }

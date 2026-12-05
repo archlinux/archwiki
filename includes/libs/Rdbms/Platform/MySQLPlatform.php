@@ -106,18 +106,15 @@ class MySQLPlatform extends SQLPlatform {
 	}
 
 	/** @inheritDoc */
-	public function lockIsFreeSQLText( $lockName ) {
-		$encName = $this->quoter->addQuotes( $this->makeLockName( $lockName ) );
-		return "SELECT IS_FREE_LOCK($encName) AS unlocked";
-	}
-
-	/** @inheritDoc */
 	public function unlockSQLText( $lockName ) {
 		$encName = $this->quoter->addQuotes( $this->makeLockName( $lockName ) );
 		return "SELECT RELEASE_LOCK($encName) AS released";
 	}
 
-	/** @inheritDoc */
+	/**
+	 * @param string $lockName
+	 * @return string
+	 */
 	public function makeLockName( $lockName ) {
 		// https://dev.mysql.com/doc/refman/5.7/en/locking-functions.html#function_get-lock
 		// MySQL 5.7+ enforces a 64 char length limit.

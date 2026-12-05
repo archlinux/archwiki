@@ -1,6 +1,4 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * Parser output with source map
  *

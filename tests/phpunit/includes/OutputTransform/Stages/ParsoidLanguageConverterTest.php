@@ -6,7 +6,6 @@ namespace MediaWiki\Tests\OutputTransform\Stages;
 use MediaWiki\Config\ServiceOptions;
 use MediaWiki\OutputTransform\Stages\ParsoidLanguageConverter;
 use MediaWiki\Parser\ParserOptions;
-use MediaWiki\Parser\Parsoid\PageBundleParserOutputConverter;
 use MediaWiki\Title\Title;
 use MediaWikiIntegrationTestCase;
 use Psr\Log\NullLogger;
@@ -16,7 +15,6 @@ use Wikimedia\Parsoid\ParserTests\TestUtils;
 
 /**
  * @covers \MediaWiki\OutputTransform\Stages\ParsoidLanguageConverter
- * @group Database
  */
 class ParsoidLanguageConverterTest extends MediaWikiIntegrationTestCase {
 
@@ -38,10 +36,14 @@ class ParsoidLanguageConverterTest extends MediaWikiIntegrationTestCase {
 	 */
 	public function testApplyTransformation(
 		string $input, string $expected, string $pagelang,
+		?string $expectedFragment = null,
 	) {
 		$languageFactory = $this->getServiceContainer()->getLanguageFactory();
 		$conv = $this->createStage();
-		$po = PageBundleParserOutputConverter::parserOutputFromPageBundle( new HtmlPageBundle( $input ) );
+		$po = $this->getServiceContainer()->getPageBundleParserOutputConverter()
+			->parserOutputFromPageBundle( new HtmlPageBundle( $input ), isParsoidContent: true );
+		$po->getContentHolder()->addFragment( 'my fragment', $input );
+		$po->setIndicator( 'foo', $input );
 		$po->setTitle( Title::newFromText( 'Test page' ) );
 		$variant = $languageFactory->getLanguage( new Bcp47CodeValue( $pagelang ) );
 		$baseLang = $languageFactory->getParentLanguage( $variant );
@@ -51,8 +53,12 @@ class ParsoidLanguageConverterTest extends MediaWikiIntegrationTestCase {
 		$opts = [];
 		$po->setFromParserOptions( $popts );
 		$transf = $conv->transform( $po, $popts, $opts );
-		$res = $transf->getContentHolderText();
-		self::assertEquals( $expected, TestUtils::stripParsoidIds( $res ) );
+		$resBody = $transf->getContentHolderText();
+		$resFragment = $transf->getContentHolder()->getAsHtmlString( 'my fragment' );
+		$fooFragment = $transf->getIndicators()['foo'];
+		self::assertEquals( $expected, TestUtils::stripParsoidIds( $resBody ) );
+		self::assertEquals( $expectedFragment ?? $expected, TestUtils::stripParsoidIds( $resFragment ) );
+		self::assertEquals( $expectedFragment ?? $expected, TestUtils::stripParsoidIds( $fooFragment ) );
 	}
 
 	public static function provideDocsToConvert() {
@@ -70,6 +76,9 @@ class ParsoidLanguageConverterTest extends MediaWikiIntegrationTestCase {
 			'<div class="mw-parser-output mw-content-ltr" lang="ku" dir="ltr">Foo</div>',
 			'<div class="mw-parser-output mw-content-rtl" lang="ku-Arab" dir="rtl">فۆئۆ</div>',
 			'ku-Arab',
+			// Fragment wrapper isn't affected, only the wrapper div on the body is
+			// changed.  The contents of the fragment are converted, though.
+			'<div class="mw-parser-output mw-content-ltr" lang="ku" dir="ltr">فۆئۆ</div>',
 		];
 	}
 }

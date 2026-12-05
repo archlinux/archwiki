@@ -10,10 +10,9 @@ use LogicException;
 use MediaWiki\Title\Title;
 
 /**
- * Shortcut to construct a special page alias.
+ * Base class for redirect shortcuts.
  *
  * @stable to extend
- *
  * @ingroup SpecialPage
  */
 abstract class RedirectSpecialPage extends UnlistedSpecialPage {
@@ -85,6 +84,7 @@ abstract class RedirectSpecialPage extends UnlistedSpecialPage {
 	 * a particular user of this wiki (e.g., if the redirect is to the
 	 * user page of a User). See T109724.
 	 *
+	 * @codeCoverageIgnore Merely declarative
 	 * @stable to override
 	 * @since 1.27
 	 * @return bool
@@ -102,5 +102,7 @@ abstract class RedirectSpecialPage extends UnlistedSpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( RedirectSpecialPage::class, 'RedirectSpecialPage' );
+// @codeCoverageIgnoreEnd

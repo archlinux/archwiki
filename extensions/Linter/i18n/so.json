@@ -44,6 +44,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "Bogaggan waxay leeyihiin calaamado qaabeyn oo badan oo aan la xirin.",
 	"linter-category-obsolete-tag": "Calaamado HTML ah oo duugoobay",
 	"linter-category-obsolete-tag-desc": "Bogaggan waxay isticmaalaan calaamado HTML ah oo duugoobay.",
+	"linter-category-pre-expansion": "Tusmada ayaa lagu isticmaalayaa gudaha calaamda kordhinta ee qaabka wikitext",
+	"linter-category-pre-expansion-desc": "Bogaggan waxay leeyihiin calaamad Wikitext- ah oo ka hor kordhintaan kaas oo ballaariya tusmada",
 	"linter-category-pwrap-bug-workaround": "Xalka ku meelgaarka ah ee khaladka isku duubidda tuducyada",
 	"linter-category-pwrap-bug-workaround-desc": "Bogaggan waxay leeyihiin khalad ku saabsan isku duubidda tuducyada oo la heli karo xal ku-meelgaar ah.",
 	"linter-category-self-closed-tag": "Calaamado is xiraya",
@@ -122,5 +124,6 @@
 	"category-by-template": "Gudbinta ka kooban khaladaad lint: $1",
 	"category-by-template-view": "Eeg ku xirnaanta ay ku jiraan khaladaadkan lint",
 	"category-by-template-desc": "Gudbinta bogaggan waxay ka kooban yihiin '''[[Special:LintErrors/$1|$1]]''' khaladaad lint ah.  ''Ogsoonow in qaar ka mid ah gudbinta laga yaabo inay ku soo baxaan liiskan sababo la xiriira xogta loo gudbiyo gudbinta ee aan ahayn isha gudbinta.''",
-	"linter-template-errors-index-desc": "Kuwani waa liisaska gudbinta bogag ka kooban khaladaad lint ah.  ''Ogsoonow in qaar ka mid ah gudbinta laga yaabo inay ka soo muuqdaan liisaskan sababo la xiriira xogta loo gudbiyo gudbinta ee aan ahayn isha gudbinta.''"
+	"linter-template-errors-index-desc": "Kuwani waa liisaska gudbinta bogag ka kooban khaladaad lint ah.  ''Ogsoonow in qaar ka mid ah gudbinta laga yaabo inay ka soo muuqdaan liisaskan sababo la xiriira xogta loo gudbiyo gudbinta ee aan ahayn isha gudbinta.''",
+	"linter-template-errors-pages-link": "bogag"
 }

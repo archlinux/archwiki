@@ -21,6 +21,7 @@
 	"captcha-badlogin": "Bagi melindungi wiki daripada pemecahan kata laluan automatik, kami memohon anda supaya menyelesaikan tugasan di bawah dan masukkan jawapannya ke dalam kotak ([[Special:Captcha/help|maklumat lanjut]]):",
 	"captcha-createaccount": "Bagi melindungi wiki daripada penciptaan akaun secara automatik, kami memohon anda supaya menyelesaikan tugasan di bawah dan masukkan jawapannya ke dalam kotak ([[Special:Captcha/help|maklumat lanjut]]):",
 	"captcha-createaccount-fail": "Kod CAPTCHA tidak betul atau tidak ada.",
+	"captcha-login-required": "Langkah pengesahan tambahan diperlukan. Sila serahkan borang sekali lagi.",
 	"captcha-create": "Untuk mencipta halaman ini, sila selesaikan tugasan di bawah dan masukkan jawapannya ke dalam kotak ([[Special:Captcha/help|maklumat lanjut]]):",
 	"captcha-sendemail": "Bagi melindungi wiki daripada spam automatik, kami memohon anda supaya menyelesaikan tugasan di bawah dan masukkan jawapannya ke dalam kotak ([[Special:Captcha/help|maklumat lanjut]]):",
 	"captcha-sendemail-fail": "Kod CAPTCHA tidak betul atau tidak ada.",
@@ -38,5 +39,6 @@
 	"confirmedit-preview-valid": "sah",
 	"confirmedit-preview-invalid": "tidak sah",
 	"confirmedit-preview-description": "Jadual berikut menunjukkan senarai baris di laman ini dan sama ada ia alamat IP atau julat alamat IP yang sah. Jika baris tersebut merupakan alamat IP atau julat alamat IP yang sah, ia akan dikecualikan daripada semakan CAPTCHA tetapi baris yang tidak sah akan diabaikan. Contoh julat alamat IP yang sah ialah: 69.208.0.0/16 yang bermula dari 69.208.0.0 hingga 69.208.255.255. [https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Range_blocks#Calculating_the_CIDR_suffix Maklumat lanjut] tentang pengiraan julat alamat IP.",
-	"abusefilter-edit-action-showcaptcha": "Memerlukan pengesahan CAPTCHA untuk melaksanakan tindakan tersebut"
+	"abusefilter-edit-action-showcaptcha": "Memerlukan pengesahan CAPTCHA untuk melaksanakan tindakan tersebut",
+	"abusefilter-edit-action-showcaptcha-help": "Dengan membuat pilihan ini akan menjejaskan pengguna yang dikecualikan daripada CAPTCHA."
 }

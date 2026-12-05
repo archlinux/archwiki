@@ -7,15 +7,15 @@
 			"Shirayuki",
 			"Shulmj",
 			"Siglite3",
-			"Waki285",
-			"Tensama0415"
+			"Tensama0415",
+			"Waki285"
 		]
 	},
 	"oathauth-webauthn-module-label": "セキュリティキー",
 	"oathauth-webauthn-javascript-required": "セキュリティキーを使用するには、ブラウザで JavaScript を有効化する必要があります。",
 	"oathauth-webauthn-ui-login-prompt": "セキュリティキーを使用するか、ブラウザーの指示に従ってください。",
 	"oathauth-webauthn-ui-add-key": "キーを追加",
-	"oathauth-webauthn-error-browser-unsupported": "このブラウザーは WebAuthentication に対応していないか、このウェブサイトに対応していません。別のブラウザーで再試行してください。[https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support もっと詳しく]",
+	"oathauth-webauthn-error-browser-unsupported": "このブラウザーはセキュリティキー認証に対応していないか、このウェブサイトに対応していません。別のブラウザーで再試行してください。[https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support もっと詳しく]",
 	"oathauth-webauthn-error-browser-unsupported-console": "このブラウザーはセキュリティキー認証に対応していないか、このウェブサイトに対応していません。",
 	"oathauth-webauthn-error-auth-generic": "認証プロセスは中断されました。やり直してください。",
 	"oathauth-webauthn-error-reg-generic": "キーを登録できませんでした。登録の手順をやり直してください。",
@@ -40,5 +40,9 @@
 	"oathauth-webauthn-credential-label": "利用者認証情報",
 	"oathauth-webauthn-credential-help": "認証データに基づく利用者認証情報",
 	"oathauth-webauthn-add-security-key": "セキュリティキーを追加",
-	"oathauth-webauthn-auth-switch-module-label-passkey": "セキュリティキーまたはパスキーを使用してください"
+	"oathauth-webauthn-auth-switch-module-label-passkey": "セキュリティキーまたはパスキーを使用してください",
+	"oathauth-webauthn-login-passkey-button": "パスキーでログイン",
+	"oathauth-webauthn-reauth-passkey-button": "パスキーを使用して続行",
+	"oathauth-webauthn-reauth-security-key-button": "セキュリティキーを使用して続行",
+	"oathauth-webauthn-deprecated-key": "このキーは安全ではないため、使用しないでください。別のキーで再度お試しください。"
 }

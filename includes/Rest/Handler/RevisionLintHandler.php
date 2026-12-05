@@ -15,20 +15,16 @@ use Wikimedia\Parsoid\Core\ResourceLimitExceededException;
 
 /**
  * A handler that returns linter errors for main (text) content revisions
- *
- * @package MediaWiki\Rest\Handler
  */
 class RevisionLintHandler extends SimpleHandler {
 
-	private RevisionContentHelper $contentHelper;
-	private LintErrorChecker $lintErrorChecker;
+	private readonly RevisionContentHelper $contentHelper;
 
 	public function __construct(
 		PageRestHelperFactory $helperFactory,
-		LintErrorChecker $lintErrorChecker
+		private readonly LintErrorChecker $lintErrorChecker,
 	) {
 		$this->contentHelper = $helperFactory->newRevisionContentHelper();
-		$this->lintErrorChecker = $lintErrorChecker;
 	}
 
 	protected function postValidationSetup() {
@@ -41,21 +37,21 @@ class RevisionLintHandler extends SimpleHandler {
 	 * @throws LocalizedHttpException
 	 */
 	public function run(): Response {
-		$this->contentHelper->checkAccess();
+		$this->contentHelper->checkAccessible();
 
 		$page = $this->contentHelper->getPage();
 		$revisionRecord = $this->contentHelper->getTargetRevision();
 
-		// The page should be set if checkAccess() didn't throw
+		// The page should be set if checkAccessible() didn't throw
 		Assert::invariant( $page !== null, 'Page should be known' );
-		// The revision should be set if checkAccess() didn't throw
+		// The revision should be set if checkAccessible() didn't throw
 		Assert::invariant( $revisionRecord !== null, 'Revision should be known' );
 
-		// Get the content and make sure that it is text content
-		$content = $this->contentHelper->getContent();
+		// Make sure that it is text content
+		$this->contentHelper->getContent();
 
 		try {
-			$lintErrors = $this->lintErrorChecker->check( $content->getText() );
+			$lintErrors = $this->lintErrorChecker->check( $revisionRecord );
 			$response = $this->getResponseFactory()->createJson( $lintErrors );
 			$this->contentHelper->setCacheControl( $response );
 		} catch ( ClientError $e ) {

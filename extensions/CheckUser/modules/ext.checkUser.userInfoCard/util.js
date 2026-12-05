@@ -93,8 +93,123 @@ function hashUsername( username ) {
 	return numericHash.toString( 36 );
 }
 
+/**
+ * Determine the context in which the UserInfoCard is being opened,
+ * based on the current page type and the position of the trigger element.
+ *
+ * Page types are evaluated in priority order; the first matching rule wins.
+ *
+ * @param {Element} triggerElement The DOM element that triggered the card open
+ * @return {{page: string}} Context in which the card is opened
+ */
+function getOpenContext( triggerElement ) {
+	const specialPageName = mw.config.get( 'wgCanonicalSpecialPageName' );
+	const action = mw.config.get( 'wgAction' );
+	let page = 'other';
+
+	try {
+		if ( triggerElement.closest( '.ext-checkuser-userinfocard-navigation-item' ) ) {
+			page = 'user-page-toolbar';
+		} else if ( specialPageName === 'Log' ||
+			triggerElement.closest( '.mw-logevent-loglines' ) ) {
+			page = 'log';
+		} else if ( specialPageName === 'CheckUser' ||
+			specialPageName === 'Investigate' ) {
+			page = 'checkuser';
+		} else if ( specialPageName === 'SuggestedInvestigations' ) {
+			page = 'suggested-investigations';
+		} else if ( specialPageName === 'BlockList' ) {
+			page = 'blocklist';
+		} else if ( specialPageName === 'Recentchanges' ) {
+			page = 'rc';
+		} else if ( specialPageName ) {
+			page = 'special';
+		} else if ( action === 'history' || action === 'info' ) {
+			page = 'history';
+		} else if ( triggerElement.closest( '#mw-revision-info' ) ||
+			triggerElement.closest( '.diff-title' ) ) {
+			page = 'diff';
+		} else if ( triggerElement.closest( '.mw-parser-output' ) ) {
+			page = 'page';
+		}
+	} catch ( e ) {
+		mw.log.warn( 'Error determining open context for UserInfoCard: ' + e.message );
+	}
+
+	return { page };
+}
+
+/**
+ * Check whether the viewer wants the user info card.
+ *
+ * The module is normally only loaded for viewers that want it, but code outside CheckUser can
+ * load it at any time, so anything that shows a card has to ask.
+ *
+ * This is the client-side counterpart of PageDisplay::hasEnabledUserInfoCard().
+ *
+ * @return {boolean}
+ */
+function isUserInfoCardEnabled() {
+	return mw.user.isNamed() &&
+		!!mw.user.options.get( 'checkuser-userinfocard-enable' );
+}
+
+/**
+ * Get the custom icon variant to use for a user, without asking the server.
+ * If there's no custom icon set in wgCheckUserUserInfoCardCustomIcons, returns null.
+ * In such case, the caller should assume the button keeps its current icon (or set the
+ * icon to the one returned by getDefaultIconVariant).
+ *
+ * @param {string} username
+ * @return {string|null}
+ */
+function getCustomIconVariant( username ) {
+	// Some users might need a custom icon in their UIC button (i.e., other than
+	// userAvatar/userTemporary). Because status designated by such icon can be temporary,
+	// it cannot be recorded in the parser cache, and the server sends it separately.
+	const customIcons = mw.config.get( 'wgCheckUserUserInfoCardCustomIcons' ) || {};
+
+	if ( username in customIcons ) {
+		return customIcons[ username ];
+	} else {
+		return null;
+	}
+}
+
+/**
+ * Records the icon variant for the specified user in wgCheckUserUserInfoCardCustomIcons,
+ * so that any button created in future can reuse it, without the need to ask the server again.
+ *
+ * @param {string} username
+ * @param {string} customIcon
+ */
+function setCustomIconVariant( username, customIcon ) {
+	const customIcons = mw.config.get( 'wgCheckUserUserInfoCardCustomIcons' ) || {};
+	customIcons[ username ] = customIcon;
+	mw.config.set( 'wgCheckUserUserInfoCardCustomIcons', customIcons );
+}
+
+/**
+ * Returns the default icon to be shown in the UIC button, in case there's no specific information
+ * recorded in wgCheckUserUserInfoCardCustomIcons.
+ *
+ * @param {string} username
+ * @return {string}
+ */
+function getDefaultIconVariant( username ) {
+	if ( mw.util.isTemporaryUser( username ) ) {
+		return 'userTemporary';
+	}
+	return 'userAvatar';
+}
+
 module.exports = {
 	processEditCountByDay,
 	parseMediaWikiTimestamp,
-	hashUsername
+	hashUsername,
+	getOpenContext,
+	isUserInfoCardEnabled,
+	getCustomIconVariant,
+	setCustomIconVariant,
+	getDefaultIconVariant
 };

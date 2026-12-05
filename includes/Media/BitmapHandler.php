@@ -199,22 +199,28 @@ class BitmapHandler extends TransformationalImageHandler {
 			if ( $params['interlace'] ) {
 				$animation_post = [ '-interlace', 'PNG' ];
 			}
-		} elseif ( $params['mimeType'] === 'image/webp' ) {
-			$quality = [ '-quality', '95' ]; // zlib 9, adaptive filtering
-		} elseif ( $params['mimeType'] === 'image/gif' ) {
-			if ( $this->getImageArea( $image ) > $maxAnimatedGifArea ) {
+		} elseif ( $params['mimeType'] === 'image/webp' || $params['mimeType'] === 'image/gif' ) {
+			if ( $params['mimeType'] === 'image/webp' ) {
+				$quality = [ '-quality', '95' ];
+				$canAnimate = $this->canAnimateThumbnail( $image );
+			} else {
+				$canAnimate = $this->getImageArea( $image ) <= $maxAnimatedGifArea;
+			}
+			if ( !$canAnimate ) {
 				// Extract initial frame only; we're so big it'll
 				// be a total drag. :P
 				$scene = 0;
 			} elseif ( $this->isAnimatedImage( $image ) ) {
-				// Coalesce is needed to scale animated GIFs properly (T3017).
+				// Coalesce is needed to scale animated images properly (T3017).
 				$animation_pre = [ '-coalesce' ];
 
 				// We optimize the output, but -optimize is broken,
 				// use optimizeTransparency instead (T13822). Version >= IM 6.3.5
 				$animation_post = [ '-fuzz', '5%', '-layers', 'optimizeTransparency' ];
 			}
-			if ( $params['interlace'] && !$this->isAnimatedImage( $image ) ) {
+			if ( $params['mimeType'] === 'image/gif' &&
+				$params['interlace'] && !$this->isAnimatedImage( $image )
+			) {
 				// Version >= IM 6.3.4
 				// interlacing animated GIFs is a bad idea
 				$animation_post[] = '-interlace';
@@ -235,9 +241,9 @@ class BitmapHandler extends TransformationalImageHandler {
 		}
 
 		// Use one thread only, to avoid deadlock bugs on OOM
-		$env = [ 'OMP_NUM_THREADS' => 1 ];
+		$env = [ 'OMP_NUM_THREADS' => '1' ];
 		if ( (string)$imageMagickTempDir !== '' ) {
-			$env['MAGICK_TMPDIR'] = $imageMagickTempDir;
+			$env['MAGICK_TMPDIR'] = (string)$imageMagickTempDir;
 		}
 
 		$rotation = isset( $params['disableRotation'] ) ? 0 : $this->getRotation( $image );
@@ -277,8 +283,9 @@ class BitmapHandler extends TransformationalImageHandler {
 			[ $this->escapeMagickOutput( $params['dstPath'] ) ] ) );
 
 		wfDebug( __METHOD__ . ": running ImageMagick: $cmd" );
-		$retval = 0;
-		$err = wfShellExecWithStderr( $cmd, $retval, $env );
+		$shell = Shell::command()->unsafeCommand( $cmd )->environment( $env )->execute();
+		$retval = $shell->getExitCode();
+		$err = $shell->getStderr();
 
 		if ( $retval !== 0 ) {
 			$this->logErrorForExternalProcess( $retval, $err, $cmd );
@@ -332,18 +339,30 @@ class BitmapHandler extends TransformationalImageHandler {
 				if ( $params['interlace'] ) {
 					$im->setInterlaceScheme( Imagick::INTERLACE_PNG );
 				}
-			} elseif ( $params['mimeType'] === 'image/gif' ) {
-				if ( $this->getImageArea( $image ) > $maxAnimatedGifArea ) {
+			} elseif ( $params['mimeType'] === 'image/webp' || $params['mimeType'] === 'image/gif' ) {
+				if ( $params['mimeType'] === 'image/webp' ) {
+					$im->setCompressionQuality( 95 );
+					$canAnimate = $this->canAnimateThumbnail( $image );
+				} else {
+					$canAnimate = $this->getImageArea( $image ) <= $maxAnimatedGifArea;
+				}
+
+				if ( !$canAnimate ) {
 					// Extract initial frame only; we're so big it'll
 					// be a total drag. :P
-					$im->setImageScene( 0 );
+					$im->setIteratorIndex( 0 );
+					$firstFrame = $im->getImage();
+					$im->clear();
+					$im->addImage( $firstFrame );
 				} elseif ( $this->isAnimatedImage( $image ) ) {
-					// Coalesce is needed to scale animated GIFs properly (T3017).
+					// Coalesce is needed to scale animated images properly (T3017).
 					$im = $im->coalesceImages();
 				}
-				// GIF interlacing is only available since 6.3.4
-				if ( $params['interlace'] ) {
-					$im->setInterlaceScheme( Imagick::INTERLACE_GIF );
+				if ( $params['mimeType'] === 'image/gif' ) {
+					// GIF interlacing is only available since 6.3.4
+					if ( $params['interlace'] ) {
+						$im->setInterlaceScheme( Imagick::INTERLACE_GIF );
+					}
 				}
 			}
 
@@ -375,9 +394,8 @@ class BitmapHandler extends TransformationalImageHandler {
 				}
 			}
 
-			if ( $this->isAnimatedImage( $image ) ) {
+			if ( $this->isAnimatedImage( $image ) && $im->getNumberImages() > 1 ) {
 				wfDebug( __METHOD__ . ": Writing animated thumbnail" );
-				// This is broken somehow... can't find out how to fix it
 				$result = $im->writeImages( $params['dstPath'], true );
 			} else {
 				$result = $im->writeImage( $params['dstPath'] );
@@ -415,8 +433,9 @@ class BitmapHandler extends TransformationalImageHandler {
 			'%h' => Shell::escape( $params['physicalHeight'] ),
 		] );
 		wfDebug( __METHOD__ . ": Running custom convert command $cmd" );
-		$retval = 0;
-		$err = wfShellExecWithStderr( $cmd, $retval );
+		$shell = Shell::command()->unsafeCommand( $cmd )->execute();
+		$retval = $shell->getExitCode();
+		$err = $shell->getStderr();
 
 		if ( $retval !== 0 ) {
 			$this->logErrorForExternalProcess( $retval, $err, $cmd );
@@ -445,6 +464,9 @@ class BitmapHandler extends TransformationalImageHandler {
 			'image/jpeg' => [ 'imagecreatefromjpeg', 'truecolor', true,
 				self::imageJpegWrapper( ... ) ],
 			'image/png' => [ 'imagecreatefrompng', 'bits', false, imagepng( ... ) ],
+			'image/webp' => [ 'imagecreatefromwebp', 'bits', false, imagepng( ... ) ],
+			'image/x-ms-bmp' => [ 'imagecreatefrombmp', 'bits', false, imagepng( ... ) ],
+			'image/x-bmp' => [ 'imagecreatefrombmp', 'bits', false, imagepng( ... ) ],
 			'image/vnd.wap.wbmp' => [ 'imagecreatefromwbmp', 'palette', false, imagewbmp( ... ) ],
 			'image/xbm' => [ 'imagecreatefromxbm', 'palette', false, imagexbm( ... ) ],
 		];
@@ -618,8 +640,9 @@ class BitmapHandler extends TransformationalImageHandler {
 					" -rotate " . Shell::escape( "-$rotation" ) . " " .
 					Shell::escape( $this->escapeMagickOutput( $params['dstPath'] ) );
 				wfDebug( __METHOD__ . ": running ImageMagick: $cmd" );
-				$retval = 0;
-				$err = wfShellExecWithStderr( $cmd, $retval );
+				$shell = Shell::command()->unsafeCommand( $cmd )->execute();
+				$err = $shell->getStderr();
+				$retval = $shell->getExitCode();
 				if ( $retval !== 0 ) {
 					$this->logErrorForExternalProcess( $retval, $err, $cmd );
 

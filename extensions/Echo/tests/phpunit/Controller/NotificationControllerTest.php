@@ -8,7 +8,10 @@ use MediaWiki\Extension\Notifications\Model\Event;
 use MediaWiki\Extension\Notifications\UserLocator;
 use MediaWiki\Title\Title;
 use MediaWiki\User\Options\UserOptionsLookup;
+use MediaWiki\User\TempUser\TempUserDetailsLookup;
 use MediaWiki\User\User;
+use MediaWiki\User\UserIdentity;
+use MediaWiki\User\UserIdentityValue;
 use MediaWiki\Utils\MWTimestamp;
 use MediaWikiIntegrationTestCase;
 use PHPUnit\Framework\TestCase;
@@ -49,9 +52,7 @@ class NotificationControllerTest extends MediaWikiIntegrationTestCase {
 				// expected result
 				[ [ 123 ], [] ],
 				// event user locator config
-				static function () {
-					return [ 123 => 123 ];
-				},
+				static fn () => [ 123 => 123 ],
 			],
 
 			[
@@ -60,14 +61,21 @@ class NotificationControllerTest extends MediaWikiIntegrationTestCase {
 				[ [ 123 ], [ 256 ] ],
 				// event user locator config
 				[
-					[ [ UserLocator::class, 'locateFromEventExtra' ], [ 'other-user' ] ],
+					[ UserLocator::locateFromEventExtra( ... ), [ 'other-user' ] ],
 				],
 				// additional setup
 				static function ( TestCase $test, $event ) {
-					$event->expects( $test->exactly( 2 ) )
+					$expectedExtraParam = [
+						[ 'other-user', 123 ],
+						[ Event::RECIPIENTS_IDX, [ 256 ] ],
+					];
+					$event->expects( $test->exactly( count( $expectedExtraParam ) ) )
 						->method( 'getExtraParam' )
-						->withConsecutive( [ 'other-user' ], [ Event::RECIPIENTS_IDX ] )
-						->willReturnOnConsecutiveCalls( 123, [ 256 ] );
+						->willReturnCallback( static function ( $key ) use ( $test, &$expectedExtraParam ) {
+							[ $expectedKey, $expectedReturn ] = array_shift( $expectedExtraParam );
+							$test->assertEquals( $expectedKey, $key );
+							return $expectedReturn;
+						} );
 				},
 			],
 		];
@@ -118,7 +126,7 @@ class NotificationControllerTest extends MediaWikiIntegrationTestCase {
 				// expected result
 				[],
 				// users returned from locator
-				[ User::newFromName( '4.5.6.7', false ) ],
+				[ UserIdentityValue::newAnonymous( '4.5.6.7' ) ],
 			],
 
 			[
@@ -126,7 +134,10 @@ class NotificationControllerTest extends MediaWikiIntegrationTestCase {
 				// expected result
 				[ 123 ],
 				// users returned from locator
-				[ User::newFromId( 123 ), User::newFromId( 123 ) ],
+				[
+					UserIdentityValue::newRegistered( 123, 'Dummy' ),
+					UserIdentityValue::newRegistered( 123, 'Dummy' ),
+				],
 			],
 
 			[
@@ -134,7 +145,18 @@ class NotificationControllerTest extends MediaWikiIntegrationTestCase {
 				// expected result
 				[ 123 ],
 				// users returned from locator
-				[ null, 'foo', User::newFromId( 123 ), (object)[], 456 ],
+				[ null, 'foo', UserIdentityValue::newRegistered( 123, 'Dummy' ), (object)[], 456 ],
+			],
+
+			[
+				'Filters expired temporary users',
+				// expected result
+				[ 456 ],
+				// users returned from locator
+				[
+					UserIdentityValue::newRegistered( 123, '~2026-12345' ),
+					UserIdentityValue::newRegistered( 456, '~2026-67890' ),
+				],
 			],
 		];
 	}
@@ -147,10 +169,25 @@ class NotificationControllerTest extends MediaWikiIntegrationTestCase {
 		$expect,
 		$users
 	) {
+		$userFactory = $this->getServiceContainer()->getUserFactory();
+		$tempUserDetailsLookup = $this->createMock( TempUserDetailsLookup::class );
+		$tempUserDetailsLookup->method( 'isExpired' )
+			->willReturnCallback( static function ( $user ) {
+				return $user->getName() === '~2026-12345';
+			} );
+		$this->setService( 'TempUserDetailsLookup', $tempUserDetailsLookup );
+
 		$this->overrideConfigValue( 'EchoNotifications', [
 			'unit-test' => [
-				AttributeManager::ATTR_LOCATORS => static function () use ( $users ) {
-					return $users;
+				AttributeManager::ATTR_LOCATORS => static function () use ( $users, $userFactory ) {
+					return array_map(
+						static function ( $user ) use ( $userFactory ) {
+							return $user instanceof UserIdentity
+								? $userFactory->newFromUserIdentity( $user )
+								: $user;
+						},
+						$users
+					);
 				},
 			],
 		] );
@@ -260,7 +297,7 @@ class NotificationControllerTest extends MediaWikiIntegrationTestCase {
 			->willReturn( null );
 		$event->expects( $this->once() )
 			->method( 'getTitle' )
-			->willReturn( Title::newFromText( 'test-title' ) );
+			->willReturn( Title::makeTitle( NS_MAIN, 'Test-title' ) );
 		$event->expects( $this->once() )
 			->method( 'toDbArray' )
 			->willReturn( [
@@ -300,7 +337,7 @@ class NotificationControllerTest extends MediaWikiIntegrationTestCase {
 			] );
 		$event->expects( $this->once() )
 			->method( 'getTitle' )
-			->willReturn( Title::newFromText( 'test-title' ) );
+			->willReturn( Title::makeTitle( NS_MAIN, 'Test-title' ) );
 		$event->method( 'getId' )
 			->willReturn( 42 );
 		NotificationController::enqueueEvent( $event );

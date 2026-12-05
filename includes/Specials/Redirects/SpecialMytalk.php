@@ -112,13 +112,6 @@ class SpecialMytalk extends RedirectSpecialArticle {
 
 	/** @inheritDoc */
 	public function getRedirect( $subpage ) {
-		// T120386, T442575 - disallow raw action
-		if ( strtolower( $this->getRequest()->getRawVal( 'action' ) ?? '' ) === 'raw' ) {
-			return false;
-		}
-
-		// This should be unreachable as the same is already done in execute() above.
-		// Repeated just to be sure.
 		if ( $this->tempUserConfig->isEnabled() && $this->getUser()->isAnon() ) {
 			return false;
 		}
@@ -133,20 +126,19 @@ class SpecialMytalk extends RedirectSpecialArticle {
 	/**
 	 * Target identifies a specific User. See T109724.
 	 *
+	 * @codeCoverageIgnore Merely declarative
 	 * @since 1.27
 	 * @return bool
 	 */
 	public function personallyIdentifiableTarget() {
 		return true;
 	}
-
-	protected function showNoRedirectPage() {
-		$this->getOutput()->setPageTitleMsg( $this->msg( 'errorpagetitle' ) );
-		$this->getOutput()->addHTML( $this->msg( 'special-disallowed-raw-action' )->escaped() );
-	}
 }
+
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialMytalk::class, 'SpecialMytalk' );
+// @codeCoverageIgnoreEnd

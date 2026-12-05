@@ -24,7 +24,7 @@
 			"NameTableStoreFactory",
 			"GroupPermissionsLookup",
 			"DBLoadBalancerFactory",
-			"MainWANObjectCache",
+			"WANObjectCache",
 			"PageStore",
 			"PageRestHelperFactory",
 			"TempUserConfig"
@@ -48,11 +48,11 @@
 	},
 	{
 		"path": "/v1/revision/{id}",
-		"class": "MediaWiki\\Rest\\Handler\\RevisionSourceHandler",
+		"class": "MediaWiki\\Rest\\Handler\\RevisionHandler",
 		"services": [
 			"PageRestHelperFactory"
 		],
-		"format": "source",
+		"prop": [ "source" ],
 		"openApiSpec": {
 			"x-i18n-description": "rest-endpoint-desc-get-revision-id",
 			"x-i18n-summary": "rest-endpoint-summ-get-revision-id"
@@ -64,7 +64,6 @@
 		"services": [
 			"PageRestHelperFactory"
 		],
-		"format": "html",
 		"openApiSpec": {
 			"x-i18n-description": "rest-endpoint-desc-get-revision-id-html",
 			"x-i18n-summary": "rest-endpoint-summ-get-revision-id-html"
@@ -72,11 +71,11 @@
 	},
 	{
 		"path": "/v1/revision/{id}/with_html",
-		"class": "MediaWiki\\Rest\\Handler\\RevisionHTMLHandler",
+		"class": "MediaWiki\\Rest\\Handler\\RevisionHandler",
 		"services": [
 			"PageRestHelperFactory"
 		],
-		"format": "with_html",
+		"prop": [ "html" ],
 		"openApiSpec": {
 			"x-i18n-description": "rest-endpoint-desc-get-revision-id-with-html",
 			"x-i18n-summary": "rest-endpoint-summ-get-revision-id-with-html"
@@ -96,11 +95,11 @@
 	},
 	{
 		"path": "/v1/revision/{id}/bare",
-		"class": "MediaWiki\\Rest\\Handler\\RevisionSourceHandler",
+		"class": "MediaWiki\\Rest\\Handler\\RevisionHandler",
 		"services": [
 			"PageRestHelperFactory"
 		],
-		"format": "bare",
+		"prop": [],
 		"openApiSpec": {
 			"x-i18n-description": "rest-endpoint-desc-get-revision-id-bare",
 			"x-i18n-summary": "rest-endpoint-summ-get-revision-id-bare"
@@ -129,7 +128,8 @@
 			"PermissionManager",
 			"RedirectLookup",
 			"PageStore",
-			"TitleFormatter"
+			"TitleFormatter",
+			"SpecialPageFactory"
 		],
 		"mode": "fulltext",
 		"openApiSpec": {
@@ -148,7 +148,8 @@
 			"PermissionManager",
 			"RedirectLookup",
 			"PageStore",
-			"TitleFormatter"
+			"TitleFormatter",
+			"SpecialPageFactory"
 		],
 		"mode": "completion",
 		"openApiSpec": {
@@ -174,12 +175,12 @@
 	},
 	{
 		"path": "/v1/page/{title}",
-		"class": "MediaWiki\\Rest\\Handler\\PageSourceHandler",
+		"class": "MediaWiki\\Rest\\Handler\\PageHandler",
 		"services": [
 			"TitleFormatter",
 			"PageRestHelperFactory"
 		],
-		"format": "source",
+		"prop": [ "source" ],
 		"openApiSpec": {
 			"x-i18n-description": "rest-endpoint-desc-get-page-title",
 			"x-i18n-summary": "rest-endpoint-summ-get-page-title"
@@ -187,12 +188,12 @@
 	},
 	{
 		"path": "/v1/page/{title}/bare",
-		"class": "MediaWiki\\Rest\\Handler\\PageSourceHandler",
+		"class": "MediaWiki\\Rest\\Handler\\PageHandler",
 		"services": [
 			"TitleFormatter",
 			"PageRestHelperFactory"
 		],
-		"format": "bare",
+		"prop": [],
 		"openApiSpec": {
 			"x-i18n-description": "rest-endpoint-desc-get-page-title-bare",
 			"x-i18n-summary": "rest-endpoint-summ-get-page-title-bare"
@@ -204,7 +205,6 @@
 		"services": [
 			"PageRestHelperFactory"
 		],
-		"format": "html",
 		"openApiSpec": {
 			"x-i18n-description": "rest-endpoint-desc-get-page-title-html",
 			"x-i18n-summary": "rest-endpoint-summ-get-page-title-html"
@@ -212,11 +212,13 @@
 	},
 	{
 		"path": "/v1/page/{title}/with_html",
-		"class": "MediaWiki\\Rest\\Handler\\PageHTMLHandler",
+		"class": "MediaWiki\\Rest\\Handler\\PageHandler",
 		"services": [
+			"TitleFormatter",
 			"PageRestHelperFactory"
 		],
-		"format": "with_html",
+		"prop": [ "html" ],
+		"allowShadowHtml": true,
 		"openApiSpec": {
 			"x-i18n-description": "rest-endpoint-desc-get-page-title-with-html",
 			"x-i18n-summary": "rest-endpoint-summ-get-page-title-with-html"
@@ -257,6 +259,18 @@
 		"openApiSpec": {
 			"x-i18n-description": "rest-endpoint-desc-get-file-title",
 			"x-i18n-summary": "rest-endpoint-summ-get-file-title"
+		}
+	},
+	{
+		"path": "/v1/file/{title}/thumbnails",
+		"class": "MediaWiki\\Rest\\Handler\\MediaFileThumbnailsHandler",
+		"services": [
+			"RepoGroup",
+			"PageStore"
+		],
+		"openApiSpec": {
+			"x-i18n-description": "rest-endpoint-desc-get-file-title-thumbnails",
+			"x-i18n-summary": "rest-endpoint-summ-get-file-title-thumbnails"
 		}
 	},
 	{
@@ -371,7 +385,7 @@
 		"from": "wikitext",
 		"format": "html",
 		"openApiSpec": {
-			"x-i18n-description": "rest-endpoint-desc-post-transform-wikitext-to-html",
+			"x-i18n-description": "rest-endpoint-desc-post-transform-wikitext-to-html-title",
 			"x-i18n-summary": "rest-endpoint-summ-post-transform-wikitext-to-html"
 		}
 	},
@@ -383,7 +397,7 @@
 		"from": "html",
 		"format": "wikitext",
 		"openApiSpec": {
-			"x-i18n-description": "rest-endpoint-desc-post-transform-html-to-wikitext",
+			"x-i18n-description": "rest-endpoint-desc-post-transform-html-to-wikitext-title",
 			"x-i18n-summary": "rest-endpoint-summ-post-transform-html-to-wikitext"
 		}
 	},
@@ -396,7 +410,7 @@
 		"format": "lint",
 		"openApiSpec": {
 			"x-i18n-description": "rest-endpoint-desc-post-transform-wikitext-to-lint",
-			"x-i18n-summary": "rest-endpoint-desc-post-transform-wikitext-to-lint"
+			"x-i18n-summary": "rest-endpoint-summ-post-transform-wikitext-to-lint"
 		}
 	}
 ]

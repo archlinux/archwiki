@@ -45,6 +45,16 @@ class FormatMetadataTest extends MediaWikiMediaTestCase {
 	}
 
 	/**
+	 * Check for correct formatting of division by zero.
+	 * This is not reachable from user input since such fractions are rejected
+	 * by Exif::isRational()
+	 */
+	public function testDivisionByZero() {
+		$formatted = FormatMetadata::getFormattedData( [ 'FNumber' => '1/0' ] );
+		$this->assertSame( [ 'FNumber' => 'f/1/0' ], $formatted );
+	}
+
+	/**
 	 * @dataProvider provideResolveMultivalueValue
 	 */
 	public function testResolveMultivalueValue( $input, $output ) {
@@ -139,6 +149,20 @@ class FormatMetadataTest extends MediaWikiMediaTestCase {
 				[ 'Software' => [ [ 'Lavf57.25.100' ], [ 'Lavf57.25.100' ] ] ],
 				[ 'Software' => "<ul><li>Lavf57.25.100</li>\n<li>Lavf57.25.100</li></ul>" ],
 			],
+			[
+				// https://phabricator.wikimedia.org/T428305
+				// Model with _type:lang (as PNGs produce via PNGMetadataExtractor)
+				// should not double-escape the formatted value.
+				// Value contains '&' which literal() turns into '&amp;' once;
+				// a second literal() call would produce '&amp;amp;'.
+				[ 'Model' => [ 'x-default' => 'AT&T Test Camera', '_type' => 'lang' ] ],
+				[ 'Model' => '<ul class="metadata-langlist">' .
+						'<li class="mw-metadata-lang-default">' .
+							'<span class="mw-metadata-lang-value">AT&amp;T Test Camera</span>' .
+						"</li>\n" .
+					'</ul>'
+				],
+			],
 		];
 	}
 
@@ -175,4 +199,45 @@ class FormatMetadataTest extends MediaWikiMediaTestCase {
 			],
 		];
 	}
+
+	public static function provideIptcUrgency() {
+		return [
+			[ '0', 'User-defined priority (0)' ],
+			[ '1', 'High (1)' ],
+			[ '2', 'High (2)' ],
+			[ '3', 'High (3)' ],
+			[ '4', 'High (4)' ],
+			[ '5', 'Normal (5)' ],
+			[ '6', 'Low (6)' ],
+			[ '7', 'Low (7)' ],
+			[ '8', 'Low (8)' ],
+			[ '9', 'User-defined priority (9)' ],
+			[ '<script></script>', '&lt;script&gt;&lt;/script&gt;' ],
+		];
+	}
+
+	/**
+	 * @dataProvider provideIptcUrgency
+	 */
+	public function testIptcUrgency( string $urgency, string $expected ) {
+		$result = FormatMetadata::getFormattedData( [ 'Urgency' => $urgency ] );
+		$this->assertSame( $expected, $result['Urgency'] );
+	}
+
+	public function testIptcUrgencyIntegrated() {
+		$file = $this->dataFile( 'iptc-urgency.jpg', 'image/jpeg' );
+		$meta = $file->formatMetadata();
+		$this->assertSame(
+			[
+				'visible' => [],
+				'collapsed' => [ [
+					'id' => 'exif-urgency',
+					'name' => 'Urgency',
+					'value' => 'High (1)',
+				] ]
+			],
+			$meta
+		);
+	}
+
 }

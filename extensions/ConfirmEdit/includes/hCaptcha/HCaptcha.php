@@ -1,10 +1,13 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\hCaptcha;
 
 use LogicException;
 use MediaWiki\Api\ApiBase;
 use MediaWiki\Auth\AuthenticationRequest;
+use MediaWiki\Auth\AuthManager;
 use MediaWiki\Config\Config;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\EditPage\EditPage;
@@ -12,7 +15,7 @@ use MediaWiki\Extension\ConfirmEdit\Auth\CaptchaAuthenticationRequest;
 use MediaWiki\Extension\ConfirmEdit\CaptchaTriggers;
 use MediaWiki\Extension\ConfirmEdit\hCaptcha\Services\HCaptchaEnterpriseHealthChecker;
 use MediaWiki\Extension\ConfirmEdit\hCaptcha\Services\HCaptchaOutput;
-use MediaWiki\Extension\ConfirmEdit\Hooks;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha;
 use MediaWiki\Http\HttpRequestFactory;
 use MediaWiki\Json\FormatJson;
@@ -20,7 +23,6 @@ use MediaWiki\Language\RawMessage;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Output\OutputPage;
-use MediaWiki\Page\WikiPage;
 use MediaWiki\Request\ContentSecurityPolicy;
 use MediaWiki\Request\WebRequest;
 use MediaWiki\Session\SessionManager;
@@ -38,11 +40,17 @@ class HCaptcha extends SimpleCaptcha {
 	 */
 	protected static $messagePrefix = 'hcaptcha';
 
+	/**
+	 * HTMLForm weight for the captcha field on the account creation form, placing the hCaptcha
+	 * disclaimer below the "Create your account" submit button (which has a weight of 100).
+	 */
+	private const CREATE_ACCOUNT_DISCLAIMER_WEIGHT = 200;
+
 	/** @var string|null */
 	private $error = null;
 
-	private ?bool $result = null;
-	private bool $resultUsesForceShowCaptchaSiteKey = false;
+	/** @var string|null The sitekey returned by the siteverify API for the solved captcha. */
+	private ?string $solvedCaptchaSiteKey = null;
 
 	private Config $hCaptchaConfig;
 	private HttpRequestFactory $httpRequestFactory;
@@ -91,7 +99,13 @@ class HCaptcha extends SimpleCaptcha {
 		}
 	}
 
-	protected function logCheckError( Status|array|string $info, UserIdentity $userIdentity, string $token ): void {
+	protected function logCheckError(
+		Status|array|string $info,
+		UserIdentity $userIdentity,
+		string $token,
+		?string $responseSiteKey = null,
+		?array $validSiteKeys = null
+	): void {
 		if ( $info instanceof Status ) {
 			$errors = $info->getErrorsArray();
 			$error = $errors[0][0];
@@ -108,6 +122,8 @@ class HCaptcha extends SimpleCaptcha {
 			'captcha_action' => $this->action ?? '-',
 			'captcha_trigger' => $this->trigger ?? '-',
 			'hcaptcha_token' => $token,
+			'hcaptcha_response_sitekey' => $responseSiteKey ?? '-',
+			'hcaptcha_valid_sitekeys' => $validSiteKeys ? implode( ',', $validSiteKeys ) : '-',
 		] + RequestContext::getMain()->getRequest()->getSecurityLogContext( $userIdentity ) );
 	}
 
@@ -125,22 +141,6 @@ class HCaptcha extends SimpleCaptcha {
 		return [ '', $response ];
 	}
 
-	/** @inheritDoc */
-	public function shouldCheck( WikiPage $page, $content, $section, $context, $oldtext = null ) {
-		// If the "showcaptcha" consequence has been invoked by AbuseFilter, and we have
-		// already attempted to verify the token, return early. This ensures that we're
-		// only going to verify the token once, because shouldCheck is invoked once in the EditFilterMergedContent
-		// hook by AbuseFilter, and once by ConfirmEdit
-		if (
-			$context->getRequest()->getVal( 'wgConfirmEditForceShowCaptcha' ) &&
-			$this->result !== null &&
-			!( $this->result && !$this->resultUsesForceShowCaptchaSiteKey )
-		) {
-			return false;
-		}
-		return parent::shouldCheck( $page, $content, $section, $context, $oldtext );
-	}
-
 	/**
 	 * Don't render hCaptcha form field at the top of the edit form, as we want it to be only
 	 * ever at the bottom of the page.
@@ -154,28 +154,68 @@ class HCaptcha extends SimpleCaptcha {
 	}
 
 	/**
-	 * Sets the value returned by {@link self::shouldForceShowCaptcha}.
+	 * Returns true if passCaptcha() should reject the current submission with
+	 * error='forceshowcaptcha', signaling to the JS interface that it needs to
+	 * present the always-challenge widget before the edit can proceed.
 	 *
-	 * Additionally, for edits with the flag set to true, the JS configuration
-	 * variable wgHCaptchaTriggerFormSubmission is set cause the frontend
-	 * to immediately submit the form. That is done to avoid the user needing to
-	 * resubmit the form when an AbuseFilter requires a different site key to be
-	 * used for the edit.
-	 *
-	 * @inheritDoc
+	 * This is the case when a captcha was already solved in this request (passive
+	 * or otherwise), an always-challenge is required, but the current request is
+	 * not yet the dedicated always-challenge resubmission. The resubmission is
+	 * detected by the presence of the `wgConfirmEditForceShowCaptcha` request
+	 * parameter.
 	 */
-	public function setForceShowCaptcha( bool $forceShowCaptcha ): void {
-		parent::setForceShowCaptcha( $forceShowCaptcha );
+	private function shouldForceShowCaptchaChallenge( WebRequest $webRequest ): bool {
+		$userAlreadySolvedACaptcha = $this->solvedCaptchaSiteKey !== null;
 
-		$isPageSubmission = in_array( $this->action, [ 'edit', 'create' ] );
+		// can be set by any extension, e.g. AbuseFilter's "showcaptcha" consequence.
+		$alwaysChallengeRequired = $this->shouldForceShowCaptcha() && $this->getAlwaysChallengeSiteKey();
 
-		if ( $isPageSubmission && $forceShowCaptcha ) {
-			$output = RequestContext::getMain()->getOutput();
-			$output->addJsConfigVars(
-				'wgHCaptchaTriggerFormSubmission',
-				true
-			);
+		$isForceChallengeResubmission = $webRequest->getVal( 'wgConfirmEditForceShowCaptcha' ) !== null &&
+			$this->getAlwaysChallengeSiteKey() === $this->solvedCaptchaSiteKey;
+
+		return $userAlreadySolvedACaptcha && $alwaysChallengeRequired && !$isForceChallengeResubmission;
+	}
+
+	/**
+	 * Sets the 'forceshowcaptcha' error, signaling to the JS interface that it
+	 * needs to present the always-challenge widget before the action can proceed.
+	 */
+	private function setForceShowCaptchaError(): void {
+		$this->error = 'forceshowcaptcha';
+		$output = RequestContext::getMain()->getOutput();
+		$output->addJsConfigVars(
+			'wgHCaptchaTriggerFormSubmission',
+			true
+		);
+	}
+
+	/**
+	 * Retrieves the risk score associated with the provided token.
+	 *
+	 * @param WebRequest $request
+	 * @param string $token token from the POST data
+	 * @param UserIdentity $user User performing the verification
+	 * @param string[]|null $validKeys List of valid keys, null to use those for the current action.
+	 * @return float|false The risk score for the provided token, false on failure.
+	 */
+	public function retrieveRiskScore(
+		WebRequest $request,
+		string $token,
+		UserIdentity $user,
+		?array $validKeys = null
+	): float|false {
+		$json = $this->callSiteVerify( $token, $user, $request, $validKeys );
+
+		if ( $json === false ||
+			!$this->hasValidKey( $request, $token, $json, $user, $validKeys ) ) {
+			return false;
 		}
+
+		$this->addHCaptchaScore( $user, $json );
+
+		return is_numeric( $json['score'] ?? null ) ?
+			(float)$json['score'] :
+			false;
 	}
 
 	/**
@@ -190,19 +230,92 @@ class HCaptcha extends SimpleCaptcha {
 	 * @return bool
 	 */
 	protected function passCaptcha( $_, $token, $user ) {
+		$this->error = null;
 		$webRequest = RequestContext::getMain()->getRequest();
-		// If we have a result, "showcaptcha" consequence has been invoked, but the submission
-		// is in the context of a request where the user wasn't yet required to complete a CAPTCHA,
-		// then return false to avoid making a duplicate API request, and to ensure that the user
-		// has to complete the "always challenge" CAPTCHA.
-		if ( $this->result &&
-			$this->shouldForceShowCaptcha() &&
-			$webRequest->getVal( 'wgConfirmEditForceShowCaptcha' ) === null ) {
-			// Set an error here, so that the page will display an appropriate
-			// message for the user to resubmit the form.
-			$this->error = 'forceshowcaptcha';
+		if ( $this->shouldForceShowCaptchaChallenge( $webRequest ) ) {
+			$this->setForceShowCaptchaError();
 			return false;
 		}
+
+		if ( $this->isCaptchaSolved() !== null ) {
+			return (bool)$this->isCaptchaSolved();
+		}
+
+		// A submission without a token cannot satisfy an always-challenge, so ask the
+		// user to resubmit with the challenge completed instead of failing with
+		// 'missing-token' (e.g. users with the 'skipcaptcha' right are not shown a
+		// captcha widget until an AbuseFilter "showcaptcha" consequence forces one).
+		if ( !$token && $this->shouldForceShowCaptcha() && $this->getAlwaysChallengeSiteKey() ) {
+			$this->setForceShowCaptchaError();
+			return false;
+		}
+
+		$json = $this->callSiteVerify( $token, $user, $webRequest );
+
+		if ( $json === false ) {
+			return false;
+		}
+
+		// If force showing a CAPTCHA and the always challenge sitekey was not used, return the 'forceshowcaptcha'
+		// error without calling ::hasValidKey to avoid logging a sitekey-mismatch error (only works for enterprise
+		// mode as we need to check the actual sitekey)
+		if (
+			$this->shouldForceShowCaptcha() &&
+			$this->hCaptchaConfig->get( 'HCaptchaEnterprise' ) &&
+			!in_array( $json['sitekey'] ?? null, $this->getAllowedSiteKeysForCurrentAction(), true ) &&
+			in_array( $json['sitekey'] ?? null, $this->getAllSiteKeysForCurrentAction(), true )
+		) {
+			$this->setForceShowCaptchaError();
+			$this->setCaptchaSolved( false );
+			return false;
+		}
+
+		if ( !$this->hasValidKey( $webRequest, $token, $json, $user ) ) {
+			$this->setCaptchaSolved( false );
+			return false;
+		}
+
+		$this->addHCaptchaScore( $user, $json );
+		if ( $this->hCaptchaConfig->get( 'HCaptchaEnterprise' ) ) {
+			$this->solvedCaptchaSiteKey = $json['success'] ? ( $json['sitekey'] ?? null ) : null;
+		} else {
+			// The siteverify response does not name the sitekey, so record the one the token
+			// was verified against. On the always-challenge resubmission that is the
+			// always-challenge sitekey, which ::buildSiteVerifyRequestData sent for hCaptcha
+			// to check, so a token from the passive widget cannot reach here.
+			$verifiedSiteKey = $this->getSiteKeyForAction();
+			if (
+				$this->getAlwaysChallengeSiteKey() !== null &&
+				$webRequest->getVal( 'wgConfirmEditForceShowCaptcha' ) !== null
+			) {
+				$verifiedSiteKey = $this->getAlwaysChallengeSiteKey();
+			}
+			$this->solvedCaptchaSiteKey = $json['success'] ? $verifiedSiteKey : null;
+		}
+		$this->setCaptchaSolved( $json['success'] );
+
+		return $json['success'];
+	}
+
+	/**
+	 * Call the hCaptcha SiteVerify API with the given token.
+	 *
+	 * On success, returns the decoded JSON response array from hCaptcha.
+	 * On failure, sets $this->error and returns false.
+	 *
+	 * @param ?string $token The hCaptcha response token to verify
+	 * @param UserIdentity $user The user performing the action (used for logging)
+	 * @param WebRequest $webRequest Current request
+	 * @param ?array $validKeys The list of valid keys, null to use those for the current action.
+	 * @return array|false Decoded siteverify JSON response on success, false on failure
+	 */
+	private function callSiteVerify(
+		?string $token,
+		UserIdentity $user,
+		WebRequest $webRequest,
+		?array $validKeys = null
+	): array|false {
+		$this->error = null;
 
 		if ( !$token ) {
 			$this->error = 'missing-token';
@@ -218,6 +331,29 @@ class HCaptcha extends SimpleCaptcha {
 			);
 			return false;
 		}
+		$requestData = $this->buildSiteVerifyRequestData( $webRequest, $token, $validKeys );
+		$options = $requestData[ 'options' ];
+		$verifyUrl = $requestData[ 'verifyUrl' ];
+
+		$status = $this->executeSiteVerifyWithRetry( $verifyUrl, $options, $user, $token );
+		if ( $status === null ) {
+			return false;
+		}
+
+		return $this->parseSiteVerifyResponse( $status, $user, $token );
+	}
+
+	/**
+	 * @param WebRequest $webRequest
+	 * @param string $token
+	 * @param ?array $validKeys The list of valid keys, null to use those for the current action.
+	 * @return array{options:array,verifyUrl:string}
+	 */
+	private function buildSiteVerifyRequestData(
+		WebRequest $webRequest,
+		string $token,
+		?array $validKeys = null
+	): array {
 		$data = [
 			'secret' => $this->hCaptchaConfig->get( 'HCaptchaSecretKey' ),
 			'response' => $token,
@@ -231,16 +367,17 @@ class HCaptcha extends SimpleCaptcha {
 		// solution is to send the sitekey for verification if one sitekey is valid, but this will not work
 		// when there is more than one sitekey defined.
 		if ( !$this->hCaptchaConfig->get( 'HCaptchaEnterprise' ) ) {
-			$validKeys = $this->getAllowedSiteKeysForCurrentAction();
-			// On the always-challenge resubmission the client states which widget it rendered,
-			// but ::shouldForceShowCaptcha is not set yet on this pass, so narrow to the
-			// always-challenge sitekey here and let hCaptcha confirm the claim.
-			$alwaysChallengeSiteKey = $this->getConfig()['HCaptchaAlwaysChallengeSiteKey'] ?? null;
-			if (
-				$alwaysChallengeSiteKey &&
-				$webRequest->getVal( 'wgConfirmEditForceShowCaptcha' ) !== null
-			) {
-				$validKeys = [ $alwaysChallengeSiteKey ];
+			if ( $validKeys === null ) {
+				$validKeys = $this->getAllowedSiteKeysForCurrentAction();
+				// On the always-challenge resubmission the client states which widget it rendered,
+				// but ::shouldForceShowCaptcha is not set yet on this pass, so narrow to the
+				// always-challenge sitekey here and let hCaptcha confirm the claim.
+				if (
+					$this->getAlwaysChallengeSiteKey() !== null &&
+					$webRequest->getVal( 'wgConfirmEditForceShowCaptcha' ) !== null
+				) {
+					$validKeys = [ $this->getAlwaysChallengeSiteKey() ];
+				}
 			}
 			if ( count( $validKeys ) === 1 ) {
 				$data['sitekey'] = $validKeys[0];
@@ -259,7 +396,22 @@ class HCaptcha extends SimpleCaptcha {
 		}
 
 		$verifyUrl = $this->hCaptchaConfig->get( 'HCaptchaVerifyUrl' );
+		return [ 'options' => $options, 'verifyUrl' => $verifyUrl ];
+	}
 
+	/**
+	 * @param string $verifyUrl
+	 * @param array $options
+	 * @param UserIdentity $user
+	 * @param string $token
+	 * @return Status|null Null if all attempts failed (caller must return false).
+	 */
+	private function executeSiteVerifyWithRetry(
+		string $verifyUrl,
+		array $options,
+		UserIdentity $user,
+		string $token
+	): ?Status {
 		// Initial attempt plus up to two retries, each preceded by a 10ms delay.
 		$maxAttempts = 3;
 		$attempt = 1;
@@ -289,7 +441,7 @@ class HCaptcha extends SimpleCaptcha {
 			$this->error = 'http';
 			$this->healthChecker->incrementSiteVerifyApiErrorCount();
 			$this->logCheckError( $status, $user, $token );
-			return false;
+			return null;
 		}
 
 		if ( $attempt > 1 ) {
@@ -301,6 +453,14 @@ class HCaptcha extends SimpleCaptcha {
 				]
 			);
 		}
+		return $status;
+	}
+
+	private function parseSiteVerifyResponse(
+		Status $status,
+		UserIdentity $user,
+		string $token
+	): array|false {
 		$json = FormatJson::decode( $status->getValue(), true );
 		if ( !$json ) {
 			$this->error = 'json';
@@ -314,18 +474,46 @@ class HCaptcha extends SimpleCaptcha {
 			return false;
 		}
 
-		// Verify that the sitekey is among those allowed in order to prevent
-		// client-side tampering (T410024, T410657).
-		//
-		// The sitekey is only returned in the API response for enterprise users. Non-enterprise
-		// users have no way to verify this check, so we skip it; the sitekey is instead enforced
-		// by sending it in the siteverify request above, where possible.
-		if ( $this->hCaptchaConfig->get( 'HCaptchaEnterprise' ) ) {
-			$siteKeyUsed = $json['sitekey'] ?? null;
+		return $json;
+	}
 
-			if ( !in_array( $siteKeyUsed, $this->getAllowedSiteKeysForCurrentAction() ) ) {
+	/**
+	 * Checks whether a given hCaptcha siteverify response passes the security check,
+	 * and in enterprise mode whether the sitekey used is valid for the current action.
+	 *
+	 * This check is necessary to prevent client-side tampering (T410024,
+	 * T410657).
+	 *
+	 * @param WebRequest $webRequest The web request for MediaWiki, used for logging context
+	 * @param null|string $token token from the POST data
+	 * @param array $json POST data returned from the siteverify API
+	 * @param UserIdentity $user User performing the verification
+	 * @param string[]|null $validKeys List of valid keys, null to use those for the current action. This is
+	 *   only checked if in enterprise mode.
+	 * @return bool
+	 */
+	private function hasValidKey(
+		WebRequest $webRequest,
+		?string $token,
+		array $json,
+		UserIdentity $user,
+		?array $validKeys = null
+	): bool {
+		if ( !$json ) {
+			return false;
+		}
+
+		// sitekey is only returned in the API response for enterprise users. Non-enterprise users have no way
+		// to verify this check, so we skip it.
+		if ( $this->hCaptchaConfig->get( 'HCaptchaEnterprise' ) ) {
+			if ( $validKeys === null ) {
+				$validKeys = $this->getAllowedSiteKeysForCurrentAction();
+			}
+
+			$siteKeyUsed = $json['sitekey'] ?? null;
+			if ( !in_array( $siteKeyUsed, $validKeys ) ) {
 				$this->error = 'sitekey-mismatch';
-				$this->logCheckError( $this->error, $user, $token );
+				$this->logCheckError( $this->error, $user, $token, $siteKeyUsed, $validKeys );
 				return false;
 			}
 		}
@@ -350,14 +538,34 @@ class HCaptcha extends SimpleCaptcha {
 		}
 		$this->logger->info( '{success_message} captcha solution attempt for {user}', $debugLogContext );
 
+		return true;
+	}
+
+	private function addHCaptchaScore( UserIdentity $user, array $json ): void {
 		if ( $this->hCaptchaConfig->get( 'HCaptchaDeveloperMode' )
 			|| $this->hCaptchaConfig->get( 'HCaptchaUseRiskScore' ) ) {
 			// T398333
 			$this->storeSessionScore( 'hCaptcha-score', $json['score'] ?? null, $user->getName() );
 		}
-		$this->result = $json['success'];
-		$this->resultUsesForceShowCaptchaSiteKey = $this->shouldForceShowCaptcha();
-		return $json['success'];
+	}
+
+	/**
+	 * @inheritDoc
+	 *
+	 * If the "showcaptcha" consequence is active and requires an always-challenge
+	 * sitekey, the captcha is not considered solved unless it was solved with that
+	 * specific sitekey. This prevents a normal (passive) captcha solve from
+	 * satisfying the AbuseFilter always-challenge requirement.
+	 */
+	public function isCaptchaSolved(): ?bool {
+		$solved = parent::isCaptchaSolved();
+		if ( $solved && $this->shouldForceShowCaptcha() ) {
+			$alwaysChallengeSiteKey = $this->getAlwaysChallengeSiteKey();
+			if ( $alwaysChallengeSiteKey !== null && $this->solvedCaptchaSiteKey !== $alwaysChallengeSiteKey ) {
+				return false;
+			}
+		}
+		return $solved;
 	}
 
 	/** @inheritDoc */
@@ -425,6 +633,11 @@ class HCaptcha extends SimpleCaptcha {
 		}
 
 		return true;
+	}
+
+	/** @inheritDoc */
+	public function getApiParams(): array {
+		return array_merge( parent::getApiParams(), [ 'wgConfirmEditForceShowCaptcha' ] );
 	}
 
 	/** @inheritDoc */
@@ -525,12 +738,37 @@ class HCaptcha extends SimpleCaptcha {
 		}
 
 		// ugly way to retrieve error information
-		$captcha = Hooks::getInstance( $req->getAction() );
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = MediaWikiServices::getInstance()->get( 'ConfirmEditCaptchaFactory' );
+		$captcha = $captchaFactory->getGlobalInstanceFromAuthenticationRequest(
+			$req,
+			RequestContext::getMain()->getRequest()->getSession()
+		);
 
 		$formDescriptor['captchaWord'] = [
 			'class' => HTMLHCaptchaField::class,
 			'error' => $captcha->getError(),
+			// On login, a missing token defers to AuthManager for a clearer message (T428892).
+			'deferMissingTokenToAuth' => in_array(
+				$action,
+				[ AuthManager::ACTION_LOGIN, AuthManager::ACTION_LOGIN_CONTINUE ],
+				true
+			),
 		] + $formDescriptor['captchaWord'];
+
+		// On the account creation form, move the hCaptcha disclaimer below the "Create your
+		// account" button (which has a weight of 100). This is only done in invisible mode,
+		// where the disclaimer is rendered inside this field (see HCaptchaOutput); in visible
+		// mode this field holds a user-facing widget and the disclaimer comes from showHelp(),
+		// so reordering it would move the widget rather than the disclaimer. See T428135.
+		$isAccountCreation = in_array(
+			$action,
+			[ AuthManager::ACTION_CREATE, AuthManager::ACTION_CREATE_CONTINUE ],
+			true
+		);
+		if ( $isAccountCreation && $this->hCaptchaConfig->get( 'HCaptchaInvisibleMode' ) ) {
+			$formDescriptor['captchaWord']['weight'] = self::CREATE_ACCOUNT_DISCLAIMER_WEIGHT;
+		}
 	}
 
 	/** @inheritDoc */
@@ -543,7 +781,7 @@ class HCaptcha extends SimpleCaptcha {
 	 *
 	 * This returns a value from the following sources, in order of priority:
 	 * - the HCaptchaAlwaysChallengeSiteKey from $wgCaptchaTriggers for the current action,
-	 *   if ::shouldForceShowCaptcha mode is enabled
+	 *   if ::shouldForceShowCaptcha mode is enabled and an "always challenge" sitekey has been set
 	 * - the HCaptchaSiteKey config property from $wgCaptchaTriggers for the current action
 	 * - the global $wgHCaptchaSiteKey
 	 *
@@ -552,7 +790,7 @@ class HCaptcha extends SimpleCaptcha {
 	public function getSiteKeyForAction(): string {
 		$siteKey = $this->getPrimarySiteKey();
 		if ( $this->shouldForceShowCaptcha() ) {
-			$siteKey = $this->getConfig()['HCaptchaAlwaysChallengeSiteKey'] ?? $siteKey;
+			$siteKey = $this->getAlwaysChallengeSiteKey() ?? $siteKey;
 		}
 
 		return $siteKey;
@@ -603,31 +841,36 @@ class HCaptcha extends SimpleCaptcha {
 	 * @return string[] A list of allowed hCaptcha SiteKeys allowed for this instance
 	 */
 	private function getAllowedSiteKeysForCurrentAction(): array {
-		$triggerConfig = $this->getConfig();
-
 		// In Always Challenge Mode, return only the Always Challenge SiteKey if set.
 		// If not set, fallback to normal mode behavior to avoid unexpected edge cases.
 		if ( $this->shouldForceShowCaptcha() ) {
-			if ( isset( $triggerConfig['HCaptchaAlwaysChallengeSiteKey'] ) ) {
-				return [ $triggerConfig['HCaptchaAlwaysChallengeSiteKey'] ];
+			$alwaysChallengeSiteKey = $this->getAlwaysChallengeSiteKey();
+			if ( $alwaysChallengeSiteKey ) {
+				return [ $alwaysChallengeSiteKey ];
 			}
 			// Fall through to normal mode behavior
 		}
 
-		// For normal mode, return the primary SiteKey for the current action
-		// as well as any additional keys listed as valid for it.
+		// For normal mode, return all sitekeys that are allowed for the action (including
+		// the always challenge key)
+		return $this->getAllSiteKeysForCurrentAction();
+	}
+
+	/**
+	 * Returns the list of all possible sitekeys that are configured for the current action.
+	 *
+	 * To get a list of sitekeys that are considered valid for this request, then use
+	 * {@link self::getAllowedSiteKeysForCurrentAction()} for that.
+	 *
+	 * @return string[]
+	 */
+	private function getAllSiteKeysForCurrentAction(): array {
 		$allowedKeys = array_merge(
-			// Use getPrimarySiteKey() which handles fallback to global config
 			[ $this->getPrimarySiteKey() ],
-			// Include HCaptchaAlwaysChallengeSiteKey, because the second POST
-			// after an AbuseFilter challenge will be using this SiteKey
-			[ $triggerConfig['HCaptchaAlwaysChallengeSiteKey'] ?? '' ],
-			// Retrieve any additional key listed as allowed for the requested action
-			// (i.e. those at self::getConfig()['HCaptchaAdditionalValidSiteKeys']).
-			$triggerConfig['HCaptchaAdditionalValidSiteKeys'] ?? []
+			[ $this->getAlwaysChallengeSiteKey() ],
+			$this->getConfig()['HCaptchaAdditionalValidSiteKeys'] ?? []
 		);
 
-		// Remove duplicates and empty values, if any
 		return array_values( array_filter( array_unique( $allowedKeys ) ) );
 	}
 
@@ -649,5 +892,21 @@ class HCaptcha extends SimpleCaptcha {
 		}
 
 		return $key;
+	}
+
+	/**
+	 * Returns the hCaptcha "always challenge" sitekey used by this instance, or `null` if no sitekey is configured.
+	 *
+	 * This will always return `null` if the action is {@link CaptchaTriggers::CREATE_ACCOUNT}, as that
+	 * interface does not support these challenges.
+	 */
+	private function getAlwaysChallengeSiteKey(): ?string {
+		if (
+			( $this->getConfig()['HCaptchaAlwaysChallengeSiteKey'] ?? null ) &&
+			$this->action !== CaptchaTriggers::CREATE_ACCOUNT
+		) {
+			return $this->getConfig()['HCaptchaAlwaysChallengeSiteKey'];
+		}
+		return null;
 	}
 }

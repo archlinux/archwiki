@@ -3,8 +3,8 @@
 		"authors": [
 			"Abdullahi",
 			"Abshirdheere",
-			"Macofe",
-			"AhmedG612"
+			"AhmedG612",
+			"Macofe"
 		]
 	},
 	"thanks-desc": "Waxay ku dartaa xiriirro lagu mahadceliyo isticmaaleyaasha wax ka beddelka, faallooyinka, iwm.",
@@ -20,6 +20,7 @@
 	"thanks-error-revdeleted": "Lama diri karo mahadcelin sababtoo ah dib u eegista waa la tirtiray.",
 	"thanks-error-invalidrecipient": "Lama helin qaate sax ah",
 	"thanks-error-invalidrecipient-bot": "Bots lama mahadcelin karo",
+	"thanks-error-invalidrecipient-expired": "Isticmaaleyaasha ku meelgaarka ah ee dhacay lama mahadin celin karo",
 	"thanks-error-invalidrecipient-self": "Naftaada lama mahadcelin karo",
 	"thanks-error-notloggedin": "Isticmaalayaasha aan la aqoonsan ma diri karaan mahadcelin",
 	"thanks-error-ratelimited": "{{GENDER:$1|Adiga}} waxaad dhaaftay xadka waqtiga la oggol yahay. Fadlan sug wakhti ka dibna mar kale isku day.",
@@ -33,12 +34,12 @@
 	"echo-pref-subscription-edit-thank": "Igu mahadceli wax ka beddelkeyga",
 	"echo-pref-tooltip-edit-thank": "I ogeysii marka qof iigu mahadceliyo wax ka beddel aan sameeyay.",
 	"echo-category-title-edit-thank": "Mahadsanid",
-	"notification-header-rev-thank": "$1 {{GENDER:$2|waan}} {{GENDER:$4|kaaga}} mahad celinayaa bedelka aad ku samaysay '''$3'''.",
-	"notification-header-creation-thank": "$1 {{GENDER:$2|mahadceliyay}} {{GENDER:$4|adiga}} abuuristaada <strong>$3</strong>.",
-	"notification-header-log-thank": "$1 {{GENDER:$2|mahadceliyay}} {{GENDER:$4|adiga}} ficilkaaga ku saabsan <strong>$3</strong>.",
-	"notification-compact-header-edit-thank": "$1 {{GENDER:$2|mahadceliyay}} {{GENDER:$3|adiga}}.",
-	"notification-bundle-header-rev-thank": "{{PLURAL:$1|Hal qof|$1 qof|100=99+ qof}} ayaa uga mahadceliyay {{GENDER:$3|adiga}} tafatirkaaga ee <strong>$2</strong>.",
-	"notification-bundle-header-log-thank": "{{PLURAL:$1|Hal qof|$1 qof|100=99+ qof}} ayaa uga mahadceliyay {{GENDER:$3|adiga}} falkaaga la xiriira <strong>$2</strong>.",
+	"notification-header-rev-thank": "$1 {{GENDER:$2|waan}} {{GENDER:$4|kaaga}} mahad celinayaa bedelka aad ku samaysay  <strong>$3</strong>",
+	"notification-header-creation-thank": "$1 {{GENDER:$2|mahadceliyay}} {{GENDER:$4|adiga}} abuuristaada <strong>$3</strong>",
+	"notification-header-log-thank": "$1 {{GENDER:$2|mahadceliyay}} {{GENDER:$4|adiga}} ficilkaaga ku saabsan <strong>$3</strong>",
+	"notification-compact-header-edit-thank": "$1 {{GENDER:$2|mahadceliyay}} {{GENDER:$3|adiga}}",
+	"notification-bundle-header-rev-thank": "{{PLURAL:$1|Hal qof|$1 qof|100=99+ qof}} ayaa uga mahadceliyay {{GENDER:$3|adiga}} tafatirkaaga ee <strong>$2</strong>",
+	"notification-bundle-header-log-thank": "{{PLURAL:$1|Hal qof|$1 qof|100=99+ qof}} ayaa uga mahadceliyay {{GENDER:$3|adiga}} falkaaga la xiriira <strong>$2</strong>",
 	"log-name-thanks": "Diiwaanka Mahadsanid",
 	"log-description-thanks": "Hoos waxaa ku qoran liiska isticmaalayaasha ay isticmaalayaal kale u mahadceliyeen.",
 	"logentry-thanks-thank": "$1 {{GENDER:$2|mahadceliyay}} {{GENDER:$4|$3}}",
@@ -51,8 +52,8 @@
 	"thanks-error-invalidpostid": "Aqoonsiga boostada ma aha mid sax ah.",
 	"flow-thanks-confirmation-special": "Ma rabtaa inaad si guud u dirto mahadcelin faallooyinkan?",
 	"flow-thanks-thanked-notice": "{{GENDER:$3|Adiga}} ayaa uga mahadceliyay $1 faallada {{GENDER:$2|uu sameeyay|ay sameysay|ay sameeyeen}}.",
-	"notification-header-flow-thank": "$1 {{GENDER:$2|mahadceliyay}} {{GENDER:$5|adiga}} faalladaada ku jirta \"<strong>$3</strong>\".",
-	"notification-compact-header-flow-thank": "$1 {{GENDER:$2|mahadceliyay}} {{GENDER:$3|adiga}}.",
-	"notification-bundle-header-flow-thank": "{{PLURAL:$1|Hal qof|$1 qof|100=99+ qof}} ayaa uga mahadceliyay {{GENDER:$3|adiga}} faalladaada ee \"<strong>$2</strong>\".",
+	"notification-header-flow-thank": "$1 {{GENDER:$2|mahadceliyay}} {{GENDER:$5|adiga}} faalladaada ku jirta \"<strong>$3</strong>\"",
+	"notification-compact-header-flow-thank": "$1 {{GENDER:$2|mahadceliyay}} {{GENDER:$3|adiga}}",
+	"notification-bundle-header-flow-thank": "{{PLURAL:$1|Hal qof|$1 qof|100=99+ qof}} ayaa uga mahadceliyay {{GENDER:$3|adiga}} faalladaada ee \"<strong>$2</strong>\"",
 	"ipb-action-thanks": "Dirista mahadcelin"
 }

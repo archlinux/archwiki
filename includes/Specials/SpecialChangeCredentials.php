@@ -142,7 +142,7 @@ class SpecialChangeCredentials extends AuthManagerSpecialPage {
 				'password' => [
 					'autocomplete' => 'new-password',
 					'placeholder-message' => 'createacct-yourpassword-ph',
-					'help-message' => 'createacct-useuniquepass',
+					'help-message' => '',
 				],
 				'retype' => [
 					'autocomplete' => 'new-password',
@@ -314,5 +314,7 @@ class SpecialChangeCredentials extends AuthManagerSpecialPage {
 	}
 }
 
+// @codeCoverageIgnoreStart
 /** @deprecated class alias since 1.41 */
 class_alias( SpecialChangeCredentials::class, 'SpecialChangeCredentials' );
+// @codeCoverageIgnoreEnd

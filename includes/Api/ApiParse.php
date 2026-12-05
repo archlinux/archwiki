@@ -499,7 +499,7 @@ class ApiParse extends ApiBase {
 			// TODO T371022 it should be reasonably straightforward to move this to a clone, but it requires
 			// careful checking of the clone and of what happens on the boundary of OutputPage. Leaving this as
 			// "getText-equivalent" for now; will fix in a later, independent patch.
-			$oldText = $p_result->getRawText();
+			$oldText = $p_result->getContentHolderText();
 			$newText = $p_result->runOutputPipeline( $popts, [
 				// This will have side effects on $p_result (T371022)
 				'allowClone' => false,
@@ -511,13 +511,10 @@ class ApiParse extends ApiBase {
 				'skin' => $skin,
 				'includeDebugInfo' => !$params['disablepp'] && !$params['disablelimitreport']
 			] )->getContentHolderText();
-			$p_result->setRawText( $oldText );
+			$p_result->setContentHolderText( $oldText );
 			if ( isset( $prop['text'] ) ) {
 				$result_array['text'] = $newText;
 				$result_array[ApiResult::META_BC_SUBELEMENTS][] = 'text';
-				if ( $context ) {
-					$this->getHookRunner()->onOutputPageBeforeHTML( $context->getOutput(), $result_array['text'] );
-				}
 			}
 		}
 
@@ -525,6 +522,11 @@ class ApiParse extends ApiBase {
 			// This needs to happen after running the OutputTransform pipeline so that the metadata inserted by
 			// the pipeline is also added to the OutputPage
 			$outputPage->addParserOutputMetadata( $p_result );
+
+			// Run this after OutputPageParserOutput, in the same order as OutputPage::addParserOutput()
+			if ( isset( $result_array['text'] ) ) {
+				$this->getHookRunner()->onOutputPageBeforeHTML( $outputPage, $result_array['text'] );
+			}
 
 			$this->getHookRunner()->onApiParseMakeOutputPage( $this, $outputPage );
 		}
@@ -537,7 +539,7 @@ class ApiParse extends ApiBase {
 		}
 
 		if ( isset( $prop['langlinks'] ) ) {
-			if ( $skin ) {
+			if ( $outputPage ) {
 				$langlinks = $outputPage->getLanguageLinks();
 			} else {
 				$langlinks = array_map(
@@ -599,6 +601,11 @@ class ApiParse extends ApiBase {
 				$p_result->getTOCData(), TOCData::class
 			);
 		}
+		if ( isset( $prop['parseroutput'] ) ) {
+			$result_array['parseroutput'] = $this->jsonCodec->toJsonArray(
+				$p_result, ParserOutput::class
+			);
+		}
 		if ( isset( $prop['sections'] ) || isset( $prop['tocdata'] ) ) {
 			$result_array['showtoc'] = $p_result->getOutputFlag( ParserOutputFlags::SHOW_TOC );
 		}
@@ -611,7 +618,7 @@ class ApiParse extends ApiBase {
 				$p_result->getWarningMsgs()
 			);
 			if ( $warningMsgs === [] ) {
-				// Backward compatibilty with cached ParserOutput from
+				// Backward compatibility with cached ParserOutput from
 				// MW <= 1.45 which didn't store the MessageValues (T343048)
 				$warningMsgs = array_map(
 					static fn ( $warning ) => new RawMessage( '$1', [ $warning ] ),
@@ -640,7 +647,7 @@ class ApiParse extends ApiBase {
 		}
 
 		if ( isset( $prop['headitems'] ) ) {
-			if ( $skin ) {
+			if ( $outputPage ) {
 				$result_array['headitems'] = $this->formatHeadItems( $outputPage->getHeadItemsArray() );
 			} else {
 				$result_array['headitems'] = $this->formatHeadItems( $p_result->getHeadItems() );
@@ -653,7 +660,7 @@ class ApiParse extends ApiBase {
 		}
 
 		if ( isset( $prop['modules'] ) ) {
-			if ( $skin ) {
+			if ( $outputPage ) {
 				$result_array['modules'] = $outputPage->getModules();
 				// Deprecated since 1.32 (T188689)
 				$result_array['modulescripts'] = [];
@@ -668,12 +675,13 @@ class ApiParse extends ApiBase {
 
 		if ( isset( $prop['jsconfigvars'] ) ) {
 			$showStrategyKeys = (bool)( $params['showstrategykeys'] );
-			$jsconfigvars = $skin ? $outputPage->getJsConfigVars() : $p_result->getJsConfigVars( $showStrategyKeys );
+			$jsconfigvars = $outputPage ? $outputPage->getJsConfigVars() :
+				$p_result->getJsConfigVars( $showStrategyKeys );
 			$result_array['jsconfigvars'] = ApiResult::addMetadataToResultVars( $jsconfigvars );
 		}
 
 		if ( isset( $prop['encodedjsconfigvars'] ) ) {
-			$jsconfigvars = $skin ? $outputPage->getJsConfigVars() : $p_result->getJsConfigVars();
+			$jsconfigvars = $outputPage ? $outputPage->getJsConfigVars() : $p_result->getJsConfigVars();
 			$result_array['encodedjsconfigvars'] = FormatJson::encode(
 				$jsconfigvars,
 				false,
@@ -928,7 +936,7 @@ class ApiParse extends ApiBase {
 			}
 			if ( $summary !== '' ) {
 				$summary = $this->msg( 'newsectionsummary' )
-					->rawParams( $this->parserFactory->getMainInstance()->stripSectionName( $summary ) )
+					->plaintextParams( $this->parserFactory->getMainInstance()->stripSectionName( $summary ) )
 					->inContentLanguage()->text();
 			}
 		}
@@ -1143,6 +1151,7 @@ class ApiParse extends ApiBase {
 					'properties',
 					'limitreportdata',
 					'limitreporthtml',
+					'parseroutput',
 					'parsetree',
 					'parsewarnings',
 					'parsewarningshtml',
@@ -1155,6 +1164,9 @@ class ApiParse extends ApiBase {
 					'headitems' => 'apiwarn-deprecation-parse-headitems',
 					// deprecated since 1.46: T319141
 					'sections' => [ 'apiwarn-deprecation-withreplacement', 'prop=sections', 'prop=tocdata' ],
+				],
+				EnumDef::PARAM_INTERNAL_VALUES => [
+					'parseroutput' => true, // since 1.47: T428786
 				],
 			],
 			'wrapoutputclass' => 'mw-parser-output',

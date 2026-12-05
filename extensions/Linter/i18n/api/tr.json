@@ -3,10 +3,10 @@
 		"authors": [
 			"BaRaN6161 TURK",
 			"Incelemeelemani",
+			"Leo",
 			"MuratTheTurkish",
 			"SaldırganSincap",
-			"Sezgin İbiş",
-			"Leo"
+			"Sezgin İbiş"
 		]
 	},
 	"apihelp-query+linterrors-summary": "Lint hatalarının bir listesini alın",

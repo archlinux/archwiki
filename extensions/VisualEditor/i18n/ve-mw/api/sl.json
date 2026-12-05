@@ -1,10 +1,10 @@
 {
 	"@metadata": {
 		"authors": [
+			"Ed g2s",
 			"Eleassar",
 			"Janezdrilc",
-			"Pinky sl",
-			"Ed g2s"
+			"Pinky sl"
 		]
 	},
 	"apierror-visualeditor-badcachekey": "Za ta ključ ni bilo mogoče najti predpomnjene serializacije",

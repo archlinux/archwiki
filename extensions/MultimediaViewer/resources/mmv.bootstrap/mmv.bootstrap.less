@@ -10,19 +10,18 @@
 	z-index: 1000;
 	background-color: #000;
 	display: flex;
-	justify-items: center;
-	align-items: center;
-	align-content: center;
-	justify-content: center;
+	place-items: center;
+	place-content: center;
 
 	.cdx-progress-bar {
+		.cdx-mode-dark(); // Ensure this component always renders in dark mode
 		max-width: 80vw;
 		min-width: 20vw;
 		width: 20rem;
 	}
 
-	// Alternate overlay BG color for beta UI
-	&.mw-mmv-overlay--beta {
+	// Alternate overlay BG color for MMV Vue UI
+	&.mw-mmv-overlay--vue {
 		.cdx-mode-dark();
 		background-color: @background-color-interactive-subtle;
 	}
@@ -51,7 +50,10 @@ body.mw-mmv-lightbox-open {
 
 .mw-mmv-view-expanded {
 	.cdx-button__icon {
-		.cdx-mixin-css-icon( @cdx-icon-image-gallery, @param-is-button-icon: true,
-			@param-size-icon: @size-icon-small );
+		.cdx-mixin-css-icon(
+			@cdx-icon-image-gallery,
+			@param-is-button-icon: true,
+			@param-size-icon: @size-icon-small
+		);
 	}
 }

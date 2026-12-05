@@ -12,7 +12,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "parserhook",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"config": {
 		"PFEnableStringFunctions": {
@@ -56,6 +56,14 @@
 	},
 	"AutoloadNamespaces": {
 		"MediaWiki\\Extension\\ParserFunctions\\": "includes/"
+	},
+	"attributes": {
+		"CodeMirror": {
+			"ParserFunctionNsIds": {
+				"titleparts": 0,
+				"ifexist": 0
+			}
+		}
 	},
 	"manifest_version": 2
 }

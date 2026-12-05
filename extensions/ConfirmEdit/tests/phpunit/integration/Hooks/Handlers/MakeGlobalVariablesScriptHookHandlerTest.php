@@ -1,13 +1,19 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\Tests\Integration\Hooks\Handlers;
 
+use MediaWiki\Block\AnonIpBlockTarget;
 use MediaWiki\Context\RequestContext;
-use MediaWiki\Extension\ConfirmEdit\Hooks;
+use MediaWiki\Extension\ConfirmEdit\CaptchaTriggers;
 use MediaWiki\Extension\ConfirmEdit\Hooks\Handlers\MakeGlobalVariablesScriptHookHandler;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
+use MediaWiki\Extension\ConfirmEdit\Tests\Integration\HCaptchaBlockMockTrait;
 use MediaWiki\Extension\VisualEditor\Services\VisualEditorAvailabilityLookup;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Title\Title;
+use MediaWiki\User\User;
 use MediaWikiIntegrationTestCase;
 use MobileContext;
 use Wikimedia\ArrayUtils\ArrayUtils;
@@ -17,6 +23,7 @@ use Wikimedia\ArrayUtils\ArrayUtils;
  * @group Database
  */
 class MakeGlobalVariablesScriptHookHandlerTest extends MediaWikiIntegrationTestCase {
+	use HCaptchaBlockMockTrait;
 
 	/** @dataProvider provideMakeGlobalVariablesScript */
 	public function testMakeGlobalVariablesScript( object $testCase ): void {
@@ -36,14 +43,10 @@ class MakeGlobalVariablesScriptHookHandlerTest extends MediaWikiIntegrationTestC
 				'config' => [ 'HCaptchaSiteKey' => 'bar' ]
 			],
 		] );
-		$this->overrideConfigValue(
-			'HCaptchaVisualEditorOnLoadIntegrationEnabled',
-			$testCase->hCaptchaVisualEditorOnLoadIntegrationEnabled
-		);
 		$this->clearHook( 'ConfirmEditCaptchaClass' );
 
 		$out = RequestContext::getMain()->getOutput();
-		$out->setTitle( Title::newFromText( __METHOD__ ) );
+		$out->setTitle( Title::makeTitle( NS_MAIN, 'MakeGlobalVariablesScript' ) );
 
 		if ( $testCase->isVisualEditorAvailable !== null ) {
 			$mockVisualEditorAvailabilityLookup = $this->createMock( VisualEditorAvailabilityLookup::class );
@@ -86,66 +89,64 @@ class MakeGlobalVariablesScriptHookHandlerTest extends MediaWikiIntegrationTestC
 				return false;
 			} );
 
-		Hooks::getInstance( 'create' )
-			->setForceShowCaptcha( $testCase->shouldForceShowCaptcha );
+		/** @var CaptchaFactory $captchaFactory */
+		$captchaFactory = $this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' );
+		$simpleCaptcha = $captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE );
+		$simpleCaptcha->setForceShowCaptcha( $testCase->shouldForceShowCaptcha );
 
 		// Call the hook and expect that variable is added if $isAvailable is true
 		$vars = [];
 		$objectUnderTest = new MakeGlobalVariablesScriptHookHandler(
 			$mockExtensionRegistry,
 			$this->getServiceContainer()->getMainConfig(),
+			$this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' ),
 			$mockVisualEditorAvailabilityLookup,
 			$mockMobileContext
 		);
 		$objectUnderTest->onMakeGlobalVariablesScript( $vars, $out );
 
-		if ( $testCase->expectedConfirmEditNeededForCaptchaValue === null &&
-			$testCase->expectedHCaptchaSiteKeyValue === null ) {
-			$this->assertCount( 0, $vars );
-			$this->assertNotContains(
-				'ext.confirmEdit.hCaptcha',
-				$out->getModules()
-			);
-		} else {
-			$expected = [];
+		$expected = [];
 
-			if ( $testCase->isMobileFrontendAvailable &&
-				strtolower( $testCase->createCaptchaClass ) === 'hcaptcha' &&
-				$testCase->isHCaptchaEnabledInMobileFrontend ) {
-				$expected['wgMobileFrontendSourceEditorInitializeModules'] = [
-					'ext.confirmEdit.hCaptcha'
-				];
-			}
+		$usingHCaptcha = strtolower( $testCase->createCaptchaClass ) === 'hcaptcha';
+		$mobileFrontendPathActive = $testCase->isMobileFrontendAvailable &&
+			$testCase->isHCaptchaEnabledInMobileFrontend &&
+			$usingHCaptcha;
+		$visualEditorPathActive = !$mobileFrontendPathActive &&
+			$testCase->isVisualEditorAvailable === true &&
+			$usingHCaptcha;
 
-			if ( $testCase->isMobileFrontendAvailable &&
-				strtolower( $testCase->createCaptchaClass ) === 'hcaptcha' &&
-				$testCase->isHCaptchaEnabledInMobileFrontend ) {
-				$this->assertContains( 'ext.confirmEdit.hCaptcha', $out->getModules() );
-			}
-
-			if ( $testCase->expectedMobileHCaptchaAbuseFilterEnabled ) {
-				$expected['wgConfirmEditMobileHCaptchaAbuseFilterEnabled'] = true;
-			}
-
-			if ( $testCase->expectedConfirmEditNeededForCaptchaValue !== null ) {
-				$expected['wgConfirmEditCaptchaNeededForGenericEdit'] =
-					$testCase->expectedConfirmEditNeededForCaptchaValue;
-				$expected['wgConfirmEditForceShowCaptcha'] = $testCase->shouldForceShowCaptcha;
-
-				if ( $testCase->expectedConfirmEditNeededForCaptchaValue === 'hcaptcha' ) {
-					$expected['wgConfirmEditHCaptchaSiteKey'] = 'foo';
-				}
-			}
-			if ( $testCase->expectedHCaptchaSiteKeyValue !== null ) {
-				$expected['wgConfirmEditHCaptchaSiteKey'] = $testCase->expectedHCaptchaSiteKeyValue;
-			}
-			if ( $testCase->expectedHCaptchaVisualEditorIntegrationEnabledValue !== null ) {
-				$expected['wgConfirmEditHCaptchaVisualEditorOnLoadIntegrationEnabled'] =
-					$testCase->expectedHCaptchaVisualEditorIntegrationEnabledValue;
-			}
-
-			$this->assertArrayEquals( $expected, $vars, false, true );
+		// wgMobileFrontendSourceEditorInitializeModules is set via the Mobile
+		// Frontend path, or via the VE path when MobileFrontend is also available
+		// (so the source editor can initialise hCaptcha).
+		if ( $mobileFrontendPathActive ||
+			( $visualEditorPathActive && $testCase->isMobileFrontendAvailable ) ) {
+			$expected['wgMobileFrontendSourceEditorInitializeModules'] = [
+				'ext.confirmEdit.hCaptcha'
+			];
 		}
+
+		if ( $mobileFrontendPathActive || $visualEditorPathActive ) {
+			$this->assertContains( 'ext.confirmEdit.hCaptcha', $out->getModules() );
+		}
+
+		if ( $testCase->expectedMobileHCaptchaAbuseFilterEnabled ) {
+			$expected['wgConfirmEditMobileHCaptchaAbuseFilterEnabled'] = true;
+		}
+
+		if ( $testCase->expectedConfirmEditNeededForCaptchaValue !== null ) {
+			$expected['wgConfirmEditCaptchaNeededForGenericEdit'] =
+				$testCase->expectedConfirmEditNeededForCaptchaValue;
+			$expected['wgConfirmEditForceShowCaptcha'] = $testCase->shouldForceShowCaptcha;
+
+			if ( $testCase->expectedConfirmEditNeededForCaptchaValue === 'hcaptcha' ) {
+				$expected['wgConfirmEditHCaptchaSiteKey'] = 'foo';
+			}
+		}
+		if ( $testCase->expectedHCaptchaSiteKeyValue !== null ) {
+			$expected['wgConfirmEditHCaptchaSiteKey'] = $testCase->expectedHCaptchaSiteKeyValue;
+		}
+
+		$this->assertArrayEquals( $expected, $vars, false, true );
 	}
 
 	public function testMakeGlobalVariablesScriptUserCanSkipCaptcha(): void {
@@ -166,7 +167,7 @@ class MakeGlobalVariablesScriptHookHandlerTest extends MediaWikiIntegrationTestC
 		RequestContext::getMain()->setUser( $user );
 
 		$out = RequestContext::getMain()->getOutput();
-		$out->setTitle( Title::newFromText( __METHOD__ ) );
+		$out->setTitle( Title::makeTitle( NS_MAIN, 'MakeGlobalVariablesScript' ) );
 
 		$mockMobileContext = $this->createMock( MobileContext::class );
 		$mockMobileContext->expects( $this->once() )
@@ -186,6 +187,7 @@ class MakeGlobalVariablesScriptHookHandlerTest extends MediaWikiIntegrationTestC
 		$objectUnderTest = new MakeGlobalVariablesScriptHookHandler(
 			$mockExtensionRegistry,
 			$this->getServiceContainer()->getMainConfig(),
+			$this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' ),
 			null,
 			$mockMobileContext
 		);
@@ -196,12 +198,68 @@ class MakeGlobalVariablesScriptHookHandlerTest extends MediaWikiIntegrationTestC
 		$this->assertArrayNotHasKey( 'wgConfirmEditMobileHCaptchaAbuseFilterEnabled', $vars );
 	}
 
+	public function testMakeGlobalVariablesScriptNeverEmitsBlockedIpEditingSiteKey(): void {
+		$this->markTestSkippedIfExtensionNotLoaded( 'VisualEditor' );
+
+		$this->overrideConfigValue( 'CaptchaTriggers', [
+			'create' => [
+				'trigger' => true,
+				'class' => 'HCaptcha',
+				'config' => [ 'HCaptchaSiteKey' => 'bar' ],
+			],
+			'edit' => [
+				'trigger' => true,
+				'class' => 'HCaptcha',
+				'config' => [ 'HCaptchaSiteKey' => 'bar' ],
+			],
+		] );
+		$this->overrideConfigValue( 'HCaptchaBlockedIpEditingScoreCollectionSiteKey', 'passive-site-key' );
+		$this->clearHook( 'ConfirmEditCaptchaClass' );
+
+		// A blocked IP is the case that used to emit the site key on a page
+		// view; set it up so the assertion below catches a re-introduction.
+		$mockBlock = $this->createBlockMockWithTarget(
+			true,
+			$this->createMock( AnonIpBlockTarget::class )
+		);
+
+		$mockUser = $this->createMock( User::class );
+		$mockUser->method( 'getBlock' )->willReturn( $mockBlock );
+
+		RequestContext::getMain()->setUser( $mockUser );
+		$out = RequestContext::getMain()->getOutput();
+		$out->setTitle( Title::makeTitle( NS_MAIN, 'MakeGlobalVariablesScript' ) );
+
+		$mockVisualEditorAvailabilityLookup = $this->createMock( VisualEditorAvailabilityLookup::class );
+		$mockVisualEditorAvailabilityLookup->method( 'isAvailable' )
+			->willReturn( true );
+
+		$mockExtensionRegistry = $this->createMock( ExtensionRegistry::class );
+		$mockExtensionRegistry->method( 'isLoaded' )
+			->willReturnCallback( static fn ( $name ) => $name === 'VisualEditor' );
+
+		$vars = [];
+		$objectUnderTest = new MakeGlobalVariablesScriptHookHandler(
+			$mockExtensionRegistry,
+			$this->getServiceContainer()->getMainConfig(),
+			$this->getServiceContainer()->get( 'ConfirmEditCaptchaFactory' ),
+			$mockVisualEditorAvailabilityLookup,
+			null
+		);
+		$objectUnderTest->onMakeGlobalVariablesScript( $vars, $out );
+
+		$this->assertArrayNotHasKey(
+			'wgHCaptchaBlockedIpEditingScoreCollectionSiteKey',
+			$out->getJsConfigVars()
+		);
+		// The captcha module still loads; only the score-collection variable is gone.
+		$this->assertContains( 'ext.confirmEdit.hCaptcha', $out->getModules() );
+	}
+
 	public static function provideMakeGlobalVariablesScript(): iterable {
 		$testCases = ArrayUtils::cartesianProduct(
 			// VisualEditor availability (null for not installed)
 			[ true, false, null ],
-			// $wgHCaptchaVisualEditorOnLoadIntegrationEnabled value
-			[ true, false ],
 			// MobileFrontend editor availability (null for not installed)
 			[ true, false, null ],
 			// Does the user need to complete a captcha for any edit (a "generic" edit)
@@ -218,61 +276,31 @@ class MakeGlobalVariablesScriptHookHandlerTest extends MediaWikiIntegrationTestC
 
 		foreach ( $testCases as $params ) {
 			$isVisualEditorAvailable = $params[0];
-			$isVEIntegrationEnabled = $params[1];
-			$isMobileFrontendAvailable = $params[2];
-			$shouldCheck = $params[3];
-			$shouldForceShowCaptcha = $params[4];
-			$createCaptchaClass = $params[5];
-			$isAbuseFilterAvailable = $params[6];
-			$isHCaptchaEnabledInMobileFrontend = $params[7];
+			$isMobileFrontendAvailable = $params[1];
+			$shouldCheck = $params[2];
+			$shouldForceShowCaptcha = $params[3];
+			$createCaptchaClass = $params[4];
+			$isAbuseFilterAvailable = $params[5];
+			$isHCaptchaEnabledInMobileFrontend = $params[6];
 
-			$expectedConfirmEditNeededForCaptchaValue = null;
+			$expectedConfirmEditNeededForCaptchaValue = false;
 			$expectedHCaptchaSiteKeyValue = null;
-			$expectedHCaptchaVisualEditorOnLoadIntegrationEnabledValue = null;
-
-			// The behaviour when VisualEditor and MobileFrontend are both not installed is tested by other unit
-			// tests, so we don't need to repeat that here
-			if ( $isVisualEditorAvailable === null && $isMobileFrontendAvailable === null ) {
-				continue;
-			}
 
 			// HCaptchaEnabledInMobileFrontend only affects output when MobileFrontend is available
 			if ( $isMobileFrontendAvailable === null && !$isHCaptchaEnabledInMobileFrontend ) {
 				continue;
 			}
 
-			// If VisualEditor is not installed or not available, there is no need to test when
-			// $wgHCaptchaVisualEditorOnLoadIntegrationEnabled is true (because it will never be enabled)
-			if ( $isVisualEditorAvailable !== true && $isVEIntegrationEnabled === true ) {
-				continue;
-			}
-
-			// The JavaScript config variables will be set if either VisualEditor or
-			// MobileFrontend editor is available.
-			if ( $isVisualEditorAvailable === true || $isMobileFrontendAvailable === true ) {
-				$expectedConfirmEditNeededForCaptchaValue = false;
-			}
-
-			// The JavaScript config variable will have a value of the captcha class in use if:
-			// * A captcha is needed for a generic edit or SimpleCaptcha::shouldForceShowCaptcha returns true
-			// * Either the VisualEditor or MobileFrontend editor is available
-			if (
-				( $isVisualEditorAvailable === true || $isMobileFrontendAvailable === true ) &&
-				( $shouldCheck === true || $shouldForceShowCaptcha === true )
-			) {
-				$expectedConfirmEditNeededForCaptchaValue = strtolower( $params[5] );
+			// The JavaScript config variable will have a value of the captcha class in use if a captcha
+			// is needed for a generic edit or SimpleCaptcha::shouldForceShowCaptcha returns true
+			if ( $shouldCheck === true || $shouldForceShowCaptcha === true ) {
+				$expectedConfirmEditNeededForCaptchaValue = strtolower( $createCaptchaClass );
 
 				if ( $expectedConfirmEditNeededForCaptchaValue === 'hcaptcha' ) {
 					$expectedHCaptchaSiteKeyValue = 'foo';
 					if ( $shouldForceShowCaptcha === true ) {
 						$expectedHCaptchaSiteKeyValue = 'foo-always';
 					}
-
-					// wgConfirmEditHCaptchaVisualEditorOnLoadIntegrationEnabled is true if both:
-					// * VisualEditor is available
-					// * $wgHCaptchaVisualEditorOnLoadIntegrationEnabled is true
-					$expectedHCaptchaVisualEditorOnLoadIntegrationEnabledValue = $isVisualEditorAvailable === true &&
-						$isVEIntegrationEnabled === true;
 				}
 			}
 
@@ -282,23 +310,14 @@ class MakeGlobalVariablesScriptHookHandlerTest extends MediaWikiIntegrationTestC
 				continue;
 			}
 
-			// The $wgHCaptchaVisualEditorOnLoadIntegrationEnabled values only affect the test if hCaptcha
-			// is the captcha required for a generic edit, so only test with it as false if not hCaptcha
-			if ( $expectedConfirmEditNeededForCaptchaValue !== 'hcaptcha' && $isVEIntegrationEnabled === true ) {
-				continue;
-			}
-
 			$testCase = new class(
 				expectedConfirmEditNeededForCaptchaValue:
 					$expectedConfirmEditNeededForCaptchaValue,
 				expectedHCaptchaSiteKeyValue: $expectedHCaptchaSiteKeyValue,
-				expectedHCaptchaVisualEditorIntegrationEnabledValue:
-					$expectedHCaptchaVisualEditorOnLoadIntegrationEnabledValue,
 				expectedMobileHCaptchaAbuseFilterEnabled:
 					$isMobileFrontendAvailable && $isAbuseFilterAvailable &&
 					$isHCaptchaEnabledInMobileFrontend &&
 					strtolower( $createCaptchaClass ) === 'hcaptcha',
-				hCaptchaVisualEditorOnLoadIntegrationEnabled: $isVEIntegrationEnabled,
 				isVisualEditorAvailable: $isVisualEditorAvailable,
 				isMobileFrontendAvailable: $isMobileFrontendAvailable,
 				isAbuseFilterAvailable: $isAbuseFilterAvailable,
@@ -310,10 +329,8 @@ class MakeGlobalVariablesScriptHookHandlerTest extends MediaWikiIntegrationTestC
 				public function __construct(
 					public string|bool|null $expectedConfirmEditNeededForCaptchaValue,
 					public ?string $expectedHCaptchaSiteKeyValue,
-					public ?bool $expectedHCaptchaVisualEditorIntegrationEnabledValue,
 					public bool $expectedMobileHCaptchaAbuseFilterEnabled,
 					public ?bool $isVisualEditorAvailable,
-					public bool $hCaptchaVisualEditorOnLoadIntegrationEnabled,
 					public ?bool $isMobileFrontendAvailable,
 					public bool $isAbuseFilterAvailable,
 					public bool $isHCaptchaEnabledInMobileFrontend,
@@ -325,7 +342,7 @@ class MakeGlobalVariablesScriptHookHandlerTest extends MediaWikiIntegrationTestC
 			};
 
 			yield sprintf(
-				'VisualEditor is %s with integration %s, ' .
+				'VisualEditor is %s, ' .
 					'MobileFrontend editor is %s, AbuseFilter is %s, hCaptcha in MF is %s, ' .
 					'ConfirmEdit captcha is %s and %s with force captcha %s',
 				match ( $testCase->isVisualEditorAvailable ) {
@@ -333,8 +350,6 @@ class MakeGlobalVariablesScriptHookHandlerTest extends MediaWikiIntegrationTestC
 					true => 'available',
 					false => 'not available',
 				},
-				$testCase->hCaptchaVisualEditorOnLoadIntegrationEnabled ?
-					'enabled' : 'disabled',
 				match ( $testCase->isMobileFrontendAvailable ) {
 					null => 'not installed',
 					true => 'available',

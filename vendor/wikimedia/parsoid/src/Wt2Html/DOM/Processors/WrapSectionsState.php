@@ -4,12 +4,10 @@ declare( strict_types = 1 );
 namespace Wikimedia\Parsoid\Wt2Html\DOM\Processors;
 
 use Wikimedia\Assert\Assert;
-use Wikimedia\Assert\UnreachableException;
 use Wikimedia\Parsoid\Config\Env;
 use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Core\DomSourceRange;
 use Wikimedia\Parsoid\Core\InternalException;
-use Wikimedia\Parsoid\Core\Sanitizer;
 use Wikimedia\Parsoid\Core\SectionMetadata;
 use Wikimedia\Parsoid\Core\Source;
 use Wikimedia\Parsoid\DOM\Comment;
@@ -25,7 +23,6 @@ use Wikimedia\Parsoid\Utils\DOMDataUtils;
 use Wikimedia\Parsoid\Utils\DOMUtils;
 use Wikimedia\Parsoid\Utils\PHPUtils;
 use Wikimedia\Parsoid\Utils\TokenUtils;
-use Wikimedia\Parsoid\Utils\Utils;
 use Wikimedia\Parsoid\Utils\WTUtils;
 use Wikimedia\Parsoid\Wt2Html\Frame;
 
@@ -93,54 +90,11 @@ class WrapSectionsState {
 		$this->oldLevel = $newLevel;
 		$dp = DOMDataUtils::getDataParsoid( $heading );
 
-		if (
-			// Literal HTML tags in wikitext don't get section edit links
-			WTUtils::isLiteralHTMLNode( $heading ) ||
-			// Neither do cases where the legacy preprocessor didn't tokenize a heading
-			!isset( $dp->tmp->headingIndex )
-		) {
-			$metadata->fromTitle = null;
-			$metadata->index = '';
+		if ( isset( $dp->tmp->headingData ) ) {
+			$metadata->fromTitle = $dp->tmp->headingData[0]->getPrefixedDBKey();
+			$metadata->index = 'T-' . $dp->tmp->headingData[1];
 			$metadata->codepointOffset = null;
-		} elseif ( $this->tplInfo !== null ) {
-			$dmw = DOMDataUtils::getDataMw( $this->tplInfo->first );
-			$metadata->index = ''; // Match legacy parser
-			if ( !isset( $dmw->parts ) ) {
-				// Extension or language-variant
-				// Need to determine what the output should be here
-				$metadata->fromTitle = null;
-			} elseif ( count( $dmw->parts ) > 1 ) {
-				// Multi-part content -- cannot pick a title
-				$metadata->fromTitle = null;
-			} else {
-				$p0 = $dmw->parts[0];
-				if ( !( $p0 instanceof TemplateInfo ) ) {
-					throw new UnreachableException(
-						"a single part will always be a TemplateInfo not a string"
-					);
-				}
-				if ( $p0->type === 'templatearg' ) {
-					// Since we currently don't process templates in Parsoid,
-					// this has to be a top-level {{{...}}} and so the content
-					// comes from the current page. But, legacy parser returns 'false'
-					// for this, so we'll return null as well instead of current title.
-					$metadata->fromTitle = null;
-				} elseif ( $p0->href !== null ) {
-					// Pick template title, but strip leading "./" prefix
-					$tplHref = Utils::decodeURIComponent( $p0->href );
-					$metadata->fromTitle = PHPUtils::stripPrefix( $tplHref, './' );
-					if ( $this->sectionNumber >= 0 ) {
-						// Legacy parser sets this to '' in some cases
-						// See "Templated sections (heading from template arg)" parser test
-						$metadata->index = 'T-' . $this->sectionNumber;
-					}
-				} else {
-					// Legacy parser return null here
-					$metadata->fromTitle = null;
-				}
-			}
-			$metadata->codepointOffset = null;
-		} else {
+		} elseif ( isset( $dp->tmp->headingIndex ) ) {
 			$title = $this->env->getContextTitle();
 			// Use the dbkey (underscores) instead of text (spaces)
 			$metadata->fromTitle = $title->getPrefixedDBKey();
@@ -148,7 +102,13 @@ class WrapSectionsState {
 			// Note that our DSR counts *are* byte counts, while this core
 			// interface expects *codepoint* counts.  We are going to convert
 			// these in a batch (for efficiency) in ::convertTOCOffsets() below
-			$metadata->codepointOffset = $dp->dsr->start ?? -1;
+			$metadata->codepointOffset = $dp->dsr->start ?? null;
+		} else {
+			// Cases where the legacy preprocessor didn't tokenize a heading
+			// don't get section edit links
+			$metadata->fromTitle = null;
+			$metadata->index = '';
+			$metadata->codepointOffset = null;
 		}
 
 		$metadata->anchor = DOMCompat::getAttribute( $heading, 'id' );
@@ -288,27 +248,7 @@ class WrapSectionsState {
 	// Similar to HandleParsoidSectionLinks::isHtmlHeading in OTP
 	private static function isHtmlHeading( Element $h ): bool {
 		// FIXME(T100856): stx info probably shouldn't be in data-parsoid
-		if ( !WTUtils::isLiteralHTMLNode( $h ) ) {
-			return false;
-		}
-
-		foreach ( $h->attributes as $attr ) {
-			// Condition matches DiscussionTool's CommentFormatter::handleHeading
-			if (
-				!in_array( $attr->name, [ 'id', 'data-object-id', 'about', 'typeof' ], true ) &&
-				!Sanitizer::isReservedDataAttribute( $attr->name )
-			) {
-				return true;
-			}
-		}
-
-		// Id is ignored above since it's a special case, make use of metadata
-		// to determine if it came from wikitext
-		if ( DOMDataUtils::getDataParsoid( $h )->reusedId ?? false ) {
-			return true;
-		}
-
-		return false;
+		return WTUtils::isLiteralHTMLNode( $h );
 	}
 
 	private static function isWrappableHeading( Node $node ): bool {
@@ -406,10 +346,8 @@ class WrapSectionsState {
 				$level = (int)DOMUtils::nodeName( $node )[1];
 
 				$dp = DOMDataUtils::getDataParsoid( $node );
-				if ( WTUtils::isLiteralHTMLNode( $node ) ) {
-					// HTML <h*> tags get section wrappers, but the sections are uneditable
-					// via the section editing API.
-					$this->sectionNumber = -1;
+				if ( isset( $dp->tmp->headingData ) ) {
+					$this->sectionNumber = $dp->tmp->headingData[1];
 				} elseif ( isset( $dp->tmp->headingIndex ) ) {
 					// This could be just `$this->sectionNumber++` without the
 					// complicated if-guard if T214538 were fixed in core;
@@ -835,8 +773,6 @@ class WrapSectionsState {
 	private function insertSyntheticSection(
 		Element $syntheticTocMeta, Element $insertionPoint
 	): Element {
-		$prev = $insertionPoint->previousSibling;
-
 		// Create a pseudo-section contaning the TOC
 		$syntheticTocSection = $this->doc->createElement( 'section' );
 		$syntheticTocSection->setAttribute( 'data-mw-section-id', '-2' );
@@ -844,34 +780,63 @@ class WrapSectionsState {
 		$this->pseudoSectionCount++;
 		$syntheticTocSection->appendChild( $syntheticTocMeta );
 
-		// Ensure template continuity is not broken!
-		// If $prev is not an encapsulation wrapper, nothing to do!
-		if ( $prev && WTUtils::isEncapsulationWrapper( $prev ) ) {
-			'@phan-var Element $prev';
-			$prevAbout = DOMCompat::getAttribute( $prev, 'about' );
+		return $syntheticTocSection;
+	}
 
-			// First, handle the case of section-tag-stripping that VE does.
-			// So, find the leftmost non-section-wrapper node since we want
-			// If the about ids are different, $next & $prev belong to
-			// different transclusions and the TOC meta can be left alone.
-			$next = $insertionPoint->firstChild;
-			$nextAbout = $next instanceof Element ? DOMCompat::getAttribute( $next, 'about' ) : null;
-			if ( $prevAbout === $nextAbout ) {
-				$syntheticTocMeta->setAttribute( 'about', $prevAbout );
-			}
-
-			// Now handle case of section-tags not being stripped
-			// NOTE that $syntheticMeta is before $insertipnPoint
-			// If it is not-null, it is known to be a <section>.
-			$next = $insertionPoint;
-			'@phan-var Element $next';
-			$nextAbout = $next ? DOMCompat::getAttribute( $next, 'about' ) : null;
-			if ( $prevAbout === $nextAbout ) {
-				$syntheticTocSection->setAttribute( 'about', $prevAbout );
+	/**
+	 * Ensure this new <meta> tag doesn't break the continuity of the
+	 * the inner template wrapping layer without <section> tags OR the
+	 * outer template wrapper layer with <section> tags.
+	 */
+	private function ensureTemplateWrappingContinuity( Element $tocMeta ): void {
+		// First, handle case of section-tags not being stripped.
+		// We need to do this because $tocSection may be a synthetic toc section
+		// added in insertSyntheticSection.
+		$tocSection = $tocMeta->parentNode;
+		$tocSectionPrev = $tocSection->previousSibling;
+		// $tocSectionNext is a <section> node
+		$tocSectionNext = $tocSection->nextSibling;
+		if ( $tocSectionPrev instanceof Element && $tocSectionNext instanceof Element ) {
+			$prevAbout = DOMCompat::getAttribute( $tocSectionPrev, 'about' );
+			$nextAbout = DOMCompat::getAttribute( $tocSectionNext, 'about' );
+			if ( $prevAbout !== null && $prevAbout === $nextAbout ) {
+				'@phan-var Element $tocSection';
+				$tocSection->setAttribute( 'about', $prevAbout );
 			}
 		}
 
-		return $syntheticTocSection;
+		// Next, handle case of section-tags being stripped (ex: VE).
+		// If both nodes we determine to be prev & next if sections are stripped
+		// have identical non-null about ids, add that about id to $tocMeta.
+		// Otherwise, $tocMeta can be left alone.
+
+		// Since $tocMeta is inserted before the first heading, $tocSection is
+		// (a) either a lead section,
+		// (b) or a synthetic section without any other children besides $tocMeta.
+		// If (a), $tocMeta->previousSibling is null or a non-section and $tocSectionPrev is null.
+		// If (b), $tocMeta->previousSibling is null AND $tocSectionPrev is not the lead section,
+		//         and hence not a section.
+		// So, in either case, $prev and $tocSectionPrev are both not sections.
+		// And, so we can use $prev's about id as belonging to the inner wrapping layer.
+		$prev = $tocMeta->previousSibling ?? $tocSectionPrev;
+		Assert::invariant( !$prev instanceof Element || !self::isParsoidSection( $prev ),
+			"Didn't expect a <section> here" );
+
+		$prevAbout = $prev instanceof Element ? DOMCompat::getAttribute( $prev, 'about' ) : null;
+		if ( $prevAbout !== null ) {
+			Assert::invariant( $tocMeta->nextSibling === null,
+				"tocMeta was supposed to be last child of its parent." );
+			// First child of a section won't be a section
+			$next = $tocSectionNext->firstChild;
+
+			// When <section> wrappers are stripped, $tocMeta will be sandwiched between
+			// two nodes with identical $about ids. Add the $about to $tocMeta.
+			if ( $next instanceof Element &&
+				DOMCompat::getAttribute( $next, 'about' ) === $prevAbout
+			) {
+				$tocMeta->setAttribute( 'about', $prevAbout );
+			}
+		}
 	}
 
 	private function addSyntheticTOCMarker(): void {
@@ -903,33 +868,36 @@ class WrapSectionsState {
 					$syntheticTocMeta->setAttribute( 'property', 'mw:PageProp/toc' );
 					$dmw = DOMDataUtils::getDataMw( $syntheticTocMeta );
 					$dmw->autoGenerated = true;
-					$tocIP = $this->findTOCInsertionPoint( DOMCompat::getBody( $this->doc ) );
-					if ( $tocIP === null ) {
+					$headingTocIP = $this->findTOCInsertionPoint( DOMCompat::getBody( $this->doc ) );
+					if ( $headingTocIP === null ) {
 						// should not happen, but nothing to do here!
 						return;
 					}
 
 					// NOTE: Given how <section>s are computed in this file, headings
-					// will never have previous siblings. So, we look at $eltSection's
+					// will never have previous siblings. So, we look at $sectionTocIP's
 					// previous siblings always.
-					$insertionPoint = self::findSectionAncestor( $tocIP );
+					$sectionTocIP = $headingTocIP->parentNode;
 
-					$insertionContainer = $insertionPoint->previousSibling;
+					$insertionContainer = $sectionTocIP->previousSibling;
 					if ( !$insertionContainer || DOMUtils::nodeName( $insertionContainer ) !== 'section' ) {
 						$insertionContainer = $this->insertSyntheticSection(
-							$syntheticTocMeta, $insertionPoint
+							$syntheticTocMeta, $sectionTocIP
 						);
+					} else {
+						$insertionContainer->appendChild( $syntheticTocMeta );
 					}
-					$insertionContainer->appendChild( $syntheticTocMeta );
+
+					$this->ensureTemplateWrappingContinuity( $syntheticTocMeta );
 
 					// Set a synthetic zero-length dsr to suppress noisy warnings
 					// from the round trip testing script.
-					$syntheticOffset = DOMDataUtils::getDataParsoid( $tocIP )->dsr->start ?? null;
+					$syntheticOffset = DOMDataUtils::getDataParsoid( $headingTocIP )->dsr->start ?? null;
 					if ( $syntheticOffset !== null ) {
 						$dp = DOMDataUtils::getDataParsoid( $syntheticTocMeta );
 						$dp->dsr = new DomSourceRange(
 							$syntheticOffset, $syntheticOffset, 0, 0,
-							source: DOMDataUtils::getDataParsoid( $tocIP )->dsr->source
+							source: DOMDataUtils::getDataParsoid( $headingTocIP )->dsr->source
 						);
 					}
 				}

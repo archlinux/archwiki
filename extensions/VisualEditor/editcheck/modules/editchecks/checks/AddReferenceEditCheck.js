@@ -27,18 +27,14 @@ mw.editcheck.AddReferenceEditCheck.static.title = OO.ui.deferMsg( 'editcheck-dia
 
 mw.editcheck.AddReferenceEditCheck.static.description = ve.deferJQueryMsg( 'editcheck-dialog-addref-description' );
 
-mw.editcheck.AddReferenceEditCheck.static.success = OO.ui.deferMsg( 'editcheck-dialog-addref-success-notify' );
-
 mw.editcheck.AddReferenceEditCheck.static.choices = [
 	{
 		action: 'accept',
-		label: OO.ui.deferMsg( 'editcheck-action-add-citation' ),
-		icon: 'check'
+		label: OO.ui.deferMsg( 'editcheck-action-add-citation' )
 	},
 	{
 		action: 'reject',
-		label: OO.ui.deferMsg( 'editcheck-dialog-action-no' ),
-		icon: 'close'
+		label: OO.ui.deferMsg( 'ooui-dialog-process-dismiss' )
 	}
 ];
 
@@ -78,7 +74,7 @@ mw.editcheck.AddReferenceEditCheck.prototype.onBranchNodeChange = function () {
  * @return {ve.Range[]}
  */
 mw.editcheck.AddReferenceEditCheck.prototype.findAddedContent = function ( documentModel, includeReferencedContent ) {
-	// Cache a list of ranges which will trigger the experimental "citation needed" check.
+	// Cache a list of ranges which will trigger the "citation needed" check.
 	// If they appear in the range detected by this check then that check takes precedence
 	// as it is more specific.
 	// TODO: More generic de-conflicting logic could be added at the controller level.
@@ -155,35 +151,17 @@ mw.editcheck.AddReferenceEditCheck.prototype.findAddedContent = function ( docum
 
 mw.editcheck.AddReferenceEditCheck.prototype.act = function ( choice, action, surface ) {
 	// The complex citoid workflow means that we can't just count on a single "windowAction" here...
-	const windowAction = ve.ui.actionFactory.create( 'window', surface, 'check' );
 	switch ( choice ) {
 		case 'accept':
 			ve.track( 'activity.editCheckReferences', { action: 'edit-check-confirm' } );
 
 			this.adjustForPunctuation( action.fragments[ 0 ].collapseToEnd() ).select();
 
-			return windowAction.open( 'citoid' ).then( ( instance ) => instance.closing ).then( ( citoidData ) => {
-				const citoidOrCiteDataDeferred = ve.createDeferred();
-				if ( citoidData && citoidData.action === 'manual-choose' ) {
-					// The plain reference dialog has been launched. Wait for the data from
-					// the basic Cite closing promise instead.
-					surface.getDialogs().once( 'closing', ( win, closed, citeData ) => {
-						citoidOrCiteDataDeferred.resolve( citeData );
-					} );
-				} else {
-					// "Auto"/"re-use"/"close" means Citoid is finished and we can
-					// use the data form the Citoid closing promise.
-					citoidOrCiteDataDeferred.resolve( citoidData );
+			return mw.editcheck.showCitationDialog( surface ).then( ( data ) => {
+				if ( data ) {
+					action.intendComplete();
 				}
-				const citoidOrCiteDataPromise = citoidOrCiteDataDeferred.promise();
-				citoidOrCiteDataPromise.then( ( data ) => {
-					if ( data ) {
-						// Edit check inspector is already closed by this point, but
-						// we need to end the workflow.
-						this.showSuccess();
-					}
-				} );
-				return citoidOrCiteDataPromise;
+				return data;
 			} );
 		case 'reject':
 			ve.track( 'activity.editCheckReferences', { action: 'edit-check-reject' } );

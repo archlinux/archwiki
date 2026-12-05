@@ -1,8 +1,8 @@
 {
 	"@metadata": {
 		"authors": [
-			"Orlodrim",
-			"Escargot bleu"
+			"Escargot bleu",
+			"Orlodrim"
 		]
 	},
 	"captcha-apihelp-param-captchaword": "Réponse au CAPTCHA",

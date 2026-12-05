@@ -295,7 +295,7 @@ class ContentModelChangeTest extends MediaWikiIntegrationTestCase {
 			$status = $change->$method();
 			$this->assertArrayEquals(
 				[
-					'permissionserrors', // addded by MockAuthorityTrait
+					'permissionserrors', // added by MockAuthorityTrait
 					'no edit new content model',
 					'no edit old content model',
 					'no edit at all old content model',
@@ -331,6 +331,40 @@ class ContentModelChangeTest extends MediaWikiIntegrationTestCase {
 		$status = $change->authorizeChange();
 		$this->assertStatusNotOK( $status );
 		$this->assertTrue( $status->isRateLimitExceeded() );
+	}
+
+	/**
+	 * Test that creating a new page with the default content model
+	 * doesn't create a 'contentmodel' log entry, and returns logid = 0.
+	 */
+	public function testNewPageWithDefaultModel() {
+		$wikipage = $this->getNonexistingTestPage( 'NewPageWithDefaultModel' );
+		$this->assertSame(
+			'wikitext',
+			$wikipage->getTitle()->getContentModel(),
+			'The new page should use wikitext as default'
+		);
+
+		$change = $this->newContentModelChange(
+			$this->mockRegisteredAuthorityWithPermissions( [ 'editcontentmodel' ] ),
+			$wikipage,
+			'wikitext'
+		);
+
+		$status = $change->doContentModelChange(
+			RequestContext::getMain(),
+			'Test comment',
+			false
+		);
+
+		$this->assertStatusOK( $status );
+
+		// Assert that the returned logid is 0
+		$this->assertSame(
+			0,
+			$status->getValue()['logid'],
+			'logid should be 0 when using the default content model'
+		);
 	}
 
 }

@@ -20,11 +20,13 @@ use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Tests\Language\LocalizationUpdateSpyTrait;
 use MediaWiki\Tests\Recentchanges\ChangeTrackingUpdateSpyTrait;
 use MediaWiki\Tests\Search\SearchUpdateSpyTrait;
+use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
 use MediaWikiIntegrationTestCase;
 use PHPUnit\Framework\Assert;
 use Wikimedia\ScopedCallback;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 /**
  * @covers \MediaWiki\Page\DeletePage
@@ -35,6 +37,7 @@ class DeletePageTest extends MediaWikiIntegrationTestCase {
 	use ChangeTrackingUpdateSpyTrait;
 	use SearchUpdateSpyTrait;
 	use LocalizationUpdateSpyTrait;
+	use MockAuthorityTrait;
 
 	private const PAGE_TEXT = "[[Stuart Little]]\n" .
 		"{{Multiple issues}}\n" .
@@ -62,9 +65,9 @@ class DeletePageTest extends MediaWikiIntegrationTestCase {
 		$title = Title::newFromText( $titleText, $ns );
 		$page = $this->getServiceContainer()->getWikiPageFactory()->newFromTitle( $title );
 
-		$performer = $this->getTestUser()->getAuthority();
+		$user = $this->getTestUser()->getUserIdentity();
 
-		$updater = $page->newPageUpdater( $performer )
+		$updater = $page->newPageUpdater( $user )
 			->setContent( SlotRecord::MAIN, $content );
 
 		$updater->saveRevision( CommentStoreComment::newUnsavedComment( "testing" ) );
@@ -118,7 +121,7 @@ class DeletePageTest extends MediaWikiIntegrationTestCase {
 			return;
 		}
 		$lookup = $this->getServiceContainer()->getArchivedRevisionLookup();
-		$archivedRevs = $lookup->listRevisions( $title );
+		$archivedRevs = $lookup->listArchivedRevisions( $title, $this->mockRegisteredUltimateAuthority() );
 		if ( !$archivedRevs || $archivedRevs->numRows() !== 1 ) {
 			$this->fail( 'Unexpected number of archived revisions' );
 		}
@@ -194,7 +197,8 @@ class DeletePageTest extends MediaWikiIntegrationTestCase {
 		$linkTarget = MediaWikiServices::getInstance()->getLinkTargetLookup()->getLinkTargetId(
 			Title::makeTitle( NS_TEMPLATE, 'Multiple_issues' )
 		);
-		$this->runJobs();
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'recentChangesUpdate' ] );
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'CategoryCountUpdateJob' ] );
 		$this->newSelectQueryBuilder()
 			->select( [ 'lt_namespace', 'lt_title' ] )
 			->from( 'pagelinks' )
@@ -219,10 +223,8 @@ class DeletePageTest extends MediaWikiIntegrationTestCase {
 			->assertFieldValue( 1 );
 	}
 
-	private function assertPageLinksUpdate( int $pageID, bool $shouldRunJobs ): void {
-		if ( $shouldRunJobs ) {
-			$this->runJobs();
-		}
+	private function assertPageLinksUpdate( int $pageID ): void {
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'CategoryCountUpdateJob' ] );
 
 		$this->newSelectQueryBuilder()
 			->select( [ 'lt_namespace', 'lt_title' ] )
@@ -262,10 +264,19 @@ class DeletePageTest extends MediaWikiIntegrationTestCase {
 		$this->assertArrayEquals( $expectedTags, array_map( 'intval', $actualTags ) );
 	}
 
+	private function setFakeTime( $time ) {
+		ConvertibleTimestamp::setFakeTime( $time );
+		$now = ConvertibleTimestamp::now( TS_UNIX );
+		$this->getServiceContainer()->getMainWANObjectCache()->setMockTime( $now );
+	}
+
 	/**
 	 * @dataProvider provideDeleteUnsafe
 	 */
 	public function testDeleteUnsafe( bool $suppress, array $tags, bool $immediate, string $logSubtype ) {
+		$this->setFakeTime( '2011-04-01T00:01:00Z' );
+		$this->getServiceContainer()->getWANObjectCache()->setMockTime( $time );
+
 		$teardownScope = DeferredUpdates::preventOpportunisticUpdates();
 		$pageAuthor = $this->getTestUser()->getUser();
 		$deleterUser = static::getTestSysop()->getUser();
@@ -291,6 +302,7 @@ class DeletePageTest extends MediaWikiIntegrationTestCase {
 		$editTracker = $this->getServiceContainer()->getUserEditTracker();
 		$this->assertNotFalse( $editTracker->getFirstEditTimestamp( $pageAuthor ) );
 
+		$this->setFakeTime( '2011-04-01T00:02:00Z' );
 		$reason = "testing deletion";
 		$deletePage = $this->getDeletePage( $page, $deleter );
 		$status = $deletePage
@@ -313,7 +325,7 @@ class DeletePageTest extends MediaWikiIntegrationTestCase {
 		} else {
 			$this->assertTrue( $deletePage->deletionsWereScheduled()[DeletePage::PAGE_BASE] );
 			$this->assertNull( $deletePage->getSuccessfulDeletionsIDs()[DeletePage::PAGE_BASE] );
-			$this->runJobs();
+			$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'deletePage' ] );
 			$logID = $this->getDb()->newSelectQueryBuilder()
 				->select( 'log_id' )
 				->from( 'logging' )
@@ -330,7 +342,9 @@ class DeletePageTest extends MediaWikiIntegrationTestCase {
 		$this->assertArchiveVisibility( $page->getTitle(), $suppress );
 		$this->assertDeletionLogged( $page, $id, $deleterUser, $reason, $suppress, $logSubtype, $logID );
 		$this->assertDeletionTags( $logID, $tags );
-		$this->assertPageLinksUpdate( $id, $immediate );
+		$this->assertPageLinksUpdate( $id );
+
+		$this->setFakeTime( '2011-04-01T00:03:00Z' );
 		$this->assertFalse( $editTracker->getFirstEditTimestamp( $pageAuthor ) );
 
 		ScopedCallback::consume( $teardownScope );
@@ -424,7 +438,7 @@ class DeletePageTest extends MediaWikiIntegrationTestCase {
 		$id = $page->getId();
 
 		// clear the queue
-		$this->runJobs();
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'recentChangesUpdate' ] );
 
 		$this->getServiceContainer()->getDomainEventSource()->registerListener(
 			PageDeletedEvent::TYPE,
@@ -517,7 +531,7 @@ class DeletePageTest extends MediaWikiIntegrationTestCase {
 		$deleter = new UltimateAuthority( $deleterUser );
 		$page = $this->createPage( $name, $content );
 
-		$this->runJobs();
+		$this->runJobs( [ 'minJobs' => 1 ], [ 'type' => 'recentChangesUpdate' ] );
 
 		// Should generate an RC entry for deletion,
 		// but not a regular page edit.

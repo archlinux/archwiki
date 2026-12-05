@@ -2,7 +2,7 @@
 	"$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
 	"bomFormat": "CycloneDX",
 	"specVersion": "1.6",
-	"serialNumber": "urn:uuid:7d9cc192-20d5-47ce-bb6c-d07dba688ae1",
+	"serialNumber": "urn:uuid:6f0e31fe-07fd-465e-804a-9bf8a7b0320b",
 	"version": 1,
 	"components": [
 		{
@@ -32,7 +32,7 @@
 		{
 			"type": "library",
 			"name": "codex",
-			"version": "2.5.1",
+			"version": "2.7.0",
 			"licenses": [
 				{
 					"license": {
@@ -40,7 +40,7 @@
 					}
 				}
 			],
-			"purl": "pkg:npm/@wikimedia/codex@2.5.1",
+			"purl": "pkg:npm/@wikimedia/codex@2.7.0",
 			"authors": [
 				{
 					"name": "Design System team"
@@ -59,7 +59,7 @@
 		{
 			"type": "library",
 			"name": "codex-design-tokens",
-			"version": "2.5.1",
+			"version": "2.7.0",
 			"licenses": [
 				{
 					"license": {
@@ -67,7 +67,7 @@
 					}
 				}
 			],
-			"purl": "pkg:npm/@wikimedia/codex-design-tokens@2.5.1",
+			"purl": "pkg:npm/@wikimedia/codex-design-tokens@2.7.0",
 			"authors": [
 				{
 					"name": "Design System team"
@@ -86,7 +86,7 @@
 		{
 			"type": "library",
 			"name": "codex-icons",
-			"version": "2.5.1",
+			"version": "2.7.0",
 			"licenses": [
 				{
 					"license": {
@@ -94,7 +94,7 @@
 					}
 				}
 			],
-			"purl": "pkg:npm/@wikimedia/codex-icons@2.5.1",
+			"purl": "pkg:npm/@wikimedia/codex-icons@2.7.0",
 			"authors": [
 				{
 					"name": "Design System team"
@@ -106,80 +106,6 @@
 			"externalReferences": [
 				{
 					"url": "https://doc.wikimedia.org/codex/",
-					"type": "website"
-				}
-			]
-		},
-		{
-			"type": "library",
-			"name": "url",
-			"version": "3.111.0-0ece79ce32",
-			"licenses": [
-				{
-					"license": {
-						"id": "MIT"
-					}
-				}
-			],
-			"purl": "pkg:github/mrhenry/polyfill-library@0ece79ce32",
-			"authors": [
-				{
-					"name": "Financial Times"
-				}
-			],
-			"externalReferences": [
-				{
-					"url": "https://github.com/mrhenry/polyfill-library",
-					"type": "website"
-				}
-			]
-		},
-		{
-			"type": "library",
-			"name": "fetch-polyfill",
-			"version": "3.6.2",
-			"licenses": [
-				{
-					"license": {
-						"id": "MIT"
-					}
-				}
-			],
-			"authors": [
-				{
-					"name": "GitHub"
-				},
-				{
-					"name": "Inc."
-				}
-			],
-			"externalReferences": [
-				{
-					"url": "https://github.com/github/fetch#readme",
-					"type": "website"
-				}
-			]
-		},
-		{
-			"type": "library",
-			"name": "intersection-observer",
-			"version": "0.12.0",
-			"licenses": [
-				{
-					"license": {
-						"id": "Apache-2.0"
-					}
-				}
-			],
-			"purl": "pkg:npm/intersection-observer@0.12.0",
-			"authors": [
-				{
-					"name": "Philip Walton"
-				}
-			],
-			"externalReferences": [
-				{
-					"url": "https://github.com/GoogleChromeLabs/intersection-observer",
 					"type": "website"
 				}
 			]
@@ -411,7 +337,7 @@
 		{
 			"type": "library",
 			"name": "ooui",
-			"version": "0.53.2",
+			"version": "0.54.2",
 			"licenses": [
 				{
 					"license": {
@@ -419,7 +345,7 @@
 					}
 				}
 			],
-			"purl": "pkg:npm/oojs-ui@0.53.2",
+			"purl": "pkg:npm/oojs-ui@0.54.2",
 			"authors": [
 				{
 					"name": "OOUI Team and other contributors"
@@ -472,7 +398,7 @@
 		{
 			"type": "library",
 			"name": "pinia",
-			"version": "2.0.16",
+			"version": "3.0.4",
 			"licenses": [
 				{
 					"license": {
@@ -480,7 +406,7 @@
 					}
 				}
 			],
-			"purl": "pkg:npm/pinia@2.0.16",
+			"purl": "pkg:npm/pinia@3.0.4",
 			"authors": [
 				{
 					"name": "Eduardo San Martin Morote"
@@ -488,7 +414,7 @@
 			],
 			"externalReferences": [
 				{
-					"url": "https://pinia.vuejs.org/",
+					"url": "https://pinia.vuejs.org",
 					"type": "website"
 				}
 			]
@@ -496,7 +422,7 @@
 		{
 			"type": "library",
 			"name": "qunitjs",
-			"version": "2.24.1",
+			"version": "3.0.0",
 			"licenses": [
 				{
 					"license": {
@@ -541,30 +467,6 @@
 		},
 		{
 			"type": "library",
-			"name": "vue-demi",
-			"version": "0.14.7",
-			"licenses": [
-				{
-					"license": {
-						"id": "MIT"
-					}
-				}
-			],
-			"purl": "pkg:npm/vue-demi@0.14.7",
-			"authors": [
-				{
-					"name": "Anthony Fu"
-				}
-			],
-			"externalReferences": [
-				{
-					"url": "https://github.com/vueuse/vue-demi/",
-					"type": "website"
-				}
-			]
-		},
-		{
-			"type": "library",
 			"name": "vue",
 			"version": "3.5.13",
 			"licenses": [
@@ -583,6 +485,30 @@
 			"externalReferences": [
 				{
 					"url": "https://vuejs.org/",
+					"type": "website"
+				}
+			]
+		},
+		{
+			"type": "library",
+			"name": "vue-devtools-api",
+			"version": "8.1.3",
+			"licenses": [
+				{
+					"license": {
+						"id": "MIT"
+					}
+				}
+			],
+			"purl": "pkg:npm/@vue/devtools-api@8.1.3",
+			"authors": [
+				{
+					"name": "webfansplz"
+				}
+			],
+			"externalReferences": [
+				{
+					"url": "https://github.com/vuejs/devtools#readme",
 					"type": "website"
 				}
 			]
@@ -631,6 +557,30 @@
 			"externalReferences": [
 				{
 					"url": "https://vuejs.org/",
+					"type": "website"
+				}
+			]
+		},
+		{
+			"type": "library",
+			"name": "vue-router",
+			"version": "4.5.1",
+			"licenses": [
+				{
+					"license": {
+						"id": "MIT"
+					}
+				}
+			],
+			"purl": "pkg:npm/vue-router@4.5.1",
+			"authors": [
+				{
+					"name": "Eduardo San Martin Morote"
+				}
+			],
+			"externalReferences": [
+				{
+					"url": "https://router.vuejs.org/",
 					"type": "website"
 				}
 			]

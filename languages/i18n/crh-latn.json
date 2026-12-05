@@ -237,7 +237,6 @@
 	"userlogin-yourpassword-ph": "Paroliñizni yazıñız",
 	"createacct-yourpassword-ph": "Parolni yazıñız",
 	"yourpasswordagain": "Parolni bir daa yazıñız:",
-	"createacct-useuniquepass": "Başqa iç bir saytta qullanmağanıñız beñzersiz bir parol qullanmağa tevsiye etile.",
 	"createacct-yourpasswordagain": "Parolni tasdıqlav",
 	"createacct-yourpasswordagain-ph": "Parolni bir daa yazıñız",
 	"userlogin-remembermypassword": "Sistemada qalayım",
@@ -259,7 +258,6 @@
 	"userlogin-resetpassword-link": "Paroliñizni unuttıñızmı?",
 	"userlogin-helplink2": "Kiriş içün yardım kerek",
 	"createacct-emailrequired": "E-mail adresi",
-	"createacct-emailoptional": "E-mail adresi (mecburiy degil)",
 	"createacct-email-ph": "E-mail adresiñizni yazıñız",
 	"createacct-another-email-ph": "E-mail adresiñizni yazıñız",
 	"createaccountmail": "Avtomatik olaraq meydanğa ketirilgen muvaqqat bir parol qullana bilir ve bu parolni bildirilgen e-mail adresine yollay bilirsiñiz",
@@ -270,10 +268,6 @@
 	"createacct-another-submit": "Qullanıcı esabını yarat",
 	"createacct-continue-submit": "Qullanıcı esabını yaratmağa devam et",
 	"createacct-another-continue-submit": "Qullanıcı esabını yaratmağa devam et",
-	"createacct-benefit-heading": "{{SITENAME}}nı siziñ kibi adamlar yaza.",
-	"createacct-benefit-text1": "$2 {{PLURAL:$1|deñiştirme|deñiştirme}}",
-	"createacct-benefit-text2": "$2 {{PLURAL:$1|saife|saife}}",
-	"createacct-benefit-text3": "$2 soñki vaqıtlarda {{PLURAL:$1|issesini qoşqan qullanıcı|issesini qoşqan qullanıcı}}",
 	"badretype": "Kirsetken parolleriñiz aynı degil.",
 	"userexists": "Kirsetken qullanıcı adıñız endi qullanıla.\nLütfen, başqa bir qullanıcı adı saylañız.",
 	"createacct-normalization": "Qullanıcı adıñız tehnikiy sıñırlamalardan sebep \"$2\" olaraq deñiştirilecek.",
@@ -1393,7 +1387,6 @@
 	"confirmemail_sendfailed": "{{SITENAME}} tasdıq kodunı yollap olamay. Lütfen, adreste ruhsetsiz arif ya da işaret olmağanını teşkeriñiz.\n\nServerniñ cevabı: $1",
 	"confirmemail_invalid": "Yañlış tasdıq kodu. Tasdıq kodunıñ soñki qullanma tarihı keçken ola bilir.",
 	"confirmemail_needlogin": "$1 içün başta e-mail adresiñizni tasdıqlamaq kereksiñiz.",
-	"confirmemail_success": "E-mail adresiñiz tasdıqlandı.",
 	"confirmemail_loggedin": "E-mail adresiñiz tasdıqlandı.",
 	"confirmemail_subject": "{{SITENAME}} e-mail adres tasdıqı.",
 	"confirmemail_body": "Birisi (belki siz özüñiz) $1 IP adresinden {{SITENAME}} saytında bu e-mail adresinen $2 qullanıcı esabını yarattı.\n\nBu qullanıcı esabınıñ kerçekten sizge ait olğanını\ntasdıqlamaq ve {{SITENAME}} saytındaki e-mail funktsiyalarını faal alğa ketirmek içün aşağıdaki bağlantını brauzeriñizde açıñız:\n\n$3\n\nEger qullanıcı esabı siz *yaratmasa ediñiz* e-mail adresi tasdıqlanmasını lâğu etmek içün aşağıdakı bağlantıdan keçiñiz:\n\n\n$5\n\nBu tasdıq kodu $4 tarihına qadar qullanılıp olacaq.",
@@ -1639,7 +1632,5 @@
 	"log-name-renameuser": "Qullanıcı adı deñiştirüv jurnalı",
 	"logentry-renameuser-renameuser": "$1, $4 ({{PLURAL:$6|$6 deñiştirme}}) qullanıcısınıñ adını {{GENDER:$7|$5}} olaraq {{GENDER:$2|deñiştirdi}}",
 	"logentry-renameuser-renameuser-legacier": "$1, $4 qullanıcısınıñ adını {{GENDER:$7|$5}} olaraq {{GENDER:$2|deñiştirdi}}",
-	"renameuser-renamed-notice": "Bu {{GENDER:$1|qullanıcınıñ}} adını deñiştirildi.\nAd deñiştirüv kündeligi menba olaraq aşağıda kösterilgen.",
-	"createacct-benefit-heading-temp-user": "{{SITENAME}} saytına isse qoşqanıñız içün sağ oluñız.\nDaa ziyade funktsiyağa irişmek içün qullanıcı esabını yaratıñız.",
-	"createacct-benefit-subheading-temp-user": "{{SITENAME}}nı siziñ kibi adamlar yaza. Bir qullanıcı esabınen, aşağıdaki kibi funktsiyalarğa irişim bergen daimiy ve telükesiz bir kimlikke saip ola bilesiñiz:"
+	"renameuser-renamed-notice": "Bu {{GENDER:$1|qullanıcınıñ}} adını deñiştirildi.\nAd deñiştirüv kündeligi menba olaraq aşağıda kösterilgen."
 }

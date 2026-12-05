@@ -912,7 +912,6 @@ class UserTest extends MediaWikiIntegrationTestCase {
 		$this->hideDeprecated( User::class . '::isBlockedFrom' );
 		// First, check the user isn't blocked
 		$user = $this->getMutableTestUser()->getUser();
-		$ut = Title::makeTitle( NS_USER_TALK, $user->getName() );
 		$this->assertNull( $user->getBlock( false ) );
 		$this->assertFalse( $user->isHidden() );
 
@@ -1238,7 +1237,7 @@ class UserTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame(
 			'DannyS712',
 			$user->getName(),
-			'Santiy check: Users created using ::newFromName should return the name used'
+			'Sanity check: Users created using ::newFromName should return the name used'
 		);
 
 		$user->setName( 'FooBarBaz' );

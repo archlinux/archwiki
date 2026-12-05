@@ -8,7 +8,7 @@
 
 namespace MediaWiki\Api;
 
-use MediaWiki\ChangeTags\ChangeTags;
+use MediaWiki\ChangeTags\ChangeTagsFormatter;
 use MediaWiki\ChangeTags\ChangeTagsStore;
 use Wikimedia\ParamValidator\ParamValidator;
 use Wikimedia\ParamValidator\TypeDef\IntegerDef;
@@ -24,6 +24,7 @@ class ApiQueryTags extends ApiQueryBase {
 		ApiQuery $query,
 		string $moduleName,
 		private readonly ChangeTagsStore $changeTagsStore,
+		private readonly ChangeTagsFormatter $changeTagsFormatter,
 	) {
 		parent::__construct( $query, $moduleName, 'tg' );
 	}
@@ -53,6 +54,7 @@ class ApiQueryTags extends ApiQueryBase {
 			$this->changeTagsStore->tagUsageStatistics()
 		);
 		$tags = array_keys( $tagHitcounts );
+		$tags = $this->changeTagsStore->filterViewableTags( $tags, $this->getAuthority() );
 
 		# Fetch defined tags that aren't past the continuation
 		if ( $params['continue'] !== null ) {
@@ -76,7 +78,7 @@ class ApiQueryTags extends ApiQueryBase {
 			$tag['name'] = $tagName;
 
 			if ( $fld_displayname ) {
-				$tag['displayname'] = ChangeTags::tagDescription( $tagName, $this );
+				$tag['displayname'] = $this->changeTagsFormatter->getTagDescription( $tagName, $this );
 			}
 
 			if ( $fld_description ) {
@@ -99,8 +101,6 @@ class ApiQueryTags extends ApiQueryBase {
 				$tag['source'] = [];
 				if ( $isSoftware ) {
 					$tag['source'][] = 'software';
-					// @TODO: remove backwards compatibility entry (T247552)
-					$tag['source'][] = 'extension';
 				}
 				if ( $isExplicit ) {
 					$tag['source'][] = 'manual';
@@ -121,9 +121,14 @@ class ApiQueryTags extends ApiQueryBase {
 		$result->addIndexedTagName( [ 'query', $this->getModuleName() ], 'tag' );
 	}
 
-	/** @inheritDoc */
+	/**
+	 * Using 'anon-public-user-private' as additional tags may be visible to users with
+	 * specific rights, while anon users are likely to always see the same list of tags.
+	 *
+	 * @inheritDoc
+	 */
 	public function getCacheMode( $params ) {
-		return 'public';
+		return 'anon-public-user-private';
 	}
 
 	/** @inheritDoc */

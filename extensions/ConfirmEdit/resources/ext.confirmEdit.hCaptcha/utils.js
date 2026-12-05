@@ -11,10 +11,19 @@
  * @property {string} [sitekey] The sitekey to use for the hCaptcha widget
  * @property {string} [challenge-container] The ID of a container to be used as the location
  *   of the visual challenge. Only works if using enterprise mode
+ * @property {string|Object} [theme] The theme to render the widget with (a built-in name like
+ *   'dark', or a custom theme object). Defaults to a dark theme when the page is displayed in a
+ *   dark color scheme.
+ */
+
+/**
+ * @typedef {Object} CaptchaChallengeEventData
+ * @property {string} sourceInterfaceName Name of the interface the captcha is rendered in.
  */
 
 const ErrorWidget = require( './ErrorWidget.js' );
 const ProgressIndicatorWidget = require( './ProgressIndicatorWidget.js' );
+const theme = require( './theme.js' );
 const config = require( './config.json' );
 
 /**
@@ -44,13 +53,23 @@ let errorWidget = null;
 let loadingIndicator = null;
 
 /**
+ * The elements that the status widgets have been inserted after. Tracked
+ * so that we can ensure only one set of widgets are appended after each
+ * hCaptcha field.
+ *
+ * @type {HTMLElement[]}
+ */
+let widgetsAttachedToFields = [];
+
+/**
  * Conclude and emit a performance measurement in seconds via mw.track.
  *
  * @param {Window} win A reference to the object representing the browser's window
  * @param {Object} startMark An object returned by getPerformanceStartMark().
+ * @param {'success'|'failure'} outcome Outcome of the measured operation.
  * @return {void}
  */
-function trackPerformanceTiming( win, startMark ) {
+function trackPerformanceTiming( win, startMark, outcome ) {
 	const wiki = mw.config.get( 'wgDBname' );
 	const { interfaceName, topic } = startMark;
 
@@ -73,7 +92,7 @@ function trackPerformanceTiming( win, startMark ) {
 		mw.track(
 			`stats.mediawiki_special_createaccount_${ topic.replace( /-/g, '_' ) }_duration_seconds`,
 			duration,
-			{ wiki: wiki }
+			{ wiki: wiki, outcome: outcome }
 		);
 	}
 
@@ -85,7 +104,7 @@ function trackPerformanceTiming( win, startMark ) {
 	mw.track(
 		`stats.mediawiki_confirmedit_${ topic.replace( /-/g, '_' ) }_duration_seconds`,
 		duration,
-		{ wiki: wiki, interfaceName: interfaceName }
+		{ wiki: wiki, interfaceName: interfaceName, outcome: outcome }
 	);
 }
 
@@ -99,16 +118,15 @@ function trackPerformanceTiming( win, startMark ) {
  * @return {HTMLScriptElement}
  */
 const createHCaptchaScriptTag = ( doc, apiUrlQueryParameters ) => {
-	const hCaptchaApiUrl = new URL( config.HCaptchaApiUrl );
-
-	for ( const [ name, value ] of Object.entries( apiUrlQueryParameters ) ) {
-		hCaptchaApiUrl.searchParams.set( name, value );
-	}
-
-	hCaptchaApiUrl.searchParams.set( 'onload', 'onHCaptchaSDKLoaded' );
+	const extraParams = Object.keys( apiUrlQueryParameters ).map( ( name ) => (
+		encodeURIComponent( name ) + '=' +
+		encodeURIComponent( apiUrlQueryParameters[ name ] )
+	) );
+	extraParams.push( 'onload=onHCaptchaSDKLoaded' );
+	const separator = config.HCaptchaApiUrl.includes( '?' ) ? '&' : '?';
 
 	const script = doc.createElement( 'script' );
-	script.src = hCaptchaApiUrl.toString();
+	script.src = config.HCaptchaApiUrl + separator + extraParams.join( '&' );
 	script.async = true;
 	script.className = 'mw-confirmedit-hcaptcha-script';
 	if ( config.HCaptchaApiUrlIntegrityHash ) {
@@ -142,8 +160,8 @@ const loadHCaptcha = (
 	// If any existing hCaptcha SDK script has already finished loading,
 	// then resolve the promise as we don't need to load hCaptcha again
 	const existingScriptElements = doc.querySelectorAll( '.mw-confirmedit-hcaptcha-script' );
-	for ( const scriptElement of existingScriptElements ) {
-		if ( scriptElement.classList.contains( 'mw-confirmedit-hcaptcha-script-loading-finished' ) ) {
+	for ( let i = 0; i < existingScriptElements.length; i++ ) {
+		if ( existingScriptElements[ i ].classList.contains( 'mw-confirmedit-hcaptcha-script-loading-finished' ) ) {
 			resolve();
 			return;
 		}
@@ -156,7 +174,7 @@ const loadHCaptcha = (
 	 */
 	const MAX_LOAD_ATTEMPTS = mw.config.exists( 'wgHCaptchaMaxLoadAttempts' ) ?
 		mw.config.get( 'wgHCaptchaMaxLoadAttempts' ) :
-		10;
+		3;
 
 	/**
 	 * The initial amount of time to wait before retrying loading the hCaptcha
@@ -203,22 +221,39 @@ const loadHCaptcha = (
 
 		attempts++;
 
-		mw.track( 'stats.mediawiki_confirmedit_hcaptcha_script_error_total', 1, {
-			wiki: mw.config.get( 'wgDBname' ), interfaceName: interfaceName
-		} );
-		mw.errorLogger.logError(
-			new Error( 'Unable to load hCaptcha script' ),
-			'error.confirmedit'
-		);
+		const isTerminal = attempts === MAX_LOAD_ATTEMPTS;
+		const phase = isTerminal ? 'terminal' : 'retrying';
 
-		if ( attempts === MAX_LOAD_ATTEMPTS ) {
+		mw.track( 'stats.mediawiki_confirmedit_hcaptcha_script_error_total', 1, {
+			wiki: mw.config.get( 'wgDBname' ),
+			interfaceName: interfaceName,
+			phase: phase
+		} );
+
+		const loggedError = new Error( `Unable to load hCaptcha script (${ phase })` );
+		/* eslint-disable camelcase */
+		loggedError.error_context = {
+			attempt: `${ attempts }/${ MAX_LOAD_ATTEMPTS }`,
+			hostname: win.location.hostname,
+			effectiveType: win.navigator.connection ?
+				win.navigator.connection.effectiveType :
+				'unknown',
+			timeSinceNavigationMs: String( Math.round( win.performance.now() ) ),
+			scriptSrc: script.src
+		};
+		/* eslint-enable camelcase */
+		mw.errorLogger.logError( loggedError, 'error.confirmedit' );
+
+		if ( isTerminal ) {
 			script.className = 'mw-confirmedit-hcaptcha-script mw-confirmedit-hcaptcha-script-loading-failed';
 
 			// Emit the load-duration metric only on this terminal outcome
 			// so that one flaky load does not contribute multiple samples
 			// (each covering an ever-growing portion of the retry loop)
-			// and skew the percentiles.
-			trackPerformanceTiming( win, perfStartMark );
+			// and skew the percentiles. The outcome label distinguishes
+			// these terminal-failure samples (which include the cumulative
+			// retry-backoff time) from the success samples emitted below.
+			trackPerformanceTiming( win, perfStartMark, 'failure' );
 			trackLoadAttempts( 'failure', attempts );
 
 			reject( 'generic-error' );
@@ -243,7 +278,7 @@ const loadHCaptcha = (
 	// to run init code, as the latter would run it too early and use
 	// a potentially inconsistent config.
 	win.onHCaptchaSDKLoaded = function () {
-		trackPerformanceTiming( win, perfStartMark );
+		trackPerformanceTiming( win, perfStartMark, 'success' );
 		trackLoadAttempts( 'success', attempts + 1 );
 
 		// Store that the hCaptcha script has been loaded via CSS classes.
@@ -279,9 +314,21 @@ const executeHCaptcha = ( win, captchaId, interfaceName ) => new Promise( ( reso
 	const wiki = mw.config.get( 'wgDBname' );
 	const perfStartMark = getPerformanceStartMark( win, interfaceName, 'hcaptcha-execute' );
 
-	const trackExecutionFinished = () => trackPerformanceTiming( win, perfStartMark );
+	const trackExecutionFinished = ( outcome ) => trackPerformanceTiming(
+		win, perfStartMark, outcome
+	);
 
 	try {
+		// If the user already solved the checkbox before submitting (the auto-mounted
+		// widget is interactive on page load), reuse that token instead of opening a
+		// fresh challenge.
+		const existingResponse = win.hcaptcha.getResponse( captchaId );
+		if ( existingResponse ) {
+			trackExecutionFinished( 'success' );
+			resolve( existingResponse );
+			return;
+		}
+
 		mw.track( 'stats.mediawiki_confirmedit_hcaptcha_execute_total', 1, {
 			wiki: wiki, interfaceName: interfaceName
 		} );
@@ -290,11 +337,11 @@ const executeHCaptcha = ( win, captchaId, interfaceName ) => new Promise( ( reso
 				mw.track( 'stats.mediawiki_confirmedit_hcaptcha_form_submit_total', 1, {
 					wiki: wiki, interfaceName: interfaceName
 				} );
-				trackExecutionFinished();
+				trackExecutionFinished( 'success' );
 				resolve( response );
 			} )
 			.catch( ( error ) => {
-				trackExecutionFinished();
+				trackExecutionFinished( 'failure' );
 				mw.track(
 					'stats.mediawiki_confirmedit_hcaptcha_execute_workflow_error_total', 1, {
 						code: error.replace( /-/g, '_' ),
@@ -313,10 +360,22 @@ const executeHCaptcha = ( win, captchaId, interfaceName ) => new Promise( ( reso
 				interfaceName: interfaceName
 			}
 		);
-		trackExecutionFinished();
+		trackExecutionFinished( 'failure' );
 		reject( error.message );
 	}
 } );
+
+/**
+ * Resets a rendered hCaptcha widget, discarding its token and arming a fresh
+ * challenge, so a token is never reused (hCaptcha tokens are single-use).
+ *
+ * @param {Window} win The window object, which can be changed for testing purposes
+ * @param {string} captchaId The ID of the hCaptcha instance rendered by `hcaptcha.render`
+ * @return {void}
+ */
+const resetHCaptcha = ( win, captchaId ) => {
+	win.hcaptcha.reset( captchaId );
+};
 
 /**
  * Maps an error code returned by `loadHCaptcha` or `executeHCaptcha` to
@@ -472,7 +531,7 @@ function getRecoverableErrors( interfaceName ) {
 		'rate-limited'
 	];
 
-	if ( interfaceName !== 'mobilefrontend-editor' ) {
+	if ( interfaceName !== 'mobilefrontendeditor' ) {
 		recoverableErrors.push( 'challenge-closed' );
 	}
 
@@ -493,7 +552,7 @@ function getRecoverableErrors( interfaceName ) {
  * @return {Promise<string>} An ID to be used to call {@link executeHCaptcha}.
  */
 function loadAndRenderHCaptcha( win, interfaceName, container ) {
-	return loadHCaptcha( win, interfaceName ).then(
+	return loadHCaptcha( win, interfaceName, { render: 'explicit' } ).then(
 		() => renderHCaptcha( win, interfaceName, container )
 	);
 }
@@ -515,9 +574,26 @@ function renderHCaptcha( win, interfaceName, container, renderOptions ) {
 	renderOptions = renderOptions || {};
 
 	/**
+	 * Focuses the challenge iframe when it's opened, as this does not get automatically
+	 * focused by hCaptcha on Firefox
+	 */
+	const focusChallengeIFrame = function () {
+		let challengeContainer = renderOptions[ 'challenge-container' ] || container;
+
+		if ( typeof challengeContainer === 'string' ) {
+			challengeContainer = document.getElementById( challengeContainer );
+		}
+
+		$( challengeContainer ).find( 'iframe' ).filter( function () {
+			return $( this ).css( 'visibility' ) === 'visible';
+		} ).trigger( 'focus' );
+	};
+
+	/**
 	 * Fires when a visible challenge is displayed.
 	 */
 	const onOpen = function () {
+		focusChallengeIFrame();
 		mw.track( 'stats.mediawiki_confirmedit_hcaptcha_open_callback_total', 1, {
 			wiki: mw.config.get( 'wgDBname' ),
 			interfaceName: interfaceName
@@ -525,6 +601,23 @@ function renderHCaptcha( win, interfaceName, container, renderOptions ) {
 		// Fire an event that can be used in WikimediaEvents for associating
 		// challenge opens with a user.
 		mw.track( 'confirmEdit.hCaptchaRenderCallback', 'open', interfaceName );
+
+		mw.hook( 'confirmEdit.hCaptcha.challengeOpened' ).fire(
+			/** @type {CaptchaChallengeEventData} */ {
+				sourceInterfaceName: interfaceName
+			} );
+	};
+
+	/**
+	 * Fires when a visible challenge is closed.
+	 */
+	const onClose = function () {
+		mw.track( 'confirmEdit.hCaptchaRenderCallback', 'close', interfaceName );
+
+		mw.hook( 'confirmEdit.hCaptcha.challengeClosed' ).fire(
+			/** @type {CaptchaChallengeEventData} */ {
+				sourceInterfaceName: interfaceName
+			} );
 	};
 
 	const options = {
@@ -538,7 +631,7 @@ function renderHCaptcha( win, interfaceName, container, renderOptions ) {
 			if ( renderOptions[ 'close-callback' ] ) {
 				renderOptions[ 'close-callback' ]();
 			}
-			mw.track( 'confirmEdit.hCaptchaRenderCallback', 'close', interfaceName );
+			onClose();
 		},
 		'chalexpired-callback': () => {
 			if ( renderOptions[ 'chalexpired-callback' ] ) {
@@ -572,7 +665,40 @@ function renderHCaptcha( win, interfaceName, container, renderOptions ) {
 		options[ 'challenge-container' ] = renderOptions[ 'challenge-container' ];
 	}
 
+	if ( renderOptions.theme ) {
+		options.theme = renderOptions.theme;
+	} else if ( theme.isDarkMode( win ) ) {
+		const customThemeSupported = config.HCaptchaEnterprise || config.HCaptchaCustomThemeSupported;
+		if ( customThemeSupported ) {
+			options.theme = theme.getDarkThemeValue();
+			// Enables the iframe color-scheme override (see the .less) for the custom-object
+			// path only; on the built-in 'dark' theme that override would invert it to light.
+			win.document.documentElement.classList.add( 'ext-confirmEdit-hCaptcha-customDarkTheme' );
+		} else {
+			options.theme = 'dark';
+		}
+	}
+
 	return win.hcaptcha.render( container, options );
+}
+
+/**
+ * Returns the sitekey to be used for the edit. If the API response provides a sitekey to be used,
+ * then that sitekey should be preferred over this one.
+ *
+ * @return {string}
+ */
+function getHCaptchaSiteKey() {
+	return mw.config.get( 'wgConfirmEditHCaptchaSiteKey' ) || config.HCaptchaSiteKey;
+}
+
+/**
+ * Returns whether hCaptcha should be displayed in invisible mode.
+ *
+ * @return {boolean}
+ */
+function isHCaptchaInInvisibleMode() {
+	return config.HCaptchaInvisibleMode;
 }
 
 /**
@@ -581,21 +707,23 @@ function renderHCaptcha( win, interfaceName, container, renderOptions ) {
  * @private
  */
 function initializeStatusWidgets( $hCaptchaField ) {
-	if ( statusWidgetsInitialized ) {
-		return;
+	if ( !statusWidgetsInitialized ) {
+		statusWidgetsInitialized = true;
+		errorWidget = new ErrorWidget();
+		loadingIndicator = new ProgressIndicatorWidget(
+			mw.msg( 'hcaptcha-loading-indicator-label' )
+		);
+
+		loadingIndicator.$element.addClass( 'ext-confirmEdit-hCaptchaLoadingIndicator' );
+		loadingIndicator.$element.hide();
+		errorWidget.$element.hide();
 	}
 
-	statusWidgetsInitialized = true;
-	errorWidget = new ErrorWidget();
-	loadingIndicator = new ProgressIndicatorWidget(
-		mw.msg( 'hcaptcha-loading-indicator-label' )
-	);
-
-	loadingIndicator.$element.addClass( 'ext-confirmEdit-hCaptchaLoadingIndicator' );
-	loadingIndicator.$element.hide();
-	errorWidget.$element.hide();
-
-	$hCaptchaField.after( loadingIndicator.$element, errorWidget.$element );
+	const fieldElement = $hCaptchaField[ 0 ];
+	if ( !widgetsAttachedToFields.includes( fieldElement ) ) {
+		widgetsAttachedToFields.push( fieldElement );
+		$hCaptchaField.after( loadingIndicator.$element, errorWidget.$element );
+	}
 }
 
 /**
@@ -665,15 +793,19 @@ function reset() {
 	statusWidgetsInitialized = false;
 	errorWidget = null;
 	loadingIndicator = null;
+	widgetsAttachedToFields = [];
 }
 
 module.exports = {
 	executeHCaptcha: executeHCaptcha,
+	resetHCaptcha: resetHCaptcha,
 	getRecoverableErrors: getRecoverableErrors,
 	loadHCaptcha: loadHCaptcha,
 	mapErrorCodeToMessageKey: mapErrorCodeToMessageKey,
 	loadAndRenderHCaptcha: loadAndRenderHCaptcha,
 	renderHCaptcha: renderHCaptcha,
+	getHCaptchaSiteKey: getHCaptchaSiteKey,
+	isHCaptchaInInvisibleMode: isHCaptchaInInvisibleMode,
 	showError: showError,
 	hideError: hideError,
 	showLoadingIndicator: showLoadingIndicator,

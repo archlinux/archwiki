@@ -16,6 +16,7 @@ $specialPageAliases = [];
 $specialPageAliases['en'] = [
 	'CollabPad' => [ 'CollabPad', 'Collab Pad' ],
 	'EditChecks' => [ 'EditChecks', 'Edit checks' ],
+	'EditCheckHeadless' => [ 'EditCheckHeadless', 'Edit check headless' ],
 ];
 
 /** Arabic
@@ -47,6 +48,11 @@ $specialPageAliases['mk'] = [
  */
 $specialPageAliases['mr'] = [
 	'CollabPad' => [ 'सहसंपादनपत्र' ],
+];
+
+/** Ukrainian (українська) */
+$specialPageAliases['uk'] = [
+	'EditChecks' => [ 'Перевірки_редагувань' ],
 ];
 
 /** Urdu

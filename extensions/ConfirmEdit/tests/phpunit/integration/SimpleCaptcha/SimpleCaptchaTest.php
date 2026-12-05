@@ -1,7 +1,10 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\Tests\Integration\SimpleCaptcha;
 
+use Generator;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\ConfirmEdit\CaptchaTriggers;
 use MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha;
@@ -14,7 +17,6 @@ use MediaWiki\User\User;
 use MediaWikiIntegrationTestCase;
 use Wikimedia\ScopedCallback;
 use Wikimedia\TestingAccessWrapper;
-use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 /**
  * @covers \MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha
@@ -41,6 +43,15 @@ class SimpleCaptchaTest extends MediaWikiIntegrationTestCase {
 
 	public function testGetName() {
 		$this->assertEquals( 'SimpleCaptcha', ( new SimpleCaptcha )->getName() );
+	}
+
+	public function testGetCaptchaApiData(): void {
+		$testObject = new SimpleCaptcha();
+		$captchaData = $testObject->getCaptchaApiData();
+
+		$this->assertSame( 'simple', $captchaData['type'] );
+		$this->assertArrayHasKey( 'id', $captchaData );
+		$this->assertArrayHasKey( 'question', $captchaData );
 	}
 
 	/**
@@ -137,7 +148,7 @@ class SimpleCaptchaTest extends MediaWikiIntegrationTestCase {
 				],
 			],
 		] );
-		$title = Title::newFromText( 'Main' );
+		$title = Title::makeTitle( NS_MAIN, 'Main' );
 		$this->assertEquals( $expected, $captcha->triggersCaptcha( $trigger, $title ) );
 	}
 
@@ -222,6 +233,65 @@ class SimpleCaptchaTest extends MediaWikiIntegrationTestCase {
 		$this->assertTrue( $actual );
 	}
 
+	/**
+	 * @dataProvider provideShouldSkipCaptcha
+	 */
+	public function testShouldSkipCaptcha(
+		bool $forceShow,
+		bool $isSystemUser,
+		bool $isBot,
+		bool $hasSkipcaptchaRight,
+		bool $expected
+	): void {
+		$testObject = new SimpleCaptcha();
+		$testObject->setForceShowCaptcha( $forceShow );
+
+		$user = $this->createMock( User::class );
+		$user->method( 'isSystemUser' )->willReturn( $isSystemUser );
+		$user->method( 'isBot' )->willReturn( $isBot );
+		$user->method( 'isAllowed' )->willReturn( $hasSkipcaptchaRight );
+
+		$this->assertSame( $expected, $testObject->shouldSkipCaptcha( $user ) );
+	}
+
+	public static function provideShouldSkipCaptcha(): Generator {
+		yield 'no force-show honors the skipcaptcha right' => [
+			'forceShow' => false,
+			'isSystemUser' => false,
+			'isBot' => false,
+			'hasSkipcaptchaRight' => true,
+			'expected' => true,
+		];
+		yield 'no force-show without exemption' => [
+			'forceShow' => false,
+			'isSystemUser' => false,
+			'isBot' => false,
+			'hasSkipcaptchaRight' => false,
+			'expected' => false,
+		];
+		yield 'force-show overrides the skipcaptcha right' => [
+			'forceShow' => true,
+			'isSystemUser' => false,
+			'isBot' => false,
+			'hasSkipcaptchaRight' => true,
+			'expected' => false,
+		];
+		yield 'force-show exempts a system user' => [
+			'forceShow' => true,
+			'isSystemUser' => true,
+			'isBot' => false,
+			'hasSkipcaptchaRight' => false,
+			'expected' => true,
+		];
+		yield 'force-show exempts a bot' => [
+			'forceShow' => true,
+			'isSystemUser' => false,
+			'isBot' => true,
+			'hasSkipcaptchaRight' => false,
+			'expected' => true,
+		];
+	}
+
 	public function testTriggersCaptchaReturnsEarlyIfCaptchaSolved() {
 		$this->overrideConfigValue( 'CaptchaTriggers', [
 			'edit' => true,
@@ -235,7 +305,6 @@ class SimpleCaptchaTest extends MediaWikiIntegrationTestCase {
 
 	public function testForceShowCaptcha() {
 		$this->overrideConfigValues( [
-			'CaptchaAbuseFilterCaptchaConsequenceTTL' => 300,
 			'CaptchaTriggers' => [
 				'edit' => false,
 			],
@@ -276,81 +345,5 @@ class SimpleCaptchaTest extends MediaWikiIntegrationTestCase {
 			[ false, true, true ],
 			[ true, true, true ]
 		];
-	}
-
-	/**
-	 * @dataProvider storesForceShowCaptchaFlagInSessionDataProvider
-	 */
-	public function testStoresForceShowCaptchaFlagInSession(
-		int $expectedExpirationTimestamp,
-		int $currentTimestamp,
-		?int $ttl
-	): void {
-		ConvertibleTimestamp::setFakeTime( $currentTimestamp );
-		$this->overrideConfigValue(
-			'CaptchaAbuseFilterCaptchaConsequenceTTL',
-			$ttl
-		);
-
-		$session = RequestContext::getMain()->getRequest()->getSession();
-		$captcha = new SimpleCaptcha();
-
-		$captcha->setForceShowCaptcha( true );
-
-		$this->assertEquals(
-			$expectedExpirationTimestamp,
-			$session->get(
-				SimpleCaptcha::ABUSEFILTER_CAPTCHA_CONSEQUENCE_SESSION_KEY
-			),
-			'The session variable should hold the expiration timestamp'
-		);
-	}
-
-	public static function storesForceShowCaptchaFlagInSessionDataProvider(): array {
-		return [
-			'Configured with a TTL of 1 minute' => [
-				'expectedExpirationTimestamp' => 1750000060,
-				'currentTimestamp' => 1750000000,
-				'ttl' => 60,
-			],
-			'Configured with a TTL of 2 minutes' => [
-				'expectedExpirationTimestamp' => 1750000120,
-				'currentTimestamp' => 1750000000,
-				'ttl' => 120,
-			],
-			'Configured with a TTL of 5 minutes' => [
-				'expectedExpirationTimestamp' => 1750000300,
-				'currentTimestamp' => 1750000000,
-				'ttl' => 300,
-			],
-		];
-	}
-
-	public function testDisablingForceShowCaptchaRemovesSessionVar(): void {
-		ConvertibleTimestamp::setFakeTime( 1750000000 );
-		$this->overrideConfigValue(
-			'CaptchaAbuseFilterCaptchaConsequenceTTL',
-			60
-		);
-
-		$session = RequestContext::getMain()->getRequest()->getSession();
-		$captcha = new SimpleCaptcha();
-		$captcha->setForceShowCaptcha( true );
-
-		$this->assertEquals(
-			1750000060,
-			$session->get(
-				SimpleCaptcha::ABUSEFILTER_CAPTCHA_CONSEQUENCE_SESSION_KEY
-			),
-			'The session variable should hold the expiration timestamp'
-		);
-
-		$captcha->setForceShowCaptcha( false );
-		$this->assertFalse(
-			$session->exists(
-				SimpleCaptcha::ABUSEFILTER_CAPTCHA_CONSEQUENCE_SESSION_KEY
-			),
-			'The session variable should have been removed'
-		);
 	}
 }

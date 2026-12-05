@@ -1,5 +1,4 @@
 <?php
-declare( strict_types = 1 );
 
 /**
  * Builtin functions
@@ -875,7 +874,7 @@ class Less_Functions {
 		foreach ( $order as $a ) {
 			$args[] = $a->toCSS();
 		}
-		return new Less_Tree_Anonymous( ( $isMin ? 'min(' : 'max(' ) . implode( ( $this->env->compress ? ',' : ', ' ), $args ) . ')' );
+		return new Less_Tree_Anonymous( ( $isMin ? 'min(' : 'max(' ) . implode( ( Less_Parser::$options['compress'] ? ',' : ', ' ), $args ) . ')' );
 	}
 
 	public function min( ...$args ) {

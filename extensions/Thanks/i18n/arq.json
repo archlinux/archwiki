@@ -1,8 +1,8 @@
 {
 	"@metadata": {
 		"authors": [
-			"Oldstoneage",
-			"Bachounda"
+			"Bachounda",
+			"Oldstoneage"
 		]
 	},
 	"thanks-thank": "{{GENDER:$1|{{GENDER:$2|شكر}}}}",

@@ -103,13 +103,11 @@
 		}
 	}
 
-	/* stylelint-disable no-descending-specificity */
 	&-floating-top &-scrollback-top,
 	&-floating-bottom &-scrollback-bottom {
 		opacity: 1;
 		transform: translate( -50%, 0 );
 	}
-	/* stylelint-enable no-descending-specificity */
 
 	.ve-ui-targetToolbar > .oo-ui-toolbar-bar {
 		background: none;
@@ -276,12 +274,12 @@
 		background: @background-color-interactive-subtle;
 		padding: 0.5em 1em;
 		// Establish a block formatting context, so that floated content (e.g. image thumbnails)
-		// doesn't leak out and mess up our layout. (Also hides the 'Preview' label when empty.)
+		// doesn't leak out and mess up our layout.
 		overflow: hidden;
 
 		&:empty {
-			height: 0;
-			padding: 0;
+			// Hide the 'Preview' label from screen readers too, not just visually (T283847)
+			display: none;
 		}
 
 		&::before {
@@ -348,6 +346,7 @@
 			font-size: @font-size-small;
 		}
 
+		/* stylelint-disable no-descending-specificity */
 		&-open {
 			transform: translate( -50%, 0 );
 			opacity: 1;

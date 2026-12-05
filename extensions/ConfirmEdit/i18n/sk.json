@@ -19,6 +19,7 @@
 	"captcha-badlogin": "V záujme ochrany tejto wiki pred automatizovanými lámaniami hesiel, prosím, vyriešte nižšie uvedenú úlohu a zadajte odpoveď do poľa ([[Special:Captcha/help|viac informácií]]):",
 	"captcha-createaccount": "V záujme ochrany tejto wiki pred automatizovaným vytváraním účtov, prosím, vyriešte nižšie uvedenú úlohu a zadajte odpoveď do poľa ([[Special:Captcha/help|viac informácií]]):",
 	"captcha-createaccount-fail": "Nesprávny alebo chýbajúci kód CAPTCHA.",
+	"captcha-login-required": "Vyžaduje sa ďalší krok overenia. Odošlite formulár znova.",
 	"captcha-create": "Aby ste mohli vytvoriť túto stránku, vyriešte, prosím, nižšie uvedenú úlohu a napíšte odpoveď do poľa ([[Special:Captcha/help|viac informácií]]):",
 	"captcha-sendemail": "V záujme ochrany tejto wiki pred automatizovaným spamom, prosím, vyriešte nižšie uvedenú úlohu a napíšte odpoveď do poľa ([[Special:Captcha/help|viac informácií]]):",
 	"captcha-sendemail-fail": "Nesprávny alebo chýbajúci kód CAPTCHA.",
@@ -36,5 +37,6 @@
 	"confirmedit-preview-valid": "platný",
 	"confirmedit-preview-invalid": "neplatný",
 	"confirmedit-preview-description": "Nasledujúca tabuľka zobrazuje zoznam riadkov na tejto stránke a či ide o platnú IP adresu alebo rozsah IP adries. Ak je riadok platná IP adresa alebo rozsah IP adries, bude vylúčený z kontrol CAPTCHA, neplatné riadky sa ignorujú. Príkladom platného rozsahu IP adries je 69.208.0.0/16, ktorý siaha od 69.208.0.0 po 69.208.255.255. [https://www.mediawiki.org/wiki/Special:MyLanguage/Help:Range_blocks#Calculating_the_CIDR_suffix Ďalšie informácie] o výpočte rozsahu IP adries.",
-	"abusefilter-edit-action-showcaptcha": "Na vykonanie akcie vyžadovať overenie CAPTCHA"
+	"abusefilter-edit-action-showcaptcha": "Na vykonanie akcie vyžadovať overenie CAPTCHA",
+	"abusefilter-edit-action-showcaptcha-help": "Táto voľba ovplyvní aj používateľov, ktorí sú inak z CAPTCHA vyňatí."
 }

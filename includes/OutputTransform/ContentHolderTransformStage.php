@@ -21,17 +21,18 @@ use Wikimedia\Assert\Assert;
  */
 class ContentHolderTransformStage extends OutputTransformStage {
 	public function __construct(
-		ServiceOptions $options, LoggerInterface $logger,
+		ServiceOptions $options,
+		LoggerInterface $logger,
 		/** The HTML transform. */
-		private ContentTextTransformStage $textTransform,
+		private OutputTransformStage&TextTransformStage $textTransform,
 		/** The DOM transform. */
-		private ContentDOMTransformStage $domTransform,
+		private OutputTransformStage&DOMTransformStage $domTransform,
 		/**
 		 * True if only one of $textTransform and $domTransform are expected to apply;
 		 * false if both transforms are equivalent and either can be selected depending
 		 * on the ContentHolder preferences.
 		 */
-		private bool $exclusive = false
+		private bool $exclusive = false,
 	) {
 		parent::__construct( $options, $logger );
 	}

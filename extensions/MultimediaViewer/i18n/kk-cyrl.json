@@ -9,7 +9,6 @@
 		]
 	},
 	"multimediaviewer-desc": "Толық экранды интерфейсте шағын суреттерді өлшемін үлкенірек етіп кеңейту",
-	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Медиа қараушыны]</span> қосу",
 	"multimediaviewer-file-page": "Тиісті файл бетіне өту",
 	"multimediaviewer-repository-local": "Көбірек егжей-тегжейі",
 	"multimediaviewer-datetime-created": "Құрылған кезі: $1",
@@ -19,7 +18,6 @@
 	"multimediaviewer-multiple-authors-combine": "$1 және $2",
 	"multimediaviewer-metadata-error": "Сурет деректері жүктелмеді (қате: $1)",
 	"multimediaviewer-thumbnail-error": "Кешіріңіз, файл көрсетілмеді",
-	"multimediaviewer-thumbnail-error-retry": "Қайталау",
 	"multimediaviewer-license-cc-pd": "Қоғамдық қазына",
 	"multimediaviewer-license-pd": "Қоғамдық қазына",
 	"multimediaviewer-license-default": "Лицензияны көру",
@@ -68,11 +66,5 @@
 	"multimediaviewer-download-optional-attribution-cta-header": "Авторын анықтай аласыз",
 	"multimediaviewer-download-attribution-cta": "Қалай екенін маған көрсет",
 	"multimediaviewer-attr-plain": "Жәй мәтін",
-	"multimediaviewer-disable-confirmation-header": "Медиа көргішті өшірдіңіз",
-	"multimediaviewer-enable-dialog-header": "Медиа көргішті қосасыз ба?",
-	"multimediaviewer-enable-submit-button": "Медиа көргішті қосу",
-	"multimediaviewer-enable-confirmation-header": "Медиа көргішті барлық файл үшін қостыңыз",
-	"multimediaviewer-enable-alert": "Медиа көргіш өшірілді",
-	"multimediaviewer-disable-info-title": "Медиа көргішті өшіріп тастағансыз",
-	"multimediaviewer-disable-info": "Медиа қарап шығушымен жеке файлдарды қарай аласыз"
+	"multimediaviewer-optin-pref": "<span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Медиа қараушыны]</span> қосу"
 }

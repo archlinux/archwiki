@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * @license GPL-2.0-or-later
  * @file
@@ -8,6 +9,7 @@ namespace MediaWiki\Extension\OATHAuth\Key;
 
 use Base32\Base32;
 use MediaWiki\Extension\OATHAuth\OATHAuthServices;
+use MediaWiki\MediaWikiServices;
 use RuntimeException;
 use UnexpectedValueException;
 use Wikimedia\Timestamp\ConvertibleTimestamp;
@@ -22,7 +24,7 @@ class RecoveryCode {
 	/**
 	 * Length (in bytes) that recovery codes should be
 	 */
-	private const RECOVERY_CODE_LENGTH = 10;
+	private const int RECOVERY_CODE_LENGTH = 10;
 
 	/**
 	 * Creates a new recovery code for the specified plaintext code
@@ -148,7 +150,12 @@ class RecoveryCode {
 		return ConvertibleTimestamp::now() > $expiry;
 	}
 
+	public function isInitial(): bool {
+		return $this->data['initial'] ?? false;
+	}
+
 	private static function getEncryptionHelper(): EncryptionHelper {
-		return OATHAuthServices::getInstance()->getEncryptionHelper();
+		return OATHAuthServices::getInstance( MediaWikiServices::getInstance() )
+			->getEncryptionHelper();
 	}
 }

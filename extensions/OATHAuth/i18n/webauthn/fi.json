@@ -8,7 +8,7 @@
 	"oathauth-webauthn-javascript-required": "JavaScriptin on oltava käytössä selaimessasi käyttääksesi suojausavainta.",
 	"oathauth-webauthn-ui-login-prompt": "Käytä suojausavaintasi tai seuraa selaimesi ohjeita.",
 	"oathauth-webauthn-ui-add-key": "Lisää avain",
-	"oathauth-webauthn-error-browser-unsupported": "Tämä selain ei tue suojausavaimella tunnistautumista tai se ei ole saatavilla tälle verkkosivustolle. Kokeile toista selainta. [https://www.mediawiki.org/wiki/Extension:WebAuthn#Browser_support Lisätietoja]",
+	"oathauth-webauthn-error-browser-unsupported": "Tämä selain ei tue suojausavaimella tunnistautumista tai se ei ole saatavilla tälle verkkosivustolle. Kokeile toista selainta. [https://www.mediawiki.org/wiki/Extension:OATHAuth#WebAuthn_browser_support Lisätietoja]",
 	"oathauth-webauthn-error-browser-unsupported-console": "Tämä selain ei tue suojausavaimella tunnistautumista tai se ei ole saatavilla tälle verkkosivustolle.",
 	"oathauth-webauthn-error-auth-generic": "Tunnistautumisprosessi keskeytettiin. Aloita tunnistautuminen uudelleen.",
 	"oathauth-webauthn-error-reg-generic": "Avaintasi ei voitu vahvistaa. Aloita rekisteröintiprosessi uudelleen.",

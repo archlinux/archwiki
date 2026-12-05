@@ -20,6 +20,7 @@ use Exception;
 use InvalidArgumentException;
 use MediaWiki\FileRepo\File\File;
 use MediaWiki\FileRepo\File\UnregisteredLocalFile;
+use MediaWiki\Language\LanguageCode;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Media\MediaTransformError;
@@ -109,6 +110,15 @@ class ThumbnailEntryPoint extends MediaWikiEntryPoint {
 		if ( isset( $params['p'] ) ) {
 			$params['page'] = $params['p'];
 		}
+		// Basic check of the 'lang' parameter's format.
+		if ( isset( $params['lang'] ) ) {
+			if ( $params['lang'] === '' ) {
+				unset( $params['lang'] );
+			} elseif ( !LanguageCode::isWellFormedLanguageTag( $params['lang'] ) ) {
+				$this->thumbErrorText( 400, 'The specified language code is not well-formed.' );
+				return;
+			}
+		}
 
 		// Is this a thumb of an archived file?
 		$isOld = (bool)( $params['archived'] ?? false );
@@ -127,7 +137,27 @@ class ThumbnailEntryPoint extends MediaWikiEntryPoint {
 
 		// Actually fetch the image. Method depends on whether it is archived or not.
 		if ( $isTemp ) {
+			// Special:UploadStash is the normal way to access thumbnails of temp
+			// files, with authentication. However, it can proxy scaling requests
+			// to a remote scaler, and that might be us. Require a secret key to
+			// be configured and sent. (T130436)
 			$repo = $localRepo->getTempRepo();
+			$expectedKey = $localRepo->getThumbProxySecret();
+			if ( !$expectedKey ) {
+				$this->thumbErrorText( 403, 'Access denied. ' .
+					'Use Special:UploadStash for user access to temporary thumbnails. ' .
+					'Configure thumbProxySecret to use thumb_handler.php as a remote ' .
+					'scaler backend.'
+				);
+				return;
+			}
+			$receivedKey = $this->getRequest()->getHeader( 'X-Swift-Secret' );
+			if ( !$receivedKey || !hash_equals( $expectedKey, $receivedKey ) ) {
+				$this->thumbErrorText( 403, 'Access denied: incorrect X-Swift-Secret. ' .
+					'Use Special:UploadStash for user access to temporary thumbnails. ' );
+				return;
+			}
+
 			$img = new UnregisteredLocalFile( false, $repo,
 				# Temp files are hashed based on the name without the timestamp.
 				# The thumbnails will be hashed based on the entire name however.
@@ -138,13 +168,16 @@ class ThumbnailEntryPoint extends MediaWikiEntryPoint {
 			// Format is <timestamp>!<name>
 			$bits = explode( '!', $fileName, 2 );
 			if ( count( $bits ) != 2 ) {
-				$this->thumbError( 404, $this->getContext()->msg( 'badtitletext' )->parse() );
+				$this->thumbErrorText(
+					404,
+					"The archived file name '$fileName' is not in the expected '<timestamp>!<name>' format."
+				);
 				return;
 			}
 			$archiveTimestamp = $bits[0];
 			$title = Title::makeTitleSafe( NS_FILE, $bits[1] );
 			if ( !$title ) {
-				$this->thumbError( 404, $this->getContext()->msg( 'badtitletext' )->parse() );
+				$this->thumbErrorText( 404, "The source file name '$fileName' is not a valid title." );
 				return;
 			}
 			$img = $localRepo->newFromArchiveName( $title, $fileName );
@@ -154,7 +187,7 @@ class ThumbnailEntryPoint extends MediaWikiEntryPoint {
 
 		// Check the source file title
 		if ( !$img ) {
-			$this->thumbError( 404, $this->getContext()->msg( 'badtitletext' )->parse() );
+			$this->thumbErrorText( 404, "The source file name '$fileName' is not a valid title." );
 			return;
 		}
 
@@ -171,10 +204,12 @@ class ThumbnailEntryPoint extends MediaWikiEntryPoint {
 
 		// Do rendering parameters extraction from thumbnail name.
 		if ( isset( $params['thumbName'] ) ) {
-			$params = $this->extractThumbParams( $img, $params );
+			$params = $this->extractThumbParams( $img, $params )
+				// maybeNormalizeRel404Path will emit a 301 in this case
+				?? $this->extractThumbParams( $img, $params, File::THUMB_FULL_NAME );
 		}
 		if ( $params == null ) {
-			$this->thumbErrorText( 400, 'The specified thumbnail parameters are not recognized.' );
+			$this->thumbErrorText( 404, 'The specified thumbnail parameters are not recognized.' );
 			return;
 		}
 
@@ -218,7 +253,7 @@ class ThumbnailEntryPoint extends MediaWikiEntryPoint {
 		// Get the normalized thumbnail name from the parameters...
 		try {
 			$thumbName = $img->thumbName( $params );
-			if ( ( $thumbName ?? '' ) === '' ) { // invalid params?
+			if ( $thumbName === false ) { // invalid params?
 				throw new MediaTransformInvalidParametersException(
 					'Empty return from File::thumbName'
 				);
@@ -250,6 +285,13 @@ class ThumbnailEntryPoint extends MediaWikiEntryPoint {
 
 				return;
 			}
+
+			// If Apache receives a Status response header while handling an
+			// ErrorDocument directive, it will override the default 404 status
+			// code.
+			$headers[] = 'Status: 200 OK';
+			// This is apparently sufficient in mod_php
+			$this->status( 200 );
 		}
 
 		$cspHeader = ContentSecurityPolicy::getMediaHeader( $thumbName );
@@ -317,7 +359,7 @@ class ThumbnailEntryPoint extends MediaWikiEntryPoint {
 		// Instead of generating the thumbnail ourselves, we proxy the request to another service
 		$thumbProxiedUrl = $thumbProxyUrl . $img->getThumbRel( $thumbName );
 
-		$req = MediaWikiServices::getInstance()->getHttpRequestFactory()->create( $thumbProxiedUrl, [], __METHOD__ );
+		$req = $this->getServiceContainer()->getHttpRequestFactory()->create( $thumbProxiedUrl, [], __METHOD__ );
 		$secret = $img->getRepo()->getThumbProxySecret();
 
 		// Pass a secret key shared with the proxied service if any
@@ -374,7 +416,7 @@ class ThumbnailEntryPoint extends MediaWikiEntryPoint {
 			return [
 				null,
 				$this->getContext()->msg( 'thumbnail_image-failure-limit', 4 )->escaped(),
-				500,
+				429,
 			];
 		}
 
@@ -480,9 +522,10 @@ class ThumbnailEntryPoint extends MediaWikiEntryPoint {
 	 *
 	 * @param File $file File object for file in question
 	 * @param array $params Array of parameters so far
+	 * @param int $flags May be File::THUMB_FULL_NAME to disable abbreviation
 	 * @return array|null Parameters array with more parameters, or null
 	 */
-	private function extractThumbParams( $file, $params ) {
+	private function extractThumbParams( $file, $params, $flags = 0 ) {
 		if ( !isset( $params['thumbName'] ) ) {
 			throw new InvalidArgumentException( "No thumbnail name passed to extractThumbParams" );
 		}
@@ -490,37 +533,11 @@ class ThumbnailEntryPoint extends MediaWikiEntryPoint {
 		$thumbname = $params['thumbName'];
 		unset( $params['thumbName'] );
 
-		// FIXME: Files in the temp zone don't set a MIME type, which means
-		// they don't have a handler. Which means we can't parse the param
-		// string. However, not a big issue as what good is a param string
-		// if you have no handler to make use of the param string and
-		// actually generate the thumbnail.
-		$handler = $file->getHandler();
-
-		// Based on UploadStash::parseKey
-		$fileNamePos = strrpos( $thumbname, $params['f'] );
-		if ( $fileNamePos === false ) {
-			// Maybe using a short filename? (see FileRepo::nameForThumb)
-			$fileNamePos = strrpos( $thumbname, 'thumbnail' );
+		$extraParams = $file->parseThumbName( $thumbname, $flags );
+		if ( $extraParams ) {
+			return $params + $extraParams;
 		}
 
-		if ( $handler && $fileNamePos !== false ) {
-			$paramString = substr( $thumbname, 0, $fileNamePos - 1 );
-			$extraParams = $handler->parseParamString( $paramString );
-			if ( $extraParams !== false ) {
-				return $params + $extraParams;
-			}
-		}
-
-		// As a last ditch fallback, use the traditional common parameters
-		if ( preg_match( '!^(page(\d*)-)*(\d*)px-[^/]*$!', $thumbname, $matches ) ) {
-			[ /* all */, /* pagefull */, $pagenum, $size ] = $matches;
-			$params['width'] = $size;
-			if ( $pagenum ) {
-				$params['page'] = $pagenum;
-			}
-			return $params; // valid thumbnail URL
-		}
 		return null;
 	}
 
@@ -795,16 +812,15 @@ EOT;
 		$stats = $this->getServiceContainer()->getStatsFactory();
 
 		if ( $img->getRepo()->fileExists( $thumbPath ) ) {
-			$starttime = microtime( true );
+			$timer = $stats->getTiming( 'media_thumbnail_stream_seconds' )
+				->start();
 			$status = $img->getRepo()->streamFileWithStatus(
 				$thumbPath,
 				$headers
 			);
-			$streamtime = microtime( true ) - $starttime;
 
 			if ( $status->isOK() ) {
-				$stats->getTiming( 'media_thumbnail_stream_seconds' )
-					->observe( $streamtime * 1000 );
+				$timer->stop();
 			} else {
 				$this->thumbError(
 					500,

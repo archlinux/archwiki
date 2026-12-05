@@ -33,8 +33,8 @@ class SpecialMypage extends RedirectSpecialArticle {
 
 	/** @inheritDoc */
 	public function getRedirect( $subpage ) {
-		// T120386, T442575 - disallow raw action
-		if ( strtolower( $this->getRequest()->getRawVal( 'action' ) ?? '' ) === 'raw' ) {
+		// T120386 - disallow raw action
+		if ( $this->getRequest()->getRawVal( 'action' ) === 'raw' ) {
 			return false;
 		}
 
@@ -54,6 +54,7 @@ class SpecialMypage extends RedirectSpecialArticle {
 	/**
 	 * Target identifies a specific User. See T109724.
 	 *
+	 * @codeCoverageIgnore Merely declarative
 	 * @since 1.27
 	 * @return bool
 	 */
@@ -62,14 +63,18 @@ class SpecialMypage extends RedirectSpecialArticle {
 	}
 
 	protected function showNoRedirectPage() {
-		$this->getOutput()->setPageTitleMsg( $this->msg( 'errorpagetitle' ) );
-		$this->getOutput()->addHTML( $this->msg( 'special-disallowed-raw-action' )->escaped() );
+		$action = $this->getRequest()->getRawVal( 'action' ) ?? 'view';
+		$this->getOutput()->addHTML(
+			$this->msg( 'mypage-disallowed-action' )->params( $action )->escaped()
+		);
 	}
 
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialMypage::class, 'SpecialMypage' );
+// @codeCoverageIgnoreEnd

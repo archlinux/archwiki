@@ -12,6 +12,7 @@ use MediaWiki\Html\Html;
 use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Page\PageReferenceValue;
+use MediaWiki\Permissions\PermissionManager;
 use MediaWiki\RecentChanges\ChangesList;
 use MediaWiki\RecentChanges\ChangesListBooleanFilterGroup;
 use MediaWiki\RecentChanges\ChangesListQuery\ChangesListQuery;
@@ -64,7 +65,7 @@ class SpecialWatchlist extends ChangesListSpecialPage {
 
 	public const WATCHLIST_LABEL_CSS_CLASS_PREFIX = 'mw-changeslist-label-';
 
-	private readonly array $watchlistLabelsForCurrentUser;
+	private array $watchlistLabelsForCurrentUser;
 
 	public function __construct(
 		private readonly WatchedItemStoreInterface $watchedItemStore,
@@ -74,7 +75,8 @@ class SpecialWatchlist extends ChangesListSpecialPage {
 		TempUserConfig $tempUserConfig,
 		RecentChangeFactory $recentChangeFactory,
 		ChangesListQueryFactory $changesListQueryFactory,
-		WatchlistLabelStore $watchlistLabelStore,
+		private readonly WatchlistLabelStore $watchlistLabelStore,
+		private PermissionManager $permissionManager
 	) {
 		parent::__construct(
 			'Watchlist',
@@ -83,8 +85,6 @@ class SpecialWatchlist extends ChangesListSpecialPage {
 			$recentChangeFactory,
 			$changesListQueryFactory,
 		);
-
-		$this->watchlistLabelsForCurrentUser = $watchlistLabelStore->loadAllForUser( $this->getUser() );
 	}
 
 	/** @inheritDoc */
@@ -140,6 +140,10 @@ class SpecialWatchlist extends ChangesListSpecialPage {
 			$output->redirect( $this->getPageTitle()->getFullURL( $opts->getChangedValues() ) );
 
 			return;
+		}
+
+		if ( $config->get( MainConfigNames::EnableWatchlistLabels ) ) {
+			$this->watchlistLabelsForCurrentUser = $this->watchlistLabelStore->loadAllForUser( $user );
 		}
 
 		parent::execute( $subpage );
@@ -592,6 +596,10 @@ class SpecialWatchlist extends ChangesListSpecialPage {
 		$links = [];
 		$namesOfDisplayedFilters = [];
 		foreach ( $this->filterGroups->getLegacyShowHideFilters() as $filterName => $filter ) {
+			if ( !$this->permissionManager->isEveryoneAllowed( "edit" ) &&
+				( $filter->getName() == "hideliu" || $filter->getName() == "hideanons" ) ) {
+				continue;
+			}
 			$namesOfDisplayedFilters[] = $filterName;
 			$links[] = $this->showHideCheck(
 				$nondefaults,
@@ -866,8 +874,10 @@ class SpecialWatchlist extends ChangesListSpecialPage {
 
 }
 
+// @codeCoverageIgnoreStart
 /**
  * Retain the old class name for backwards compatibility.
  * @deprecated since 1.41
  */
 class_alias( SpecialWatchlist::class, 'SpecialWatchlist' );
+// @codeCoverageIgnoreEnd

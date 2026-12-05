@@ -58,6 +58,7 @@ use stdClass;
 use Stringable;
 use Wikimedia\Assert\Assert;
 use Wikimedia\Assert\PreconditionException;
+use Wikimedia\Message\MessageSpecifier;
 use Wikimedia\NonSerializable\NonSerializableTrait;
 use Wikimedia\Rdbms\FakeResultWrapper;
 use Wikimedia\Rdbms\IDatabase;
@@ -970,10 +971,12 @@ class WikiPage implements Stringable, Page, PageRecord {
 	 * The target will be fetched from the redirect table if possible.
 	 *
 	 * @deprecated since 1.38 Use RedirectLookup::getRedirectTarget() instead.
+	 * Emits deprecation warnings since 1.47.
 	 *
 	 * @return Title|null Title object, or null if this page is not a redirect
 	 */
 	public function getRedirectTarget() {
+		wfDeprecated( __METHOD__, '1.38' );
 		$target = MediaWikiServices::getInstance()->getRedirectLookup()->getRedirectTarget( $this );
 		return Title::castFromLinkTarget( $target );
 	}
@@ -981,11 +984,13 @@ class WikiPage implements Stringable, Page, PageRecord {
 	/**
 	 * Insert or update the redirect table entry for this page to indicate it redirects to $rt
 	 * @deprecated since 1.43; use {@link RedirectStore::updateRedirectTarget()} instead.
+	 * Emits deprecation warnings since 1.47.
 	 * @param LinkTarget $rt Redirect target
 	 * @param int|null $oldLatest Prior page_latest for check and set
 	 * @return bool Success
 	 */
 	public function insertRedirectEntry( LinkTarget $rt, $oldLatest = null ) {
+		wfDeprecated( '1.43', __METHOD__ );
 		return MediaWikiServices::getInstance()->getRedirectStore()
 			->updateRedirectTarget( $this, $rt );
 	}
@@ -996,7 +1001,8 @@ class WikiPage implements Stringable, Page, PageRecord {
 	 * @return bool|Title|string False, Title of in-wiki target, or string with URL
 	 */
 	public function followRedirect() {
-		return $this->getRedirectURL( $this->getRedirectTarget() );
+		$target = MediaWikiServices::getInstance()->getRedirectLookup()->getRedirectTarget( $this );
+		return $this->getRedirectURL( Title::castFromLinkTarget( $target ) );
 	}
 
 	/**
@@ -1088,13 +1094,15 @@ class WikiPage implements Stringable, Page, PageRecord {
 	/**
 	 * Should the parser cache be used?
 	 *
+	 * @deprecated since 1.47; use ParserOutputAccess::shouldUseCache()
+	 *
 	 * @param ParserOptions $parserOptions ParserOptions to check
 	 * @param int $oldId
 	 * @return bool
 	 */
 	public function shouldCheckParserCache( ParserOptions $parserOptions, $oldId ) {
+		wfDeprecated( __METHOD__, '1.47' );
 		// NOTE: Keep in sync with ParserOutputAccess::shouldUseCache().
-		// TODO: Once ParserOutputAccess is stable, deprecated this method.
 		return $this->exists()
 			&& ( $oldId === null || $oldId === 0 || $oldId === $this->getLatest() )
 			&& $this->getContentHandler()->isParserCacheSupported();
@@ -1110,15 +1118,22 @@ class WikiPage implements Stringable, Page, PageRecord {
 	 *
 	 * @since 1.19
 	 * @param ParserOptions|null $parserOptions ParserOptions to use for the parse operation
-	 * @param null|int $oldid Revision ID to get the text from, passing null or 0 will
+	 * @param null|int|RevisionRecord $oldid Revision or Revision ID to get the text from, passing null or 0 will
 	 *   get the latest revision (default value)
 	 * @param bool $noCache Do not read from or write to caches.
+	 * @param array $options Extra ParserOutputAccess options; see
+	 *   ParserOutputAccess::getParserOutput()
+	 * @param MessageSpecifier[] &$errors Errors returned by ParserOutputAccess
+	 *   on a failure (false return value).
 	 * @return ParserOutput|false ParserOutput or false if the revision was not found or is not public
 	 */
 	public function getParserOutput(
-		?ParserOptions $parserOptions = null, $oldid = null, $noCache = false
+		?ParserOptions $parserOptions = null, $oldid = null, $noCache = false,
+		array $options = [], array &$errors = []
 	) {
-		if ( $oldid ) {
+		if ( $oldid instanceof RevisionRecord ) {
+			$revision = $oldid;
+		} elseif ( $oldid ) {
 			$revision = $this->getRevisionStore()->getRevisionByTitle( $this->getTitle(), $oldid );
 
 			if ( !$revision ) {
@@ -1132,12 +1147,20 @@ class WikiPage implements Stringable, Page, PageRecord {
 			$parserOptions = ParserOptions::newFromAnon();
 		}
 
-		$options = $noCache ? ParserOutputAccess::OPT_NO_CACHE : 0;
+		if ( $noCache ) {
+			$options += [ ParserOutputAccess::OPT_NO_CACHE => true ];
+		}
 
 		$status = MediaWikiServices::getInstance()->getParserOutputAccess()->getParserOutput(
 			$this, $parserOptions, $revision, $options
 		);
-		return $status->isOK() ? $status->getValue() : false; // convert null to false
+		if ( $status->isOK() ) {
+			return $status->getValue();
+		} else {
+			$errors = [ ...$status->getMessages() ];
+			// convert null to false
+			return false;
+		}
 	}
 
 	/**
@@ -1489,11 +1512,13 @@ class WikiPage implements Stringable, Page, PageRecord {
 	 *
 	 * @deprecated since 1.32, use exists() instead, or simply omit the EDIT_UPDATE
 	 * and EDIT_NEW flags. To protect against race conditions, use PageUpdater::grabParentRevision.
+	 * Emits deprecation warnings since 1.47.
 	 *
 	 * @param int $flags
 	 * @return int Updated $flags
 	 */
 	public function checkFlags( $flags ) {
+		wfDeprecated( __METHOD__, '1.32' );
 		if ( !( $flags & EDIT_NEW ) && !( $flags & EDIT_UPDATE ) ) {
 			if ( $this->exists() ) {
 				$flags |= EDIT_UPDATE;
@@ -1651,7 +1676,7 @@ class WikiPage implements Stringable, Page, PageRecord {
 		// NOTE: while doUserEditContent() executes, callbacks to getDerivedDataUpdater and
 		// prepareContentForEdit will generally use the DerivedPageDataUpdater that is also
 		// used by this PageUpdater. However, there is no guarantee for this.
-		$updater = $this->newPageUpdater( $performer, $slotsUpdate )
+		$updater = $this->newPageUpdater( $performer->getUser(), $slotsUpdate )
 			->setContent( SlotRecord::MAIN, $content )
 			->setOriginalRevisionId( $originalRevId );
 		if ( $undidRevId ) {
@@ -1706,15 +1731,15 @@ class WikiPage implements Stringable, Page, PageRecord {
 	 * this method should be deprecated and callers should be migrated to using
 	 * PageUpdaterFactory::newPageUpdater() instead.
 	 *
-	 * @param Authority|UserIdentity $performer
+	 * @param Authority|UserIdentity $performer Passing an Authority is deprecated since 1.47.
 	 * @param RevisionSlotsUpdate|null $forUpdate If given, allows any cached ParserOutput
 	 *        that may already have been returned via getDerivedDataUpdater to be re-used.
 	 *
 	 * @return PageUpdater
 	 */
 	public function newPageUpdater( $performer, ?RevisionSlotsUpdate $forUpdate = null ) {
-		if ( $performer instanceof Authority ) {
-			// TODO: Deprecate this. But better get rid of this method entirely.
+		if ( !$performer instanceof UserIdentity && $performer instanceof Authority ) {
+			wfDeprecatedMsg( __METHOD__ . ' with an Authority as $performer is deprecated', '1.47' );
 			$performer = $performer->getUser();
 		}
 
@@ -1919,6 +1944,14 @@ class WikiPage implements Stringable, Page, PageRecord {
 	 *     matched the $rev and $options. This mechanism is intended as a temporary stop-gap,
 	 *     for the time until caches have been changed to store RenderedRevision states instead
 	 *     of ParserOutput objects. (default: null) (since 1.33)
+	 *   - known-revision-options: ParserOptions object associated with the known-revision-output.
+	 *     If known-revision-options is not supplied, the options are selected
+	 *     to match the known-revision-output.  If that is also missing, then
+	 *     the value of for-links-update will be used to generate options.
+	 *   - for-links-update: whether the canonical rendering is for a links update, in which
+	 *     case if no known-revision-output or known-revision-options are given the parser
+	 *     is selected by $wgUseParsoidLinksUpdate. Otherwise canonical options
+	 *     are used. (default: true) (since 1.47)
 	 * @since 1.32
 	 */
 	public function doSecondaryDataUpdates( array $options = [] ) {
@@ -2132,43 +2165,26 @@ class WikiPage implements Stringable, Page, PageRecord {
 					];
 				}
 			}
+
+			$restrictionStore->flushRestrictions( $this->mTitle );
+
 		} else { // Protection of non-existing page (also known as "title protection")
 			// Cascade protection is meaningless in this case
 			$cascade = false;
 
+			$restrictionStore->setCreateProtection(
+				$this->mTitle, $limit['create'], $expiry['create'], $reason, $user
+			);
 			if ( $limit['create'] != '' ) {
-				$commentFields = $services->getCommentStore()->insert( $dbw, 'pt_reason', $reason );
-				$dbw->newReplaceQueryBuilder()
-					->table( 'protected_titles' )
-					->uniqueIndexFields( [ 'pt_namespace', 'pt_title' ] )
-					->rows( [
-						'pt_namespace' => $this->mTitle->getNamespace(),
-						'pt_title' => $this->mTitle->getDBkey(),
-						'pt_create_perm' => $limit['create'],
-						'pt_timestamp' => $dbw->timestamp(),
-						'pt_expiry' => $dbw->encodeExpiry( $expiry['create'] ),
-						'pt_user' => $user->getId(),
-					] + $commentFields )
-					->caller( __METHOD__ )->execute();
 				$logParamsDetails[] = [
 					'type' => 'create',
 					'level' => $limit['create'],
 					'expiry' => $expiry['create'],
 				];
-			} else {
-				$dbw->newDeleteQueryBuilder()
-					->deleteFrom( 'protected_titles' )
-					->where( [
-						'pt_namespace' => $this->mTitle->getNamespace(),
-						'pt_title' => $this->mTitle->getDBkey()
-					] )
-					->caller( __METHOD__ )->execute();
 			}
 		}
 
 		$this->getHookRunner()->onArticleProtectComplete( $this, $legacyUser, $limit, $reason );
-
-		$restrictionStore->flushRestrictions( $this->mTitle );
 
 		InfoAction::invalidateCache( $this->mTitle );
 
@@ -2385,12 +2401,14 @@ class WikiPage implements Stringable, Page, PageRecord {
 	 * return value.  Callers must decide for themselves how to deal with this.  $safetyMargin
 	 * is provided as an unreliable but situationally useful help for some common cases.
 	 *
-	 * @deprecated since 1.37 Use DeletePage::isBatchedDelete instead.
+	 * @deprecated since 1.37 Use DeletePage::isBatchedDelete instead. Emits deprecation warnings
+	 * since 1.47.
 	 *
 	 * @param int $safetyMargin Added to the revision count when checking for batching
 	 * @return bool True if deletion would be batched, false otherwise
 	 */
 	public function isBatchedDelete( $safetyMargin = 0 ) {
+		wfDeprecated( __METHOD__, '1.37' );
 		$deleteRevisionsBatchSize = MediaWikiServices::getInstance()
 			->getMainConfig()->get( MainConfigNames::DeleteRevisionsBatchSize );
 
@@ -2497,10 +2515,13 @@ class WikiPage implements Stringable, Page, PageRecord {
 	public static function onArticleCreate( Title $title, $maybeIsRedirect = true ) {
 		// TODO: move this into a PageEventEmitter service
 
-		// Update existence markers on article/talk tabs...
-		$other = $title->getOtherPage();
-
 		$services = MediaWikiServices::getInstance();
+		// Update existence markers on article/talk tabs...
+		$other = PageReferenceValue::localReference(
+			$services->getNamespaceInfo()->getAssociated( $title->getNamespace() ),
+			$title->getDBkey()
+		);
+
 		$hcu = $services->getHTMLCacheUpdater();
 		$hcu->purgeTitleUrls( [ $title, $other ], $hcu::PURGE_INTENT_TXROUND_REFLECTED );
 
@@ -2535,15 +2556,18 @@ class WikiPage implements Stringable, Page, PageRecord {
 	public static function onArticleDelete( Title $title ) {
 		// TODO: move this into a PageEventEmitter service
 
+		$services = MediaWikiServices::getInstance();
 		// Update existence markers on article/talk tabs...
-		$other = $title->getOtherPage();
+		$other = PageReferenceValue::localReference(
+			$services->getNamespaceInfo()->getAssociated( $title->getNamespace() ),
+			$title->getDBkey()
+		);
 
-		$hcu = MediaWikiServices::getInstance()->getHTMLCacheUpdater();
+		$hcu = $services->getHTMLCacheUpdater();
 		$hcu->purgeTitleUrls( [ $title, $other ], $hcu::PURGE_INTENT_TXROUND_REFLECTED );
 
 		$title->touchLinks();
 
-		$services = MediaWikiServices::getInstance();
 		$services->getLinkCache()->invalidateTitle( $title );
 
 		InfoAction::invalidateCache( $title );
@@ -2766,15 +2790,10 @@ class WikiPage implements Stringable, Page, PageRecord {
 	/**
 	 * Auto-generates a deletion reason
 	 *
-	 * @param bool &$hasHistory Whether the page has a history
 	 * @return string|false String containing deletion reason or empty string, or boolean false
 	 *    if no revision occurred
 	 */
-	public function getAutoDeleteReason( &$hasHistory = false ) {
-		if ( func_num_args() === 1 ) {
-			wfDeprecated( __METHOD__ . ': $hasHistory parameter', '1.38' );
-			return $this->getContentHandler()->getAutoDeleteReason( $this->getTitle(), $hasHistory );
-		}
+	public function getAutoDeleteReason() {
 		return $this->getContentHandler()->getAutoDeleteReason( $this->getTitle() );
 	}
 

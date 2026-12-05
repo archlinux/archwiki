@@ -22,6 +22,7 @@
 			:icon="row.icon"
 			:icon-class="row.iconClass"
 			:message-key="row.messageKey"
+			:message-params="row.messageParams"
 			:tooltip-key="row.tooltipKey"
 			:main-value="row.mainValue"
 			:main-link="row.mainLink"
@@ -29,6 +30,7 @@
 			:suffix-value="row.suffixValue"
 			:suffix-link="row.suffixLink"
 			:suffix-link-log-id="row.suffixLinkLogId"
+			:username="username"
 		></info-row-with-links>
 		<!-- HTML derived from message parsed on server-side -->
 		<!-- eslint-disable vue/no-v-html -->
@@ -77,10 +79,12 @@ const { computed } = require( 'vue' );
 const {
 	cdxIconAlert,
 	cdxIconEdit,
+	cdxIconEditLock,
 	cdxIconArticles,
-	cdxIconArticlesSearch,
 	cdxIconHeart,
+	cdxIconRecentChanges,
 	cdxIconSearch,
+	cdxIconSuggestedInvestigations,
 	cdxIconUserTemporary,
 	cdxIconUserTemporaryLocation
 } = require( './icons.json' );
@@ -115,6 +119,10 @@ module.exports = exports = {
 			default: false
 		},
 		activeBlocks: {
+			type: Number,
+			default: 0
+		},
+		activeBlocksOnLocalWiki: {
 			type: Number,
 			default: 0
 		},
@@ -220,6 +228,14 @@ module.exports = exports = {
 		suggestedInvestigationsCaseCount: {
 			type: Number,
 			default: 0
+		},
+		abuseFilterHits: {
+			type: Number,
+			default: 0
+		},
+		hasCheckUserData: {
+			type: Boolean,
+			default: false
 		}
 	},
 	setup( props ) {
@@ -294,6 +310,9 @@ module.exports = exports = {
 		const maxEdits = mw.config.get( 'wgCheckUserGEUserImpactMaxEdits' ) || 1000;
 		const maxThanks = mw.config.get( 'wgCheckUserGEUserImpactMaxThanks' ) || 1000;
 		const canViewCheckUserLog = mw.config.get( 'wgCheckUserCanViewCheckUserLog' );
+		const checkUserDataMaxAgeInDays = Math.round(
+			mw.config.get( 'wgCUDMaxAge' ) / 86400
+		);
 		const canViewSuggestedInvestigations = mw.config.get( 'wgCheckUserCanViewSuggestedInvestigations' );
 		const canAccessTemporaryAccountLog = mw.config.get( 'wgCheckUserCanAccessTemporaryAccountLog' );
 		const canAccessTemporaryAccountIpAddresses = computed(
@@ -311,14 +330,25 @@ module.exports = exports = {
 
 			// Active blocks: display this only when the number of active blocks is greater than 0
 			if ( props.activeBlocks > 0 ) {
-				rows.push( {
+				const activeBlocksRow = {
 					icon: cdxIconAlert,
 					iconClass: 'ext-checkuser-userinfocard-icon ext-checkuser-userinfocard-icon-blocks',
 					messageKey: 'checkuser-userinfocard-active-blocks-from-all-wikis',
 					mainValue: mw.language.convertNumber( props.activeBlocks ),
 					mainLink: props.specialCentralAuthUrl,
 					mainLinkLogId: 'active_blocks'
-				} );
+				};
+				if ( props.activeBlocksOnLocalWiki > 0 ) {
+					activeBlocksRow.messageKey =
+						'checkuser-userinfocard-active-blocks-from-all-wikis-with-local';
+					activeBlocksRow.suffixValue =
+						mw.language.convertNumber( props.activeBlocksOnLocalWiki );
+					activeBlocksRow.suffixLink = mw.Title.makeTitle(
+						-1, `BlockList/${ props.username }`
+					).getUrl();
+					activeBlocksRow.suffixLinkLogId = 'active_blocks_local';
+				}
+				rows.push( activeBlocksRow );
 			}
 
 			// Past blocks: display this only when the number of past blocks is greater than 0
@@ -385,6 +415,18 @@ module.exports = exports = {
 				} );
 			}
 
+			if ( props.hasCheckUserData ) {
+				rows.push( {
+					icon: cdxIconRecentChanges,
+					iconClass: 'ext-checkuser-userinfocard-icon',
+					messageKey: 'checkuser-userinfocard-has-checkuser-data',
+					messageParams: [
+						mw.language.convertNumber( checkUserDataMaxAgeInDays ),
+						props.gender
+					]
+				} );
+			}
+
 			if ( canViewCheckUserLog ) {
 				if ( props.lastChecked ) {
 					rows.push( {
@@ -411,14 +453,27 @@ module.exports = exports = {
 			if ( canViewSuggestedInvestigations && props.suggestedInvestigationsCaseCount > 0 ) {
 				const suggestedInvestigationsLink = mw.Title.makeTitle(
 					-1, 'SuggestedInvestigations'
-				).getUrl( { username: props.username, hideCasesWithNoUserEdits: 0 } );
+				).getUrl( { username: props.username, editAndBlockFilter: 'none', queueView: 'all' } );
 				rows.push( {
-					icon: cdxIconArticlesSearch,
+					icon: cdxIconSuggestedInvestigations,
 					iconClass: 'ext-checkuser-userinfocard-icon',
 					messageKey: 'checkuser-userinfocard-suggested-investigations',
 					mainValue: mw.language.convertNumber( props.suggestedInvestigationsCaseCount ),
 					mainLink: suggestedInvestigationsLink,
 					mainLinkLogId: 'suggested_investigations'
+				} );
+			}
+
+			if ( props.abuseFilterHits > 0 ) {
+				const abuseLogLink = mw.Title.makeTitle( -1, 'AbuseLog' )
+					.getUrl( { wpSearchUser: props.username } );
+				rows.push( {
+					icon: cdxIconEditLock,
+					iconClass: 'ext-checkuser-userinfocard-icon',
+					messageKey: 'checkuser-userinfocard-abusefilter-hits',
+					mainValue: mw.language.convertNumber( props.abuseFilterHits ),
+					mainLink: abuseLogLink,
+					mainLinkLogId: 'abusefilter_hits'
 				} );
 			}
 
@@ -502,7 +557,7 @@ module.exports = exports = {
 			logEvent( 'link_click', {
 				subType: 'active_wiki',
 				source: 'card_body',
-				context: wikiId
+				context: JSON.stringify( { wiki: wikiId, username: props.username } )
 			} );
 		}
 

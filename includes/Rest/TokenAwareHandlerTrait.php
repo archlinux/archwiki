@@ -14,8 +14,6 @@ use Wikimedia\ParamValidator\ParamValidator;
  * discouraged, and you should preferably require that the endpoint be used with a session provider that is
  * safe against CSRF, such as OAuth.
  * @see Handler::requireSafeAgainstCsrf()
- *
- * @package MediaWiki\Rest
  */
 trait TokenAwareHandlerTrait {
 	/** @inheritDoc */
@@ -35,6 +33,7 @@ trait TokenAwareHandlerTrait {
 				ParamValidator::PARAM_TYPE => 'string',
 				ParamValidator::PARAM_REQUIRED => false,
 				ParamValidator::PARAM_DEFAULT => '',
+				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-csrf-token-description' ),
 			]
 		];
 	}

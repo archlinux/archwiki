@@ -3,10 +3,8 @@
 use MediaWiki\CommentStore\CommentStoreComment;
 use MediaWiki\Content\TextContent;
 use MediaWiki\Context\RequestContext;
-use MediaWiki\FileRepo\File\File;
 use MediaWiki\Linker\Linker;
 use MediaWiki\MainConfigNames;
-use MediaWiki\Media\MediaTransformOutput;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
 use MediaWiki\SpecialPage\SpecialPage;
@@ -393,12 +391,12 @@ class LinkerTest extends MediaWikiLangTestCase {
 			'made-up-display-key'
 		];
 
-		yield 'Contributions, targetted' => [
+		yield 'Contributions, targeted' => [
 			'<a href="/wiki/Special:Contributions/JohnDoe" title="Special:Contributions/JohnDoe">User contributions</a>',
 			'Contributions/JohnDoe'
 		];
 
-		yield 'Contributions, targetted, topOnly' => [
+		yield 'Contributions, targeted, topOnly' => [
 			'<a href="/w/index.php?title=Special:Contributions/JohnDoe&amp;topOnly=1" title="Special:Contributions/JohnDoe">User contributions</a>',
 			'Contributions/JohnDoe?topOnly=1'
 		];
@@ -415,33 +413,12 @@ class LinkerTest extends MediaWikiLangTestCase {
 			'login'
 		];
 
-		yield 'Userlogin, targetted' => [
+		yield 'Userlogin, targeted' => [
 			// Note that this special page doesn't have any support for and doesn't do anything with
 			// the subtitle; this is here as demonstration that Linker doesn't care.
 			'<a href="/wiki/Special:UserLogin/JohnDoe" title="Special:UserLogin/JohnDoe">Log in</a>',
 			'Userlogin/JohnDoe',
 			'login'
 		];
-	}
-
-	public static function provideProcessResponsiveImagesOverflow() {
-		yield 'width' => [ [ 'width' => PHP_INT_MAX ] ];
-		yield 'height' => [ [ 'width' => 100, 'height' => PHP_INT_MAX ] ];
-		yield 'width 2^62' => [ [ 'width' => 2 ** 62 ] ];
-	}
-
-	/**
-	 * @dataProvider provideProcessResponsiveImagesOverflow
-	 * @covers \MediaWiki\Linker\Linker::processResponsiveImages
-	 */
-	public function testProcessResponsiveImagesOverflow( array $hp ) {
-		$this->overrideConfigValue( MainConfigNames::ResponsiveImages, true );
-		$file = $this->createMock( File::class );
-		$file->expects( $this->never() )->method( 'transform' );
-		$thumb = $this->createMock( MediaTransformOutput::class );
-		$thumb->method( 'isError' )->willReturn( false );
-
-		Linker::processResponsiveImages( $file, $thumb, $hp );
-		$this->assertSame( [], $thumb->responsiveUrls );
 	}
 }

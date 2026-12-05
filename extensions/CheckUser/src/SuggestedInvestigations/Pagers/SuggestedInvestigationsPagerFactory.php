@@ -1,21 +1,26 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\SuggestedInvestigations\Pagers;
 
 use InvalidArgumentException;
 use MediaWiki\CommentFormatter\CommentFormatter;
 use MediaWiki\Context\IContextSource;
-use MediaWiki\Extension\CentralAuth\CentralAuthEditCounter;
+use MediaWiki\Extension\CheckUser\Hook\HookRunner;
+use MediaWiki\Extension\CheckUser\Services\CheckUserMultiLockUrlLookup;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Formatters\StatusReasonFormatter;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\CompositeBlockChecker;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsMessageRenderer;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsRelatedCasesLookup;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsSharedPagesLookup;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsUserLinkRenderer;
+use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInvestigationsUserRevisionLookup;
 use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\Linker\LinkRenderer;
 use MediaWiki\Page\LinkBatchFactory;
 use MediaWiki\Revision\RevisionStore;
-use MediaWiki\SpecialPage\SpecialPageFactory;
 use MediaWiki\Title\NamespaceInfo;
-use MediaWiki\User\UserEditTracker;
 use MediaWiki\User\UserFactory;
 use MediaWiki\User\UserIdentity;
 use MediaWiki\User\UserIdentityLookup;
@@ -41,13 +46,16 @@ class SuggestedInvestigationsPagerFactory {
 		private readonly CommentFormatter $commentFormatter,
 		private readonly UserFactory $userFactory,
 		private readonly IConnectionProvider $dbProvider,
-		private readonly UserEditTracker $userEditTracker,
-		private readonly SpecialPageFactory $specialPageFactory,
 		private readonly UserIdentityLookup $userIdentityLookup,
 		private readonly CompositeBlockChecker $compositeBlockChecker,
 		private readonly LoggerInterface $logger,
 		private readonly SuggestedInvestigationsMessageRenderer $messageRenderer,
-		private readonly ?CentralAuthEditCounter $centralAuthEditCounter,
+		private readonly SuggestedInvestigationsSharedPagesLookup $sharedPagesLookup,
+		private readonly SuggestedInvestigationsRelatedCasesLookup $relatedCasesLookup,
+		private readonly SuggestedInvestigationsUserRevisionLookup $userRevisionLookup,
+		private readonly HookRunner $hookRunner,
+		private readonly SuggestedInvestigationsUserLinkRenderer $siUserLinkRenderer,
+		private readonly CheckUserMultiLockUrlLookup $multiLockUrlLookup,
 	) {
 	}
 
@@ -100,16 +108,19 @@ class SuggestedInvestigationsPagerFactory {
 	): SuggestedInvestigationsCasesPager {
 		return new SuggestedInvestigationsCasesPager(
 			$this->dbProvider,
-			$this->userEditTracker,
-			$this->specialPageFactory,
 			$this->userIdentityLookup,
 			$this->statusReasonFormatter,
-			$this->centralAuthEditCounter,
 			$this->linkBatchFactory,
 			$this->userFactory,
 			$this->compositeBlockChecker,
 			$this->logger,
 			$this->messageRenderer,
+			$this->sharedPagesLookup,
+			$this->relatedCasesLookup,
+			$this->userRevisionLookup,
+			$this->hookRunner,
+			$this->siUserLinkRenderer,
+			$this->multiLockUrlLookup,
 			$this->linkRenderer,
 			$context,
 			$signals,

@@ -163,6 +163,11 @@ ve.ui.MWAddParameterPage.prototype.onParameterNameSubmitted = function () {
 	ve.track( 'activity.transclusion', {
 		action: 'add-unknown-parameter'
 	} );
+	if ( ve.init.target.activeTemplateDialogIsCitation ) {
+		ve.track( 'activity.transclusion-cite', {
+			action: 'add-unknown-parameter'
+		} );
+	}
 };
 
 /**
@@ -199,7 +204,7 @@ ve.ui.MWAddParameterPage.prototype.getValidationErrors = function ( name ) {
 	}
 
 	const label = spec.getParameterLabel( this.template.getOriginalParameterName( name ) ),
-		// eslint-disable-next-line mediawiki/msg-doc
+
 		$msg = mw.message( key, name, label ).parseDom();
 	ve.targetLinksToNewWindow( $( '<div>' ).append( $msg )[ 0 ] );
 	return [ $msg ];

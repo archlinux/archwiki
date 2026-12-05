@@ -6,19 +6,21 @@ use LogicException;
 use MediaWiki\Api\ApiModuleManager;
 use MediaWiki\Api\Hook\ApiMain__moduleManagerHook;
 use MediaWiki\Auth\AuthManager;
+use MediaWiki\Block\DatabaseBlock;
 use MediaWiki\Config\Config;
 use MediaWiki\DAO\WikiAwareEntity;
 use MediaWiki\Deferred\DeferredUpdates;
 use MediaWiki\Deferred\Hook\LinksUpdateCompleteHook;
 use MediaWiki\Deferred\LinksUpdate\LinksTable;
 use MediaWiki\Deferred\LinksUpdate\LinksUpdate;
-use MediaWiki\Extension\Notifications\Controller\ModerationController;
+use MediaWiki\Extension\Notifications\Controller\EventController;
 use MediaWiki\Extension\Notifications\Controller\NotificationController;
 use MediaWiki\Extension\Notifications\Formatters\EchoEventPresentationModel;
 use MediaWiki\Extension\Notifications\Hooks\HookRunner;
 use MediaWiki\Extension\Notifications\Mapper\EventMapper;
 use MediaWiki\Extension\Notifications\Mapper\NotificationMapper;
 use MediaWiki\Extension\Notifications\Model\Event;
+use MediaWiki\Extension\Notifications\Notifications\UserBlockNotification;
 use MediaWiki\Extension\Notifications\Notifications\UserRightsNotification;
 use MediaWiki\Extension\Notifications\Push\Api\ApiEchoPushSubscriptions;
 use MediaWiki\Hook\PreferencesGetIconHook;
@@ -55,9 +57,11 @@ use MediaWiki\Skin\Hook\SkinTemplateNavigation__UniversalHook;
 use MediaWiki\Skin\Skin;
 use MediaWiki\Skin\SkinTemplate;
 use MediaWiki\SpecialPage\SpecialPage;
+use MediaWiki\Specials\Hook\BlockIpCompleteHook;
 use MediaWiki\Specials\Hook\EmailUserCompleteHook;
 use MediaWiki\Specials\Hook\LoginFormValidErrorMessagesHook;
 use MediaWiki\Specials\Hook\SpecialMuteModifyFormFieldsHook;
+use MediaWiki\Specials\Hook\UnblockUserCompleteHook;
 use MediaWiki\Title\NamespaceInfo;
 use MediaWiki\Title\Title;
 use MediaWiki\User\CentralId\CentralIdLookup;
@@ -82,6 +86,8 @@ class Hooks implements
 	ApiMain__moduleManagerHook,
 	ArticleUndeleteHook,
 	BeforePageDisplayHook,
+	BlockIpCompleteHook,
+	UnblockUserCompleteHook,
 	EmailUserCompleteHook,
 	GetNewMessagesAlertHook,
 	GetPreferencesHook,
@@ -121,6 +127,7 @@ class Hooks implements
 		private readonly UserEditTracker $userEditTracker,
 		private readonly UserFactory $userFactory,
 		private readonly UserOptionsManager $userOptionsManager,
+		private readonly EventController $eventController,
 		private readonly ?MobileContext $mobileContext,
 	) {
 		$this->statsFactory = $statsFactory->withComponent( 'Echo' );
@@ -213,7 +220,7 @@ class Hooks implements
 		global $wgEchoNotifications, $wgEchoNotificationCategories, $wgEchoNotificationIcons,
 			$wgEchoMentionStatusNotifications, $wgAllowArticleReminderNotification, $wgAPIModules,
 			$wgEchoWatchlistNotifications, $wgEchoSeenTimeCacheType, $wgMainStash, $wgEnableEmail,
-			$wgEnableUserEmail, $wgEchoEnableApiEvents;
+			$wgEnableUserEmail, $wgEchoEnableApiEvents, $wgEchoBlockNotifications;
 
 		// add events defined in extension attributes (extension.json)
 		$exReg = ExtensionRegistry::getInstance();
@@ -240,6 +247,13 @@ class Hooks implements
 		if ( !$wgEchoWatchlistNotifications ) {
 			unset( $wgEchoNotificationCategories['watchlist'] );
 			unset( $wgEchoNotificationCategories['minor-watchlist'] );
+		}
+
+		// Only allow un/block notifications when enabled
+		if ( !$wgEchoBlockNotifications ) {
+			unset( $wgEchoNotifications['user-blocked'] );
+			unset( $wgEchoNotifications['user-unblocked'] );
+			unset( $wgEchoNotificationCategories['block'] );
 		}
 
 		// Only allow user email notifications when enabled
@@ -620,6 +634,77 @@ class Hooks implements
 	}
 
 	/**
+	 * @inheritDoc
+	 */
+	public function onBlockIpComplete( $block, $user, $priorBlock ) {
+		if ( !$this->config->get( 'EchoBlockNotifications' ) ) {
+			return;
+		}
+
+		$recipientIdentity = $this->getBlockTargetRecipient( $block );
+		if ( !$recipientIdentity ) {
+			return;
+		}
+
+		if ( $recipientIdentity->equals( $user ) ) {
+			return;
+		}
+
+		$recipient = $this->userFactory->newFromUserIdentity( $recipientIdentity );
+
+		$this->notificationService->notify(
+			UserBlockNotification::newForBlock(
+				$recipient,
+				$user,
+				$block,
+				$priorBlock !== null
+			),
+			new RecipientSet( [ $recipient ] )
+		);
+	}
+
+	/**
+	 * @inheritDoc
+	 */
+	public function onUnblockUserComplete( $block, $user ) {
+		if ( !$this->config->get( 'EchoBlockNotifications' ) ) {
+			return;
+		}
+
+		$recipientIdentity = $this->getBlockTargetRecipient( $block );
+		if ( !$recipientIdentity ) {
+			return;
+		}
+
+		if ( $recipientIdentity->equals( $user ) ) {
+			return;
+		}
+
+		$recipient = $this->userFactory->newFromUserIdentity( $recipientIdentity );
+
+		$this->notificationService->notify(
+			UserBlockNotification::newForUnblock( $recipient, $user ),
+			new RecipientSet( [ $recipient ] )
+		);
+	}
+
+	/**
+	 * Get the registered user identity targeted by a block
+	 *
+	 * @param DatabaseBlock $block
+	 * @return UserIdentity|null
+	 */
+	private function getBlockTargetRecipient( DatabaseBlock $block ): ?UserIdentity {
+		$target = $block->getTargetUserIdentity();
+
+		if ( $target === null || !$target->isRegistered() ) {
+			return null;
+		}
+
+		return $target;
+	}
+
+	/**
 	 * Handler for LinksUpdateComplete hook.
 	 * @see https://www.mediawiki.org/wiki/Manual:Hooks/LinksUpdateComplete
 	 * @param LinksUpdate $linksUpdate
@@ -868,9 +953,16 @@ class Hooks implements
 		$hasUnseen = false;
 		$counts = $notifTimes = $seenTimes = $formattedCounts = $linksClasses = [];
 		foreach ( $sections as $section ) {
-			$counts[$section] = $notifUser->getNotificationCount( $section ) - $subtractions[$section];
-			// But make sure we never show a negative number (T130853)
-			$counts[$section] = max( 0, $counts[$section] );
+			$rawCount = $notifUser->getNotificationCount( $section );
+			// getNotificationCount() is capped at MAX_BADGE_COUNT+1 ("99+"). Subtracting
+			// markasread offsets from that capped value would incorrectly show "99"
+			// while unread remains above 99 (T315071). Keep the capped badge in that case.
+			if ( $rawCount > NotifUser::MAX_BADGE_COUNT ) {
+				$counts[$section] = $rawCount;
+			} else {
+				// But make sure we never show a negative number (T130853)
+				$counts[$section] = max( 0, $rawCount - $subtractions[$section] );
+			}
 
 			$notifTimes[$section] = $notifUser->getLastUnreadNotificationTime( $section );
 			$seenTimes[$section] = $seenTime->getTime( $section, TS_ISO_8601 );
@@ -987,7 +1079,6 @@ class Hooks implements
 			// TODO: remove the dedicated Graphite metric counter.MediaWiki.echo.unseen.click once
 			// dashboard consuming Prometheus is setup, T381607
 			$this->statsFactory->getCounter( 'unseen_total' )
-				->copyToStatsdAt( 'echo.unseen' )
 				->increment();
 
 			$wiki = WikiMap::getCurrentWikiId();
@@ -1222,8 +1313,11 @@ class Hooks implements
 			// nothing to notify
 			return;
 		}
-		$userTo = User::newFromName( $address->name );
-		$userFrom = User::newFromName( $from->name );
+
+		$userTo = $this->userFactory->newFromName( $address->name );
+		$userFrom = $this->userFactory->newFromName( $from->name );
+		'@phan-var User $userTo';
+		'@phan-var User $userFrom';
 
 		$autoSubject = wfMessage( 'defemailsubject', $from->name )->inContentLanguage()->text();
 		if ( $subject === $autoSubject ) {
@@ -1267,10 +1361,10 @@ class Hooks implements
 	 */
 	public function onArticleUndelete( $title, $create, $comment, $oldPageId, $restoredPages ) {
 		if ( $create ) {
-			DeferredUpdates::addCallableUpdate( static function () use ( $oldPageId ) {
+			DeferredUpdates::addCallableUpdate( function () use ( $oldPageId ) {
 				$eventMapper = new EventMapper();
 				$eventIds = $eventMapper->fetchIdsByPage( $oldPageId );
-				ModerationController::moderate( $eventIds, false );
+				$this->eventController->toggleHiddenState( $eventIds, false );
 			} );
 		}
 	}
@@ -1349,7 +1443,12 @@ class Hooks implements
 			$moduleManager->addModule(
 				'echopushsubscriptions',
 				'action',
-				ApiEchoPushSubscriptions::class
+				[
+					'class' => ApiEchoPushSubscriptions::class,
+					'services' => [
+						'ObjectFactory',
+					],
+				]
 			);
 		}
 	}

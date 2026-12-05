@@ -39,6 +39,7 @@ ve.init.mw.ArticleTarget = function VeInitMwArticleTarget( config = {} ) {
 	this.saveDialog = null;
 	this.saveDeferred = null;
 	this.saveFields = {};
+	this.saveTags = new Set();
 	this.wasSaveable = null;
 	this.docToSave = null;
 	this.originalDmDocPromise = null;
@@ -102,6 +103,7 @@ ve.init.mw.ArticleTarget = function VeInitMwArticleTarget( config = {} ) {
 	this.pageDeletedWarning = false;
 	this.events = {
 		track: () => {},
+		trackTiming: () => {},
 		trackActivationStart: () => {},
 		trackActivationComplete: () => {}
 	};
@@ -355,6 +357,8 @@ ve.init.mw.ArticleTarget.prototype.loadSuccess = function ( response ) {
 		// Properties that don't come from the API
 		this.initialSourceRange = data.initialSourceRange;
 		this.recovered = data.recovered;
+		// TEMPORARY (T433034): recovered session needs an old-hash migration on restore
+		this.hashMigration = data.hashMigration;
 		this.isRedirect = false;
 
 		// Parse data this not available in RESTBase
@@ -600,6 +604,7 @@ ve.init.mw.ArticleTarget.prototype.afterSurfaceReady = function () {
 ve.init.mw.ArticleTarget.prototype.storeDocState = function ( html ) {
 	const mode = this.getSurface().getMode();
 	this.getSurface().getModel().storeDocState( {
+		formatVersion: mw.libs.ve.autosaveDocStateVersion,
 		request: {
 			pageName: this.getPageName(),
 			mode,
@@ -637,7 +642,7 @@ ve.init.mw.ArticleTarget.prototype.storeDocState = function ( html ) {
  * @param {string} key Access key
  */
 ve.init.mw.ArticleTarget.prototype.disableAccessKey = function ( key ) {
-	$( '[accesskey=' + key + ']' ).each( ( i, el ) => {
+	$( '[accesskey="' + key + '"]' ).each( ( i, el ) => {
 		const $el = $( el );
 
 		$el
@@ -874,6 +879,26 @@ ve.init.mw.ArticleTarget.prototype.saveFail = function ( doc, saveData, code, da
 					this.showSaveError( this.extractErrorMessages( data ) );
 				} );
 				handled = true;
+			} else if ( error.code === 'reauthenticate' ) {
+				// The user needs to reauthenticate to make this edit. This should be quite rare,
+				// so we'll load mediawiki.authenticationPopup on-demand
+				const authPopup = mw.loader.using( 'mediawiki.authenticationPopup' );
+				authPopup.then( ( require ) => require( 'mediawiki.authenticationPopup' )
+					.forReauthentication( error.data.operation )
+					.startPopupWindow()
+				).then( ( ok ) => {
+					if ( ok ) {
+						// The reauthentication will have invalidated the CSRF token, so clear it
+						new mw.Api().badToken( 'csrf' );
+						// Retry the save; this will fetch a new token first
+						this.startSave( this.getSaveOptions() );
+					} else {
+						this.showSaveError( this.extractErrorMessages( data ) );
+					}
+				}, () => {
+					this.showSaveError( this.extractErrorMessages( data ) );
+				} );
+				handled = true;
 			} else if ( error.code === 'editconflict' ) {
 				this.editConflict();
 				handled = true;
@@ -1094,11 +1119,24 @@ ve.init.mw.ArticleTarget.prototype.onSaveDialogReviewComplete = function ( wikit
 ve.init.mw.ArticleTarget.prototype.getVisualDiffGeneratorPromise = function () {
 	return mw.loader.using( 'ext.visualEditor.diffLoader' ).then( () => {
 		const mode = this.getSurface().getMode();
+		const fetchOriginal = ( section ) => {
+			if ( !this.revid ) {
+				// A new page has no revision, so compare with an empty document
+				return ve.createDeferred().resolve(
+					this.constructor.static.createModelFromDom( ve.createDocumentFromHtml( '' ), 'visual' )
+				).promise();
+			}
+			return mw.libs.ve.diffLoader.fetchRevision( this.revid, this.getPageName(), section ).then( null, ( ...args ) => {
+				// Do not cache errors, so that the next review tries again
+				this.originalDmDocPromise = null;
+				return ve.createDeferred().reject( ...args ).promise();
+			} );
+		};
 
 		if ( !this.originalDmDocPromise ) {
 			if ( mode === 'source' ) {
 				// Always load full doc in source mode for correct reference diffing (T260008)
-				this.originalDmDocPromise = mw.libs.ve.diffLoader.fetchRevision( this.revid, this.getPageName() );
+				this.originalDmDocPromise = fetchOriginal( null );
 			} else {
 				if ( !this.fromEditedState ) {
 					const dmDoc = this.constructor.static.createModelFromDom( this.doc, 'visual' );
@@ -1110,7 +1148,7 @@ ve.init.mw.ArticleTarget.prototype.getVisualDiffGeneratorPromise = function () {
 					}
 					this.originalDmDocPromise = ve.createDeferred().resolve( dmDocOrNode ).promise();
 				} else {
-					this.originalDmDocPromise = mw.libs.ve.diffLoader.fetchRevision( this.revid, this.getPageName(), this.section );
+					this.originalDmDocPromise = fetchOriginal( this.section );
 				}
 			}
 		}
@@ -1363,19 +1401,19 @@ ve.init.mw.ArticleTarget.prototype.prepareCacheKey = function ( doc ) {
 				( response ) => {
 					const trackData = { duration: ve.now() - start };
 					if ( response.visualeditoredit && typeof response.visualeditoredit.cachekey === 'string' ) {
-						this.events.track( 'performance.system.serializeforcache', trackData );
+						this.events.trackTiming( 'performance_system_serializeforcache', { ...trackData, type: 'cachekey' } );
 						return {
 							cacheKey: response.visualeditoredit.cachekey,
 							// Pass the HTML for retries.
 							html: deflatedHtml
 						};
 					} else {
-						this.events.track( 'performance.system.serializeforcache.nocachekey', trackData );
+						this.events.trackTiming( 'performance_system_serializeforcache', { ...trackData, type: 'nocachekey' } );
 						return ve.createDeferred().reject();
 					}
 				},
 				() => {
-					this.events.track( 'performance.system.serializeforcache.fail', { duration: ve.now() - start } );
+					this.events.trackTiming( 'performance_system_serializeforcache', { duration: ve.now() - start, type: 'fail' } );
 					return ve.createDeferred().reject();
 				}
 			);
@@ -1426,9 +1464,9 @@ ve.init.mw.ArticleTarget.prototype.clearPreparedCacheKey = function () {
  *
  * @param {HTMLDocument|string} doc Document to submit or string in source mode
  * @param {Object} extraData POST parameters to send. Do not include 'html', 'cachekey' or 'format'.
- * @param {string} [eventName] If set, log an event when the request completes successfully. The
- *  full event name used will be 'performance.system.{eventName}.withCacheKey' or .withoutCacheKey
- *  depending on whether or not a cache key was used.
+ * @param {string} [eventName] If set, log an event when the request completes. The event name
+ *  used will be 'performance_system_{eventName}', with a type of `cachekey`, `nocachekey` or
+ *  `badcachekey` to show how the request used the prepared cache key.
  * @return {jQuery.Promise} Promise which resolves/rejects when saving is complete/fails
  */
 ve.init.mw.ArticleTarget.prototype.tryWithPreparedCacheKey = function ( doc, extraData, eventName ) {
@@ -1466,7 +1504,7 @@ ve.init.mw.ArticleTarget.prototype.tryWithPreparedCacheKey = function ( doc, ext
 		{
 			onCacheKeyFail: this.clearPreparedCacheKey.bind( this ),
 			api: this.getContentApi(),
-			track: this.events.track.bind( this.events ),
+			trackTiming: this.events.trackTiming.bind( this.events ),
 			eventName,
 			now: ve.now
 		}
@@ -1643,6 +1681,18 @@ ve.init.mw.ArticleTarget.prototype.getSaveOptionsProcess = function () {
 	return this.saveOptionsProcess;
 };
 
+ve.init.mw.ArticleTarget.prototype.addSaveTag = function ( tagName ) {
+	this.saveTags.add( tagName );
+};
+
+ve.init.mw.ArticleTarget.prototype.deleteSaveTag = function ( tagName ) {
+	this.saveTags.delete( tagName );
+};
+
+ve.init.mw.ArticleTarget.prototype.getSaveTags = function () {
+	return [ ...this.saveTags ];
+};
+
 /**
  * Post DOM data to the Parsoid API.
  *
@@ -1684,13 +1734,19 @@ ve.init.mw.ArticleTarget.prototype.save = function ( doc, options ) {
 		// This means that we might need to redirect to an opaque URL,
 		// so we must set up query parameters we want ahead of time.
 		// TODO: `this.isRedirect` is only set in visual mode, not in source mode
-		data.returntoquery = this.isRedirect ? 'redirect=no' : '';
+		data.returntoquery = [ data.returntoquery, this.isRedirect ? 'redirect=no' : '' ]
+			.filter( Boolean ).join( '&' );
 		data.returntoanchor = this.getSectionHashFromPage();
 	}
 
 	const config = mw.config.get( 'wgVisualEditorConfig' );
 
-	const taglist = data.vetags ? data.vetags.split( ',' ) : [];
+	const taglist = this.getSaveTags();
+
+	if ( data.vetags ) {
+		// deprecated in favor of `addSaveTag`
+		taglist.push( ...data.vetags.split( ',' ) );
+	}
 
 	if ( config.useChangeTagging ) {
 		taglist.push(
@@ -1935,9 +1991,9 @@ ve.init.mw.ArticleTarget.prototype.getSurfaceConfig = function ( config ) {
 		nullSelectionOnBlur: this.section === 'new',
 		classes: this.getSurfaceClasses()
 			// The following classes are used here:
-			// * mw-textarea-proteced
-			// * mw-textarea-cproteced
-			// * mw-textarea-sproteced
+			// * mw-textarea-protected
+			// * mw-textarea-cprotected
+			// * mw-textarea-sprotected
 			.concat( this.protectedClasses )
 			// addClass doesn't like empty strings
 			.filter( ( c ) => c )
@@ -1970,6 +2026,8 @@ ve.init.mw.ArticleTarget.prototype.teardown = function () {
 			// Release the reference
 			this.saveDialog = null;
 		}
+
+		this.saveTags.clear();
 
 		// Parent method
 		this.teardownPromise = ve.init.mw.ArticleTarget.super.prototype.teardown.call( this ).then( () => saveDialogPromise.then( () => {
@@ -2024,7 +2082,7 @@ ve.init.mw.ArticleTarget.prototype.setupToolbar = function () {
  *
  * @param {boolean} [startProcess] Use version of the label for starting that process, i.e. with an ellipsis after it
  * @param {boolean} [forceShort] Force the short version of the label, always used on mobile
- * @return {Function|string} An i18n message or resolveable function
+ * @return {Function|string} An i18n message or resolvable function
  */
 ve.init.mw.ArticleTarget.prototype.getSaveButtonLabel = function ( startProcess, forceShort ) {
 	const suffix = startProcess ? '-start' : '';
@@ -2242,6 +2300,7 @@ ve.init.mw.ArticleTarget.prototype.getSaveDialogOpeningData = function () {
 		canPreview: mode === 'source',
 		canReview: !( mode === 'source' && this.section === 'new' ),
 		sectionTitle: this.sectionTitle && this.sectionTitle.getValue(),
+		editSummary: this.editSummaryValue || this.initialEditSummary,
 		saveButtonLabel: this.getSaveButtonLabel(),
 		copyrightWarning: this.copyrightWarning,
 		checkboxFields: this.checkboxFields,
@@ -2301,15 +2360,13 @@ ve.init.mw.ArticleTarget.prototype.restoreEditSection = function () {
 	let headingText;
 	if ( mode === 'visual' ) {
 		const headingNode = this.getSectionHeadingNode( section );
-		if ( headingNode ) {
-			if ( setEditSummary && !new URL( location.href ).searchParams.has( 'summary' ) ) {
-				headingText = headingNode.$element.text();
-			}
-			if ( setExactScrollOffset ) {
-				this.scrollToHeading( headingNode, this.visibleSectionOffset );
-			} else if ( goToStartOfHeading ) {
-				this.goToHeading( headingNode );
-			}
+		if ( headingNode && setEditSummary && !new URL( location.href ).searchParams.has( 'summary' ) ) {
+			headingText = headingNode.$element.text();
+		}
+		if ( setExactScrollOffset ) {
+			this.scrollToHeading( headingNode, this.visibleSectionOffset );
+		} else if ( headingNode && goToStartOfHeading ) {
+			this.goToHeading( headingNode );
 		}
 	} else if ( mode === 'source' && setEditSummary ) {
 		// With elements of extractSectionTitle + stripSectionName TODO:
@@ -2384,13 +2441,13 @@ ve.init.mw.ArticleTarget.prototype.goToHeading = function ( headingNode ) {
 /**
  * Scroll to a given heading in the document.
  *
- * @param {ve.ce.HeadingNode} headingNode Heading node to scroll to
+ * @param {ve.ce.HeadingNode|null} headingNode Heading node to scroll to, lede section if null
  * @param {number} [headingOffset=0] Set the top offset of the heading to a specific amount, relative
  *  to the surface viewport.
  */
 ve.init.mw.ArticleTarget.prototype.scrollToHeading = function ( headingNode, headingOffset ) {
 	this.$scrollContainer.scrollTop(
-		headingNode.$element.offset().top - parseInt( headingNode.$element.css( 'margin-top' ) ) -
+		( headingNode ? headingNode.$element.offset().top - parseInt( headingNode.$element.css( 'margin-top' ) ) : 0 ) -
 		( this.getSurface().padding.top + ( headingOffset || 0 ) ) );
 };
 
@@ -2534,7 +2591,7 @@ ve.init.mw.ArticleTarget.prototype.switchToVisualEditor = function () {
 ve.init.mw.ArticleTarget.prototype.switchToVisualSection = function ( section, direction ) {
 	if ( section !== null ) {
 		// TODO: Switching to another section not yet required or supported
-		throw new Error( 'Swithing to a section other than full page (null) is not yet implemented' );
+		throw new Error( 'Switching to a section other than full page (null) is not yet implemented' );
 	}
 
 	const modified = this.fromEditedState || this.getSurface().getModel().hasBeenModified();
@@ -2558,7 +2615,6 @@ ve.init.mw.ArticleTarget.prototype.switchToVisualSection = function ( section, d
 	const attachedRootRange = surfaceModel.getAttachedRoot().getOuterRange();
 	const documentRange = surfaceModel.getDocument().getDocumentRange();
 
-	const oldHeadingNode = this.getSectionHeadingNode( this.section );
 	const oldSectionRange = surfaceModel.getAttachedRoot().getOuterRange();
 
 	ve.track( 'activity.section-switch', { action: 'switch-' +
@@ -2574,8 +2630,7 @@ ve.init.mw.ArticleTarget.prototype.switchToVisualSection = function ( section, d
 		// TODO: this.section = section; this.enableVisualSectionEditing = true;
 	}
 
-	this.visibleSectionOffset = oldHeadingNode ?
-		oldHeadingNode.$element[ 0 ].getBoundingClientRect().top - this.getSurface().padding.top : 0;
+	this.visibleSectionOffset = this.getSurface().getView().$attachedRootNode[ 0 ].getBoundingClientRect().top - this.getSurface().padding.top;
 
 	this.reloadSurface( 'visual', dataPromise ).then( () => {
 		// oldSectionRange was based on the old attached root, which has no been

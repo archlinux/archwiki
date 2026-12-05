@@ -8,7 +8,6 @@ use SpomkyLabs\Pki\ASN1\Component\Identifier;
 use SpomkyLabs\Pki\ASN1\Component\Length;
 use SpomkyLabs\Pki\ASN1\Element;
 use SpomkyLabs\Pki\ASN1\Exception\DecodeException;
-use SpomkyLabs\Pki\ASN1\Type\Primitive\EOC;
 use SpomkyLabs\Pki\ASN1\Type\Structure;
 
 /**
@@ -53,16 +52,11 @@ final class Sequence extends Structure
         $end = $idx + $length;
         $elements = [];
         while ($idx < $end) {
-            $element = Element::fromDER($data, $idx);
+            $elements[] = Element::fromDER($data, $idx);
             // check that element didn't overflow length
             if ($idx > $end) {
                 throw new DecodeException("Structure's content overflows length.");
             }
-            // end-of-contents only terminates an indefinite length (X.690 sect. 8.1.5), it is not a value
-            if ($element instanceof EOC) {
-                throw new DecodeException('End-of-contents is not allowed in a definite length structure.');
-            }
-            $elements[] = $element;
         }
         $offset = $idx;
         // return instance by static late binding
@@ -85,9 +79,7 @@ final class Sequence extends Structure
                 throw new DecodeException('Unexpected end of data while decoding indefinite length structure.');
             }
             $el = Element::fromDER($data, $idx);
-            // only the universal, primitive, empty element of tag 0 ends the content (X.690 sect. 8.1.5); a tag 0
-            // element of another class is an ordinary element
-            if ($el instanceof EOC) {
+            if ($el->isType(self::TYPE_EOC)) {
                 break;
             }
             $elements[] = $el;

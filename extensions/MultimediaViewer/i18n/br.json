@@ -8,14 +8,12 @@
 			"Y-M D"
 		]
 	},
-	"multimediaviewer-optin-pref": "Gweredekaat <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
 	"multimediaviewer-repository-local": "Gouzout hiroc'h",
 	"multimediaviewer-datetime-created": "Krouet: $1",
 	"multimediaviewer-datetime-uploaded": "Pellgaset: $1",
 	"multimediaviewer-credit-fallback": "Gwelet titouroù an aozer",
 	"multimediaviewer-multiple-authors": "{{PLURAL:$1|$1 aozer ouzhpen}}",
 	"multimediaviewer-multiple-authors-combine": "$1 ha $2",
-	"multimediaviewer-thumbnail-error-retry": "rlask en-dro",
 	"multimediaviewer-license-cc-pd": "Domani foran",
 	"multimediaviewer-license-pd": "Domani foran",
 	"multimediaviewer-license-default": "Gwelet an aotre-implijout",
@@ -58,11 +56,5 @@
 	"multimediaviewer-title-popup-text-more": "Gwelet deskrivadur klok",
 	"multimediaviewer-download-attribution-cta": "Diskouez din penaos ober",
 	"multimediaviewer-attr-plain": "Plaen",
-	"multimediaviewer-disable-confirmation-header": "Diweredekaet ho peus Media Viewer",
-	"multimediaviewer-enable-dialog-header": "Gweredekaat Media Viewer?",
-	"multimediaviewer-enable-text-header": "Gweredekaat an arc’hweladur gwelet mediaoù evit an holl restroù dre ziouer.",
-	"multimediaviewer-enable-submit-button": "Gweredekaat Media Viewer",
-	"multimediaviewer-enable-confirmation-header": "Gweredekaet ho peus Media Viewer evit an holl restroù",
-	"multimediaviewer-enable-alert": "Diweredekaet eo Media Viewer bremañ",
-	"multimediaviewer-disable-info-title": "Diweredekaet ho peus Media Viewer"
+	"multimediaviewer-optin-pref": "Gweredekaat <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>"
 }

@@ -2,12 +2,20 @@
 	"@metadata": {
 		"authors": [
 			"Anakmalaysia",
-			"Tofeiku",
-			"Hakimi97"
+			"Hakimi97",
+			"Tofeiku"
 		]
 	},
 	"multimediaviewer-desc": "Kembangkan lakaran kenit dalam saiz yang lebih besar dalam antara muka skrin penuh",
-	"multimediaviewer-optin-pref": "Hidupkan <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
+	"multimediaviewer-carousel-label": "Imej dalam $1, $2 {{PLURAL:$2|butir}}",
+	"multimediaviewer-carousel-label-article": "rencana",
+	"multimediaviewer-carousel-dialog-close-button-label": "Tutup",
+	"multimediaviewer-carousel-dialog-scroll-button-label": "Tatal ke imej",
+	"multimediaviewer-carousel-dialog-view-button-label": "Lihat butiran",
+	"multimediaviewer-carousel-dialog-scroll-error": "Tidak dapat menemukan imej itu dalam rencana itu.",
+	"multimediaviewer-carousel-hide": "Sorokkan",
+	"multimediaviewer-carousel-image-count": "$1 {{PLURAL:$1|imej}}",
+	"multimediaviewer-carousel-show": "Tunjukkan",
 	"multimediaviewer-file-page": "Pergi ke laman fail yang berpadanan",
 	"multimediaviewer-repository-local": "Maklumat lanjut",
 	"multimediaviewer-datetime-created": "Dicipta: $1",
@@ -18,6 +26,7 @@
 	"multimediaviewer-metadata-error": "Tidak dapat memuatkan butiran imej (ralat: $1)",
 	"multimediaviewer-file-not-found-error": "Maaf, fail $1 tidak dapat dipaparkan kerana ia tidak terdapat pada laman semasa tersebut.",
 	"multimediaviewer-thumbnail-error": "Maaf, fail tersebut tidak dapat dipaparkan",
+	"multimediaviewer-thumbnail-error-refresh-button": "Segar semula",
 	"multimediaviewer-license-cc-pd": "Domain Awam",
 	"multimediaviewer-license-pd": "Domain Awam",
 	"multimediaviewer-license-default": "Lihat lesen",
@@ -101,11 +110,10 @@
 	"multimediaviewer-reuse-warning-generic": "Semak [$1 butirannya] sebelum menggunakannya.",
 	"multimediaviewer-attr-plain": "Teks Biasa",
 	"multimediaviewer-attr-html": "HTML",
-	"multimediaviewer-disable-confirmation-header": "Anda telah mamtikan Media Viewer",
-	"multimediaviewer-enable-dialog-header": "Hidupkan Media Viewer?",
-	"multimediaviewer-enable-text-header": "Hidupkan ciri-ciri tayangan media untuk semua fail secara asal.",
-	"multimediaviewer-enable-submit-button": "Hidupkan Media Viewer",
-	"multimediaviewer-enable-confirmation-header": "Anda telah menghidupkan Media Viewer untuk semua fail",
-	"multimediaviewer-disable-info-title": "Anda telah mematikan Media Viewer",
-	"multimediaviewer-loading": "Memuatkan Pemapar Media."
+	"multimediaviewer-optin-pref": "Hidupkan <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Media Viewer]</span>",
+	"multimediaviewer-enable-image-carousel-pref": "Dayakan karusel imej di tapak mudah alih",
+	"multimediaviewer-loading": "Memuatkan Pemapar Media.",
+	"multimediaviewer-beta-feature-name": "Karusel imej",
+	"multimediaviewer-beta-feature-description": "Paparkan imej rencana di bahagian teratas laman pada peranti mudah alih.",
+	"multimediaviewer-dialog-label": "Pemapar Media"
 }

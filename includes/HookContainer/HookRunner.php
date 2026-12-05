@@ -14,9 +14,11 @@ use MediaWiki\Linker\LinkTarget;
 use MediaWiki\Logging\ManualLogEntry;
 use MediaWiki\Mail\MailAddress;
 use MediaWiki\Mail\UserEmailContact;
+use MediaWiki\Message\Message;
 use MediaWiki\Output\OutputPage;
 use MediaWiki\Page\Article;
 use MediaWiki\Page\PageIdentity;
+use MediaWiki\Page\PageReference;
 use MediaWiki\Page\ProperPageIdentity;
 use MediaWiki\Page\WikiPage;
 use MediaWiki\Parser\Parser;
@@ -32,6 +34,7 @@ use MediaWiki\Session\Session;
 use MediaWiki\Skin\Skin;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Title\Title;
+use MediaWiki\User\User;
 use MediaWiki\User\UserIdentity;
 use StatusValue;
 use Wikimedia\Message\MessageSpecifier;
@@ -88,6 +91,7 @@ class HookRunner implements
 	\MediaWiki\Cache\Hook\HtmlCacheUpdaterAppendUrlsHook,
 	\MediaWiki\Cache\Hook\HtmlCacheUpdaterVaryUrlsHook,
 	\MediaWiki\Cache\Hook\HTMLFileCache__useFileCacheHook,
+	\MediaWiki\Category\Hook\CategoryViewerGenerateLinkHook,
 	\MediaWiki\ChangeTags\Hook\ChangeTagAfterDeleteHook,
 	\MediaWiki\ChangeTags\Hook\ChangeTagCanCreateHook,
 	\MediaWiki\ChangeTags\Hook\ChangeTagCanDeleteHook,
@@ -95,6 +99,7 @@ class HookRunner implements
 	\MediaWiki\ChangeTags\Hook\ChangeTagsAllowedAddHook,
 	\MediaWiki\ChangeTags\Hook\ChangeTagsListActiveHook,
 	\MediaWiki\ChangeTags\Hook\ListDefinedTagsHook,
+	\MediaWiki\ChangeTags\Hook\ListRestrictedTagsHook,
 	\MediaWiki\Collation\Hook\Collation__factoryHook,
 	\MediaWiki\Content\Hook\ContentAlterParserOutputHook,
 	\MediaWiki\Content\Hook\ContentGetParserOutputHook,
@@ -156,7 +161,6 @@ class HookRunner implements
 	\MediaWiki\Hook\ContentSecurityPolicyDirectivesHook,
 	\MediaWiki\Hook\ContentSecurityPolicyScriptSourceHook,
 	\MediaWiki\Hook\DeleteUnknownPreferencesHook,
-	\MediaWiki\Hook\EditFilterHook,
 	\MediaWiki\Hook\EditFilterMergedContentHook,
 	\MediaWiki\Hook\EditFormInitialTextHook,
 	\MediaWiki\Hook\EditFormPreloadTextHook,
@@ -198,6 +202,7 @@ class HookRunner implements
 	\MediaWiki\Hook\ImportHandleUnknownUserHook,
 	\MediaWiki\Hook\InitializeArticleMaybeRedirectHook,
 	\MediaWiki\Hook\IsTrustedProxyHook,
+	\MediaWiki\Hook\LinkTargetIsAlwaysKnownBatchHook,
 	\MediaWiki\Hook\MaintenanceRefreshLinksInitHook,
 	\MediaWiki\Hook\MaintenanceShellStartHook,
 	\MediaWiki\Hook\MaintenanceUpdateAddParamsHook,
@@ -299,6 +304,8 @@ class HookRunner implements
 	\MediaWiki\Output\Hook\OutputPageCheckLastModifiedHook,
 	\MediaWiki\Output\Hook\OutputPageParserOutputHook,
 	\MediaWiki\Output\Hook\OutputPageRenderCategoryLinkHook,
+	\MediaWiki\OutputTransform\Hook\OutputTransformFirstStageHook,
+	\MediaWiki\OutputTransform\Hook\OutputTransformLastStageHook,
 	\MediaWiki\Page\Hook\Article__MissingArticleConditionsHook,
 	\MediaWiki\Page\Hook\ArticleConfirmDeleteHook,
 	\MediaWiki\Page\Hook\ArticleDeleteAfterSuccessHook,
@@ -365,6 +372,7 @@ class HookRunner implements
 	\MediaWiki\Parser\Hook\ParserLogLinterDataHook,
 	\MediaWiki\Parser\Hook\ParserMakeImageParamsHook,
 	\MediaWiki\Parser\Hook\ParserModifyImageHTMLHook,
+	\MediaWiki\Parser\Hook\ParserOptionsDefaultsHook,
 	\MediaWiki\Parser\Hook\ParserOptionsRegisterHook,
 	\MediaWiki\Parser\Hook\ParserOutputPostCacheTransformHook,
 	\MediaWiki\Parser\Hook\ParserPreSaveTransformCompleteHook,
@@ -391,6 +399,7 @@ class HookRunner implements
 	\MediaWiki\RecentChanges\Hook\EnhancedChangesListModifyBlockLineDataHook,
 	\MediaWiki\RecentChanges\Hook\EnhancedChangesListModifyLineDataHook,
 	\MediaWiki\RecentChanges\Hook\FetchChangesListHook,
+	\MediaWiki\RecentChanges\Hook\MarkPatrolledAuditHook,
 	\MediaWiki\RecentChanges\Hook\MarkPatrolledCompleteHook,
 	\MediaWiki\RecentChanges\Hook\MarkPatrolledHook,
 	\MediaWiki\RecentChanges\Hook\OldChangesListRecentChangesLineHook,
@@ -443,7 +452,6 @@ class HookRunner implements
 	\MediaWiki\SpecialPage\Hook\ChangeAuthenticationDataAuditHook,
 	\MediaWiki\SpecialPage\Hook\ChangesListSpecialPageQueryHook,
 	\MediaWiki\SpecialPage\Hook\ChangesListSpecialPageStructuredFiltersHook,
-	\MediaWiki\SpecialPage\Hook\CreateAccountShouldShowUsernamePolicyPopoverHook,
 	\MediaWiki\SpecialPage\Hook\RedirectSpecialArticleRedirectParamsHook,
 	\MediaWiki\SpecialPage\Hook\SpecialPage_initListHook,
 	\MediaWiki\SpecialPage\Hook\SpecialPageAfterExecuteHook,
@@ -578,6 +586,7 @@ class HookRunner implements
 	\MediaWiki\User\Hook\UserLoadAfterLoadFromSessionHook,
 	\MediaWiki\User\Hook\UserLoadDefaultsHook,
 	\MediaWiki\User\Hook\UserLogoutHook,
+	\MediaWiki\User\Hook\UserModifyCreateAccountEmailHook,
 	\MediaWiki\User\Hook\UserPrivilegedGroupsHook,
 	\MediaWiki\User\Hook\UserRemoveGroupHook,
 	\MediaWiki\User\Hook\UserRequirementsConditionHook,
@@ -586,7 +595,6 @@ class HookRunner implements
 	\MediaWiki\User\Hook\UserSendConfirmationMailHook,
 	\MediaWiki\User\Hook\UserSetEmailAuthenticationTimestampHook,
 	\MediaWiki\User\Hook\UserSetEmailHook,
-	\MediaWiki\User\Options\Hook\ConditionalDefaultOptionsAddConditionHook,
 	\MediaWiki\User\Options\Hook\LoadUserOptionsHook,
 	\MediaWiki\User\Options\Hook\LocalUserOptionsStoreSaveHook,
 	\MediaWiki\User\Options\Hook\SaveUserOptionsHook,
@@ -1157,6 +1165,20 @@ class HookRunner implements
 	}
 
 	/** @inheritDoc */
+	public function onCategoryViewerGenerateLink(
+		IContextSource $context,
+		string $type,
+		PageReference $page,
+		?string $html,
+		?string &$link,
+	) {
+		$this->container->run(
+			'CategoryViewerGenerateLink',
+			[ $context, $type, $page, $html, &$link ]
+		);
+	}
+
+	/** @inheritDoc */
 	public function onCategoryViewer__doCategoryQuery( $type, $res ) {
 		return $this->container->run(
 			'CategoryViewer::doCategoryQuery',
@@ -1614,14 +1636,6 @@ class HookRunner implements
 		return $this->container->run(
 			'DisplayOldSubtitle',
 			[ $article, &$oldid ]
-		);
-	}
-
-	/** @inheritDoc */
-	public function onEditFilter( $editor, $text, $section, &$error, $summary ) {
-		return $this->container->run(
-			'EditFilter',
-			[ $editor, $text, $section, &$error, $summary ]
 		);
 	}
 
@@ -2653,10 +2667,27 @@ class HookRunner implements
 	}
 
 	/** @inheritDoc */
+	public function onLinkTargetIsAlwaysKnownBatch( array $links, array &$isAlwaysKnown ) {
+		return $this->container->run(
+			'LinkTargetIsAlwaysKnownBatch',
+			[ $links, &$isAlwaysKnown ]
+		);
+	}
+
+	/** @inheritDoc */
 	public function onListDefinedTags( &$tags ) {
 		return $this->container->run(
 			'ListDefinedTags',
 			[ &$tags ]
+		);
+	}
+
+	/** @inheritDoc */
+	public function onListRestrictedTags( array &$restrictedTags ): void {
+		$this->container->run(
+			'ListRestrictedTags',
+			[ &$restrictedTags ],
+			[ 'abortable' => false ]
 		);
 	}
 
@@ -2758,14 +2789,6 @@ class HookRunner implements
 	}
 
 	/** @inheritDoc */
-	public function onCreateAccountShouldShowUsernamePolicyPopover( $specialPage, &$show ) {
-		return $this->container->run(
-			'CreateAccountShouldShowUsernamePolicyPopover',
-			[ $specialPage, &$show ]
-		);
-	}
-
-	/** @inheritDoc */
 	public function onLogLine( $log_type, $log_action, $title, $paramArray,
 		&$comment, &$revert, $time
 	) {
@@ -2844,6 +2867,15 @@ class HookRunner implements
 		return $this->container->run(
 			'MarkPatrolledComplete',
 			[ $rcid, $user, $wcOnlySysopsCanPatrol, $auto ]
+		);
+	}
+
+	/** @inheritDoc */
+	public function onMarkPatrolledAudit( $recentChange, $userIdentity, int $logId ): void {
+		$this->container->run(
+			'MarkPatrolledAudit',
+			[ $recentChange, $userIdentity, $logId ],
+			[ 'abortable' => false ]
 		);
 	}
 
@@ -3107,6 +3139,28 @@ class HookRunner implements
 		$this->container->run(
 			'OutputPageRenderCategoryLink',
 			[ $outputPage, $categoryTitle, $text, &$link ],
+			[ 'abortable' => false ]
+		);
+	}
+
+	/** @inheritDoc */
+	public function onOutputTransformFirstStage(
+		ParserOutput &$parserOutput, ParserOptions $parserOptions
+	): void {
+		$this->container->run(
+			'OutputTransformFirstStage',
+			[ &$parserOutput, $parserOptions ],
+			[ 'abortable' => false ]
+		);
+	}
+
+	/** @inheritDoc */
+	public function onOutputTransformLastStage(
+		ParserOutput &$parserOutput, ParserOptions $parserOptions
+	): void {
+		$this->container->run(
+			'OutputTransformLastStage',
+			[ &$parserOutput, $parserOptions ],
 			[ 'abortable' => false ]
 		);
 	}
@@ -3410,6 +3464,14 @@ class HookRunner implements
 			'ParserModifyImageHTML',
 			[ $parser, $file, $params, &$html ],
 			[ 'abortable' => false ]
+		);
+	}
+
+	/** @inheritDoc */
+	public function onParserOptionsDefaults( &$defaults, &$inCacheKey, &$lazyLoad, &$postprocOpts = [] ) {
+		return $this->container->run(
+			'ParserOptionsDefaults',
+			[ &$defaults, &$inCacheKey, &$lazyLoad, &$postprocOpts ]
 		);
 	}
 
@@ -4814,15 +4876,6 @@ class HookRunner implements
 	}
 
 	/** @inheritDoc */
-	public function onConditionalDefaultOptionsAddCondition( &$extraConditions ): void {
-		$this->container->run(
-			'ConditionalDefaultOptionsAddCondition',
-			[ &$extraConditions ],
-			[ 'abortable' => false ]
-		);
-	}
-
-	/** @inheritDoc */
 	public function onUserGetEmail( $user, &$email ) {
 		return $this->container->run(
 			'UserGetEmail',
@@ -4977,6 +5030,16 @@ class HookRunner implements
 		return $this->container->run(
 			'UserLogout',
 			[ $user ]
+		);
+	}
+
+	public function onUserModifyCreateAccountEmail(
+		User $user, User $performer, Message &$subject, Message &$body
+	): void {
+		$this->container->run(
+			'UserModifyCreateAccountEmail',
+			[ $user, $performer, &$subject, &$body ],
+			[ 'abortable' => false ]
 		);
 	}
 

@@ -2,10 +2,10 @@
 	"@metadata": {
 		"authors": [
 			"Dani",
+			"Dj",
 			"KossuthRad",
 			"Tacsipacsi",
-			"Tgr",
-			"Dj"
+			"Tgr"
 		]
 	},
 	"imagemap_desc": "Lehetővé teszi kliensoldali imagemapek létrehozását az <code>&lt;imagemap&gt;</code> címke segítségével",

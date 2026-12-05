@@ -153,6 +153,7 @@ class SvgHandler extends ImageHandler {
 		if ( $userPreferredLanguage === 'und' ) {
 			return 'und';
 		}
+		sort( $svgLanguages );
 		foreach ( $svgLanguages as $svgLang ) {
 			if ( strcasecmp( $svgLang, $userPreferredLanguage ) === 0 ) {
 				return $svgLang;
@@ -361,15 +362,18 @@ class SvgHandler extends ImageHandler {
 		$svgConverters = $mainConfig->get( MainConfigNames::SVGConverters );
 		$svgConverter = $mainConfig->get( MainConfigNames::SVGConverter );
 		$svgConverterPath = $mainConfig->get( MainConfigNames::SVGConverterPath );
-		$err = false;
-		$retval = '';
+		$err = '';
+		$retval = null;
+		$cmd = '';
 		if ( isset( $svgConverters[$svgConverter] ) ) {
+			// Handling largely for imagick PHP extension support (T16706) - ::rasterizeImagickExt()
 			if ( is_array( $svgConverters[$svgConverter] ) ) {
 				// This is a PHP callable
 				$func = $svgConverters[$svgConverter][0];
 				if ( !is_callable( $func ) ) {
 					throw new UnexpectedValueException( "$func is not callable" );
 				}
+				// Returns string on error else void
 				$err = $func( $srcPath,
 					$dstPath,
 					$width,
@@ -377,29 +381,29 @@ class SvgHandler extends ImageHandler {
 					$lang,
 					...array_slice( $svgConverters[$svgConverter], 1 )
 				);
-				$retval = (bool)$err;
+				$retval = is_string( $err ) ? 1 : 0;
+				$err = is_string( $err ) ? $err : '';
+				$cmd = 'PHP Callback: ' . (string)$func;
 			} else {
 				// External command
 				$cmd = strtr( $svgConverters[$svgConverter], [
 					'$path/' => $svgConverterPath ? Shell::escape( "$svgConverterPath/" ) : '',
 					'$width' => (int)$width,
 					'$height' => (int)$height,
+					'$lang' => Shell::escape( $lang ),
 					'$input' => Shell::escape( $srcPath ),
 					'$output' => Shell::escape( $dstPath ),
 				] );
 
-				$env = [];
-				if ( $lang !== false ) {
-					$env['LANG'] = $lang;
-				}
-
 				wfDebug( __METHOD__ . ": $cmd" );
-				$err = wfShellExecWithStderr( $cmd, $retval, $env );
+				$err = Shell::command()->unsafeCommand( $cmd )->execute();
+				$retval = $err->getExitCode();
+				$err = $err->getStderr();
+				$err = $err === null ? '' : $err;
 			}
 		}
-		$removed = $this->removeBadFile( $dstPath, $retval );
-		if ( $retval != 0 || $removed ) {
-			// @phan-suppress-next-line PhanPossiblyUndeclaredVariable cmd is set when used
+		$removed = $this->removeBadFile( $dstPath, (int)$retval );
+		if ( ( $retval != 0 || $removed ) && $retval !== null ) {
 			$this->logErrorForExternalProcess( $retval, $err, $cmd );
 			return new MediaTransformError( 'thumbnail_error', $width, $height, $err );
 		}
@@ -504,7 +508,10 @@ class SvgHandler extends ImageHandler {
 		];
 	}
 
-	/** @inheritDoc */
+	/**
+	 * @param array $unser
+	 * @return array|null
+	 */
 	protected function validateMetadata( $unser ) {
 		if ( isset( $unser['version'] ) && $unser['version'] === self::SVG_METADATA_VERSION ) {
 			return $unser;
@@ -540,7 +547,7 @@ class SvgHandler extends ImageHandler {
 	/**
 	 * @param File $file
 	 * @param IContextSource|false $context
-	 * @return array[]|false
+	 * @return array<string,array[]>|false
 	 */
 	public function formatMetadata( $file, $context = false ) {
 		$result = [
@@ -589,11 +596,11 @@ class SvgHandler extends ImageHandler {
 	public function validateParam( $name, $value ) {
 		if ( in_array( $name, [ 'width', 'height' ] ) ) {
 			// Reject negative heights, widths
-			return ( $value > 0 );
+			return (int)$value > 0;
 		}
 		if ( $name === 'lang' ) {
 			// Validate $code
-			if ( $value === ''
+			if ( !is_string( $value ) || $value === ''
 				|| !LanguageCode::isWellFormedLanguageTag( $value )
 			) {
 				return false;

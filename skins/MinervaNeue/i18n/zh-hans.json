@@ -76,13 +76,16 @@
 	"minerva-page-actions-overflow": "更多",
 	"minerva-page-actions-language-switcher": "语言",
 	"minerva-page-actions-history": "历史",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1种语言}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|1条讨论}}",
+	"minerva-page-tags-talkpage-generic": "讨论",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue 讨论]",
 	"minerva-skin-desc": "响应式布局的移动平台首选皮肤",
 	"skin-minerva-issue-learn-more": "了解更多",
 	"skin-minerva-mobile-option-MinervaShowCategories": "分类",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "查看页面分类",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "很遗憾，按页面分组结果在移动设备上不可用。如果您想使用“按页面分组”功能，请访问桌面版。",
-	"skin-minerva-night-mode-unavailable": "页面仅在“浅色”颜色主题下可用。",
 	"minerva.css": "/* 这里放置的CSS将应用于MinervaNeue皮肤 */",
-	"minerva.js": "/* 这里的任何JavaScript将为使用MinervaNeue皮肤的用户加载 */"
+	"minerva.js": "/* 这里的任何JavaScript将为使用MinervaNeue皮肤的用户加载 */",
+	"minimal-minerva-lead-section-read-more": "阅读更多"
 }

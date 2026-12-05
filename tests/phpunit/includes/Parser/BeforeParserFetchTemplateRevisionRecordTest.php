@@ -3,12 +3,12 @@
 namespace MediaWiki\Tests\Parser;
 
 use MediaWiki\Content\WikitextContent;
+use MediaWiki\HookContainer\HookRunner;
 use MediaWiki\Linker\LinkTarget;
 use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Revision\MutableRevisionRecord;
 use MediaWiki\Revision\RevisionRecord;
-use MediaWiki\Revision\SlotRecord;
 use MediaWikiLangTestCase;
 use MockTitleTrait;
 
@@ -41,8 +41,14 @@ class BeforeParserFetchTemplateRevisionRecordTest extends MediaWikiLangTestCase 
 	}
 
 	private function commonSetup( $suffix = null ) {
+		$services = $this->getServiceContainer();
+		$revisionLookup = $services->getRevisionLookup();
+		$hookRunner = new HookRunner( $services->getHookContainer() );
+		$linkCache = $services->getLinkCache();
+		$shadowPageLoader = $services->getShadowPageLoader();
+
 		$suffix ??= $this->getCallerName();
-		$parser = $this->getServiceContainer()->getParserFactory()->create();
+		$parser = $services->getParserFactory()->create();
 		$parser->setOptions( ParserOptions::newFromAnon() );
 
 		$page = $this->getNonexistingTestPage( "Base $suffix" );
@@ -55,18 +61,20 @@ class BeforeParserFetchTemplateRevisionRecordTest extends MediaWikiLangTestCase 
 			"Make redirect link for testing"
 		);
 
-		return [ $parser, $page, $redirectPage ];
+		return [ $revisionLookup, $hookRunner, $linkCache, $shadowPageLoader, $parser, $page, $redirectPage ];
 	}
 
 	/**
-	 * @covers \MediaWiki\Parser\Parser::statelessFetchTemplate
+	 * @covers \MediaWiki\Parser\Parser::defaultFetchTemplate
 	 * @dataProvider provideWithParser
 	 */
-	public function testStatelessFetchTemplateBasic( bool $withParser ) {
-		[ $parser, $page, $redirectPage ] = $this->commonSetup( __FUNCTION__ );
+	public function testDefaultFetchTemplateBasic( bool $withParser ) {
+		[ $revisionLookup, $hookRunner, $linkCache, $shadowPageLoader, $parser, $page, $redirectPage ]
+			= $this->commonSetup( __FUNCTION__ );
 
 		// Basic redirect test
-		$ret = Parser::statelessFetchTemplate(
+		$ret = Parser::defaultFetchTemplate(
+			$revisionLookup, $hookRunner, $linkCache, $shadowPageLoader,
 			$redirectPage->getTitle(), $withParser ? $parser : null
 		);
 		$this->checkResult( [
@@ -80,11 +88,12 @@ class BeforeParserFetchTemplateRevisionRecordTest extends MediaWikiLangTestCase 
 	}
 
 	/**
-	 * @covers \MediaWiki\Parser\Parser::statelessFetchTemplate
+	 * @covers \MediaWiki\Parser\Parser::defaultFetchTemplate
 	 * @dataProvider provideWithParser
 	 */
-	public function testStatelessFetchTemplateSkip( bool $withParser ) {
-		[ $parser, $page, $redirectPage ] = $this->commonSetup( __FUNCTION__ );
+	public function testDefaultFetchTemplateSkip( bool $withParser ) {
+		[ $revisionLookup, $hookRunner, $linkCache, $shadowPageLoader, $parser, $page, $redirectPage ]
+			= $this->commonSetup( __FUNCTION__ );
 
 		// Create a hook to prevent resolution of the redirect
 		$this->setTemporaryHook(
@@ -94,7 +103,8 @@ class BeforeParserFetchTemplateRevisionRecordTest extends MediaWikiLangTestCase 
 			}
 		);
 
-		$ret = Parser::statelessFetchTemplate(
+		$ret = Parser::defaultFetchTemplate(
+			$revisionLookup, $hookRunner, $linkCache, $shadowPageLoader,
 			$redirectPage->getTitle(), $withParser ? $parser : null
 		);
 		$this->checkResult( [
@@ -107,11 +117,12 @@ class BeforeParserFetchTemplateRevisionRecordTest extends MediaWikiLangTestCase 
 	}
 
 	/**
-	 * @covers \MediaWiki\Parser\Parser::statelessFetchTemplate
+	 * @covers \MediaWiki\Parser\Parser::defaultFetchTemplate
 	 * @dataProvider provideWithParser
 	 */
-	public function testStatelessFetchTemplateMissing( bool $withParser ) {
-		[ $parser, $page, $redirectPage ] = $this->commonSetup( __FUNCTION__ );
+	public function testDefaultFetchTemplateMissing( bool $withParser ) {
+		[ $revisionLookup, $hookRunner, $linkCache, $shadowPageLoader, $parser, $page, $redirectPage ]
+			= $this->commonSetup( __FUNCTION__ );
 
 		// Create a hook to redirect to a non-existing page
 		$baseTitle = 'Base ' . __FUNCTION__;
@@ -124,7 +135,8 @@ class BeforeParserFetchTemplateRevisionRecordTest extends MediaWikiLangTestCase 
 				}
 			}
 		);
-		$ret = Parser::statelessFetchTemplate(
+		$ret = Parser::defaultFetchTemplate(
+			$revisionLookup, $hookRunner, $linkCache, $shadowPageLoader,
 			$redirectPage->getTitle(), $withParser ? $parser : null
 		);
 		$this->checkResult( [
@@ -142,11 +154,12 @@ class BeforeParserFetchTemplateRevisionRecordTest extends MediaWikiLangTestCase 
 	}
 
 	/**
-	 * @covers \MediaWiki\Parser\Parser::statelessFetchTemplate
+	 * @covers \MediaWiki\Parser\Parser::defaultFetchTemplate
 	 * @dataProvider provideWithParser
 	 */
-	public function testStatelessFetchTemplateSubstituted( bool $withParser ) {
-		[ $parser, $page, $redirectPage ] = $this->commonSetup( __FUNCTION__ );
+	public function testDefaultFetchTemplateSubstituted( bool $withParser ) {
+		[ $revisionLookup, $hookRunner, $linkCache, $shadowPageLoader, $parser, $page, $redirectPage ]
+			= $this->commonSetup( __FUNCTION__ );
 
 		// Create a hook to redirect to a non-existing page
 		$baseTitle = 'Base ' . __FUNCTION__;
@@ -155,12 +168,12 @@ class BeforeParserFetchTemplateRevisionRecordTest extends MediaWikiLangTestCase 
 			'BeforeParserFetchTemplateRevisionRecord',
 			static function ( ?LinkTarget $contextTitle, LinkTarget $title, bool &$skip, ?RevisionRecord &$revRecord ) use ( $baseTitle, $subst ) {
 				if ( $title->getPrefixedText() === $baseTitle ) {
-					$revRecord = new MutableRevisionRecord( $subst->getTitle() );
-					$revRecord->setContent( SlotRecord::MAIN, new WikitextContent( 'foo' ) );
+					$revRecord = MutableRevisionRecord::newFromContent( $subst->getTitle(), new WikitextContent( 'foo' ) );
 				}
 			}
 		);
-		$ret = Parser::statelessFetchTemplate(
+		$ret = Parser::defaultFetchTemplate(
+			$revisionLookup, $hookRunner, $linkCache, $shadowPageLoader,
 			$redirectPage->getTitle(), $withParser ? $parser : null
 		);
 		$this->checkResult( [

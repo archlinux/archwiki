@@ -65,8 +65,8 @@ abstract class LBFactory implements ILBFactory {
 	protected $domainAliases = [];
 	/** @var array[] Map of virtual domain to array of cluster and domain */
 	protected array $virtualDomainsMapping = [];
-	/** @var string[] List of registered virtual domains */
-	protected array $virtualDomains = [];
+	/** @var array[] Map of (wiki ID => virtual domain mapping) for remote wikis */
+	protected array $remoteVirtualDomainsMapping = [];
 	/** @var callable[] */
 	private $replicationWaitCallbacks = [];
 
@@ -140,7 +140,7 @@ abstract class LBFactory implements ILBFactory {
 		$this->agent = $conf['agent'] ?? '';
 		$this->replicationWaitTimeout = $this->cliMode ? 60 : 1;
 		$this->virtualDomainsMapping = $conf['virtualDomainsMapping'] ?? [];
-		$this->virtualDomains = $conf['virtualDomains'] ?? [];
+		$this->remoteVirtualDomainsMapping = $conf['remoteVirtualDomainsMapping'] ?? [];
 
 		$this->shuffleSharding = $conf['shuffleSharding'] ?? false;
 		$this->uniqueIdentifier = $conf['uniqueIdentifier'] ?? null;
@@ -569,7 +569,7 @@ abstract class LBFactory implements ILBFactory {
 
 	/** @inheritDoc */
 	public function getLoadBalancer( $domain = false ): ILoadBalancer {
-		if ( $domain !== false && in_array( $domain, $this->virtualDomains ) ) {
+		if ( $domain !== false && str_starts_with( $domain, 'virtual-' ) ) {
 			if ( isset( $this->virtualDomainsMapping[$domain] ) ) {
 				$config = $this->virtualDomainsMapping[$domain];
 				if ( isset( $config['cluster'] ) ) {
@@ -602,7 +602,7 @@ abstract class LBFactory implements ILBFactory {
 	 * @internal For installer and getMappedDatabase
 	 */
 	public function getMappedDomain( string|false $domain ): string|false {
-		if ( $domain !== false && in_array( $domain, $this->virtualDomains ) ) {
+		if ( $domain !== false && str_starts_with( $domain, 'virtual-' ) ) {
 			return $this->virtualDomainsMapping[$domain]['db'] ?? false;
 		} else {
 			return $domain;
@@ -618,7 +618,7 @@ abstract class LBFactory implements ILBFactory {
 	 * @return bool
 	 */
 	public function isLocalDomain( $domain ) {
-		if ( $domain !== false && in_array( $domain, $this->virtualDomains ) ) {
+		if ( $domain !== false && str_starts_with( $domain, 'virtual-' ) ) {
 			if ( isset( $this->virtualDomainsMapping[$domain] ) ) {
 				$config = $this->virtualDomainsMapping[$domain];
 				if ( isset( $config['cluster'] ) ) {
@@ -643,7 +643,7 @@ abstract class LBFactory implements ILBFactory {
 	 */
 	public function isSharedVirtualDomain( $domain ) {
 		if ( $domain !== false
-			&& in_array( $domain, $this->virtualDomains )
+			&& str_starts_with( $domain, 'virtual-' )
 			&& isset( $this->virtualDomainsMapping[$domain] )
 		) {
 			return $this->virtualDomainsMapping[$domain]['db'] !== false;
@@ -825,5 +825,74 @@ abstract class LBFactory implements ILBFactory {
 				"Transaction '$transactionName' round stage must be '$stage' (not '{$this->trxRoundStage}')"
 			);
 		}
+	}
+
+	/** @inheritDoc */
+	public function getRemotePrimaryDatabase( $wikiId, $virtualDomain ): IDatabase {
+		return $this->getRemoteDatabase( ILoadBalancer::DB_PRIMARY, $wikiId, $virtualDomain );
+	}
+
+	/** @inheritDoc */
+	public function getRemoteReplicaDatabase( $wikiId, $virtualDomain, $group = null ): IReadableDatabase {
+		return $this->getRemoteDatabase( ILoadBalancer::DB_REPLICA, $wikiId, $virtualDomain, $group );
+	}
+
+	/**
+	 * Helper method to get a remote database connection.
+	 *
+	 * @param int $index
+	 * @param string|false $wikiId
+	 * @param string|false $virtualDomain
+	 * @param mixed $group
+	 * @return IDatabase
+	 */
+	private function getRemoteDatabase( int $index, $wikiId, $virtualDomain, $group = null ): IDatabase {
+		$groups = $group !== null ? [ $group ] : [];
+
+		// Fall back to local wiki if wikiId is false or the local domain ID
+		if ( $this->isLocalDomain( $wikiId ) ) {
+			return $this->getMappedDatabase( $index, $groups, $virtualDomain );
+		}
+
+		// Fall back to external wiki if no remote mapping is configured
+		if ( !isset( $this->remoteVirtualDomainsMapping[$wikiId] ) ) {
+			return $this->getMappedDatabase( $index, $groups, $wikiId );
+		}
+
+		$wikiMapping = $this->remoteVirtualDomainsMapping[$wikiId];
+
+		// Fall back to external wiki if the specific virtual domain is not configured
+		if ( !isset( $wikiMapping[$virtualDomain] ) ) {
+			return $this->getMappedDatabase( $index, $groups, $wikiId );
+		}
+
+		$config = $wikiMapping[$virtualDomain];
+		$dbDomain = $config['db'] ?? false;
+		$cluster = $config['cluster'] ?? null;
+
+		if ( $dbDomain === false ) {
+			// A "db" of false would resolve to the *caller's own* local domain (see
+			// LoadBalancer::resolveDomainInstance()), not to a database belonging to $wikiId.
+			// That is never correct for a remote mapping entry, so this is almost certainly
+			// misconfiguration: the "db" key must name the remote wiki's actual database.
+			$this->logger->warning(
+				'{method}: remoteVirtualDomainsMapping entry for wiki \'{wikiId}\', ' .
+					'virtual domain \'{virtualDomain}\' has no "db" set; ' .
+					'this will resolve to the local domain of the calling wiki, not \'{wikiId}\'',
+				[
+					'method' => __METHOD__,
+					'wikiId' => $wikiId,
+					'virtualDomain' => $virtualDomain,
+				]
+			);
+		}
+
+		if ( $cluster !== null ) {
+			$lb = $this->getExternalLB( $cluster );
+		} else {
+			$lb = $this->getMainLB( $dbDomain );
+		}
+
+		return $lb->getConnection( $index, $groups, $dbDomain );
 	}
 }

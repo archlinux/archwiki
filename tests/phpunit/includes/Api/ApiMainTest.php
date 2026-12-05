@@ -32,6 +32,7 @@ use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWiki\User\User;
 use RuntimeException;
 use StatusValue;
+use TestLogger;
 use UnexpectedValueException;
 use Wikimedia\Rdbms\DBQueryError;
 use Wikimedia\Rdbms\IDatabase;
@@ -63,6 +64,18 @@ class ApiMainTest extends ApiTestCase {
 		] );
 	}
 
+	protected function getMockFauxRequest( array $postValues, array $queryValues ) {
+		$mockFauxRequest = $this->getMockBuilder( FauxRequest::class )
+			->onlyMethods( [ 'getQueryValuesOnly', 'getPostValues', 'getMethod' ] )
+			// wasPosted must be true because other logic relies on it
+			->setConstructorArgs( [ $postValues + $queryValues, true ] )
+			->getMock();
+		$mockFauxRequest->method( 'getQueryValuesOnly' )->willReturn( $queryValues );
+		$mockFauxRequest->method( 'getPostValues' )->willReturn( $postValues );
+		$mockFauxRequest->method( 'getMethod' )->willReturn( 'POST' );
+		return $mockFauxRequest;
+	}
+
 	/**
 	 * Test that the API will accept a MediaWiki\Request\FauxRequest and execute.
 	 */
@@ -83,6 +96,51 @@ class ApiMainTest extends ApiTestCase {
 		$api->execute();
 		$data = $api->getResult()->getResultData();
 		$this->assertIsArray( $data );
+		$this->assertArrayNotHasKey( 'query', $data );
+	}
+
+	public static function provideApiParams(): array {
+		return [
+			'Extra POST param is ok' => [
+				[ 'action' => 'query', 'meta' => 'siteinfo', 'format' => 'json' ],
+				[ 'action' => 'query', 'meta' => 'siteinfo' ],
+				true
+			],
+			'Extra URL param is ok' => [
+				[ 'action' => 'query', 'meta' => 'siteinfo' ],
+				[ 'action' => 'query', 'meta' => 'siteinfo', 'format' => 'json' ],
+				true
+			],
+			'Differing POST/URL param value gives error' => [
+				[ 'action' => 'query', 'meta' => 'siteinfo' ],
+				[ 'action' => 'query', 'meta' => 'languageinfo' ],
+				false
+			]
+		];
+	}
+
+	/**
+	 * Test that the API handles differences in POST params and those in the URL
+	 * as appropriate
+	 * @param array $postValues key value pairs we pretend were sent in a form
+	 * @param array $queryValues key value pairs we pretend were in the request URL
+	 * @param bool $shouldHaveQueryResults
+	 * @dataProvider provideApiParams
+	 */
+	public function testApiParams( $postValues, $queryValues, $shouldHaveQueryResults ) {
+		$fauxRequest = $this->getMockFauxRequest( $postValues, $queryValues );
+		// internal must be false, since we're testing code in setupExternalResponse()
+		$api = new ApiMain( $fauxRequest, false, false );
+		ob_start();
+		$api->execute();
+		ob_end_clean();
+		$data = $api->getResult()->getResultData();
+		$this->assertIsArray( $data );
+		if ( $shouldHaveQueryResults ) {
+			$this->assertArrayHasKey( 'query', $data );
+		} else {
+			$this->assertArrayNotHasKey( 'query', $data );
+		}
 	}
 
 	/**
@@ -114,6 +172,48 @@ class ApiMainTest extends ApiTestCase {
 		}
 
 		return new ApiMain( $req );
+	}
+
+	public static function provideLogRequestUserAgentHeaders() {
+		return [
+			'User-Agent only' => [
+				[ 'User-Agent' => 'Example/1.0' ],
+				[ 'user-agent' => 'Example/1.0' ],
+			],
+			'Api-User-Agent is logged next to User-Agent' => [
+				[ 'User-Agent' => 'Mozilla/5.0', 'Api-User-Agent' => 'ExampleTool/1.0 (maintainer@example.org)' ],
+				[ 'user-agent' => 'Mozilla/5.0', 'api-user-agent' => 'ExampleTool/1.0 (maintainer@example.org)' ],
+			],
+			'Api-User-Agent without User-Agent' => [
+				[ 'Api-User-Agent' => 'ExampleTool/1.0' ],
+				[ 'api-user-agent' => 'ExampleTool/1.0' ],
+			],
+		];
+	}
+
+	/**
+	 * @dataProvider provideLogRequestUserAgentHeaders
+	 */
+	public function testLogRequestLogsUserAgentHeaders( array $headers, array $expected ) {
+		$logger = new TestLogger( true, null, true );
+		$this->setLogger( 'api-request', $logger );
+
+		$api = $this->getNonInternalApiMain(
+			[ 'action' => 'query', 'meta' => 'siteinfo', 'format' => 'json' ],
+			array_change_key_case( $headers, CASE_UPPER )
+		);
+
+		ob_start();
+		try {
+			$api->execute();
+		} finally {
+			ob_end_clean();
+		}
+
+		$buffer = $logger->getBuffer();
+		$this->assertCount( 1, $buffer, 'one api-request event per request' );
+		[ , , $context ] = $buffer[0];
+		$this->assertSame( $expected, $context['http']['request_headers'] ?? [] );
 	}
 
 	public function testUselang() {
@@ -1388,16 +1488,8 @@ class ApiMainTest extends ApiTestCase {
 
 		$api = $this->newApiMain( 'test', [ 'execute' => $curriedExec ], false );
 
-		// Since we are calling execute() with internal mode turned off,
-		// we need to capture and discard the HTML that will be written to
-		// the output buffer. We also need to disable error logging
-		// and the restore it for later.
+		// Disable error logging and the restore it later.
 		$oldLoggerSpi = LoggerFactory::getProvider();
-		$scope = new ScopedCallback( static function () use ( $oldLoggerSpi ) {
-			ob_end_clean();
-			LoggerFactory::registerProvider( $oldLoggerSpi );
-		} );
-
 		$logCapture = new LogCapturingSpi( new NullSpi() );
 		LoggerFactory::registerProvider( $logCapture );
 
@@ -1405,9 +1497,14 @@ class ApiMainTest extends ApiTestCase {
 		ob_start();
 
 		// Now execute the API module that will fail
-		$api->execute();
+		try {
+			$api->execute();
+		} finally {
+			$output = ob_get_clean();
+			LoggerFactory::registerProvider( $oldLoggerSpi );
+		}
 
-		$errorJson = json_decode( ob_get_clean(), true );
+		$errorJson = json_decode( $output, true );
 		$this->assertNotFalse( $errorJson, 'Response should be valid JSON' );
 
 		foreach ( $expectedResponse as $key => $expected ) {
@@ -1460,6 +1557,28 @@ class ApiMainTest extends ApiTestCase {
 		}
 
 		return false;
+	}
+
+	public function testInitModule() {
+		$api = new ApiMain( new FauxRequest( [] ) );
+
+		$module = $api->initModule( 'query' );
+		$this->assertSame( 'query', $module->getModuleName() );
+
+		// Idempotent for the same action: returns the very same instance...
+		$this->assertSame( $module, $api->initModule( 'query' ) );
+		// ...and getModule() exposes it.
+		$this->assertSame( $module, $api->getModule() );
+	}
+
+	public function testInitModuleThrowsOnConflictingAction() {
+		$api = new ApiMain( new FauxRequest( [] ) );
+		$api->initModule( 'query' );
+
+		// A second call naming a different action must fail rather than
+		// silently swapping the already-initialized module.
+		$this->expectException( UnexpectedValueException::class );
+		$api->initModule( 'paraminfo' );
 	}
 
 }

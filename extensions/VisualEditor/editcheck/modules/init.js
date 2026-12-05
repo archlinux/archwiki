@@ -1,5 +1,6 @@
 /*
  * `ecenable` query string:
+ *   0: editcheck is completely disabled
  *   1: override user eligibility criteria for all checks
  *   2: also load experimental checks
  * Can also be a comma-separated series of flags:
@@ -16,21 +17,38 @@ if ( window.MWVE_FORCE_EDIT_CHECK_ENABLED && ecenable !== '0' ) {
 	ecenable = window.MWVE_FORCE_EDIT_CHECK_ENABLED;
 }
 
+if ( ecenable === '0' ) {
+	return;
+}
 // any setting for forceEnable will bypass account-specific configs, though it will still honor the other configs
+const experimentalPref = !!mw.user.options.get( 'visualeditor-editcheck-experimental' ) && !!mw.user.options.get( 'visualeditor-editcheck-suggestions' );
+// if user should be shown the publish path card after successfully completing a check
+// this will default to true for newer editors
+const storedShowPublishPath = mw.user.options.get( 'visualeditor-editcheck-showpublishpath' );
 mw.editcheck = {
 	config: require( './config.json' ),
 	forceEnable: !!ecenable,
-	experimental: !!( mw.config.get( 'wgVisualEditorConfig' ).enableEditCheckExperimental || ecenable === '2' ),
+	experimental: !!( mw.config.get( 'wgVisualEditorConfig' ).enableEditCheckExperimental || experimentalPref || ecenable === '2' ),
 	suggestionsModeAvailable: !!mw.user.options.get( 'visualeditor-editcheck-suggestions' ),
+	showPublishPath: storedShowPublishPath !== null ?
+		!!+storedShowPublishPath :
+		mw.config.get( 'wgUserEditCount', 0 ) <= 10,
 	// runtime performance logging config that we can adjust from the console
 	sessionPerfConfig: { checksMax: 5000, typingMaxSamples: 5000 },
 	resetSessionState: function () {
-		this.checksShown = {};
-		this.checksSeen = {};
-		this.checksUsed = {};
-		this.suggestionsSeen = {};
-		this.suggestionsUsed = {};
-		this.erroredChecks = {};
+		this.state = {
+			checks: {
+				shown: {},
+				seen: {},
+				used: {}
+			},
+			suggestions: {
+				shown: {},
+				seen: {},
+				used: {}
+			},
+			errored: {}
+		};
 	}
 };
 mw.editcheck.resetSessionState();
@@ -54,10 +72,12 @@ require( './EditCheckPreSaveToolbarTools.js' );
 require( './EditCheckFactory.js' );
 require( './EditCheckAction.js' );
 require( './EditCheckActionWidget.js' );
+require( './EditCheckGutterSectionIconWidget.js' );
 require( './EditCheckGutterSectionWidget.js' );
 require( './dialogs/EditCheckScrollIntoViewWidget.js' );
 require( './dialogs/EditCheckDialog.js' );
 require( './dialogs/FixedEditCheckDialog.js' );
+require( './dialogs/MobileEditCheckDialog.js' );
 require( './dialogs/SidebarEditCheckDialog.js' );
 require( './dialogs/GutterSidebarEditCheckDialog.js' );
 require( './editchecks/BaseEditCheck.js' );
@@ -86,8 +106,6 @@ if ( abCheck === 'paste' ) {
 	mw.editcheck.config.paste = ve.extendObject( mw.editcheck.config.paste || {}, { showAsCheck: enableAbCheck } );
 }
 
-const isMainNamespace = mw.config.get( 'wgNamespaceNumber' ) === mw.config.get( 'wgNamespaceIds' )[ '' ];
-
 // Helper functions for ve.init.mw.ArticleTarget save-tagging, keep logic
 // in-sync with AddReferenceEditCheck and ToneCheck.
 
@@ -99,13 +117,13 @@ const isMainNamespace = mw.config.get( 'wgNamespaceNumber' ) === mw.config.get( 
  * @return {boolean}
  */
 mw.editcheck.hasAddedContentNeedingReference = function ( documentModel, includeReferencedContent ) {
-	// Tag anything in the main namespace, regardless of other eligibility checks
-	if ( !isMainNamespace ) {
-		return false;
-	}
 	// TODO: This should be factored out into a static method so we don't have to construct a dummy check
 	// Check might not be registered so we can't use the factory.
 	const check = new mw.editcheck.AddReferenceEditCheck( null, mw.editcheck.editCheckFactory.buildConfig( 'addReference', { showAsCheck: true } ) );
+	// Tag anything in the allowed namespaces, regardless of other eligibility checks
+	if ( !check.inAllowedNamespace() ) {
+		return false;
+	}
 	try {
 		return check.findAddedContent( documentModel, includeReferencedContent ).length > 0;
 	} catch ( e ) {
@@ -144,79 +162,104 @@ if ( mw.config.get( 'wgVisualEditorConfig' ).editCheckTagging ) {
 			return;
 		}
 
-		target.on( 'surfaceReady', () => {
-			function getRefNodes() {
-				// The firstNodes list is a numerically indexed array of reference nodes in the document.
-				// The list is append only, and removed references are set to undefined in place.
-				// To check if a new reference is being published, we just need to know if a reference
-				// with an index beyond the initial list (initLength) is still set.
-				const internalList = target.getSurface().getModel().getDocument().getInternalList();
-				const group = internalList.getNodeGroup( 'mwReference/' );
-				return group ? group.firstNodes || [] : [];
-			}
-
-			let hasFailingToneCheck = null;
-			target.getPreSaveProcess().first( () => {
-				// Start checking for tone in the pre-save process, but don't block the save dialog
-				// from appearing. If the tone check isn't finished by save time we will just log
-				// an error.
-				hasFailingToneCheck = null;
-				mw.editcheck.hasFailingToneCheck( target.getSurface().getModel() ).then( ( result ) => {
-					hasFailingToneCheck = result;
-				} );
+		let initLength;
+		function getRefNodes() {
+			// The firstNodes list is a numerically indexed array of reference nodes in the document.
+			// The list is append only, and removed references are set to undefined in place.
+			// To check if a new reference is being published, we just need to know if a reference
+			// with an index beyond the initial list (initLength) is still set.
+			const internalList = target.getSurface().getModel().getDocument().getInternalList();
+			const group = internalList.getNodeGroup( 'mwReference/' );
+			return group ? group.firstNodes || [] : [];
+		}
+		function hasLLMPaste() {
+			// Look for content pasted from an LLM anywhere in the document
+			const documentModel = target.getSurface().getModel().getDocument();
+			return documentModel.getDocumentNode().getAnnotationRanges().some( ( annRange ) => {
+				const annotation = annRange.annotation;
+				if ( !( annotation instanceof ve.dm.ImportedDataAnnotation ) ) {
+					return false;
+				}
+				const source = annotation.getAttribute( 'source' );
+				return !!source && source.categories.includes( 'ai' );
 			} );
-
-			const initLength = getRefNodes().length;
-			target.saveFields.vetags = function () {
-				const refNodes = getRefNodes();
-				const newLength = refNodes.length;
-				let newNodesInDoc = false;
-				for ( let i = initLength; i < newLength; i++ ) {
-					if ( refNodes[ i ] ) {
-						newNodesInDoc = true;
-						break;
-					}
-				}
-				const tags = [];
-				if ( newNodesInDoc ) {
-					tags.push( 'editcheck-newreference' );
-				}
-				if ( mw.editcheck.checksShown.addReference ) {
-					tags.push( 'editcheck-references-shown' );
-				}
-				if ( mw.editcheck.checksShown.tone ) {
-					tags.push( 'editcheck-tone-shown' );
-				}
-				if ( mw.editcheck.checksShown.paste ) {
-					tags.push( 'editcheck-paste-shown' );
-				}
-				if ( Object.keys( mw.editcheck.suggestionsSeen ).length > 0 ) {
-					tags.push( 'editsuggestion-seen' );
-				}
-				if ( Object.keys( mw.editcheck.suggestionsUsed ).length > 0 ) {
-					tags.push( 'editsuggestion-used' );
-				}
-				if ( hasFailingToneCheck ) {
-					tags.push( 'editcheck-tone' );
-				} else if ( hasFailingToneCheck === null ) {
-					ve.track( 'activity.editCheck-tone', { action: 'save-before-check-finalized' } );
-				}
-				return tags.join( ',' );
-			};
+		}
+		target.on( 'surfaceReady', () => {
+			initLength = getRefNodes().length;
 		} );
 
-		target.on( 'teardown', () => {
-			delete target.saveFields.vetags;
+		let hasFailingToneCheck = null;
+		target.getPreSaveProcess().first( () => {
+			// Start checking for tone in the pre-save process, but don't block the save dialog
+			// from appearing. If the tone check isn't finished by save time we will just log
+			// an error.
+			hasFailingToneCheck = null;
+			mw.editcheck.hasFailingToneCheck( target.getSurface().getModel() ).then( ( result ) => {
+				hasFailingToneCheck = result;
+			} );
+		} );
+
+		// saveOptionsProcess is executed every time a save is attempted
+		target.getSaveOptionsProcess().next( () => {
+			if ( target.getSurface().getMode() !== 'visual' ) {
+				return;
+			}
+			// In case someone is retrying a save, clear state for the
+			// tags that could possibly change between saves:
+			target.deleteSaveTag( 'editcheck-tone' );
+			target.deleteSaveTag( 'editcheck-newreference' );
+			target.deleteSaveTag( 'editcheck-llm-paste' );
+			// Now build tags:
+			const refNodes = getRefNodes();
+			const newLength = refNodes.length;
+			let newNodesInDoc = false;
+			for ( let i = initLength; i < newLength; i++ ) {
+				if ( refNodes[ i ] ) {
+					newNodesInDoc = true;
+					break;
+				}
+			}
+			if ( newNodesInDoc ) {
+				target.addSaveTag( 'editcheck-newreference' );
+			}
+			if ( mw.editcheck.state.checks.shown.addReference ) {
+				target.addSaveTag( 'editcheck-references-shown' );
+			}
+			if ( mw.editcheck.state.checks.shown.tone ) {
+				target.addSaveTag( 'editcheck-tone-shown' );
+			}
+			if ( mw.editcheck.state.checks.shown.paste ) {
+				target.addSaveTag( 'editcheck-paste-shown' );
+			}
+			if ( hasLLMPaste() ) {
+				target.addSaveTag( 'editcheck-llm-paste' );
+			}
+			if ( mw.editcheck.state.checks.shown[ 'llm-paste' ] ) {
+				target.addSaveTag( 'editcheck-llm-paste-shown' );
+			}
+			if ( Object.keys( mw.editcheck.state.suggestions.seen ).length > 0 ) {
+				target.addSaveTag( 'editsuggestion-seen' );
+			}
+			if ( Object.keys( mw.editcheck.state.suggestions.used ).length > 0 ) {
+				target.addSaveTag( 'editsuggestion-used' );
+			}
+			if ( hasFailingToneCheck ) {
+				target.addSaveTag( 'editcheck-tone' );
+			} else if ( hasFailingToneCheck === null ) {
+				ve.track( 'activity.editCheck-tone', { action: 'save-before-check-finalized' } );
+			}
 		} );
 	} );
 }
+
+const Controller = require( './controller.js' ).Controller;
+mw.editcheck.Controller = Controller;
 
 if ( mw.config.get( 'wgVisualEditorConfig' ).editCheck || mw.editcheck.forceEnable ) {
 	if ( mw.editcheck.suggestionsModeAvailable ) {
 		require( './EditCheckSuggestionsTool.js' );
 	}
 
-	const Controller = require( './controller.js' ).Controller;
 	mw.hook( 've.newTarget' ).add( ( target ) => {
 		if ( target.constructor.static.name !== 'article' ) {
 			return;
@@ -225,6 +268,11 @@ if ( mw.config.get( 'wgVisualEditorConfig' ).editCheck || mw.editcheck.forceEnab
 			suggestionsModeAvailable: mw.editcheck.suggestionsModeAvailable
 		} );
 		controller.setup();
+
+		if ( ve.ui.EditCheckSuggestionsTool && !controller.editChecksArePossible() ) {
+			// This is mostly to stop the suggestion toolbar item from appearing outside enabled namespaces
+			ve.ui.toolFactory.unregister( ve.ui.EditCheckSuggestionsTool );
+		}
 
 		target.editcheckController = controller;
 
@@ -250,10 +298,26 @@ if ( mw.config.get( 'wgVisualEditorConfig' ).editCheck || mw.editcheck.forceEnab
 		if ( mw.editcheck.suggestionsModeAvailable ) {
 			ve.track( 'activity.editCheck', { action: 'session-initialized-with-suggestions' } );
 		}
+		let trackedSession = false;
 		target.on( 'surfaceReady', () => {
 			target.getSurface().on( 'destroy', () => {
 				mw.editcheck.resetSessionState();
 			} );
+			if (
+				!trackedSession &&
+				target.getSurface().getMode() === 'visual' &&
+				controller.editChecksArePossible()
+			) {
+				// Denominator for every other editcheck counter: one per visual article editing
+				// session, if checks or suggestions are available, even when no check runs.
+				ve.track( 'stats.mediawiki_editcheck_sessions_total', 1, {
+					wiki: mw.config.get( 'wgDBname' ),
+					platform: mw.editcheck.getPlatform(),
+					experimental: mw.editcheck.experimental ? '1' : '0',
+					suggestions: mw.editcheck.suggestionsModeAvailable ? '1' : '0'
+				} );
+				trackedSession = true;
+			}
 			// Temporary logging for T402460
 			target.getSurface().getView().on( 'paste', ( data ) => {
 				const defaults = mw.editcheck.editCheckFactory.buildConfig( 'paste' );

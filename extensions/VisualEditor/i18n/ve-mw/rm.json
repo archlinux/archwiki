@@ -1,10 +1,10 @@
 {
 	"@metadata": {
 		"authors": [
-			"Kazu89",
-			"Terfili",
 			"Albinfo",
-			"Bild-Sprache"
+			"Bild-Sprache",
+			"Kazu89",
+			"Terfili"
 		]
 	},
 	"tooltip-ca-ve-edit": "Modifitgar questa pagina",
@@ -103,6 +103,7 @@
 	"visualeditor-formatdropdown-format-mw-heading6": "Quarta sutsecziun",
 	"visualeditor-fullpage-switch-label": "Modifitgar tut la pagina",
 	"visualeditor-languages-tool": "Linguas",
+	"visualeditor-linkcompletion-header": "Inserar link:",
 	"visualeditor-linkinspector-button-link-external": "Website externa",
 	"visualeditor-linkinspector-button-link-internal": "Tschertga paginas internas",
 	"visualeditor-linkinspector-convert-link-isbn": "Transfurmar en in link ISBN",
@@ -148,6 +149,7 @@
 	"visualeditor-savedialog-title-save": "Memorisar las midadas",
 	"visualeditor-section-title-placeholder": "Object",
 	"visualeditor-special-characters-group-other": "Duvrà savens",
+	"visualeditor-templatecompletion-header": "inseri in model:",
 	"visualeditor-templatesused-tool": "Models duvrads",
 	"visualeditor-title-error": "Titel nunvalaivel.",
 	"visualeditor-version-label": "Versiun"

@@ -108,18 +108,10 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 	private $targetLanguage = null;
 
 	/**
-	 * Should we ignore mismatches between $page and the page that $revision belongs to?
-	 * Usually happens because of page moves. This should be set to true only for internal API calls.
-	 */
-	private bool $lenientRevHandling = false;
-
-	/**
 	 * @see the $options parameter on Parsoid::wikitext2html
 	 * @var array
 	 */
 	private $parsoidOptions = [];
-
-	private ?ParserOptions $parserOptions = null;
 
 	/**
 	 * Whether the result can be cached in the parser cache and the web cache.
@@ -128,17 +120,6 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 	 * @var bool
 	 */
 	private $isCacheable = true;
-
-	private ParsoidOutputStash $parsoidOutputStash;
-	private StatsFactory $statsFactory;
-	private ParserOutputAccess $parserOutputAccess;
-	private PageLookup $pageLookup;
-	private RevisionLookup $revisionLookup;
-	private RevisionRenderer $revisionRenderer;
-	private ParsoidSiteConfig $parsoidSiteConfig;
-	private HtmlTransformFactory $htmlTransformFactory;
-	private IContentHandlerFactory $contentHandlerFactory;
-	private LanguageFactory $languageFactory;
 
 	/**
 	 * @param ParsoidOutputStash $parsoidOutputStash
@@ -151,6 +132,7 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 	 * @param HtmlTransformFactory $htmlTransformFactory
 	 * @param IContentHandlerFactory $contentHandlerFactory
 	 * @param LanguageFactory $languageFactory
+	 * @param PageBundleParserOutputConverter $pageBundleParserOutputConverter
 	 * @param PageIdentity|null $page
 	 * @param array $parameters
 	 * @param Authority|null $authority
@@ -164,35 +146,24 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 	 *    has been deprecated.
 	 */
 	public function __construct(
-		ParsoidOutputStash $parsoidOutputStash,
-		StatsFactory $statsFactory,
-		ParserOutputAccess $parserOutputAccess,
-		PageLookup $pageLookup,
-		RevisionLookup $revisionLookup,
-		RevisionRenderer $revisionRenderer,
-		ParsoidSiteConfig $parsoidSiteConfig,
-		HtmlTransformFactory $htmlTransformFactory,
-		IContentHandlerFactory $contentHandlerFactory,
-		LanguageFactory $languageFactory,
+		private readonly ParsoidOutputStash $parsoidOutputStash,
+		private readonly StatsFactory $statsFactory,
+		private readonly ParserOutputAccess $parserOutputAccess,
+		private readonly PageLookup $pageLookup,
+		private readonly RevisionLookup $revisionLookup,
+		private readonly RevisionRenderer $revisionRenderer,
+		private readonly ParsoidSiteConfig $parsoidSiteConfig,
+		private readonly HtmlTransformFactory $htmlTransformFactory,
+		private readonly IContentHandlerFactory $contentHandlerFactory,
+		private readonly LanguageFactory $languageFactory,
+		private readonly PageBundleParserOutputConverter $pageBundleParserOutputConverter,
 		?PageIdentity $page = null,
 		array $parameters = [],
 		?Authority $authority = null,
 		$revision = null,
-		bool $lenientRevHandling = false,
-		?ParserOptions $parserOptions = null
+		private readonly bool $lenientRevHandling = false,
+		private ?ParserOptions $parserOptions = null
 	) {
-		$this->parsoidOutputStash = $parsoidOutputStash;
-		$this->statsFactory = $statsFactory;
-		$this->parserOutputAccess = $parserOutputAccess;
-		$this->pageLookup = $pageLookup;
-		$this->revisionLookup = $revisionLookup;
-		$this->revisionRenderer = $revisionRenderer;
-		$this->parsoidSiteConfig = $parsoidSiteConfig;
-		$this->htmlTransformFactory = $htmlTransformFactory;
-		$this->contentHandlerFactory = $contentHandlerFactory;
-		$this->languageFactory = $languageFactory;
-		$this->lenientRevHandling = $lenientRevHandling;
-		$this->parserOptions = $parserOptions;
 		if ( $page === null || $authority === null ) {
 			// Constructing without $page and $authority parameters
 			// is deprecated since 1.43.
@@ -332,11 +303,11 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 	 * @param Content $content
 	 */
 	public function setContent( Content $content ): void {
-		$rev = new MutableRevisionRecord( $this->page );
-		$rev->setId( 0 );
-		$rev->setPageId( $this->page->getId() );
-		$rev->setContent( SlotRecord::MAIN, $content );
-		$this->setRevision( $rev );
+		$this->setRevision(
+			MutableRevisionRecord::newFromContent( $this->page, $content )
+				->setId( 0 )
+				->setPageId( $this->page->getId() )
+		);
 	}
 
 	/**
@@ -481,7 +452,12 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 			$stashSuccess = $this->parsoidOutputStash->set(
 				$parsoidStashKey,
 				new SelserContext(
-					PageBundleParserOutputConverter::htmlPageBundleFromParserOutput( $parserOutput ),
+					// Stash a full document (head + body) so the later html2wt
+					// selser round-trip keeps working once the canonical
+					// ParserOutput is body-only (T393295)
+					$this->pageBundleParserOutputConverter->htmlPageBundleFromParserOutput(
+						$parserOutput, bodyOnly: false,
+					),
 					$parsoidStashKey->getRevisionID(),
 					$isFakeRevision ? $this->revisionOrId->getContent( SlotRecord::MAIN ) : null
 				)
@@ -507,15 +483,6 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 				->increment();
 		}
 
-		if ( $this->flavor === 'edit' ) {
-			$pb = $this->getPageBundle();
-
-			// Inject data-parsoid and data-mw attributes.
-			$parserOutput->setRawText( $pb->toInlineAttributeHtml(
-				siteConfig: $this->parsoidSiteConfig
-			) );
-		}
-
 		// Check if variant conversion has to be performed
 		// NOTE: Variant conversion is performed on the fly, and kept outside the stash.
 		if ( $this->targetLanguage ) {
@@ -527,8 +494,39 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 			);
 		}
 
+		if ( $this->flavor === 'edit' && $parserOutput->getContentHolder()->isParsoidContent() ) {
+			// The 'edit' flavor inlines data-parsoid/data-mw attributes so the
+			// editor can round-trip.
+			$pb = $this->pageBundleParserOutputConverter->htmlPageBundleFromParserOutput(
+				$parserOutput, bodyOnly: true
+			);
+			$parserOutput->setContentHolder(
+				ContentHolder::createFromPageBundle(
+					$this->convertToInline( $pb ),
+					isParsoidContent: true,
+					siteConfig: $this->parsoidSiteConfig,
+				)
+			);
+		}
+
 		$this->processedParserOutput = $parserOutput;
 		return $parserOutput;
+	}
+
+	private function convertToInline( HtmlPageBundle $pb ): HtmlPageBundle {
+		$fragments = [];
+		$html = $pb->toInlineAttributeHtml(
+			siteConfig: $this->parsoidSiteConfig,
+			fragments: $fragments
+		);
+		return new HtmlPageBundle(
+			html: $html,
+			counters: $pb->counters,
+			contentVersion: $pb->getContentVersion(),
+			headers: $pb->headers,
+			contentmodel: $pb->contentmodel,
+			fragments: $fragments,
+		);
 	}
 
 	/**
@@ -603,14 +601,16 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 				ParamValidator::PARAM_TYPE => 'boolean',
 				ParamValidator::PARAM_DEFAULT => false,
 				ParamValidator::PARAM_REQUIRED => false,
-				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-html-output-stash' )
+				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-html-output-stash' ),
+				Handler::PARAM_EXAMPLE => false,
 			],
 			'flavor' => [
 				Handler::PARAM_SOURCE => 'query',
 				ParamValidator::PARAM_TYPE => self::OUTPUT_FLAVORS,
 				ParamValidator::PARAM_DEFAULT => 'view',
 				ParamValidator::PARAM_REQUIRED => false,
-				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-html-output-flavor' )
+				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-param-desc-html-output-flavor' ),
+				Handler::PARAM_EXAMPLE => 'view',
 			],
 		];
 	}
@@ -728,15 +728,29 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 	 * @inheritDoc
 	 */
 	public function putHeaders( ResponseInterface $response, bool $forHtml = true ): void {
-		if ( $forHtml ) {
+		$pb = $this->getPageBundle();
+		$headers = $forHtml ? [
+			// default headers
+			'content-type' => ParsoidFormatHelper::getContentType(
+				ParsoidFormatHelper::FORMAT_HTML, $pb->getContentVersion()
+			),
+			'content-language' => $this->getHtmlOutputContentLanguage()
+				->toBcp47Code(),
+		] : [];
+		foreach ( $pb->headers ?? [] as $name => $value ) {
+			// ensure header names are lowercase and unique
+			$headers[strtolower( $name )] = $value;
+		}
+		if ( !$forHtml ) {
 			// For HTML, we want to set the Content-Language. For JSON, we probably don't.
-			$response->setHeader( 'Content-Language', $this->getHtmlOutputContentLanguage()->toBcp47Code() );
-
-			$pb = $this->getPageBundle();
-			ParsoidFormatHelper::setContentType( $response, ParsoidFormatHelper::FORMAT_HTML, $pb->version );
+			unset( $headers['content-language'] );
+		}
+		foreach ( $headers as $name => $value ) {
+			$response->setHeader( $name, $value );
 		}
 
 		if ( $this->targetLanguage ) {
+			// Ensure 'Accept-Language' is included among other 'vary' headers
 			$response->addHeader( 'Vary', 'Accept-Language' );
 		}
 
@@ -759,17 +773,29 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 	public function getPageBundle(): HtmlPageBundle {
 		// XXX: converting between HtmlPageBundle and ParserOutput is inefficient!
 		$parserOutput = $this->getParserOutput();
-		$pb = PageBundleParserOutputConverter::htmlPageBundleFromParserOutput( $parserOutput );
-
 		// Check if variant conversion has to be performed
 		// NOTE: Variant conversion is performed on the fly, and kept outside the stash.
 		if ( $this->targetLanguage ) {
 			$languageVariantConverter = $this->htmlTransformFactory->getLanguageVariantConverter( $this->page );
-			$pb = $languageVariantConverter->convertPageBundleVariant(
-				$pb,
+			$parserOutput = $languageVariantConverter->convertParserOutputVariant(
+				$parserOutput,
 				$this->targetLanguage,
-				$this->sourceLanguage
+				$this->sourceLanguage,
 			);
+		}
+
+		// An HtmlPageBundle always carries the full document (head +
+		// body, with the <head> rebuilt from metadata). Request it
+		// explicitly so this keeps emitting a full document once the
+		// canonical ParserOutput is body-only (T393295).
+		$pb = $this->pageBundleParserOutputConverter->htmlPageBundleFromParserOutput(
+			$parserOutput, bodyOnly: false,
+		);
+
+		if ( $this->flavor === 'edit' ) {
+			// The 'edit' flavor inlines data-parsoid/data-mw attributes so the
+			// editor can round-trip.
+			$pb = $this->convertToInline( $pb );
 		}
 
 		return $pb;
@@ -994,9 +1020,7 @@ class HtmlOutputRendererHelper implements HtmlOutputHelper {
 	}
 
 	public function isParsoidContent(): bool {
-		return PageBundleParserOutputConverter::hasPageBundle(
-			$this->getParserOutput()
-		);
+		return $this->getParserOutput()->getContentHolder()->isParsoidContent();
 	}
 
 }

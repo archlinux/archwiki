@@ -1,6 +1,4 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * @private
  * @see less-2.5.3.js#Assignment.prototype
@@ -26,8 +24,8 @@ class Less_Tree_Assignment extends Less_Tree implements Less_Tree_HasValueProper
 		return new self( $this->key, $this->value->compile( $env ) );
 	}
 
-	public function genCSS( ?Less_Environment $context, $output ) {
+	public function genCSS( $output ) {
 		$output->add( $this->key . '=' );
-		$this->value->genCSS( $context, $output );
+		$this->value->genCSS( $output );
 	}
 }

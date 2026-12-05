@@ -1,4 +1,7 @@
 <?php
+
+declare( strict_types=1 );
+
 /**
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,10 +31,12 @@ use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Services\SuggestedInve
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\Signals\SuggestedInvestigationsSignalMatchResult;
 use MediaWiki\Extension\CheckUser\SuggestedInvestigations\SpecialSuggestedInvestigations;
 use MediaWiki\Output\OutputPage;
+use MediaWiki\Permissions\SimpleAuthority;
 use MediaWiki\Request\FauxRequest;
 use MediaWiki\Request\WebResponse;
 use MediaWiki\Tests\Specials\SpecialPageTestBase;
 use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
+use MediaWiki\User\UserIdentity;
 use PHPUnit\Framework\ExpectationFailedException;
 use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Ext\DOMUtils;
@@ -43,6 +48,9 @@ use Wikimedia\Parsoid\Ext\DOMUtils;
 class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 	use SuggestedInvestigationsTestTrait;
 	use MockAuthorityTrait;
+
+	private static UserIdentity $user1;
+	private static UserIdentity $user2;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -118,9 +126,9 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 			true,
 			$context
 		);
+		$specialPageDocument = DOMUtils::parseHTML( $html );
 
 		if ( $hasUserSeenPrivateDataWarning ) {
-			$specialPageDocument = DOMUtils::parseHTML( $html );
 			$element = DOMCompat::querySelectorAll(
 				$specialPageDocument,
 				'.ext-checkuser-suggestedinvestigations-private-data-warning'
@@ -131,9 +139,10 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 				'Should not find any private data warning if the user has seen it'
 			);
 		} else {
-			$privateDataWarning = $this->assertAndGetByElementClass(
-				$html,
-				'ext-checkuser-suggestedinvestigations-private-data-warning'
+			$privateDataWarning = $this->assertSelectorMatchesOneElementInNode(
+				$specialPageDocument,
+				'.ext-checkuser-suggestedinvestigations-private-data-warning',
+				true
 			);
 			$this->assertStringContainsString(
 				'(checkuser-suggestedinvestigations-private-data-warning)',
@@ -141,17 +150,17 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 			);
 		}
 
-		$descriptionHtml = $this->assertAndGetByElementClass(
-			$html,
-			'ext-checkuser-suggestedinvestigations-description'
+		$descriptionNode = $this->assertSelectorMatchesOneElementInNode(
+			$specialPageDocument,
+			'.ext-checkuser-suggestedinvestigations-description'
 		);
 		$this->assertStringContainsString(
 			'(checkuser-suggestedinvestigations-summary',
-			$descriptionHtml
+			DOMCompat::getInnerHTML( $descriptionNode )
 		);
-		$this->assertAndGetByElementClass(
-			$descriptionHtml,
-			'ext-checkuser-suggestedinvestigations-signals-popover-icon'
+		$this->assertSelectorMatchesOneElementInNode(
+			$descriptionNode,
+			'.ext-checkuser-suggestedinvestigations-signals-popover-icon'
 		);
 
 		$actualJsConfigVars = $context->getOutput()->getJsConfigVars();
@@ -186,7 +195,7 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 		);
 
 		[ $html ] = $this->executeSpecialPage(
-			'detail/abcdef12',
+			'detail/7bcdef12',
 			new FauxRequest(),
 			null,
 			null,
@@ -206,13 +215,101 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 			'Missing link to go back to the main suggested investigations page'
 		);
 
-		$descriptionHtml = $this->assertAndGetByElementClass(
+		$descriptionHtml = $this->assertSelectorMatchesOneElement(
 			$html,
-			'ext-checkuser-suggestedinvestigations-description'
+			'.ext-checkuser-suggestedinvestigations-description'
 		);
 		$this->assertStringContainsString(
 			'(checkuser-suggestedinvestigations-summary-detail-view: 1',
 			$descriptionHtml
+		);
+	}
+
+	/** @dataProvider provideSharedPagesEditsSectionPermissions */
+	public function testDetailViewShowsSharedPagesEditsSection( array $groups, bool $expectDeletedEdits ): void {
+		$authority1 = new SimpleAuthority( self::$user1, [], false );
+		$authority2 = new SimpleAuthority( self::$user2, [], false );
+
+		$this->editPage( 'SharedLivePage', 'a', '', NS_MAIN, $authority1 );
+		$this->editPage( 'SharedLivePage', 'b', '', NS_MAIN, $authority2 );
+
+		$this->editPage( 'SharedDeletedPage', 'a', '', NS_MAIN, $authority1 );
+		$this->editPage( 'SharedDeletedPage', 'b', '', NS_MAIN, $authority2 );
+		$this->deletePage( 'SharedDeletedPage' );
+
+		$context = RequestContext::getMain();
+		$context->setUser( $this->getTestUser( $groups )->getUser() );
+		$context->setLanguage( 'qqx' );
+
+		[ $html ] = $this->executeSpecialPage(
+			'detail/c0ffee',
+			new FauxRequest(),
+			null,
+			null,
+			true,
+			$context
+		);
+
+		// The section header reports the total number of edits on shared pages (live + deleted),
+		// regardless of whether this viewer can see the deleted ones.
+		$this->assertStringContainsString(
+			'(checkuser-suggestedinvestigations-detail-view-shared-pages-header: 4)',
+			$html,
+			'The shared-pages edits section header should report all 4 edits'
+		);
+		// The live shared page is listed for any viewer.
+		$this->assertStringContainsString( 'SharedLivePage', $html );
+
+		if ( $expectDeletedEdits ) {
+			$this->assertStringContainsString(
+				'(checkuser-suggestedinvestigations-detail-view-shared-pages-deleted-subheader: 2)',
+				$html,
+				'A viewer with deletedhistory should see the deleted-edits sub-list header'
+			);
+			$this->assertStringContainsString( 'SharedDeletedPage', $html );
+		} else {
+			$this->assertStringNotContainsString(
+				'checkuser-suggestedinvestigations-detail-view-shared-pages-deleted-subheader',
+				$html,
+				'A viewer without deletedhistory should not see the deleted-edits sub-list'
+			);
+			$this->assertStringNotContainsString( 'SharedDeletedPage', $html );
+		}
+	}
+
+	public static function provideSharedPagesEditsSectionPermissions(): array {
+		return [
+			'Viewer with deletedhistory sees deleted edits' => [
+				'groups' => [ 'checkuser', 'sysop' ],
+				'expectDeletedEdits' => true,
+			],
+			'Viewer without deletedhistory does not see deleted edits' => [
+				'groups' => [ 'checkuser' ],
+				'expectDeletedEdits' => false,
+			],
+		];
+	}
+
+	public function testDetailViewWithoutSharedPagesOmitsEditsSection(): void {
+		// The case created in addDBDataOnce (URL identifier '7bcdef12') has a single account and no
+		// shared-page edits, so the section must not be rendered.
+		$context = RequestContext::getMain();
+		$context->setUser( $this->getTestUser( [ 'checkuser', 'sysop' ] )->getUser() );
+		$context->setLanguage( 'qqx' );
+
+		[ $html ] = $this->executeSpecialPage(
+			'detail/7bcdef12',
+			new FauxRequest(),
+			null,
+			null,
+			true,
+			$context
+		);
+
+		$this->assertStringNotContainsString(
+			'checkuser-suggestedinvestigations-detail-view-shared-pages-header',
+			$html,
+			'No shared-pages edits section should be rendered when the case has no shared pages'
 		);
 	}
 
@@ -262,21 +359,6 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 			'Missing link to go back to the main suggested investigations page'
 		);
 		$this->assertSame( 404, $webResponse->getStatusCode() );
-	}
-
-	/**
-	 * Calls DOMCompat::querySelectorAll, expects that it returns one valid Element object and then returns
-	 * the HTML inside that Element.
-	 *
-	 * @param string $html The HTML to search through
-	 * @param string $class The CSS class to search for, excluding the "." character
-	 * @return string The HTML inside the given class
-	 */
-	private function assertAndGetByElementClass( string $html, string $class ): string {
-		$specialPageDocument = DOMUtils::parseHTML( $html );
-		$element = DOMCompat::querySelectorAll( $specialPageDocument, '.' . $class );
-		$this->assertCount( 1, $element, "Could not find only one element with CSS class $class in $html" );
-		return DOMCompat::getInnerHTML( $element[0] );
 	}
 
 	/** @dataProvider provideUnavailableSpecialPage */
@@ -360,8 +442,10 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 				'expectedInstrumentationData' => [
 					'is_paging_results' => false, 'pager_limit' => 10, 'is_in_detail_view' => false,
 					'applied_filters' => [
-						'status' => [], 'username' => [], 'hide_cases_with_no_user_edits' => true,
-						'hide_cases_with_no_blocked_users' => false, 'signal' => [],
+						'status' => [], 'username' => [], 'signal' => [],
+						'show_cases_with_edits_on_shared_pages' => false,
+						'edit_and_block_filter' => 'edits-only',
+						'queue_view' => 'all',
 					],
 				],
 			],
@@ -371,8 +455,10 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 				'expectedInstrumentationData' => [
 					'is_paging_results' => true, 'pager_limit' => 20, 'is_in_detail_view' => false,
 					'applied_filters' => [
-						'status' => [], 'username' => [], 'hide_cases_with_no_user_edits' => true,
-						'hide_cases_with_no_blocked_users' => false, 'signal' => [],
+						'status' => [], 'username' => [], 'signal' => [],
+						'show_cases_with_edits_on_shared_pages' => false,
+						'edit_and_block_filter' => 'edits-only',
+						'queue_view' => 'all',
 					],
 				],
 			],
@@ -385,53 +471,101 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 					'is_paging_results' => false, 'pager_limit' => 10, 'is_in_detail_view' => false,
 					'applied_filters' => [
 						'status' => [ 'open' ], 'username' => [ 'TestUser1' ],
-						'hide_cases_with_no_user_edits' => true,
-						'hide_cases_with_no_blocked_users' => false,
+						'show_cases_with_edits_on_shared_pages' => false,
+						'edit_and_block_filter' => 'edits-only',
 						'signal' => [ 'dev-signal-1' ],
+						'queue_view' => 'all',
 					],
 				],
 			],
-			'Page load with hide cases with no user edits filter applied' => [
+			'Page load with show cases with edits filter applied' => [
 				'subPage' => '',
-				'queryParameters' => [ 'hideCasesWithNoUserEdits' => 1, 'signal' => 'dev-signal-1' ],
+				'queryParameters' => [ 'editAndBlockFilter' => 'edits-only', 'signal' => 'dev-signal-1' ],
 				'expectedInstrumentationData' => [
 					'is_paging_results' => false, 'pager_limit' => 10, 'is_in_detail_view' => false,
 					'applied_filters' => [
-						'status' => [], 'username' => [], 'hide_cases_with_no_user_edits' => true,
-						'hide_cases_with_no_blocked_users' => false, 'signal' => [ 'dev-signal-1' ],
+						'status' => [], 'username' => [], 'signal' => [ 'dev-signal-1' ],
+						'show_cases_with_edits_on_shared_pages' => false,
+						'edit_and_block_filter' => 'edits-only',
+						'queue_view' => 'all',
 					],
 				],
 			],
-			'Page load with hide cases with no user edits filter explicitly disabled' => [
+			'Page load with edits/blocks filter disabled' => [
 				'subPage' => '',
-				'queryParameters' => [ 'hideCasesWithNoUserEdits' => 0, 'signal' => 'dev-signal-1' ],
+				'queryParameters' => [ 'editAndBlockFilter' => 'none', 'signal' => 'dev-signal-1' ],
 				'expectedInstrumentationData' => [
 					'is_paging_results' => false, 'pager_limit' => 10, 'is_in_detail_view' => false,
 					'applied_filters' => [
-						'status' => [], 'username' => [], 'hide_cases_with_no_user_edits' => false,
-						'hide_cases_with_no_blocked_users' => false, 'signal' => [ 'dev-signal-1' ],
+						'status' => [], 'username' => [], 'signal' => [ 'dev-signal-1' ],
+						'show_cases_with_edits_on_shared_pages' => false,
+						'edit_and_block_filter' => 'none',
+						'queue_view' => 'all',
 					],
 				],
 			],
-			'Page load with hide cases with no blocked users filter applied' => [
+			'Page load with show cases with blocks filter applied' => [
 				'subPage' => '',
-				'queryParameters' => [ 'hideCasesWithNoBlockedUsers' => 1, 'signal' => 'dev-signal-1' ],
+				'queryParameters' => [ 'editAndBlockFilter' => 'blocks-only', 'signal' => 'dev-signal-1' ],
 				'expectedInstrumentationData' => [
 					'is_paging_results' => false, 'pager_limit' => 10, 'is_in_detail_view' => false,
 					'applied_filters' => [
-						'status' => [], 'username' => [], 'hide_cases_with_no_user_edits' => true,
-						'hide_cases_with_no_blocked_users' => true, 'signal' => [ 'dev-signal-1' ],
+						'status' => [], 'username' => [], 'signal' => [ 'dev-signal-1' ],
+						'show_cases_with_edits_on_shared_pages' => false,
+						'edit_and_block_filter' => 'blocks-only',
+						'queue_view' => 'all',
 					],
 				],
 			],
-			'Page load with hide cases with no blocked users filter explicitly disabled' => [
+			'Page load with show cases with edits or blocks filter applied' => [
 				'subPage' => '',
-				'queryParameters' => [ 'hideCasesWithNoBlockedUsers' => 0, 'signal' => 'dev-signal-1' ],
+				'queryParameters' => [ 'editAndBlockFilter' => 'edits-or-blocks', 'signal' => 'dev-signal-1' ],
 				'expectedInstrumentationData' => [
 					'is_paging_results' => false, 'pager_limit' => 10, 'is_in_detail_view' => false,
 					'applied_filters' => [
-						'status' => [], 'username' => [], 'hide_cases_with_no_user_edits' => true,
-						'hide_cases_with_no_blocked_users' => false, 'signal' => [ 'dev-signal-1' ],
+						'status' => [], 'username' => [], 'signal' => [ 'dev-signal-1' ],
+						'show_cases_with_edits_on_shared_pages' => false,
+						'edit_and_block_filter' => 'edits-or-blocks',
+						'queue_view' => 'all',
+					],
+				],
+			],
+			'Page load with show cases with edits and blocks filter applied' => [
+				'subPage' => '',
+				'queryParameters' => [ 'editAndBlockFilter' => 'edits-and-blocks', 'signal' => 'dev-signal-1' ],
+				'expectedInstrumentationData' => [
+					'is_paging_results' => false, 'pager_limit' => 10, 'is_in_detail_view' => false,
+					'applied_filters' => [
+						'status' => [], 'username' => [], 'signal' => [ 'dev-signal-1' ],
+						'show_cases_with_edits_on_shared_pages' => false,
+						'edit_and_block_filter' => 'edits-and-blocks',
+						'queue_view' => 'all',
+					],
+				],
+			],
+			'Page load with "show cases with edits on shared pages" filter applied' => [
+				'subPage' => '',
+				'queryParameters' => [ 'showCasesWithEditsOnSharedPages' => 1, 'signal' => 'dev-signal-1' ],
+				'expectedInstrumentationData' => [
+					'is_paging_results' => false, 'pager_limit' => 10, 'is_in_detail_view' => false,
+					'applied_filters' => [
+						'status' => [], 'username' => [], 'signal' => [ 'dev-signal-1' ],
+						'show_cases_with_edits_on_shared_pages' => true,
+						'edit_and_block_filter' => 'edits-only',
+						'queue_view' => 'all',
+					],
+				],
+			],
+			'Page load with "show cases with edits on shared pages" filter explicitly disabled' => [
+				'subPage' => '',
+				'queryParameters' => [ 'showCasesWithEditsOnSharedPages' => 0, 'signal' => 'dev-signal-1' ],
+				'expectedInstrumentationData' => [
+					'is_paging_results' => false, 'pager_limit' => 10, 'is_in_detail_view' => false,
+					'applied_filters' => [
+						'status' => [], 'username' => [], 'signal' => [ 'dev-signal-1' ],
+						'show_cases_with_edits_on_shared_pages' => false,
+						'edit_and_block_filter' => 'edits-only',
+						'queue_view' => 'all',
 					],
 				],
 			],
@@ -441,8 +575,10 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 				'expectedInstrumentationData' => [
 					'is_paging_results' => true, 'pager_limit' => 10, 'is_in_detail_view' => false,
 					'applied_filters' => [
-						'status' => [], 'username' => [], 'hide_cases_with_no_user_edits' => true,
-						'hide_cases_with_no_blocked_users' => false, 'signal' => [],
+						'status' => [], 'username' => [], 'signal' => [],
+						'show_cases_with_edits_on_shared_pages' => false,
+						'edit_and_block_filter' => 'edits-only',
+						'queue_view' => 'all',
 					],
 				],
 			],
@@ -452,21 +588,23 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 				'expectedInstrumentationData' => [
 					'is_paging_results' => false, 'pager_limit' => 10, 'is_in_detail_view' => false,
 					'applied_filters' => [
-						'status' => [], 'username' => [], 'hide_cases_with_no_user_edits' => true,
-						'hide_cases_with_no_blocked_users' => false, 'signal' => [],
+						'status' => [], 'username' => [], 'signal' => [],
+						'show_cases_with_edits_on_shared_pages' => false,
+						'edit_and_block_filter' => 'edits-only',
 						'last_updated' => 7,
+						'queue_view' => 'all',
 					],
 				],
 			],
 			'Page load for detail subpage with a known URL identifier' => [
-				'subPage' => 'detail/abcdef12',
+				'subPage' => 'detail/7bcdef12',
 				'queryParameters' => [],
 				'expectedInstrumentationData' => [
 					'is_paging_results' => false, 'pager_limit' => 10, 'is_in_detail_view' => true,
 					'case_id' => 1,
 					'applied_filters' => [
-						'status' => [], 'username' => [], 'hide_cases_with_no_user_edits' => false,
-						'hide_cases_with_no_blocked_users' => false, 'signal' => [],
+						'status' => [], 'username' => [], 'signal' => [],
+						'show_cases_with_edits_on_shared_pages' => false,
 					],
 				],
 			],
@@ -479,16 +617,28 @@ class SpecialSuggestedInvestigationsTest extends SpecialPageTestBase {
 
 		$this->enableSuggestedInvestigations();
 
-		// Create a suggested investigations case and then set it's URL identifier to 'abcdef12' so we can
+		self::$user1 = $this->getMutableTestUser()->getUserIdentity();
+		self::$user2 = $this->getMutableTestUser()->getUserIdentity();
+
+		// Create a suggested investigations case and then set it's URL identifier to '7bcdef12' so we can
 		// test the detailed view by using a pre-defined stable URL identifier.
 		/** @var SuggestedInvestigationsCaseManagerService $caseManager */
 		$caseManager = $this->getServiceContainer()->get( 'CheckUserSuggestedInvestigationsCaseManager' );
 		$signal = SuggestedInvestigationsSignalMatchResult::newPositiveResult( 'Lorem', 'ipsum', false );
-		$caseId = $caseManager->createCase( [ $this->getTestUser()->getUserIdentity() ], [ $signal ] );
+		$caseId1 = $caseManager->createCase( [ self::$user1 ], [ $signal ] );
 		$this->getDb()->newUpdateQueryBuilder()
 			->update( 'cusi_case' )
-			->set( [ 'sic_url_identifier' => hexdec( 'abcdef12' ) ] )
-			->where( [ 'sic_id' => $caseId ] )
+			->set( [ 'sic_url_identifier' => hexdec( '7bcdef12' ) ] )
+			->where( [ 'sic_id' => $caseId1 ] )
+			->caller( __METHOD__ )
+			->execute();
+
+		// Add another SI case, this time with two users
+		$caseId2 = $caseManager->createCase( [ self::$user1, self::$user2 ], [ $signal ] );
+		$this->getDb()->newUpdateQueryBuilder()
+			->update( 'cusi_case' )
+			->set( [ 'sic_url_identifier' => hexdec( 'c0ffee' ) ] )
+			->where( [ 'sic_id' => $caseId2 ] )
 			->caller( __METHOD__ )
 			->execute();
 	}

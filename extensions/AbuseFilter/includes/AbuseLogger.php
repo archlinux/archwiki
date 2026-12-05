@@ -6,15 +6,12 @@ use InvalidArgumentException;
 use MediaWiki\CheckUser\Services\CheckUserInsert;
 use MediaWiki\Config\ServiceOptions;
 use MediaWiki\Deferred\DeferredUpdates;
-use MediaWiki\Extension\AbuseFilter\Filter\Flags;
 use MediaWiki\Extension\AbuseFilter\Parser\RuleCheckerFactory;
 use MediaWiki\Extension\AbuseFilter\Variables\VariableHolder;
 use MediaWiki\Extension\AbuseFilter\Variables\VariablesBlobStore;
 use MediaWiki\Extension\AbuseFilter\Variables\VariablesManager;
 use MediaWiki\Logging\ManualLogEntry;
-use MediaWiki\MediaWikiServices;
 use MediaWiki\Profiler\Profiler;
-use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
 use MediaWiki\User\UserIdentityValue;
@@ -46,7 +43,8 @@ class AbuseLogger {
 		private readonly string $requestIP,
 		private readonly Title $title,
 		private readonly User $user,
-		private readonly VariableHolder $vars
+		private readonly VariableHolder $vars,
+		private readonly ?CheckUserInsert $checkUserInsert
 	) {
 		if ( !$vars->varIsSet( 'action' ) ) {
 			throw new InvalidArgumentException( "The 'action' variable is not set." );
@@ -71,12 +69,8 @@ class AbuseLogger {
 		$centralLogRows = [];
 		$loggedLocalFilters = [];
 		$loggedGlobalFilters = [];
-		$hasWarn = false;
 
 		foreach ( $actionsTaken as $filter => $actions ) {
-			if ( in_array( 'warn', $actions, true ) ) {
-				$hasWarn = true;
-			}
 			[ $filterID, $global ] = GlobalNameUtils::splitGlobalName( $filter );
 			$thisLog = $logTemplate;
 			$thisLog['afl_filter_id'] = $filterID;
@@ -111,15 +105,14 @@ class AbuseLogger {
 
 		$globalLogIDs = [];
 		if ( count( $loggedGlobalFilters ) ) {
-			$fdb = $this->centralDBManager->getConnection( DB_PRIMARY );
+			$fdb = $this->centralDBManager->getPrimaryDatabase();
 			$globalLogIDs = $this->insertCentralLogEntries( $centralLogRows, $fdb );
 		}
 
-		$logIds = [ 'local' => $localLogIDs, 'global' => $globalLogIDs ];
-		$this->editRevUpdater->setLogIdsForTarget( $this->title, $logIds );
-		if ( $this->action === 'edit' && $hasWarn ) {
-			$this->editRevUpdater->addPendingWarnLogIds( $this->title, $logIds );
-		}
+		$this->editRevUpdater->setLogIdsForTarget(
+			$this->title,
+			[ 'local' => $localLogIDs, 'global' => $globalLogIDs ]
+		);
 
 		return [ 'local' => $loggedLocalFilters, 'global' => $loggedGlobalFilters ];
 	}
@@ -175,9 +168,6 @@ class AbuseLogger {
 	 * @return int[]
 	 */
 	private function insertLocalLogEntries( array $logRows, IDatabase $dbw ): array {
-		$notifOutput = $this->options->get( 'AbuseFilterNotifications' );
-		$notifPrivate = $this->options->get( 'AbuseFilterNotificationsPrivate' );
-
 		$loggedIDs = [];
 		foreach ( $logRows as $data ) {
 			$data['afl_var_dump'] = $this->storeVarDump( $data['afl_filter_id'], (bool)$data['afl_global'], false );
@@ -188,24 +178,10 @@ class AbuseLogger {
 				->execute();
 			$loggedIDs[] = $data['afl_id'] = $dbw->insertId();
 
-			$shouldPublishToRC = false;
-			if ( $notifOutput !== false ) {
-				$filterID = $data['afl_filter_id'];
-				$global = $data['afl_global'];
-				$privacyLevel = $this->filterLookup->getFilter( $filterID, $global )->getPrivacyLevel();
-
-				// Send notifications only for filters with exactly FILTER_PUBLIC or FILTER_HIDDEN.
-				// Notifications for FILTER_HIDDEN filters require $wgAbuseFilterNotificationsPrivate
-				// to be enabled.
-				$shouldPublishToRC = $privacyLevel === Flags::FILTER_PUBLIC ||
-					( $privacyLevel === Flags::FILTER_HIDDEN && $notifPrivate );
-			}
-
-			// Send data to CheckUser if installed and we aren't already sending
-			// the entry to recentchanges
-			if (
-				ExtensionRegistry::getInstance()->isLoaded( 'CheckUser' ) &&
-				( !str_contains( $notifOutput ?: '', 'rc' ) || !$shouldPublishToRC )
+			// Send data to CheckUser if installed and we
+			// aren't already sending a notification to recentchanges
+			if ( $this->checkUserInsert !== null
+				&& !str_contains( $this->options->get( 'AbuseFilterNotifications' ) ?: '', 'rc' )
 			) {
 				$entry = $this->newLocalLogEntryFromData( $data );
 				$user = $entry->getPerformerIdentity();
@@ -218,27 +194,32 @@ class AbuseLogger {
 					$entry->setPerformer( new UserIdentityValue( 0, $this->requestIP ) );
 				}
 				$rc = $entry->getRecentChange();
+				$checkUserInsert = $this->checkUserInsert;
 				// We need to send the entries on POSTSEND to ensure that the user definitely exists, as a temporary
 				// account being created by this edit may not exist until after AbuseFilter processes the edit.
-				DeferredUpdates::addCallableUpdate( static function () use ( $rc ) {
+				DeferredUpdates::addCallableUpdate( static function () use ( $rc, $checkUserInsert ) {
 					// Silence the TransactionProfiler warnings for performing write queries (T359648).
 					$trxProfiler = Profiler::instance()->getTransactionProfiler();
 					$scope = $trxProfiler->silenceForScope( $trxProfiler::EXPECTATION_REPLICAS_ONLY );
 
-					/** @var CheckUserInsert $checkUserInsert */
-					$checkUserInsert = MediaWikiServices::getInstance()->get( 'CheckUserInsert' );
 					$checkUserInsert->updateCheckUserData( $rc );
 
 					ScopedCallback::consume( $scope );
 				} );
 			}
 
-			if ( !$shouldPublishToRC ) {
-				continue;
+			if ( $this->options->get( 'AbuseFilterNotifications' ) !== false ) {
+				$filterID = $data['afl_filter_id'];
+				$global = $data['afl_global'];
+				if (
+					!$this->options->get( 'AbuseFilterNotificationsPrivate' ) &&
+					$this->filterLookup->getFilter( $filterID, $global )->isHidden()
+				) {
+					continue;
+				}
+				$entry = $this->newLocalLogEntryFromData( $data );
+				$this->publishEntry( $dbw, $entry );
 			}
-
-			$entry = $this->newLocalLogEntryFromData( $data );
-			$this->publishEntry( $dbw, $entry );
 		}
 		return $loggedIDs;
 	}

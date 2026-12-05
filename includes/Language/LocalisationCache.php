@@ -6,24 +6,27 @@
 
 namespace MediaWiki\Language;
 
-use CacheDependency;
 use CLDRPluralRuleParser\Error as CLDRPluralRuleError;
 use CLDRPluralRuleParser\Evaluator;
-use ConstantDependency;
 use DOMDocument;
-use FileDependency;
 use InvalidArgumentException;
-use MainConfigDependency;
+use LogicException;
 use MediaWiki\Config\ConfigException;
 use MediaWiki\Config\ServiceOptions;
 use MediaWiki\HookContainer\HookContainer;
 use MediaWiki\HookContainer\HookRunner;
 use MediaWiki\Json\FormatJson;
+use MediaWiki\Language\Dependency\CacheDependency;
+use MediaWiki\Language\Dependency\ConstantDependency;
+use MediaWiki\Language\Dependency\FileDependency;
+use MediaWiki\Language\Dependency\MainConfigDependency;
 use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use UnexpectedValueException;
+use Wikimedia\Leximorph\Provider as LeximorphProvider;
+use Wikimedia\Leximorph\Provider\PluralRules as LeximorphPluralRulesProvider;
 
 /**
  * Caching for the contents of localisation files.
@@ -42,10 +45,7 @@ use UnexpectedValueException;
  * @ingroup Language
  */
 class LocalisationCache {
-	public const VERSION = 5;
-
-	/** @var ServiceOptions */
-	private $options;
+	public const VERSION = 7;
 
 	/**
 	 * True if re-caching should only be done on an explicit call to recache().
@@ -73,16 +73,9 @@ class LocalisationCache {
 	 */
 	protected $sourceLanguage = [];
 
-	/** @var LCStore */
-	private $store;
-	/** @var LoggerInterface */
-	private $logger;
-	/** @var HookRunner */
-	private $hookRunner;
+	private HookRunner $hookRunner;
 	/** @var callable[] See comment for parameter in constructor */
 	private $clearStoreCallbacks;
-	/** @var LanguageNameUtils */
-	private $langNameUtils;
 
 	/**
 	 * A 2-d associative array, code/key, where presence indicates that the item
@@ -280,6 +273,13 @@ class LocalisationCache {
 	private static $pluralRuleTypes = null;
 
 	/**
+	 * An array mapping language code to the reason isExpire( $code ) returned true
+	 *
+	 * @var array<string,string>
+	 */
+	private $expiredReason = [];
+
+	/**
 	 * Return a suitable LCStore as specified by the given configuration.
 	 *
 	 * @since 1.34
@@ -332,6 +332,7 @@ class LocalisationCache {
 		MainConfigNames::ExtensionMessagesFiles,
 		MainConfigNames::MessagesDirs,
 		MainConfigNames::TranslationAliasesDirs,
+		MainConfigNames::UseLeximorph,
 	];
 
 	/**
@@ -348,20 +349,16 @@ class LocalisationCache {
 	 * @param HookContainer $hookContainer
 	 */
 	public function __construct(
-		ServiceOptions $options,
-		LCStore $store,
-		LoggerInterface $logger,
+		private readonly ServiceOptions $options,
+		private LCStore $store,
+		private readonly LoggerInterface $logger,
 		array $clearStoreCallbacks,
-		LanguageNameUtils $langNameUtils,
-		HookContainer $hookContainer
+		private readonly LanguageNameUtils $langNameUtils,
+		HookContainer $hookContainer,
 	) {
 		$options->assertRequiredOptions( self::CONSTRUCTOR_OPTIONS );
 
-		$this->options = $options;
-		$this->store = $store;
-		$this->logger = $logger;
 		$this->clearStoreCallbacks = $clearStoreCallbacks;
-		$this->langNameUtils = $langNameUtils;
 		$this->hookRunner = new HookRunner( $hookContainer );
 
 		// Keep this separate from $this->options so that it can be mutable
@@ -619,6 +616,7 @@ class LocalisationCache {
 		if ( $this->options->get( 'forceRecache' ) && !isset( $this->recachedLangs[$code] ) ) {
 			$this->logger->debug( __METHOD__ . "($code): forced reload" );
 
+			$this->expiredReason[$code] = "Forced rebuild requested";
 			return true;
 		}
 
@@ -629,23 +627,45 @@ class LocalisationCache {
 		if ( $deps === null || $keys === null || $preload === null ) {
 			$this->logger->debug( __METHOD__ . "($code): cache missing, need to make one" );
 
+			$this->expiredReason[$code] = "No existing cache";
 			return true;
 		}
+
+		$expiredReason = '';
+
+		$collectExpiredReason = static function ( $reason ) use ( &$expiredReason ) {
+			$expiredReason = $reason;
+		};
 
 		foreach ( $deps as $dep ) {
 			// Because we're unserializing stuff from cache, we
 			// could receive objects of classes that don't exist
 			// anymore (e.g., uninstalled extensions)
 			// When this happens, always expire the cache
-			if ( !$dep instanceof CacheDependency || $dep->isExpired() ) {
+			if ( !$dep instanceof CacheDependency ) {
+				$this->expiredReason[$code] = get_class( $dep ) . " is not a subtype of CacheDependency";
+				return true;
+			}
+
+			if ( $dep->isExpired( $collectExpiredReason ) ) {
 				$this->logger->debug( __METHOD__ . "($code): cache for $code expired due to " .
 					get_class( $dep ) );
-
+				$this->expiredReason[$code] = $expiredReason;
 				return true;
 			}
 		}
 
 		return false;
+	}
+
+	/**
+	 * Returns a string describing the reason a call to isExpired ( $code ) returned true.
+	 *
+	 * @param string $code
+	 * @return string|null
+	 */
+	public function getExpiredReason( $code ) {
+		return $this->expiredReason[$code] ?? null;
 	}
 
 	/**
@@ -949,20 +969,31 @@ class LocalisationCache {
 	 * @return array
 	 */
 	private function readPluralFilesAndRegisterDeps( $code, &$deps ) {
-		$data = [
-			// Load CLDR plural rules for JavaScript
-			'pluralRules' => $this->getPluralRules( $code ),
-			// And for PHP
-			'compiledPluralRules' => $this->getCompiledPluralRules( $code ),
-			// Load plural rule types
-			'pluralRuleTypes' => $this->getPluralRuleTypes( $code ),
-		];
+		if ( $this->isLeximorphEnabled() ) {
+			$provider = ( new LeximorphProvider( $code, $this->logger ) )->getPluralProvider();
+			$pluralRules = $provider->getPluralRules();
+			$compiledPluralRules = $provider->getCompiledPluralRules();
+			$pluralRuleTypes = $provider->getPluralRuleTypes();
+			$depFiles = LeximorphPluralRulesProvider::PLURAL_FILES;
+		} else {
+			$pluralRules = $this->getPluralRules( $code );
+			$compiledPluralRules = $this->getCompiledPluralRules( $code );
+			$pluralRuleTypes = $this->getPluralRuleTypes( $code );
+			$depFiles = self::PLURAL_FILES;
+		}
 
-		foreach ( self::PLURAL_FILES as $fileName ) {
+		foreach ( $depFiles as $fileName ) {
 			$deps[] = new FileDependency( $fileName );
 		}
 
-		return $data;
+		return [
+			// Load CLDR plural rules for JavaScript
+			'pluralRules' => $pluralRules,
+			// And for PHP
+			'compiledPluralRules' => $compiledPluralRules,
+			// Load plural rule types
+			'pluralRuleTypes' => $pluralRuleTypes,
+		];
 	}
 
 	/**
@@ -1305,6 +1336,8 @@ class LocalisationCache {
 			new MainConfigDependency( MainConfigNames::ExtensionMessagesFiles );
 		$deps['wgMessagesDirs'] =
 			new MainConfigDependency( MainConfigNames::MessagesDirs );
+		$deps['wgUseLeximorph'] =
+			new MainConfigDependency( MainConfigNames::UseLeximorph );
 		$deps['version'] = new ConstantDependency( self::class . '::VERSION' );
 
 		# Add dependencies to the cache entry
@@ -1368,10 +1401,8 @@ class LocalisationCache {
 		# Save to the persistent cache
 		$this->store->startWrite( $code );
 		foreach ( $allData as $key => $value ) {
-			if ( in_array( $key, self::SPLIT_KEYS ) ) {
-				foreach ( $value as $subkey => $subvalue ) {
-					$this->store->set( "$key:$subkey", $subvalue );
-				}
+			if ( $key === 'messages' ) {
+				$this->store->setMessages( $value );
 			} else {
 				$this->store->set( $key, $value );
 			}
@@ -1452,6 +1483,29 @@ class LocalisationCache {
 	public function disableBackend() {
 		$this->store = new LCStoreNull;
 		$this->manualRecache = false;
+	}
+
+	/**
+	 * Whether localisation cache data should be loaded from Leximorph providers.
+	 */
+	private function isLeximorphEnabled(): bool {
+		return (bool)$this->options->get( MainConfigNames::UseLeximorph );
+	}
+
+	/**
+	 * Override a subitem value. For use in tests.
+	 */
+	public function setSubitemForTesting(
+		string $code, string $key, string $subkey, mixed $value
+	): void {
+		if ( !defined( 'MW_PHPUNIT_TEST' ) ) {
+			throw new LogicException( __METHOD__ . '() should be called only from tests!' );
+		}
+		if ( !isset( $this->initialisedLangs[$code] ) ) {
+			$this->initLanguage( $code );
+		}
+		$this->data[$code][$key][$subkey] = $value;
+		$this->loadedSubitems[$code][$key][$subkey] = true;
 	}
 }
 

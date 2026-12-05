@@ -31,5 +31,7 @@
 	"apihelp-query+checkuserlog-example-2": "Mostrar verificações de 192.0.2.0/24 após 2011-10-15T23:00:00Z",
 	"apierror-checkuser-missingsummary": "Você deve definir o motivo da verificação.",
 	"apierror-checkuser-timelimit": "Você precisa usar o limite de tempo correto (como \"-2 semanas\" ou \"2 semanas atrás\").",
-	"apierror-checkuser-invalidmode": "Modo de solicitação inválido"
+	"apierror-checkuser-invalidmode": "Modo de solicitação inválido",
+	"checkuser-rest-property-desc-gender": "Gênero do usuário",
+	"checkuser-rest-param-desc-clienthints-platformversion": "Versão da plataforma"
 }

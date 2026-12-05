@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\ConfirmEdit\Auth;
 
 use MediaWiki\Auth\AbstractPreAuthenticationProvider;
@@ -7,13 +9,21 @@ use MediaWiki\Auth\AuthenticationRequest;
 use MediaWiki\Auth\AuthenticationResponse;
 use MediaWiki\Auth\AuthManager;
 use MediaWiki\Extension\ConfirmEdit\CaptchaTriggers;
-use MediaWiki\Extension\ConfirmEdit\Hooks;
+use MediaWiki\Extension\ConfirmEdit\hCaptcha\HCaptcha;
+use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\Status\Status;
 use MediaWiki\User\User;
 
 class CaptchaPreAuthenticationProvider extends AbstractPreAuthenticationProvider {
+
+	public function __construct(
+		private readonly LoginAttemptCounterFactory $loginAttemptCounterFactory,
+		private readonly CaptchaFactory $captchaFactory,
+	) {
+	}
+
 	/** @inheritDoc */
 	public function getAuthenticationRequests( $action, array $options ) {
 		$user = User::newFromName( $options['username'] );
@@ -24,7 +34,7 @@ class CaptchaPreAuthenticationProvider extends AbstractPreAuthenticationProvider
 		switch ( $action ) {
 			case AuthManager::ACTION_CREATE:
 				$u = $user ?: new User();
-				$captcha = Hooks::getInstance( CaptchaTriggers::CREATE_ACCOUNT );
+				$captcha = $this->captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE_ACCOUNT );
 				$needed = $captcha->needCreateAccountCaptcha( $u );
 				if ( $needed ) {
 					$captcha->setAction( CaptchaTriggers::CREATE_ACCOUNT );
@@ -53,24 +63,10 @@ class CaptchaPreAuthenticationProvider extends AbstractPreAuthenticationProvider
 				// result in weird behavior (if the user leaves the captcha field empty, they get
 				// a required field error; if they fill it with an invalid answer, it will pass)
 				// - again, not a huge deal.
-				$captcha = Hooks::getInstance( CaptchaTriggers::LOGIN_ATTEMPT );
+				$captcha = $this->captchaFactory->getGlobalInstance( CaptchaTriggers::BAD_LOGIN );
 				$session = $this->manager->getRequest()->getSession();
 				$suggestedUsername = $session->suggestLoginUsername();
-				if ( $captcha->triggersCaptcha( CaptchaTriggers::LOGIN_ATTEMPT ) ) {
-					$captcha->setAction( CaptchaTriggers::LOGIN_ATTEMPT );
-					$logger->info( 'Captcha shown on login attempt by {clientip} for {suggestedUser}', [
-						'event' => 'captcha.display',
-						'eventType' => 'loginattempt',
-						'suggestedUser' => $suggestedUsername,
-						'clientip' => $this->manager->getRequest()->getIP(),
-						'ua' => $this->manager->getRequest()->getHeader( 'User-Agent' )
-					] );
-					$needed = true;
-					break;
-				}
-
-				$captcha = Hooks::getInstance( CaptchaTriggers::BAD_LOGIN );
-				$loginCounter = $this->getLoginAttemptCounter( $captcha );
+				$loginCounter = $this->loginAttemptCounterFactory->newLoginAttemptCounter( $captcha );
 
 				$userProbablyNeedsCaptcha = $session->get( 'ConfirmEdit:loginCaptchaPerUserTriggered' );
 				if (
@@ -82,6 +78,20 @@ class CaptchaPreAuthenticationProvider extends AbstractPreAuthenticationProvider
 					$logger->info( 'Captcha shown on login by {clientip} for {suggestedUser}', [
 						'event' => 'captcha.display',
 						'eventType' => 'badlogin',
+						'suggestedUser' => $suggestedUsername,
+						'clientip' => $this->manager->getRequest()->getIP(),
+						'ua' => $this->manager->getRequest()->getHeader( 'User-Agent' )
+					] );
+					$needed = true;
+					break;
+				}
+
+				$captcha = $this->captchaFactory->getGlobalInstance( CaptchaTriggers::LOGIN_ATTEMPT );
+				if ( $captcha->triggersCaptcha( CaptchaTriggers::LOGIN_ATTEMPT ) ) {
+					$captcha->setAction( CaptchaTriggers::LOGIN_ATTEMPT );
+					$logger->info( 'Captcha shown on login attempt by {clientip} for {suggestedUser}', [
+						'event' => 'captcha.display',
+						'eventType' => 'loginattempt',
 						'suggestedUser' => $suggestedUsername,
 						'clientip' => $this->manager->getRequest()->getIP(),
 						'ua' => $this->manager->getRequest()->getHeader( 'User-Agent' )
@@ -102,33 +112,36 @@ class CaptchaPreAuthenticationProvider extends AbstractPreAuthenticationProvider
 
 	/** @inheritDoc */
 	public function testForAuthentication( array $reqs ) {
-		$captcha = Hooks::getInstance( CaptchaTriggers::CREATE_ACCOUNT );
+		$captcha = $this->captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE_ACCOUNT );
 		$username = AuthenticationRequest::getUsernameFromRequests( $reqs );
-		$loginCounter = $this->getLoginAttemptCounter( $captcha );
+		$loginCounter = $this->loginAttemptCounterFactory->newLoginAttemptCounter( $captcha );
 		$success = true;
 		$isBadLoginPerUserTriggered = $username && $loginCounter->isBadLoginPerUserTriggered( $username );
+		$isBadLoginTriggered = $isBadLoginPerUserTriggered || $loginCounter->isBadLoginTriggered();
 		$loginTriggersCaptcha = $captcha->triggersCaptcha( CaptchaTriggers::LOGIN_ATTEMPT );
+		$captchaRequired = $isBadLoginTriggered || $loginTriggersCaptcha;
 
-		if (
-			$isBadLoginPerUserTriggered ||
-			$loginCounter->isBadLoginTriggered() ||
-			$loginTriggersCaptcha
-		) {
+		$captchaRequest = AuthenticationRequest::getRequestByClass(
+			$reqs, CaptchaAuthenticationRequest::class, true
+		);
+		$captchaSubmitted = $captchaRequest !== null
+			&& (string)( $captchaRequest->captchaWord ?? '' ) !== '';
 
-			if ( $loginTriggersCaptcha ) {
-				$captcha = Hooks::getInstance( CaptchaTriggers::LOGIN_ATTEMPT );
-				$captcha->setAction( CaptchaTriggers::LOGIN_ATTEMPT );
-				$captcha->setTrigger( "loginattempt login '$username'" );
-			} else {
-				$captcha = Hooks::getInstance( CaptchaTriggers::BAD_LOGIN );
+		if ( $captchaRequired ) {
+			if ( $isBadLoginTriggered ) {
+				$captcha = $this->captchaFactory->getGlobalInstance( CaptchaTriggers::BAD_LOGIN );
 				$captcha->setAction( CaptchaTriggers::BAD_LOGIN );
 				$captcha->setTrigger( "post-badlogin login '$username'" );
+			} else {
+				$captcha = $this->captchaFactory->getGlobalInstance( CaptchaTriggers::LOGIN_ATTEMPT );
+				$captcha->setAction( CaptchaTriggers::LOGIN_ATTEMPT );
+				$captcha->setTrigger( "loginattempt login '$username'" );
 			}
-			$success = $this->verifyCaptcha( $captcha, $reqs, new User() );
-			$action = $loginTriggersCaptcha ? 'login page' : 'bad login';
+			$success = $captchaSubmitted && $this->verifyCaptcha( $captcha, $reqs, new User() );
+			$action = $isBadLoginTriggered ? 'bad login' : 'login page';
 			LoggerFactory::getInstance( 'captcha' )->info( "Captcha shown on $action for {user}", [
 				'event' => 'captcha.submit',
-				'eventType' => $loginTriggersCaptcha ? 'loginattempt' : 'badlogin',
+				'eventType' => $isBadLoginTriggered ? 'badlogin' : 'loginattempt',
 				'successful' => $success,
 				'user' => $username ?? 'unknown',
 				'clientip' => $this->manager->getRequest()->getIP(),
@@ -142,14 +155,22 @@ class CaptchaPreAuthenticationProvider extends AbstractPreAuthenticationProvider
 			$session->set( 'ConfirmEdit:loginCaptchaPerUserTriggered', true );
 		}
 
+		if ( $success ) {
+			return Status::newGood();
+		}
+
+		if ( $captchaRequired && !$captchaSubmitted ) {
+			return $this->makeError( 'captcha-login-required', $captcha );
+		}
+
 		// Make brute force attacks harder by not telling whether the password or the
 		// captcha failed.
-		return $success ? Status::newGood() : $this->makeError( 'wrongpassword', $captcha );
+		return $this->makeError( 'wrongpassword', $captcha );
 	}
 
 	/** @inheritDoc */
 	public function testForAccountCreation( $user, $creator, array $reqs ) {
-		$captcha = Hooks::getInstance( CaptchaTriggers::CREATE_ACCOUNT );
+		$captcha = $this->captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE_ACCOUNT );
 
 		if ( $captcha->needCreateAccountCaptcha( $creator ) ) {
 			$username = $user->getName();
@@ -176,8 +197,8 @@ class CaptchaPreAuthenticationProvider extends AbstractPreAuthenticationProvider
 
 	/** @inheritDoc */
 	public function postAuthentication( $user, AuthenticationResponse $response ) {
-		$captcha = Hooks::getInstance( CaptchaTriggers::BAD_LOGIN );
-		$loginCounter = $this->getLoginAttemptCounter( $captcha );
+		$captcha = $this->captchaFactory->getGlobalInstance( CaptchaTriggers::BAD_LOGIN );
+		$loginCounter = $this->loginAttemptCounterFactory->newLoginAttemptCounter( $captcha );
 		switch ( $response->status ) {
 			case AuthenticationResponse::PASS:
 			case AuthenticationResponse::RESTART:
@@ -185,9 +206,26 @@ class CaptchaPreAuthenticationProvider extends AbstractPreAuthenticationProvider
 				$loginCounter->resetBadLoginCounter( $user ? $user->getName() : null );
 				break;
 			case AuthenticationResponse::FAIL:
+				// If authentication failed, the user will see the login form again and so we want a CAPTCHA to show
+				// on this form if it's still required.
+				$captcha->clearCaptchaSolved();
+				$this->captchaFactory->getGlobalInstance( CaptchaTriggers::BAD_LOGIN_PER_USER )->clearCaptchaSolved();
+				$this->captchaFactory->getGlobalInstance( CaptchaTriggers::LOGIN_ATTEMPT )->clearCaptchaSolved();
+
 				$loginCounter->increaseBadLoginCounter( $user ? $user->getName() : null );
 				break;
 		}
+	}
+
+	/** @inheritDoc */
+	public function postAccountCreation( $user, $creator, AuthenticationResponse $response ) {
+		if ( $response->status !== AuthenticationResponse::FAIL ) {
+			return;
+		}
+
+		// If account creation failed, the user will see the form again and so we want a CAPTCHA to show
+		// on this form if it's still required.
+		$this->captchaFactory->getGlobalInstance( CaptchaTriggers::CREATE_ACCOUNT )->clearCaptchaSolved();
 	}
 
 	/**
@@ -219,13 +257,12 @@ class CaptchaPreAuthenticationProvider extends AbstractPreAuthenticationProvider
 	protected function makeError( $message, SimpleCaptcha $captcha ) {
 		$error = $captcha->getError();
 		if ( $error ) {
+			if ( $captcha instanceof HCaptcha ) {
+				return Status::newFatal( wfMessage( 'hcaptcha-internal-error' ) );
+			}
+
 			return Status::newFatal( wfMessage( 'captcha-error', $error ) );
 		}
 		return Status::newFatal( $message );
-	}
-
-	protected function getLoginAttemptCounter( SimpleCaptcha $captcha ): LoginAttemptCounter {
-		// Overridable for testing
-		return new LoginAttemptCounter( $captcha );
 	}
 }

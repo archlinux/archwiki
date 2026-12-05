@@ -44,9 +44,11 @@ use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Specials\Hook\GetLogTypesOnUserHook;
 use MediaWiki\Title\Title;
 use MediaWiki\User\Options\UserOptionsManager;
+use MediaWiki\User\TempUser\TempUserDetailsLookup;
 use MediaWiki\User\User;
 use MediaWiki\User\UserFactory;
 use MediaWiki\User\UserIdentity;
+use MediaWiki\User\UserIdentityUtils;
 
 class Hooks implements
 	ApiMain__moduleManagerHook,
@@ -69,6 +71,8 @@ class Hooks implements
 		private readonly RevisionLookup $revisionLookup,
 		private readonly UserFactory $userFactory,
 		private readonly UserOptionsManager $userOptionsManager,
+		private readonly TempUserDetailsLookup $tempUserDetailsLookup,
+		private readonly UserIdentityUtils $userIdentityUtils,
 	) {
 	}
 
@@ -104,6 +108,11 @@ class Hooks implements
 		$oldRevisionRecord,
 		$userIdentity
 	) {
+		if ( !$this->userIdentityUtils->isNamed( $userIdentity ) ) {
+			// Optimization: Avoid SQL queries below if we won't display the thank link anyway
+			return;
+		}
+
 		// Don't allow thanking for a diff that includes multiple revisions
 		// This does a query that is too expensive for history rows (T284274)
 		$previous = $this->revisionLookup->getPreviousRevision( $revisionRecord );
@@ -144,11 +153,11 @@ class Hooks implements
 		// Exclude temp users (T345679)
 		// Exclude users who are blocked.
 		// Check whether bots are allowed to receive thanks.
-		if ( $user->isNamed()
+		if ( $this->userIdentityUtils->isNamed( $user )
 			&& !$userIdentity->equals( $recipient )
 			&& !$this->isUserBlockedFromPage( $user, $revisionRecord->getPage() )
 			&& !self::isUserBlockedFromThanks( $user )
-			&& self::canReceiveThanks( $this->config, $this->userFactory, $recipient )
+			&& self::canReceiveThanks( $this->config, $this->userFactory, $this->tempUserDetailsLookup, $recipient )
 			&& !$revisionRecord->isDeleted( RevisionRecord::DELETED_TEXT )
 		) {
 			$links[] = $this->generateThankElement(
@@ -191,16 +200,22 @@ class Hooks implements
 	 *
 	 * @param Config $config
 	 * @param UserFactory $userFactory
+	 * @param TempUserDetailsLookup $tempUserDetailsLookup
 	 * @param UserIdentity $user Recipient
 	 * @return bool true if allowed, false if not
 	 */
 	public static function canReceiveThanks(
 		Config $config,
 		UserFactory $userFactory,
+		TempUserDetailsLookup $tempUserDetailsLookup,
 		UserIdentity $user
 	) {
 		$legacyUser = $userFactory->newFromUserIdentity( $user );
 		if ( !$user->isRegistered() || $legacyUser->isSystemUser() ) {
+			return false;
+		}
+
+		if ( $tempUserDetailsLookup->isExpired( $user ) ) {
 			return false;
 		}
 
@@ -300,7 +315,7 @@ class Hooks implements
 	 * @param IContextSource $context RequestContext object
 	 */
 	public function onPageHistoryBeforeList( $page, $context ) {
-		if ( $context->getUser()->isNamed() ) {
+		if ( $this->userIdentityUtils->isNamed( $context->getUser() ) ) {
 			$this->addThanksModule( $context->getOutput() );
 		}
 	}
@@ -339,7 +354,7 @@ class Hooks implements
 	 * @param DifferenceEngine $diff DifferenceEngine object that's calling.
 	 */
 	public function onDifferenceEngineViewHeader( $diff ) {
-		if ( $diff->getUser()->isNamed() ) {
+		if ( $this->userIdentityUtils->isNamed( $diff->getUser() ) ) {
 			$this->addThanksModule( $diff->getOutput() );
 		}
 	}
@@ -418,6 +433,7 @@ class Hooks implements
 						"ThanksLogStore",
 						"NotificationService",
 						"UserFactory",
+						"TempUserDetailsLookup",
 					],
 				]
 			);
@@ -442,7 +458,7 @@ class Hooks implements
 
 		// Don't provide thanks link if not named, blocked or if user is deleted from the log entry
 		if (
-			!$user->isNamed()
+			!$this->userIdentityUtils->isNamed( $user )
 			|| $entry->isDeleted( LogPage::DELETED_USER )
 			|| $this->isUserBlockedFromPage( $user, $entry->getTarget() )
 			|| self::isUserBlockedFromThanks( $user )
@@ -463,7 +479,7 @@ class Hooks implements
 
 		$recipient = $entry->getPerformerIdentity();
 		if ( $recipient->getId() === $user->getId() ||
-			!self::canReceiveThanks( $this->config, $this->userFactory, $recipient )
+			!self::canReceiveThanks( $this->config, $this->userFactory, $this->tempUserDetailsLookup, $recipient )
 		) {
 			return;
 		}

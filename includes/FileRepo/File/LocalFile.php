@@ -36,6 +36,7 @@ use MediaWiki\Title\Title;
 use MediaWiki\User\UserIdentity;
 use MediaWiki\User\UserIdentityValue;
 use MediaWiki\Utils\MWFileProps;
+use MediaWiki\WikiMap\WikiMap;
 use RuntimeException;
 use stdClass;
 use UnexpectedValueException;
@@ -44,7 +45,6 @@ use Wikimedia\FileBackend\FileBackendError;
 use Wikimedia\FileBackend\FSFile\FSFile;
 use Wikimedia\LockManager\LockManager;
 use Wikimedia\Rdbms\Blob;
-use Wikimedia\Rdbms\Database;
 use Wikimedia\Rdbms\IDBAccessObject;
 use Wikimedia\Rdbms\IReadableDatabase;
 use Wikimedia\Rdbms\IResultWrapper;
@@ -365,9 +365,7 @@ class LocalFile extends File {
 		$cachedValues = $cache->getWithSetCallback(
 			$key,
 			$cache::TTL_WEEK,
-			function ( $oldValue, &$ttl, array &$setOpts ) use ( $cache ) {
-				$setOpts += Database::getCacheSetOptions( $this->repo->getReplicaDB() );
-
+			function ( $oldValue, &$ttl ) use ( $cache ) {
 				$this->loadFromDB( IDBAccessObject::READ_NORMAL );
 
 				$fields = $this->getCacheFields( '' );
@@ -407,9 +405,7 @@ class LocalFile extends File {
 					}
 				}
 
-				if ( $this->fileExists ) {
-					$ttl = $cache->adaptiveTTL( (int)wfTimestamp( TS::UNIX, $this->timestamp ), $ttl );
-				} else {
+				if ( !$this->fileExists ) {
 					$ttl = $cache::TTL_DAY;
 				}
 
@@ -434,6 +430,14 @@ class LocalFile extends File {
 	 * Purge the file object/metadata cache
 	 */
 	public function invalidateCache() {
+		// RepoGroup::findFile() has a process cache of file existence and non-existence. Drop
+		// the entry for this file, or a later caller can get a stale result. For example, a
+		// parse of the description page before the upload caches that the file is missing.
+		$title = $this->getTitle();
+		if ( $title ) {
+			MediaWikiServices::getInstance()->getRepoGroup()->clearCache( $title );
+		}
+
 		$key = $this->getCacheKey();
 		if ( !$key ) {
 			return;
@@ -931,6 +935,14 @@ class LocalFile extends File {
 		}
 
 		if ( $this->migrationStage & SCHEMA_COMPAT_WRITE_NEW ) {
+			$fileId = $this->acquireFileIdFromName();
+			// Clear the cached file type ID so it will be recalculated with the new MIME type
+			$this->fileTypeId = 0;
+			$dbw->newUpdateQueryBuilder()
+				->update( 'file' )
+				->set( [ 'file_type' => $this->getFileTypeId() ] )
+				->where( [ 'file_id' => $fileId ] )
+				->caller( __METHOD__ )->execute();
 			$dbw->newUpdateQueryBuilder()
 				->update( 'filerevision' )
 				->set( [
@@ -941,7 +953,7 @@ class LocalFile extends File {
 					'fr_metadata' => $metadata,
 					'fr_sha1' => $this->sha1,
 				] )
-				->where( [ 'fr_file' => $this->acquireFileIdFromName() ] )
+				->where( [ 'fr_file' => $fileId ] )
 				->andWhere( [ 'fr_timestamp' => $freshnessTimestamp ] )
 				->caller( __METHOD__ )->execute();
 		}
@@ -1049,7 +1061,7 @@ class LocalFile extends File {
 	/** splitMime inherited */
 	/** getName inherited */
 	/** getTitle inherited */
-	/** getURL inherited */
+	/** getUrl inherited */
 	/** getViewURL inherited */
 	/** getPath inherited */
 	/** isVisible inherited */
@@ -1137,35 +1149,13 @@ class LocalFile extends File {
 	}
 
 	/**
-	 * Get short description URL for a file based on the page ID.
-	 * @stable to override
-	 *
-	 * @return string|null
-	 * @since 1.27
-	 */
-	public function getDescriptionShortUrl() {
-		if ( !$this->title ) {
-			return null; // Avoid hard failure when the file does not exist. T221812
-		}
-
-		$pageId = $this->title->getArticleID();
-
-		if ( $pageId ) {
-			$url = $this->repo->makeUrl( [ 'curid' => $pageId ] );
-			if ( $url !== false ) {
-				return $url;
-			}
-		}
-		return null;
-	}
-
-	/**
 	 * Get handler-specific metadata as a serialized string
 	 *
-	 * @deprecated since 1.37 use getMetadataArray() or getMetadataItem()
+	 * @deprecated since 1.37 use getMetadataArray() or getMetadataItems()
 	 * @return string
 	 */
 	public function getMetadata() {
+		wfDeprecated( __METHOD__, '1.37' ); // since 1.47
 		$data = $this->getMetadataArray();
 		if ( !$data ) {
 			return '';
@@ -1200,11 +1190,17 @@ class LocalFile extends File {
 		$this->load( self::LOAD_ALL );
 		$result = [];
 		$addresses = [];
+		$logger = LoggerFactory::getInstance( 'LocalFile' );
 		foreach ( $itemNames as $itemName ) {
 			if ( array_key_exists( $itemName, $this->metadataArray ) ) {
 				$result[$itemName] = $this->metadataArray[$itemName];
 			} elseif ( isset( $this->unloadedMetadataBlobs[$itemName] ) ) {
 				$addresses[$itemName] = $this->unloadedMetadataBlobs[$itemName];
+			} else {
+				$logger->debug(
+					"Metadata item {item} not present in {file}",
+					[ 'item' => $itemName, 'file' => $this->getName() ]
+				);
 			}
 		}
 
@@ -1216,6 +1212,11 @@ class LocalFile extends File {
 				if ( $value !== null ) {
 					$result[$itemName] = $value;
 					$this->metadataArray[$itemName] = $value;
+				} else {
+					$logger->warning(
+						"Could not retrieve metadata item {item} stored at {address} for {file}",
+						[ 'item' => $itemName, 'address' => $address, 'file' => $this->getName() ]
+					);
 				}
 			}
 		}
@@ -1339,7 +1340,7 @@ class LocalFile extends File {
 			}
 		} else {
 			// phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
-			$data = @unserialize( $metadataString );
+			$data = @unserialize( $metadataString, [ 'allowed_classes' => false ] );
 			if ( !is_array( $data ) ) {
 				// Legacy error encoding
 				$data = [ '_error' => $metadataString ];
@@ -1456,12 +1457,43 @@ class LocalFile extends File {
 	}
 
 	/**
+	 * Return base URL to the original file without any provenance
+	 *
+	 * NOTE: This exists solely for use by LocalFile::purgeCache and must not be stored
+	 * anywhere or returned in any API or HTML response. Use File::getUrl() instead.
+	 *
+	 * This was deemed the least bad workaround for T425216, until there is consistent URL
+	 * normalization between GET and PURGE requests for CDN caching.
+	 *
+	 * 1. Moving the stable interface from File::getUrl to File::getUrlRaw is a breaking change.
+	 * 2. Moving appendRequestProvenance() out of File::getUrl to all callers (except
+	 *    LocalFile::purgeCache) is a footgun that would perpetually create bugs.
+	 * 3. If LocalFile::getUrl had its own implementation, then abstracting a local
+	 *    LocalFile::getUrlRaw helper from it would work well, but LocalFile doesn't have/need
+	 *    its own getUrl implementation. We could duplicate File::getUrl as LocalFile::getUrlRaw
+	 *    and beg to keep them in sync.
+	 * 4. Providing this helper in the parent as private File::getUrlRaw doesn't work because
+	 *    LocalFile::purgeCache is in a subclass and so we'd need it protected with @internal.
+	 *    This is not too bad, but makes the File class harder to understand.
+	 *
+	 * The below is basically number 3, but named with a limited purpose.
+	 *
+	 * @return string
+	 */
+	private function getUrlForPurge() {
+		// NOTE: Keep in sync with File::getUrl
+		$this->assertRepoDefined();
+		$ext = $this->getExtension();
+		return $this->repo->getZoneUrl( 'public', $ext ) . '/' . $this->getUrlRel();
+	}
+
+	/**
 	 * Delete all previously generated thumbnails, refresh metadata in memcached and purge the CDN.
+	 *
+	 * @note This used to purge old thumbnails as well, but doesn't anymore.
+	 *
 	 * @stable to override
-	 *
 	 * @param array $options An array potentially with the key forThumbRefresh.
-	 *
-	 * @note This used to purge old thumbnails by default as well, but doesn't anymore.
 	 */
 	public function purgeCache( $options = [] ) {
 		// Refresh metadata in memcached, but don't touch thumbnails or CDN
@@ -1474,7 +1506,7 @@ class LocalFile extends File {
 		// Purge CDN cache for this file
 		$hcu = MediaWikiServices::getInstance()->getHTMLCacheUpdater();
 		$hcu->purgeUrls(
-			$this->getUrl(),
+			$this->getUrlForPurge(),
 			!empty( $options['forThumbRefresh'] )
 				? $hcu::PURGE_PRESEND // just a manual purge
 				: $hcu::PURGE_INTENT_TXROUND_REFLECTED
@@ -1813,7 +1845,7 @@ class LocalFile extends File {
 				// property using serialize(). Normally the metadata property
 				// comes from MWFileProps, in which case it won't be a string.
 				// phpcs:ignore Generic.PHP.NoSilencedErrors.Discouraged
-				$metadata = @unserialize( $props['metadata'] );
+				$metadata = @unserialize( $props['metadata'], [ 'allowed_classes' => false ] );
 			} else {
 				$metadata = $props['metadata'];
 			}
@@ -2175,7 +2207,7 @@ class LocalFile extends File {
 					# New file page; create the description page.
 					# There's already a log entry, so don't make a second RC entry
 					# CDN and file cache for the description page are purged by doUserEditContent.
-					$revRecord = $wikiPage->newPageUpdater( $performer )
+					$revRecord = $wikiPage->newPageUpdater( $performer->getUser() )
 						->setCause( PageUpdater::CAUSE_UPLOAD )
 						->setContent( SlotRecord::MAIN, $newPageContent )
 						->saveRevision( $comment, EDIT_NEW | EDIT_SUPPRESS_RC );
@@ -2237,11 +2269,12 @@ class LocalFile extends File {
 				$this->getHookRunner()->onFileUpload( $this, $reupload, !$newPageContent );
 
 				if ( $reupload ) {
+					# TODO: Can we reuse LocalFile::purgeCache here?
 					# Delete old thumbnails
 					$this->purgeThumbnails();
 					# Remove the old file from the CDN cache
 					$hcu = MediaWikiServices::getInstance()->getHTMLCacheUpdater();
-					$hcu->purgeUrls( $this->getUrl(), $hcu::PURGE_INTENT_TXROUND_REFLECTED );
+					$hcu->purgeUrls( $this->getUrlForPurge(), $hcu::PURGE_INTENT_TXROUND_REFLECTED );
 				} else {
 					# Update backlink pages pointing to this title if created
 					$blcFactory = MediaWikiServices::getInstance()->getBacklinkCacheFactory();
@@ -2588,20 +2621,41 @@ class LocalFile extends File {
 	}
 
 	/**
+	 * Get short description URL for a file based on the page ID.
+	 * @stable to override
+	 *
+	 * @return string|null
+	 * @since 1.27
+	 */
+	public function getDescriptionShortUrl() {
+		if ( !$this->title ) {
+			return null; // Avoid hard failure when the file does not exist. T221812
+		}
+
+		$pageId = $this->title->getArticleID();
+		if ( !$pageId ) {
+			return null;
+		}
+
+		// T428296: This is intentionally unlocalised to produce a consistent and short URL
+		$url = WikiMap::getForeignURL( WikiMap::getCurrentWikiId(), "Special:Redirect/page/$pageId" );
+		if ( $url === false ) {
+			return null;
+		}
+
+		return $url;
+	}
+
+	/**
 	 * Get the HTML text of the description page
 	 * This is not used by ImagePage for local files, since (among other things)
 	 * it skips the parser cache.
 	 * @stable to override
 	 *
-	 * @param Language|null $lang What language to get description in. Passing null
-	 *     was deprecated in 1.46.
+	 * @param Language $lang What language to get description in.
 	 * @return string|false
 	 */
-	public function getDescriptionText( ?Language $lang = null ) {
-		if ( !$lang ) {
-			wfDeprecatedMsg( 'Calling File::getDescriptionText without a lang parameter ' .
-				'was deprecated in MediaWiki 1.46', '1.46' );
-		}
+	public function getDescriptionText( Language $lang ) {
 		if ( !$this->title ) {
 			return false; // Avoid hard failure when the file does not exist. T221812
 		}
@@ -2612,15 +2666,10 @@ class LocalFile extends File {
 			return false;
 		}
 
-		if ( $lang ) {
-			$parserOptions = ParserOptions::newFromUserAndLang(
-				RequestContext::getMain()->getUser(),
-				$lang
-			);
-		} else {
-			$parserOptions = ParserOptions::newFromContext( RequestContext::getMain() );
-		}
-
+		$parserOptions = ParserOptions::newFromUserAndLang(
+			RequestContext::getMain()->getUser(),
+			$lang
+		);
 		$parseStatus = $services->getParserOutputAccess()
 			->getParserOutput( $page, $parserOptions );
 
@@ -2723,17 +2772,41 @@ class LocalFile extends File {
 	}
 
 	/**
-	 * Acquire an exclusive lock on the file, indicating an intention to write
-	 * to the file backend.
+	 * Acquire an exclusive lock on the file, indicating an intention to perform writes to
+	 * the registry database and/or file backend as part of an operation affecting this file.
+	 *
+	 * This lock represents all uploaded versions of the file by name. Since archived files
+	 * use hash-based paths, additional locking is required when removing them, necessitating
+	 * the use of {@link LocalRepo::cleanupDeletedBatch()}.
 	 *
 	 * @param float|int $timeout The timeout in seconds
 	 * @return Status
 	 * @since 1.28
 	 */
 	public function acquireFileLock( $timeout = 0 ) {
-		return Status::wrap( $this->getRepo()->getBackend()->lockFiles(
+		$status = Status::wrap( $this->getRepo()->getBackend()->lockFiles(
 			[ $this->getPath() ], LockManager::LOCK_EX, $timeout
 		) );
+
+		if ( !$status->isOK() ) {
+			$logger = LoggerFactory::getInstance( 'LocalFile' );
+			if ( $status->hasMessage( 'lockmanager-fail-conflict' ) ) {
+				$errorKey = 'lockmanager-fail-conflict';
+			} else {
+				$messages = $status->getMessages( 'error' );
+				$errorKey = $messages ? $messages[0]->getKey() : 'unknown';
+			}
+			$logger->warning(
+				"Failed to lock '{file}'",
+				[
+					'file' => $this->name,
+					'error_key' => $errorKey,
+					'exception' => new RuntimeException()
+				]
+			);
+		}
+
+		return $status;
 	}
 
 	/**
@@ -2743,9 +2816,25 @@ class LocalFile extends File {
 	 * @since 1.28
 	 */
 	public function releaseFileLock() {
-		return Status::wrap( $this->getRepo()->getBackend()->unlockFiles(
+		$status = Status::wrap( $this->getRepo()->getBackend()->unlockFiles(
 			[ $this->getPath() ], LockManager::LOCK_EX
 		) );
+
+		if ( !$status->isOK() ) {
+			$logger = LoggerFactory::getInstance( 'LocalFile' );
+			$messages = $status->getMessages( 'error' );
+			$errorKey = $messages ? $messages[0]->getKey() : 'unknown';
+			$logger->error(
+				"Failed to unlock '{file}'",
+				[
+					'file' => $this->name,
+					'error_key' => $errorKey,
+					'exception' => new RuntimeException()
+				]
+			);
+		}
+
+		return $status;
 	}
 
 	/**
@@ -2754,11 +2843,12 @@ class LocalFile extends File {
 	 *
 	 * This method should not be used outside of LocalFile/LocalFile*Batch
 	 *
-	 * @deprecated since 1.38 Use acquireFileLock()
+	 * @deprecated since 1.38 Use acquireFileLock(); hard-deprecated in 1.47
 	 * @throws LocalFileLockError Throws an error if the lock was not acquired
 	 * @return bool Whether the file lock owns/spawned the DB transaction
 	 */
 	public function lock() {
+		wfDeprecated( __METHOD__, '1.38' );
 		if ( !$this->locked ) {
 			$logger = LoggerFactory::getInstance( 'LocalFile' );
 
@@ -2803,10 +2893,12 @@ class LocalFile extends File {
 	 * The commit and lock release will happen when no atomic sections are active, which
 	 * may happen immediately or at some point after calling this
 	 *
-	 * @deprecated since 1.38 Use releaseFileLock()
+	 * @deprecated since 1.38 Use releaseFileLock(); hard-deprecated in 1.47
 	 */
 	public function unlock() {
+		wfDeprecated( __METHOD__, '1.47' );
 		if ( $this->locked ) {
+			wfDeprecated( __METHOD__, '1.38' );
 			--$this->locked;
 			if ( !$this->locked ) {
 				$dbw = $this->repo->getPrimaryDB();
@@ -2828,7 +2920,9 @@ class LocalFile extends File {
 	 * Clean up any dangling locks
 	 */
 	public function __destruct() {
-		$this->unlock();
+		if ( $this->locked ) {
+			$this->unlock();
+		}
 	}
 }
 

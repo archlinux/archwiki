@@ -18,17 +18,6 @@ class FileBackendGroupTest extends MediaWikiUnitTestCase {
 	use DummyServicesTrait;
 	use FileBackendGroupTestTrait;
 
-	protected function setUp(): void {
-		parent::setUp();
-		// This config var is not yet dependency-injected.
-		// FileBackendGroup has a default option 'profiler', that holds a closure
-		// that calls Profiler::instance(), which doesn't use service wiring yet.
-		// Without this, the variable would be undefined there.
-		// TODO: Remove this once Profiler uses service wiring and is injected
-		// into FileBackendGroup.
-		$GLOBALS['wgProfiler'] = [];
-	}
-
 	private static function getWikiID() {
 		return 'mywiki';
 	}
@@ -83,8 +72,7 @@ class FileBackendGroupTest extends MediaWikiUnitTestCase {
 			WANObjectCache::newEmpty(),
 			$options['mimeAnalyzer'] ?? $this->createNoOpMock( MimeAnalyzer::class ),
 			$options['lmgFactory'] ?? $this->getLockManagerGroupFactory(),
-			$options['tmpFileFactory'] ?? $this->getTempFSFileFactory(),
-			$this->getDummyObjectFactory()
+			$options['tmpFileFactory'] ?? $this->getTempFSFileFactory()
 		);
 	}
 

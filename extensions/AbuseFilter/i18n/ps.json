@@ -2,8 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"Ahmed-Najib-Biabani-Ibrahimkhel",
-			"شاه زمان پټان",
-			"باران"
+			"باران",
+			"شاه زمان پټان"
 		]
 	},
 	"abusefilter-desc": "په سمونونو کې خپلکاره دماغي‌لنډلارې پلي کول",
@@ -28,7 +28,7 @@
 	"right-abusefilter-privatedetails": "د ورانکارۍ يادښت کې ځاني اومتوک کتل",
 	"right-abusefilter-privatedetails-log": "د وارنکارۍ‌چاڼگر ځانواله سپيناوي لاسرسي يادښت کتل",
 	"right-abusefilter-modify-restricted": "له محدودو کړنو سره د ناوړه‌گټه اخيستنې چاڼگر بدلول",
-	"right-abusefilter-revert": "د ورکړل شوي ناوړه گټه اخيستنې چاڼگر له‌خوا ټول بدلولونه په څټ گرځوي",
+	"right-abusefilter-revert": "د ناوړه گټه اخيستنې چاڼگر له‌خوا ترسره شوې چارې په څټ گرځوي",
 	"right-abusefilter-view-private": "د ځاني په توگه نښه شوي ورانکارۍ چاڼگر کتل",
 	"right-abusefilter-log-private": "د ورانکارۍ چانگر يادښت ننوتنې چې د ځانواله په توگه نښه‌شوي کتل",
 	"right-abusefilter-hide-log": "د ورانکارۍ يادښت مېنځپانگې پټول",
@@ -42,7 +42,7 @@
 	"action-abusefilter-privatedetails": "د ناوړه گټه اخيستنې يادښت کې ځانواله توکي کتل",
 	"action-abusefilter-privatedetails-log": "د وارنکارۍ‌چاڼگر ځانواله سپيناوي لاسرسي يادښت کتل",
 	"action-abusefilter-modify-restricted": "له محدودو کړنو سره د ناوړه‌گټه اخيستنې چاڼگر بدلول",
-	"action-abusefilter-revert": "د ورکړل شوي ناوړه گټه اخيستنې چاڼگر له‌خوا ټول بدلولونه په څټ گرځوي",
+	"action-abusefilter-revert": "د ناوړه گټه اخيستنې چاڼگر له‌خوا ترسره شوې چارې په څټ گرځوي",
 	"action-abusefilter-view-private": "د ځانواله په توگه نښه شوي ورانکارۍ چاڼگر کتل",
 	"action-abusefilter-log-suppressed": "د ناوړه گټه اخيستنې چاڼگر يادښتونه کتل چې د ځپل‌شوي په توگه په نښه شوې دي",
 	"action-abusefilter-log-private": "د ناوړه گټه اخيستنې چاڼگر يادښتونه کتل چې د پټواله په توگه نښه‌شوې دي",
@@ -151,7 +151,6 @@
 	"abusefilter-list-options-hidesuppressed": "ځپل‌شوي چاڼگر پټول",
 	"abusefilter-list-options-hidedisabled": "ناچارن چاڼگران پټول",
 	"abusefilter-list-options-hideprivate": "ځاني چاڼگرې پټول",
-	"abusefilter-list-options-searchfield": "د منښتونو دننه پلټل:",
 	"abusefilter-list-options-searchpattern": "يو مخبېلگه ورټومبل",
 	"abusefilter-list-options-searchoptions": "لټون‌ونگ‌ډول",
 	"abusefilter-list-options-search-like": "ساده پوښتنه",
@@ -295,14 +294,13 @@
 	"abusefilter-revert-search": "چارې ټاکل",
 	"abusefilter-revert-filter": "چاڼگر پېژند:",
 	"abusefilter-revert-confirm": "تاييد",
-	"abusefilter-revert-success": "تاسو د ورانکارۍ چاڼگر له خوا ټولې ترسره شوې چارې د  [[Special:AbuseFilter/$1|$2 چاڼگر]] له کبله پرڅټ وگرځولې.",
-	"abusefilter-revert-reason": "د ورانکارۍ چاڼگر له خوا ټولې ترسره شوې ټولې چارې په خپلکاري بڼه د $1 چاڼگر له خوا پرڅټ وگرځول شوې. \nورکړل شوی لامل: $2",
+	"abusefilter-revert-success": "د [[Special:AbuseFilter/$1|$2 چاڼگر]] له‌خوا ترسره شوې چارې پرڅټ وگرځول‌شوې.",
+	"abusefilter-revert-reason": "د $1 چاڼگر له خوا ترسره‌شوې چارې بېرته پرڅټ وگرځول شوې",
 	"abusefilter-revert-reasonfield": "لامل:",
 	"abusefilter-test-options-section": "لټون خوښنې",
 	"abusefilter-test-legend": "چاڼگر آزموينه",
-	"abusefilter-test-load-filter": "چاڼگر پېژند بارول:",
+	"abusefilter-test-loadfilter-load": "برسېرول",
 	"abusefilter-test-submit": "ازمېښت",
-	"abusefilter-test-load": "برسېرول",
 	"abusefilter-test-user": "د کارن بدلونونه:",
 	"abusefilter-test-nobots": "روباټ سمونونه پټول",
 	"abusefilter-test-period-start": "وروسته ترسره شوي بدلونونه:",
@@ -378,7 +376,7 @@
 	"right-abusefilter-bypass-blocked-external-domains": "له باندنيو بنديزلگېدلو واک‌سيمو نه ډډه کول",
 	"action-abusefilter-bypass-blocked-external-domains": "له باندنيو بنديزلگېدلو واک‌سيمو نه ډډه کول",
 	"abusefilter-blocked-domains-cannot-edit-directly": "د هغه باندنۍ واک‌سيمې جوړول يا بدلول چې د تړوني ورکولو بنديز پرې لگېدلی، بايد د [[Special:BlockedExternalDomains|ځانگړي مخ]] له لارې ترسره شي.",
-	"right-abusefilter-access-protected-vars": "هغه چاڼگر کتل او جوړول چې خوندي شوي اوښتنې کاروي",
+	"right-abusefilter-access-protected-vars": "د ناوړه‌گټه‌اخيستنې چاڼگرونو او د ناوړه‌گټه‌اخيستنې يادښت ننوتلو کې ژغورل شويو اوښتنو ته لاسرسی ومومئ",
 	"right-abusefilter-blocked-external-domains-log": "د باندنيو بنديزلگېدلو واک‌سيمو د ننوتلو چلند کتل",
 	"action-abusefilter-blocked-external-domains-log": "د باندنيو بنديزلگېدلو واک‌سيمو د ننوتلو چلند کتل",
 	"abusefilter-protected-vars-log-name": "د ورانکارۍ چانگر ژغورل شوي اوښتونکو يادښت",
@@ -387,5 +385,6 @@
 	"log-action-filter-abusefilter-protected-vars-change-access": "لاسرسي بدلول",
 	"log-action-filter-abusefilter-protected-vars-view-protected-variable-value": "ژغورل شوي اوښتون ارزښتونه کتل",
 	"communityconfiguration-blockeddomain-title": "بنديز لگېدلې بهرنۍ واک‌سيمې",
-	"communityconfiguration-blockeddomain-description": "د بهرنيو واک‌سيمو نوملړ چې ورسره تړونی نشې کېدای."
+	"communityconfiguration-blockeddomain-description": "د بهرنيو واک‌سيمو نوملړ چې ورسره تړونی نشې کېدای.",
+	"grant-access-protected-vars": "د ناوړه گټه اخيستنې چاڼگرونو کې ژغورل شويو اوښتنو ته لاسرسی ومومئ"
 }

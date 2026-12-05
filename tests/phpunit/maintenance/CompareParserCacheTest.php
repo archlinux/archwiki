@@ -4,7 +4,7 @@ namespace MediaWiki\Tests\Maintenance;
 
 use CompareParserCache;
 use MediaWiki\Page\PageIdentity;
-use MediaWiki\Parser\ParserCache;
+use MediaWiki\Page\ParserOutputAccess;
 use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Title\Title;
 
@@ -75,15 +75,15 @@ class CompareParserCacheTest extends MaintenanceBaseTestCase {
 		// Mock ParserCache::get to return something other than abcdef to have a difference between page content
 		// and the parser cache content.
 		$mockParserOutput = $this->createMock( ParserOutput::class );
-		$mockParserOutput->method( 'getRawText' )
+		$mockParserOutput->method( 'getContentHolderText' )
 			->willReturn( 'abc' );
-		$mockParserCache = $this->createMock( ParserCache::class );
-		$mockParserCache->method( 'get' )
+		$mockParserCache = $this->createMock( ParserOutputAccess::class );
+		$mockParserCache->method( 'getCachedParserOutput' )
 			->willReturnCallback( function ( $actualPage ) use ( $page, $mockParserOutput ) {
 				$this->assertTrue( $page->isSamePageAs( $actualPage ) );
 				return $mockParserOutput;
 			} );
-		$this->setService( 'ParserCache', $mockParserCache );
+		$this->setService( 'ParserOutputAccess', $mockParserCache );
 
 		$this->maintenance->setOption( 'namespace', 0 );
 		$this->maintenance->setOption( 'maxpages', 1 );

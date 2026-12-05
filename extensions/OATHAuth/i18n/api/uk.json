@@ -2,9 +2,7 @@
 	"@metadata": {
 		"authors": [
 			"Base",
-			"Movses",
-			"Piramidion",
-			"Ата"
+			"Piramidion"
 		]
 	},
 	"apihelp-query+oath-summary": "Перевірка чи двофакторна автентифікація (OATH) увімкнена для користувача.",

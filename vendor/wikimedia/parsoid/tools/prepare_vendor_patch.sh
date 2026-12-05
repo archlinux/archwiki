@@ -10,7 +10,6 @@ if [ $# -lt 2 ]; then
 	echo "Ex: $0 v0.19.0-a6 v0.19.0-a7 TXXXXXX HEAD"
 	echo "Ex: $0 v0.19.0-a6 v0.19.0-a7 TXXXXXX"
 	echo "You have to skip OR provide both repo values on the CLI"
-	echo "A specific composer install can be passed via the MW_COMPOSER env variable."
 	echo "The task id refers to the associated release phab task."
 	exit 1
 fi
@@ -31,15 +30,6 @@ waitForConfirmation() {
 
 pwd="$PWD"
 newTagSha=$(git rev-list -n 1 "HEAD") # DEFAULT
-
-# Check composer version
-composer="${MW_COMPOSER:-composer}"
-composerVersion=$($composer --version 2> /dev/null | cut -d ' ' -f 3)
-readmeVersion="2.9.1"
-if [ "$composerVersion" != "$readmeVersion" ]; then
-	echo "Composer ($composerVersion) should be the same version as in the vendor README ($readmeVersion)."
-	exit 1
-fi
 
 if [ $# -gt 3 ]; then
 	newTagSha=$4
@@ -72,9 +62,35 @@ if [ ! -d "$coreRepo" ]; then
 	exit 1
 fi
 
+# Resolve relative paths
+vendorRepo=$(realpath -- "$vendorRepo")
+coreRepo=$(realpath -- "$coreRepo")
+
+# Extract docker image from vendor README and build the composer command
+dockerImage=$(grep 'docker run' "$vendorRepo/README.md" | grep 'update --no-dev' \
+	| sed -e 's/ update --no-dev.*//' | awk '{print $NF}')
+if [ -z "$dockerImage" ] || [[ "$dockerImage" != "docker-registry.wikimedia.org/"* ]]; then
+	echo "Could not extract valid docker image from $vendorRepo/README.md — check for format changes."
+	exit 1
+fi
+echo "Using docker image from vendor README: $dockerImage"
+
+# Sanity check: verify the docker image entrypoint runs composer
+if ! docker inspect "$dockerImage" > /dev/null 2>&1; then
+	echo "Pulling docker image for sanity check..."
+	docker pull "$dockerImage"
+fi
+entrypoint=$(docker inspect --format '{{json .Config.Entrypoint}}' "$dockerImage")
+if ! echo "$entrypoint" | grep -qE '(^|["/])composer"'; then
+	echo "Sanity check failed: $dockerImage entrypoint does not appear to run composer."
+	echo "Entrypoint: $entrypoint"
+	exit 1
+fi
+composer="docker run --rm -it -u $(id -u):$(id -g) -v $vendorRepo/.git:/src/.git:ro -v $vendorRepo:/src -w /src $dockerImage"
+
 # lower-case tag names
-oldTag=$(echo $1 | tr '[:upper:]' '[:lower:]')
-newTag=$(echo $2 | tr '[:upper:]' '[:lower:]')
+oldTag=$(echo "$1" | tr '[:upper:]' '[:lower:]')
+newTag=$(echo "$2" | tr '[:upper:]' '[:lower:]')
 
 if [[ $1 == V* ]]; then
 	echo "Lowercased tag from $1 to $oldTag"
@@ -138,17 +154,24 @@ cd "$vendorRepo"
 ## checkout master branch and update
 git checkout master
 git pull origin master --rebase
-vstring=$(echo "$newTag" | sed 's/v//g;')
+vstring="${newTag//v/}"
 sed -i.bak "s/wikimedia\/parsoid.*/wikimedia\/parsoid\": \"$vstring\",/g;" composer.json
 rm composer.json.bak
 
-# Wait a bit for changes to propagate to packagist
-sleep 2
-echo "Ready to prepare vendor patch. Please verify that packagist has the new tag."
-echo "Visit https://packagist.org/packages/wikimedia/parsoid"
-echo "and   https://repo.packagist.org/p2/wikimedia/parsoid.json to verify."
-echo "(The latter is what composer uses, and it can take ~15min to update.)"
-waitForConfirmation
+# Wait for new tag to propagate to packagist
+echo "Waiting for $newTag to appear on packagist (this can take ~15 min)..."
+startTime=$SECONDS
+while true; do
+	elapsed=$(( SECONDS - startTime ))
+	mins=$(( elapsed / 60 ))
+	secs=$(( elapsed % 60 ))
+	if $composer show -a wikimedia/parsoid "$newTag" > /dev/null 2>&1; then
+		printf '\nTag %s found on packagist! (waited %dm%02ds)\n' "$newTag" "$mins" "$secs"
+		break
+	fi
+	printf '\r  Not yet available (we'\''ve waited %dm%02ds)...' "$mins" "$secs"
+	sleep 30
+done
 echo
 
 # update packages
@@ -158,7 +181,7 @@ echo
 
 # Generate commit
 echo "Preparing vendor patch"
-git checkout -B $3
+git checkout -B "$3"
 git add -A wikimedia/parsoid composer.lock composer.json composer
 git commit -m "Bump wikimedia/parsoid to $vstring
 
@@ -178,7 +201,7 @@ echo "Bumping Parsoid version in core and preparing patch"
 
 sed -i.bak "s/wikimedia\/parsoid.*/wikimedia\/parsoid\": \"$vstring\",/g;" composer.json
 rm composer.json.bak
-git checkout -B $3
+git checkout -B "$3"
 git commit composer.json -m "Bump wikimedia/parsoid to $vstring
 
 Bug: $3

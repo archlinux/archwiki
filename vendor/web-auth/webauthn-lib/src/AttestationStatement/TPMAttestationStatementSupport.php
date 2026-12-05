@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Webauthn\AttestationStatement;
 
-use function array_is_list;
 use function array_key_exists;
 use CBOR\Decoder;
 use CBOR\MapObject;
@@ -15,7 +14,6 @@ use Cose\Key\OkpKey;
 use Cose\Key\RsaKey;
 use function count;
 use DateTimeImmutable;
-use function is_array;
 use function openssl_verify;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use Psr\Clock\ClockInterface;
@@ -39,7 +37,6 @@ use Webauthn\Exception\InvalidAttestationStatementException;
 use Webauthn\MetadataService\CertificateChain\CertificateToolbox;
 use Webauthn\StringStream;
 use Webauthn\TrustPath\CertificateTrustPath;
-use Webauthn\Util\CoseAlgorithmIdentifier;
 
 /**
  * The authenticator picks the "alg" of a TPM attestation statement, and some TPMs still sign with RS1
@@ -106,10 +103,6 @@ final class TPMAttestationStatementSupport implements AttestationStatementSuppor
                 sprintf('The attestation statement value "%s" is missing.', $key)
             );
         }
-        CoseAlgorithmIdentifier::isValid($attStmt['alg']) || throw AttestationStatementLoadingException::create(
-            $attestation,
-            'The attestation statement value "alg" must be an integer.'
-        );
         $attStmt['ver'] === '2.0' || throw AttestationStatementLoadingException::create(
             $attestation,
             'Invalid attestation object'
@@ -141,10 +134,6 @@ final class TPMAttestationStatementSupport implements AttestationStatementSuppor
 
         /** @var array<string> $x5c */
         $x5c = $attStmt['x5c'];
-        (is_array($x5c) && array_is_list($x5c)) || throw AttestationStatementLoadingException::create(
-            $attestation,
-            'The attestation statement value "x5c" must be a list with at least one certificate.'
-        );
         $certificates = CertificateToolbox::convertAllDERToPEM($x5c);
         count($certificates) > 0 || throw AttestationStatementLoadingException::create(
             $attestation,

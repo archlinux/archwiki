@@ -258,12 +258,7 @@ abstract class Extension implements Stringable
             ->asObjectIdentifier()
             ->oid();
         $critical = false;
-        // critical sits between extnID and extnValue: a BOOLEAN placed anywhere else would never be read, and an
-        // unknown critical extension would pass for a non-critical one
-        if ($count === 3 && ! $seq->has($idx, Element::TYPE_BOOLEAN)) {
-            throw new DecodeException(sprintf('Extension has an unexpected element at index %d.', $idx));
-        }
-        if ($count === 3) {
+        if ($seq->has($idx, Element::TYPE_BOOLEAN)) {
             $critical = $seq->at($idx++)
                 ->asBoolean()
                 ->value();

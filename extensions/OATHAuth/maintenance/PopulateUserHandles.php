@@ -1,12 +1,12 @@
 <?php
+declare( strict_types=1 );
+
 /**
  * @license GPL-2.0-or-later
  *
  * @file
  * @ingroup Maintenance
  */
-
-declare( strict_types = 1 );
 
 namespace MediaWiki\Extension\OATHAuth\Maintenance;
 
@@ -47,8 +47,8 @@ class PopulateUserHandles extends LoggedUpdateMaintenance {
 
 		$services = $this->getServiceContainer();
 
-		$moduleRegistry = OATHAuthServices::getInstance()->getModuleRegistry();
-		$webauthnModuleId = $moduleRegistry->getModuleId( WebAuthn::MODULE_ID );
+		$moduleRegistry = OATHAuthServices::getInstance( $services )->getModuleRegistry();
+		$webauthnModuleId = $moduleRegistry->getModuleId( WebAuthn::MODULE_NAME );
 
 		$dbw = $services
 			->getDBLoadBalancerFactory()
@@ -75,8 +75,10 @@ class PopulateUserHandles extends LoggedUpdateMaintenance {
 
 				$keyData = FormatJson::decode( $row->oad_data, true );
 				if ( !isset( $keyData['userHandle'] ) ) {
+					// @codeCoverageIgnoreStart
 					$this->error( "Key Id {$row->oad_id} doesn't have a userHandle. This shouldn't happen." );
 					continue;
+					// @codeCoverageIgnoreEnd
 				}
 
 				$dbw->newInsertQueryBuilder()
@@ -97,7 +99,9 @@ class PopulateUserHandles extends LoggedUpdateMaintenance {
 				$totalUsers++;
 
 				if ( $totalUsers % 50 === 0 ) {
+					// @codeCoverageIgnoreStart
 					$this->output( "{$totalUsers}\n" );
+					// @codeCoverageIgnoreEnd
 				}
 			}
 

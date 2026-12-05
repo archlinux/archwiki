@@ -2,9 +2,9 @@
 	"@metadata": {
 		"authors": [
 			"Chrumps",
+			"PanWor",
 			"Rail",
-			"Woytecr",
-			"PanWor"
+			"Woytecr"
 		]
 	},
 	"apihelp-flowthank-summary": "Wysyła publiczne powiadomienie z podziękowaniem za komentarz Flow.",

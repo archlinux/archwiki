@@ -40,7 +40,6 @@
 use MediaWiki\Config\SiteConfiguration;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Debug\MWDebug;
-use MediaWiki\Deferred\DeferredUpdates;
 use MediaWiki\Exception\FatalError;
 use MediaWiki\Exception\HttpError;
 use MediaWiki\Exception\MWExceptionHandler;
@@ -241,6 +240,13 @@ $wgSettings->enterRegistrationStage();
  * available, and before MediaWikiServices is initialized.
  */
 
+// This constant used to control MediaWiki's integration with PHP sessions, and we allowed users
+// to define it in LocalSettings.php. That integration has been removed and this constant is now
+// always defined for compatibility with code that checked for it.
+if ( !defined( 'MW_NO_SESSION_HANDLER' ) ) {
+	define( 'MW_NO_SESSION_HANDLER', 1 );
+}
+
 if ( defined( 'MW_SETUP_CALLBACK' ) ) {
 	call_user_func( MW_SETUP_CALLBACK, $wgSettings );
 	// Make any additional settings available in globals for use here
@@ -379,7 +385,6 @@ if ( $wgServer === false ) {
 if ( $wgCanonicalServer === false ) {
 	$wgCanonicalServer = MediaWikiServices::getInstance()->getUrlUtils()->getCanonicalServer();
 }
-$wgVirtualRestConfig['global']['domain'] = $wgCanonicalServer;
 if ( $wgHTTPUserAgentContact === false ) {
 	$wgHTTPUserAgentContact = $wgCanonicalServer;
 }
@@ -439,7 +444,7 @@ global $wgRequest;
 $wgRequest = RequestContext::getMain()->getRequest(); // BackCompat
 
 // Make sure that object caching does not undermine the ChronologyProtector improvements
-if ( $wgRequest->getCookie( 'UseDC', '' ) === 'master' ) {
+if ( RequestContext::getMain()->getRequest()->getCookie( 'UseDC', '' ) === 'master' ) {
 	// The user is pinned to the primary DC, meaning that they made recent changes which should
 	// be reflected in their subsequent web requests. Avoid the use of interim cache keys because
 	// they use a blind TTL and could be stale if an object changes twice in a short time span.
@@ -448,23 +453,33 @@ if ( $wgRequest->getCookie( 'UseDC', '' ) === 'master' ) {
 
 // Useful debug output
 ( static function () {
-	global $wgRequest;
-
 	$logger = LoggerFactory::getInstance( 'wfDebug' );
 	if ( MW_ENTRY_POINT === 'cli' ) {
 		$self = $_SERVER['PHP_SELF'] ?? '';
 		$logger->debug( "\n\nStart command line script $self" );
 	} else {
-		$debug = "\n\nStart request {$wgRequest->getMethod()} {$wgRequest->getRequestURL()}\n";
-		$debug .= "IP: " . $wgRequest->getIP() . "\n";
+		$request = RequestContext::getMain()->getRequest();
+		$debug = "\n\nStart request {$request->getMethod()} {$request->getRequestURL()}\n";
+		$debug .= "IP: " . $request->getIP() . "\n";
 		$debug .= "HTTP HEADERS:\n";
-		foreach ( $wgRequest->getAllHeaders() as $name => $value ) {
+		foreach ( $request->getAllHeaders() as $name => $value ) {
 			$debug .= "$name: $value\n";
 		}
 		$debug .= "(end headers)";
 		$logger->debug( $debug );
 	}
 } )();
+
+$settingsWarnings = $wgSettings->getWarnings();
+if ( $settingsWarnings ) {
+	$logger = LoggerFactory::getInstance( 'Settings' );
+	foreach ( $settingsWarnings as $msg ) {
+		$logger->warning( $msg );
+	}
+	unset( $msg );
+	unset( $logger );
+}
+unset( $settingsWarnings );
 
 // Most of the config is out, some might want to run hooks here.
 ( new HookRunner( MediaWikiServices::getInstance()->getHookContainer() ) )->onSetupAfterCache();
@@ -479,23 +494,10 @@ if ( $wgRequest->getCookie( 'UseDC', '' ) === 'master' ) {
 // TODO: Figure out if this can be safely done after everything else in Setup.php (e.g. any
 // hooks or other state that would miss this?). If so, move to wfIndexMain or MediaWiki::run.
 if ( MW_ENTRY_POINT === 'index' ) {
-	$wgRequest->interpolateTitle();
+	RequestContext::getMain()->getRequest()->interpolateTitle();
 }
 
 if ( !defined( 'MW_NO_SESSION' ) && MW_ENTRY_POINT !== 'cli' ) {
-	// If session.auto_start is there, we can't touch session name
-	if ( $wgPHPSessionHandling !== 'disable' && !wfIniGetBool( 'session.auto_start' ) ) {
-		HeaderCallback::warnIfHeadersSent();
-		session_name( $wgSessionName ?: $wgCookiePrefix . '_session' );
-	}
-
-	// Create the SessionManager singleton and set up our session handler,
-	// unless we're specifically asked not to.
-	if ( !defined( 'MW_NO_SESSION_HANDLER' ) ) {
-		MediaWiki\Session\PHPSessionHandler::install(
-			MediaWikiServices::getInstance()->getSessionManager()
-		);
-	}
 	// @phan-suppress-next-line PhanUndeclaredMethod shutdown() is not part of the public interface
 	register_shutdown_function( MediaWikiServices::getInstance()->getSessionManager()->shutdown( ... ) );
 
@@ -520,33 +522,7 @@ if ( !defined( 'MW_NO_SESSION' ) && MW_ENTRY_POINT !== 'cli' ) {
 	unset( $contLang );
 
 	$session->renew();
-	if ( MediaWiki\Session\PHPSessionHandler::isEnabled() &&
-		( $session->isPersistent() || $session->shouldRememberUser() ) &&
-		session_id() !== $session->getId()
-	) {
-		// Start the PHP-session for backwards compatibility
-		if ( session_id() !== '' ) {
-			wfDebugLog( 'session', 'PHP session {old_id} was already started, changing to {new_id}', 'all', [
-				'old_id' => session_id(),
-				'new_id' => $session->getId(),
-			] );
-			session_write_close();
-		}
-		session_id( $session->getId() );
-		session_start();
-	}
-
 	unset( $session );
-} else {
-	// Even if we didn't set up a global Session, still install our session
-	// handler unless specifically requested not to.
-	if ( !defined( 'MW_NO_SESSION_HANDLER' ) ) {
-		MediaWiki\Session\PHPSessionHandler::install(
-			MediaWikiServices::getInstance()->getSessionManager()
-		);
-	}
-	// @phan-suppress-next-line PhanUndeclaredMethod shutdown() is not part of the public interface
-	register_shutdown_function( MediaWikiServices::getInstance()->getSessionManager()->shutdown( ... ) );
 }
 
 // Explicit globals, so this works with bootstrap.php
@@ -554,6 +530,8 @@ global $wgLang, $wgOut, $wgTitle;
 
 /**
  * @var Language|StubUserLang $wgLang
+ * @deprecated since 1.47, use an available context source when possible, or, as a backup,
+ * RequestContext::getMain()
  */
 $wgLang = new StubUserLang;
 
@@ -568,7 +546,7 @@ $wgOut = RequestContext::getMain()->getOutput(); // BackCompat
 $wgTitle = null;
 
 // Explicit globals, so this works with bootstrap.php
-global $wgFullyInitialised, $wgExtensionFunctions;
+global $wgExtensionFunctions;
 
 // Extension setup functions
 // Entries should be added to this variable during the inclusion
@@ -579,53 +557,54 @@ foreach ( $wgExtensionFunctions as $func ) {
 }
 unset( $func ); // no global pollution; destroy reference
 
-// If the session user has a 0 id but a valid name, that means we need to
-// autocreate it.
+// Explicit globals, so this works with bootstrap.php
+global $wgFullyInitialised;
+
+// If the session user has a valid name but is not yet registered, that means we need to autocreate it.
 if ( !defined( 'MW_NO_SESSION' ) && MW_ENTRY_POINT !== 'cli' ) {
 	$sessionUser = RequestContext::getMain()->getRequest()->getSession()->getUser();
-	if ( $sessionUser->getId() === 0 &&
+	$autocreateStatus = null;
+	if ( !$sessionUser->isRegistered() &&
 		MediaWikiServices::getInstance()->getUserNameUtils()->isValid( $sessionUser->getName() )
 	) {
-		MediaWikiServices::getInstance()->getAuthManager()->autoCreateUser(
+		$autocreateStatus = MediaWikiServices::getInstance()->getAuthManager()->autoCreateUser(
 			$sessionUser,
 			MediaWiki\Auth\AuthManager::AUTOCREATE_SOURCE_SESSION
 		);
+		// If successful, the User object has been updated with its new ID
 	}
-	unset( $sessionUser );
-}
+	// Autocreation is the last requirement before $wgFullyInitialised lets other code call the User object.
+	$wgFullyInitialised = true;
 
-// Optimization: Avoid overhead from DeferredUpdates and Pingback deps when turned off.
-if ( MW_ENTRY_POINT !== 'cli' && $wgPingback ) {
-	// NOTE: Do not refactor to inject Config or otherwise make unconditional service call.
-	//
-	// On a plain install of MediaWiki, Pingback is likely the *only* feature
-	// involving DeferredUpdates or DB_PRIMARY on a regular page view.
-	// To allow for error recovery and fault isolation, let admins turn this
-	// off completely. (T269516)
-	DeferredUpdates::addCallableUpdate( static function () {
-		MediaWikiServices::getInstance()->getPingback()->run();
-	} );
-}
-
-$settingsWarnings = $wgSettings->getWarnings();
-if ( $settingsWarnings ) {
-	$logger = LoggerFactory::getInstance( 'Settings' );
-	foreach ( $settingsWarnings as $msg ) {
-		$logger->warning( $msg );
-	}
-	unset( $logger );
-}
-
-unset( $settingsWarnings );
-
-// Explicit globals, so this works with bootstrap.php
-global $wgFullyInitialised;
-$wgFullyInitialised = true;
-
-// T264370
-if ( !defined( 'MW_NO_SESSION' ) && MW_ENTRY_POINT !== 'cli' ) {
+	// T264370
 	$manager = MediaWikiServices::getInstance()->getSessionManager();
 	if ( $manager instanceof SessionManager ) {
 		$manager->logPotentialSessionLeakage();
 	}
+	unset( $manager );
+
+	if ( $autocreateStatus ) {
+		// If we tried to autocreate a user, ensure that everything is in a consistent state.
+		// Must be after $wgFullyInitialised
+		if ( $autocreateStatus->isOK() ) {
+			if ( !$sessionUser->isRegistered() ) {
+				throw new LogicException( "Session user should be registered, but it's not" );
+			}
+			if ( !RequestContext::getMain()->getUser()->isRegistered() ) {
+				throw new LogicException( "Global context user should be registered, but it's not" );
+			}
+		} else {
+			if ( $sessionUser->isRegistered() ) {
+				throw new LogicException( "Session user should not be registered, but it is" );
+			}
+			if ( RequestContext::getMain()->getUser()->isRegistered() ) {
+				throw new LogicException( "Global context user should not be registered, but it is" );
+			}
+		}
+	}
+	unset( $sessionUser );
+	unset( $autocreateStatus );
+} else {
+	// MW_NO_SESSION or CLI
+	$wgFullyInitialised = true;
 }

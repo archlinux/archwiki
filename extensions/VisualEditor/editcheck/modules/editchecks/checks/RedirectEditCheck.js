@@ -52,17 +52,14 @@ mw.editcheck.RedirectEditCheck.static.linkClasses = [ ve.dm.MWInternalLinkAnnota
 
 /* Methods */
 
-mw.editcheck.RedirectEditCheck.prototype.checkNode = function ( node, surfaceModel ) {
+mw.editcheck.RedirectEditCheck.prototype.checkNode = function ( node, surfaceModel, modifiedContentRanges ) {
 	const checkRedirect = ( annotation ) => ve.init.platform.linkCache.get(
 		annotation.getAttribute( 'lookupTitle' )
 	).then( ( linkData ) => !!( linkData && linkData.redirect ) );
 
-	const ranges = node.getAnnotationRanges()
+	return this.getModifiedLinkRanges( surfaceModel, modifiedContentRanges, node )
 		// exclude links where the link target matches the link text
 		.filter( ( annRange ) => {
-			if ( annRange.annotation.name !== ve.dm.MWInternalLinkAnnotation.static.name ) {
-				return false;
-			}
 			const labelTitle = mw.Title.newFromText( surfaceModel.getLinearFragment( annRange.range ).getText() );
 			if ( !labelTitle ) {
 				// Label isn't a valid title, so can't be equal to the target.
@@ -73,13 +70,12 @@ mw.editcheck.RedirectEditCheck.prototype.checkNode = function ( node, surfaceMod
 			// prefix of the label, then it's likely this is indented to produce compact
 			// wikitext, e.g. [[redirect]] or [[redirect]]s
 			return !labelTitle.getPrefixedText().startsWith( title.getPrefixedText() );
-		} );
-	const actionsPromises = ranges.map( ( annRange ) => checkRedirect( annRange.annotation )
-		.then( ( isRedirect ) => isRedirect ?
-			this.buildActionFromLinkRange( annRange.range, surfaceModel ) : null
-		)
-	);
-	return actionsPromises;
+		} )
+		.map( ( annRange ) => checkRedirect( annRange.annotation )
+			.then( ( isRedirect ) => isRedirect ?
+				this.buildActionFromLinkRange( annRange.range, surfaceModel ) : null
+			)
+		);
 };
 
 mw.editcheck.RedirectEditCheck.prototype.act = function ( choice, action, surface ) {
@@ -106,6 +102,7 @@ mw.editcheck.RedirectEditCheck.prototype.act = function ( choice, action, surfac
 					.annotateContent( 'add', newLinkAnnotation );
 
 				action.select( surface, true );
+				action.complete();
 			}
 		} );
 	}

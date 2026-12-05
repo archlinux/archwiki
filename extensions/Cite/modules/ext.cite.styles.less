@@ -37,14 +37,17 @@ ol.references {
 	 *
 	 * We have 2 counters for Parsoid HTML for different functionality.
 	 * Make sure both are reset!
-	 **/
+	 *
+	 * See ext.cite.parsoid.styles.less for an alternative solution that uses
+	 * an attribute only known to Parsoid instead of counters.
+	 */
 	counter-reset: mw-ref-details-parent mw-references list-item;
 
 	> li {
 		/**
 		 * We have 2 counters for Parsoid HTML for different functionality.
 		 * Make sure both are incremented!
-		 **/
+		 */
 		counter-increment: mw-ref-details-parent mw-references;
 		counter-reset: mw-ref-details-child;
 	}
@@ -63,27 +66,23 @@ ol.references {
 }
 
 // T411472: Temporary workaround for Safari because of https://caniuse.com/css-marker-pseudo
-// stylelint-disable-next-line selector-type-no-unknown
-_::-webkit-full-page-media,
-ol.references .mw-subreference-list > li::before {
-	content: counter( mw-ref-details-parent, decimal ) '.' counter( mw-ref-details-child, decimal ) '.\00a0';
-	display: inline-block;
-	margin-left: -3.2em;
-	min-width: 3.2em;
-	text-align: right;
-}
+@supports (-webkit-hyphens: none) {
+	ol.references > li > ol.mw-subreference-list > li {
+		list-style-type: none;
+	}
 
-// stylelint-disable-next-line selector-type-no-unknown
-_::-webkit-full-page-media,
-ol.references .mw-subreference-list > li::marker {
-	// Just in case some later Safari version suddenly renders both
-	content: none;
-}
+	ol.references > li > ol.mw-subreference-list > li::before {
+		content: counter( mw-ref-details-parent, decimal ) '.' counter( mw-ref-details-child, decimal ) '.\00a0';
+		display: inline-block;
+		margin-left: -3.2em;
+		min-width: 3.2em;
+		text-align: right;
+	}
 
-// stylelint-disable-next-line selector-type-no-unknown
-_::-webkit-full-page-media,
-ol.references .mw-subreference-list {
-	list-style-type: none;
+	ol.references > li > ol.mw-subreference-list > li::marker {
+		// Just in case some later Safari version suddenly renders both
+		content: none;
+	}
 }
 
 sup.reference {
@@ -97,7 +96,7 @@ sup.reference {
 	white-space: nowrap;
 
 	/* Do not inherit bold or italic */
-	font-weight: normal;
+	font-weight: @font-weight-normal;
 	font-style: normal;
 }
 
@@ -109,14 +108,14 @@ sup.reference:target {
 
 /* Make cite errors "strong" */
 .mw-ext-cite-error {
-	font-weight: bold;
+	font-weight: @font-weight-bold;
 	/* For the case that the error is embedded in an element with a different direction */
 	unicode-bidi: embed;
 
 	code {
 		/* As code is inheriting `#f8f9fa` as background color from `code`,
 		   we need to increase contrast, by setting it to `transparent`. See T247903. */
-		background-color: transparent;
+		background-color: @background-color-transparent;
 		color: inherit;
 		/* Reduce inherited `padding` to make code fit in better in Resources list. */
 		padding: 1px 2px;
@@ -133,4 +132,25 @@ sup.reference:target {
 .mw-cite-dir-rtl .reference-text {
 	direction: rtl;
 	unicode-bidi: embed;
+}
+
+/*
+ * For dir="auto" the <span class="reference-text" dir="auto"> already lays its own
+ * content out in the direction detected from its first strong character. Reflect
+ * that detected direction onto the whole list item so the footnote number and
+ * alignment follow the reference too (e.g. an English citation on an RTL wiki gets
+ * its number on the left). The :has()/:dir() combination reads the direction the
+ * browser computed for the isolated reference text; it is scoped to .mw-cite-dir-auto
+ * so it is only evaluated for references that actually opted in with dir="auto".
+ */
+/* @noflip */
+.mw-cite-dir-auto:has( .reference-text:dir( ltr ) ) {
+	direction: ltr;
+	text-align: left;
+}
+
+/* @noflip */
+.mw-cite-dir-auto:has( .reference-text:dir( rtl ) ) {
+	direction: rtl;
+	text-align: right;
 }

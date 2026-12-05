@@ -1,9 +1,9 @@
 {
 	"@metadata": {
 		"authors": [
+			"Dreamy Jazz",
 			"EdoAug",
-			"Jon Harald Søby",
-			"Dreamy Jazz"
+			"Jon Harald Søby"
 		]
 	},
 	"hcaptcha-desc": "[https://www.hcaptcha.com/ hCaptcha]-modul for Confirm Edit",

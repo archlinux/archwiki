@@ -9,26 +9,22 @@ namespace MediaWiki\ChangeTags;
 use MediaWiki\Context\IContextSource;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\HookContainer\HookRunner;
-use MediaWiki\Html\Html;
 use MediaWiki\Language\Language;
 use MediaWiki\Language\MessageLocalizer;
 use MediaWiki\Language\RawMessage;
+use MediaWiki\Language\SimpleLocalizationContext;
 use MediaWiki\Logging\ManualLogEntry;
-use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;
-use MediaWiki\Parser\Sanitizer;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Permissions\PermissionStatus;
-use MediaWiki\RecentChanges\RecentChange;
+use MediaWiki\Permissions\SimpleAuthority;
+use MediaWiki\Permissions\UltimateAuthority;
 use MediaWiki\RevisionDelete\RevDelLogList;
 use MediaWiki\Skin\Skin;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Status\Status;
 use MediaWiki\Title\Title;
-use MediaWiki\User\UserIdentity;
-use Wikimedia\ObjectCache\WANObjectCache;
-use Wikimedia\Rdbms\IReadableDatabase;
 
 /**
  * @defgroup ChangeTags Change tagging
@@ -120,6 +116,11 @@ class ChangeTags {
 	 * not a subpage of the user's own user page.
 	 */
 	public const TAG_EDITED_OTHER_USERS_JS = 'mw-edited-other-users-js';
+	/**
+	 * This tagged edit was performed on a page with the CSS content model on a page
+	 * not a subpage of the user's own user page.
+	 */
+	public const TAG_EDITED_OTHER_USERS_CSS = 'mw-edited-other-users-css';
 
 	/**
 	 * List of tags which denote a revert of some sort. (See also TAG_REVERTED.)
@@ -169,78 +170,24 @@ class ChangeTags {
 	public const USE_SOFTWARE_TAGS_ONLY = false;
 
 	/**
-	 * Loads defined core tags, checks for invalid types (if not array),
-	 * and filters for supported and enabled (if $all is false) tags only.
-	 *
-	 * @param bool $all If true, return all valid defined tags. Otherwise, return only enabled ones.
-	 * @return array Array of all defined/enabled tags.
-	 * @deprecated since 1.41 use ChangeTagsStore::getSoftwareTags() instead. Hard-deprecated since 1.44.
-	 */
-	public static function getSoftwareTags( $all = false ) {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->getSoftwareTags( $all );
-	}
-
-	/**
 	 * Creates HTML for the given tags
 	 *
+	 * @deprecated Since 1.47. Use {@link ChangeTagsFormatter::formatTagsAsSummaryList} instead.
 	 * @param string $tags Comma-separated list of tags
 	 * @param null|string $unused Unused (formerly: $page)
-	 * @param MessageLocalizer|null $localizer Passing null is deprecated
+	 * @param MessageLocalizer $localizer
 	 * @return array Array with two items: (html, classes)
 	 *   - html: String: HTML for displaying the tags (empty string when param $tags is empty)
 	 *   - classes: Array of strings: CSS classes used in the generated html, one class for each tag
 	 * @return-taint onlysafefor_htmlnoent
 	 */
-	public static function formatSummaryRow( $tags, $unused, ?MessageLocalizer $localizer = null ) {
-		if ( $tags === '' || $tags === null ) {
-			return [ '', [] ];
-		}
-		if ( !$localizer ) {
-			wfDeprecatedMsg(
-				"Calling ChangeTags::formatSummaryRow without a localizer is deprecated.",
-				'1.46'
-			);
-			$localizer = RequestContext::getMain();
-		}
-
-		$classes = [];
-
-		$tags = explode( ',', $tags );
-		$order = array_flip( MediaWikiServices::getInstance()->getChangeTagsStore()->listDefinedTags() );
-		usort( $tags, static function ( $a, $b ) use ( $order ) {
-			return ( $order[ $a ] ?? INF ) <=> ( $order[ $b ] ?? INF );
-		} );
-
-		$displayTags = [];
-		foreach ( $tags as $tag ) {
-			if ( $tag === '' ) {
-				continue;
-			}
-			$classes[] = Sanitizer::escapeClass( "mw-tag-$tag" );
-			$description = self::tagDescription( $tag, $localizer );
-			if ( $description === false ) {
-				continue;
-			}
-			$displayTags[] = Html::rawElement(
-				'span',
-				[ 'class' => 'mw-tag-marker ' .
-					Sanitizer::escapeClass( "mw-tag-marker-$tag" ) ],
-				$description
-			);
-		}
-
-		if ( !$displayTags ) {
-			return [ '', $classes ];
-		}
-
-		$markers = $localizer->msg( 'tag-list-wrapper' )
-			->numParams( count( $displayTags ) )
-			->rawParams( implode( ' ', $displayTags ) )
-			->parse();
-		$markers = Html::rawElement( 'span', [ 'class' => 'mw-tag-markers' ], $markers );
-
-		return [ $markers, $classes ];
+	public static function formatSummaryRow( $tags, $unused, MessageLocalizer $localizer ) {
+		wfDeprecated( __METHOD__, '1.47' );
+		return MediaWikiServices::getInstance()->getChangeTagsFormatter()->formatTagsAsSummaryList(
+			$tags,
+			$localizer,
+			RequestContext::getMain()->getAuthority()
+		);
 	}
 
 	/**
@@ -251,12 +198,14 @@ class ChangeTags {
 	 * used, provided it is not disabled. If the message is disabled, we
 	 * consider the tag hidden, and return false.
 	 *
+	 * @deprecated Since 1.47. Use {@link ChangeTagsFormatter::getTagDescription} instead.
 	 * @since 1.34
 	 * @param string $tag
 	 * @param MessageLocalizer $context
 	 * @return Message|false Tag description, or false if tag is to be hidden.
 	 */
 	public static function tagShortDescriptionMessage( $tag, MessageLocalizer $context ) {
+		wfDeprecated( __METHOD__, '1.47' );
 		$msg = $context->msg( "tag-$tag" );
 		if ( !$msg->exists() ) {
 			// No such message
@@ -280,12 +229,14 @@ class ChangeTags {
 	 * and contains a URL or a page title, return a (possibly relative) link URL that points there.
 	 * Otherwise return null.
 	 *
+	 * @deprecated Since 1.47. Use {@link ChangeTagsFormatter::getTagDescription} instead.
 	 * @since 1.43
 	 * @param string $tag
 	 * @param MessageLocalizer $context
 	 * @return string|null Tag link, or null if not provided or invalid
 	 */
 	public static function tagHelpLink( $tag, MessageLocalizer $context ) {
+		wfDeprecated( __METHOD__, '1.47' );
 		$msg = $context->msg( "tag-$tag-helppage" )->inContentLanguage();
 		if ( !$msg->isDisabled() ) {
 			return Skin::makeInternalOrExternalUrl( $msg->text() ) ?: null;
@@ -299,22 +250,19 @@ class ChangeTags {
 	 * The description combines the label from tagShortDescriptionMessage() with the link from
 	 * tagHelpLink() (unless the label already contains some links).
 	 *
+	 * @deprecated Since 1.47. Use {@link ChangeTagsFormatter::getTagDescription} instead.
 	 * @param string $tag
 	 * @param MessageLocalizer $context
 	 * @return string|false Tag description or false if tag is to be hidden.
 	 * @since 1.25 Returns false if tag is to be hidden.
 	 */
 	public static function tagDescription( $tag, MessageLocalizer $context ) {
-		$msg = self::tagShortDescriptionMessage( $tag, $context );
-		$link = self::tagHelpLink( $tag, $context );
-		if ( $msg && $link ) {
-			$label = $msg->parse();
-			// Avoid invalid HTML caused by link wrapping if the label already contains a link
-			if ( !str_contains( $label, '<a ' ) ) {
-				return Html::rawElement( 'a', [ 'href' => $link ], $label );
-			}
+		wfDeprecated( __METHOD__, '1.47' );
+		$description = MediaWikiServices::getInstance()->getChangeTagsFormatter()->getTagDescription( $tag, $context );
+		if ( $description === '' ) {
+			return false;
 		}
-		return $msg ? $msg->parse() : false;
+		return $description;
 	}
 
 	/**
@@ -324,112 +272,16 @@ class ChangeTags {
 	 * or if message is disabled, returns false. Otherwise, returns the message object
 	 * for the long description.
 	 *
+	 * @deprecated Since 1.47. Use {@link ChangeTagsFormatter::getTagDescription} instead.
 	 * @param string $tag
 	 * @param MessageLocalizer $context
 	 * @return Message|false Message object of the tag long description or false if
 	 *  there is no description.
 	 */
 	public static function tagLongDescriptionMessage( $tag, MessageLocalizer $context ) {
+		wfDeprecated( __METHOD__, '1.47' );
 		$msg = $context->msg( "tag-$tag-description" );
 		return $msg->isDisabled() ? false : $msg;
-	}
-
-	/**
-	 * Add tags to a change given its rc_id, rev_id and/or log_id
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore instead. Hard-deprecated since 1.44.
-	 * @param string|string[] $tags Tags to add to the change
-	 * @param int|null $rc_id The rc_id of the change to add the tags to
-	 * @param int|null $rev_id The rev_id of the change to add the tags to
-	 * @param int|null $log_id The log_id of the change to add the tags to
-	 * @param string|null $params Params to put in the ct_params field of table 'change_tag'
-	 * @param RecentChange|null $rc Recent change, in case the tagging accompanies the action
-	 * (this should normally be the case)
-	 *
-	 * @return bool False if no changes are made, otherwise true
-	 */
-	public static function addTags( $tags, $rc_id = null, $rev_id = null,
-		$log_id = null, $params = null, ?RecentChange $rc = null
-	) {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->addTags(
-			$tags, $rc_id, $rev_id, $log_id, $params, $rc
-		);
-	}
-
-	/**
-	 * Add and remove tags to/from a change given its rc_id, rev_id and/or log_id,
-	 * without verifying that the tags exist or are valid. If a tag is present in
-	 * both $tagsToAdd and $tagsToRemove, it will be removed.
-	 *
-	 * This function should only be used by extensions to manipulate tags they
-	 * have registered using the ListDefinedTags hook. When dealing with user
-	 * input, call updateTagsWithChecks() instead.
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore::updateTags(). Hard-deprecated since 1.44.
-	 * @param string|array|null $tagsToAdd Tags to add to the change
-	 * @param string|array|null $tagsToRemove Tags to remove from the change
-	 * @param int|null &$rc_id The rc_id of the change to add the tags to.
-	 * Pass a variable whose value is null if the rc_id is not relevant or unknown.
-	 * @param int|null &$rev_id The rev_id of the change to add the tags to.
-	 * Pass a variable whose value is null if the rev_id is not relevant or unknown.
-	 * @param int|null &$log_id The log_id of the change to add the tags to.
-	 * Pass a variable whose value is null if the log_id is not relevant or unknown.
-	 * @param string|null $params Params to put in the ct_params field of table
-	 * 'change_tag' when adding tags
-	 * @param RecentChange|null $rc Recent change being tagged, in case the tagging accompanies
-	 * the action
-	 * @param UserIdentity|null $user Tagging user, in case the tagging is subsequent to the tagged action
-	 *
-	 * @return array Index 0 is an array of tags actually added, index 1 is an
-	 * array of tags actually removed, index 2 is an array of tags present on the
-	 * revision or log entry before any changes were made
-	 *
-	 * @since 1.25
-	 */
-	public static function updateTags( $tagsToAdd, $tagsToRemove, &$rc_id = null,
-		&$rev_id = null, &$log_id = null, $params = null, ?RecentChange $rc = null,
-		?UserIdentity $user = null
-	) {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->updateTags(
-			$tagsToAdd, $tagsToRemove, $rc_id, $rev_id, $log_id, $params, $rc, $user
-		);
-	}
-
-	/**
-	 * Return all the tags associated with the given recent change ID,
-	 * revision ID, and/or log entry ID, along with any data stored with the tag.
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore::getTagsWithData(). Hard-deprecated since 1.44.
-	 * @param IReadableDatabase $db the database to query
-	 * @param int|null $rc_id
-	 * @param int|null $rev_id
-	 * @param int|null $log_id
-	 * @return string[] Tag name => data. Data format is tag-specific.
-	 * @since 1.36
-	 */
-	public static function getTagsWithData(
-		IReadableDatabase $db, $rc_id = null, $rev_id = null, $log_id = null
-	) {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->getTagsWithData( $db, $rc_id, $rev_id, $log_id );
-	}
-
-	/**
-	 * Return all the tags associated with the given recent change ID,
-	 * revision ID, and/or log entry ID.
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore::getTags(). Hard-deprecated since 1.44.
-	 * @param IReadableDatabase $db the database to query
-	 * @param int|null $rc_id
-	 * @param int|null $rev_id
-	 * @param int|null $log_id
-	 * @return string[]
-	 */
-	public static function getTags( IReadableDatabase $db, $rc_id = null, $rev_id = null, $log_id = null ) {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->getTags( $db, $rc_id, $rev_id, $log_id );
 	}
 
 	/**
@@ -443,11 +295,10 @@ class ChangeTags {
 	 * @since 1.25
 	 */
 	protected static function restrictedTagError( $msgOne, $msgMulti, $tags ) {
-		$lang = RequestContext::getMain()->getLanguage();
 		$tags = array_values( $tags );
 		$count = count( $tags );
 		$status = Status::newFatal( ( $count > 1 ) ? $msgMulti : $msgOne,
-			$lang->commaList( $tags ), $count );
+			Message::listParam( array_map( wfEscapeWikiText( ... ), $tags ) ), $count );
 		$status->value = $tags;
 		return $status;
 	}
@@ -508,6 +359,7 @@ class ChangeTags {
 	 * Extensions should not use this function, unless directly handling a user
 	 * request to add or remove tags from an existing revision or log entry.
 	 *
+	 * @deprecated Since 1.47
 	 * @param string[] $tagsToAdd Tags that you are interested in adding
 	 * @param string[] $tagsToRemove Tags that you are interested in removing
 	 * @param Authority|null $performer whose permission you wish to check, or null to
@@ -520,17 +372,34 @@ class ChangeTags {
 		array $tagsToRemove,
 		?Authority $performer = null
 	) {
-		if ( $performer !== null ) {
-			if ( !$performer->isDefinitelyAllowed( 'changetags' ) ) {
-				return Status::newFatal( 'tags-update-no-permission' );
-			}
+		wfDeprecated( __METHOD__, '1.47' );
+		return self::canUpdateTagsInternal(
+			$tagsToAdd,
+			$tagsToRemove,
+			$performer ?? new UltimateAuthority( RequestContext::getMain()->getUser() )
+		);
+	}
 
-			if ( $performer->getBlock() && $performer->getBlock()->isSitewide() ) {
-				return Status::newFatal(
-					'tags-update-blocked',
-					$performer->getUser()->getName()
-				);
-			}
+	/**
+	 * Decides whether the given {@link Authority} can add and remove the given tags
+	 * to/from a change.
+	 *
+	 * NOTE: The method is named with "internal" so that the existing public version
+	 * of this method can be still exist but be deprecated. Once {@link self::canUpdateTags()}
+	 * is dropped, this method should be renamed to remove "internal"
+	 *
+	 * @param string[] $tagsToAdd Tags that are being added
+	 * @param string[] $tagsToRemove Tags that are being removed
+	 * @param Authority $performer
+	 * @return Status
+	 */
+	private static function canUpdateTagsInternal(
+		array $tagsToAdd,
+		array $tagsToRemove,
+		Authority $performer
+	): Status {
+		if ( !$performer->isDefinitelyAllowed( 'changetags' ) ) {
+			return Status::newFatal( 'tags-update-no-permission' );
 		}
 
 		$changeTagsStore = MediaWikiServices::getInstance()->getChangeTagsStore();
@@ -546,6 +415,18 @@ class ChangeTags {
 		}
 
 		if ( $tagsToRemove ) {
+			// Restricted tags can only be removed by users who can view the tag. We do this
+			// separately so that private tags that are undefined cannot be removed from changes.
+			$unviewableRestricted = array_filter(
+				$tagsToRemove,
+				static fn ( $tag ) => $changeTagsStore->isRestrictedTag( $tag )
+					&& !$changeTagsStore->canViewTag( $tag, $performer )
+			);
+			if ( $unviewableRestricted ) {
+				return self::restrictedTagError( 'tags-update-remove-not-allowed-one',
+					'tags-update-remove-not-allowed-multi', $unviewableRestricted );
+			}
+
 			// to be removed, a tag must not be defined by an extension, or equivalently it
 			// has to be either explicitly defined or not defined at all
 			// (assuming no edge case of a tag both explicitly-defined and extension-defined)
@@ -564,10 +445,9 @@ class ChangeTags {
 	 * Adds and/or removes tags to/from a given change, checking whether it is
 	 * allowed first, and adding a log entry afterwards.
 	 *
-	 * Includes a call to ChangeTags::canUpdateTags(), so your code doesn't need
-	 * to do that. However, it doesn't check whether the *_id parameters are a
-	 * valid combination. That is up to you to enforce. See ApiTag::execute() for
-	 * an example.
+	 * This validates that the provided {@link Authority} can make the changes, but
+	 * it does not check whether the *_id parameters are a valid combination.
+	 * That is up to you to enforce. See ApiTag::execute() for an example.
 	 *
 	 * Extensions should generally avoid this function. Call
 	 * ChangeTagsStore->updateTags() instead, unless directly handling a user request
@@ -606,7 +486,7 @@ class ChangeTags {
 		$tagsToRemove ??= [];
 
 		// are we allowed to do this?
-		$result = self::canUpdateTags( $tagsToAdd, $tagsToRemove, $performer );
+		$result = self::canUpdateTagsInternal( $tagsToAdd, $tagsToRemove, $performer );
 		if ( !$result->isOK() ) {
 			$result->value = null;
 			return $result;
@@ -637,25 +517,30 @@ class ChangeTags {
 		$logEntry->setComment( $reason );
 
 		// find the appropriate target page
+		$target = null;
 		if ( $rev_id ) {
 			$revisionRecord = MediaWikiServices::getInstance()
 				->getRevisionLookup()
 				->getRevisionById( $rev_id );
-			if ( $revisionRecord ) {
-				$logEntry->setTarget( $revisionRecord->getPageAsLinkTarget() );
-			}
+			$target = $revisionRecord?->getPageAsLinkTarget();
 		} elseif ( $log_id ) {
 			// This function is from revision deletion logic and has nothing to do with
 			// change tags, but it appears to be the only other place in core where we
 			// perform logged actions on log items.
-			$logEntry->setTarget( RevDelLogList::suggestTarget( null, [ $log_id ] ) );
+			$target = RevDelLogList::suggestTarget( null, [ $log_id ] );
 		}
 
-		if ( !$logEntry->getTarget() ) {
+		if ( $target === null ) {
 			// target is required, so we have to set something
-			$logEntry->setTarget( SpecialPage::getTitleFor( 'Tags' ) );
+			$target = SpecialPage::getTitleFor( 'Tags' );
 		}
+		$logEntry->setTarget( $target );
 
+		// Filter out any tag that is not publicly viewable, as we don't want to expose them in the public log
+		$initialTags = $changeTagsStore->filterViewableTags(
+			$initialTags,
+			new SimpleAuthority( $performer->getUser(), [] )
+		);
 		$logParams = [
 			'4::revid' => $rev_id,
 			'5::logid' => $log_id,
@@ -681,165 +566,32 @@ class ChangeTags {
 	}
 
 	/**
-	 * Applies all tags-related changes to a query.
-	 * Handles selecting tags, and filtering.
-	 * Needs $tables to be set up properly, so we can figure out which join conditions to use.
-	 *
-	 * WARNING: If $filter_tag contains more than one tag and $exclude is false, this function
-	 * will add DISTINCT, which may cause performance problems for your query unless you put
-	 * the ID field of your table at the end of the ORDER BY, and set a GROUP BY equal to the
-	 * ORDER BY. For example, if you had ORDER BY foo_timestamp DESC, you will now need
-	 * GROUP BY foo_timestamp, foo_id ORDER BY foo_timestamp DESC, foo_id DESC.
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore::modifyDisplayQueryBuilder instead. Hard-deprecated since 1.44.
-	 * @param string|array &$tables Table names, see Database::select
-	 * @param string|array &$fields Fields used in query, see Database::select
-	 * @param string|array &$conds Conditions used in query, see Database::select
-	 * @param array &$join_conds Join conditions, see Database::select
-	 * @param string|array &$options Options, see Database::select
-	 * @param string|array|false|null $filter_tag Tag(s) to select on (OR)
-	 * @param bool $exclude If true, exclude tag(s) from $filter_tag (NOR)
-	 */
-	public static function modifyDisplayQuery( &$tables, &$fields, &$conds,
-		&$join_conds, &$options, $filter_tag = '', bool $exclude = false
-	) {
-		wfDeprecated( __METHOD__, '1.41' );
-		MediaWikiServices::getInstance()->getChangeTagsStore()->modifyDisplayQuery(
-			$tables,
-			$fields,
-			$conds,
-			$join_conds,
-			$options,
-			$filter_tag,
-			$exclude
-		);
-	}
-
-	/**
-	 * Get the name of the change_tag table to use for modifyDisplayQuery().
-	 * This also does first-call initialisation of the table in testing mode.
-	 *
-	 * @deprecated since 1.41 use ChangeTags::CHANGE_TAG or 'change_tag' instead.
-	 *   Note that directly querying this table is discouraged, try using one of
-	 *   the existing functions instead. Hard-deprecated since 1.44.
-	 * @return string
-	 */
-	public static function getDisplayTableName() {
-		wfDeprecated( __METHOD__, '1.41' );
-		return self::CHANGE_TAG;
-	}
-
-	/**
-	 * Make the tag summary subquery based on the given tables and return it.
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore instead. Hard-deprecated since 1.44.
-	 * @param string|array $tables Table names, see Database::select
-	 *
-	 * @return string tag summary subqeury
-	 */
-	public static function makeTagSummarySubquery( $tables ) {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->makeTagSummarySubquery( $tables );
-	}
-
-	/**
 	 * Build a text box to select a change tag. The tag set can be customized via the $activeOnly
 	 * and $useAllTags parameters and defaults to all active tags.
 	 *
+	 * @deprecated Since 1.47. Use {@link ChangeTagsFormatter::buildTagFilter()} instead.
 	 * @param string $selected Tag to select by default
 	 * @param bool $ooui Use an OOUI TextInputWidget as selector instead of a non-OOUI input field
 	 *        You need to call OutputPage::enableOOUI() yourself.
-	 * @param IContextSource|null $context Passing null is deprecated.
+	 * @param IContextSource $context
 	 * @param bool $activeOnly Whether to filter for tags that have been used or not
 	 * @param bool $useAllTags Whether to use all known tags or to only use software defined tags
 	 *        These map to ChangeTagsStore->listDefinedTags and ChangeTagsStore->getCoreDefinedTags respectively
 	 * @return array{0:string,1:string}|null Two chunks of HTML (label, and dropdown menu) or null if disabled
 	 */
 	public static function buildTagFilterSelector(
-		$selected = '', $ooui = false, ?IContextSource $context = null,
+		$selected, $ooui, IContextSource $context,
 		bool $activeOnly = self::TAG_SET_ACTIVE_ONLY,
 		bool $useAllTags = self::USE_ALL_TAGS
 	) {
-		if ( !$context ) {
-			wfDeprecatedMsg(
-				"Calling ChangeTags::buildTagFilterSelector without a localizer is deprecated.",
-				'1.46'
-			);
-			$context = RequestContext::getMain();
-		}
-
-		$config = $context->getConfig();
-		$changeTagsStore = MediaWikiServices::getInstance()->getChangeTagsStore();
-		if ( !$config->get( MainConfigNames::UseTagFilter ) ||
-		!count( $changeTagsStore->listDefinedTags() ) ) {
-			return null;
-		}
-
-		$tags = self::getChangeTagList(
+		wfDeprecated( __METHOD__, '1.47' );
+		return MediaWikiServices::getInstance()->getChangeTagsFormatter()->buildTagFilter(
+			$selected,
+			$ooui ? 'ooui' : 'other',
 			$context,
-			$context->getLanguage(),
 			$activeOnly,
-			$useAllTags,
-			true
+			$useAllTags
 		);
-
-		$autocomplete = [];
-		foreach ( $tags as $tagInfo ) {
-			$autocomplete[ $tagInfo['label'] ] = $tagInfo['name'];
-		}
-
-		$data = [];
-		$data[0] = Html::rawElement(
-			'label',
-			[ 'for' => 'tagfilter' ],
-			$context->msg( 'tag-filter' )->parse()
-		);
-
-		if ( $ooui ) {
-			$options = Html::listDropdownOptionsOoui( $autocomplete );
-
-			$data[1] = new \OOUI\ComboBoxInputWidget( [
-				'id' => 'tagfilter',
-				'name' => 'tagfilter',
-				'value' => $selected,
-				'classes' => 'mw-tagfilter-input',
-				'options' => $options,
-			] );
-		} else {
-			$optionsHtml = '';
-			foreach ( $autocomplete as $label => $name ) {
-				$optionsHtml .= Html::element( 'option', [ 'value' => $name ], $label );
-			}
-			$datalistHtml = Html::rawElement( 'datalist', [ 'id' => 'tagfilter-datalist' ], $optionsHtml );
-
-			$data[1] = Html::input(
-				'tagfilter',
-				$selected,
-				'text',
-				[
-					'class' => [ 'mw-tagfilter-input' ],
-					'size' => 20,
-					'id' => 'tagfilter',
-					'list' => 'tagfilter-datalist',
-				]
-			) . $datalistHtml;
-		}
-
-		return $data;
-	}
-
-	/**
-	 * Set ctd_user_defined = 1 in change_tag_def without checking that the tag name is valid.
-	 * Extensions should NOT use this function; they can use the ListDefinedTags
-	 * hook instead.
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore. Hard-deprecated since 1.44.
-	 * @param string $tag Tag to create
-	 * @since 1.25
-	 */
-	public static function defineTag( $tag ) {
-		wfDeprecated( __METHOD__, '1.41' );
-		MediaWikiServices::getInstance()->getChangeTagsStore()->defineTag( $tag );
 	}
 
 	/**
@@ -851,7 +603,8 @@ class ChangeTags {
 	 * @return Status
 	 * @since 1.25
 	 */
-	public static function canActivateTag( $tag, ?Authority $performer = null ) {
+	public static function canActivateTag( string $tag, ?Authority $performer = null ) {
+		$changeTagsStore = MediaWikiServices::getInstance()->getChangeTagsStore();
 		if ( $performer !== null ) {
 			if ( !$performer->isAllowed( 'managechangetags' ) ) {
 				return Status::newFatal( 'tags-manage-no-permission' );
@@ -862,12 +615,14 @@ class ChangeTags {
 					$performer->getUser()->getName()
 				);
 			}
+			if ( $changeTagsStore->filterViewableTags( [ $tag ], $performer ) === [] ) {
+				return Status::newFatal( 'tags-activate-not-found', $tag );
+			}
 		}
 
 		// defined tags cannot be activated (a defined tag is either extension-
 		// defined, in which case the extension chooses whether or not to active it;
 		// or user-defined, in which case it is considered active)
-		$changeTagsStore = MediaWikiServices::getInstance()->getChangeTagsStore();
 		$definedTags = $changeTagsStore->listDefinedTags();
 		if ( in_array( $tag, $definedTags ) ) {
 			return Status::newFatal( 'tags-activate-not-allowed', $tag );
@@ -926,7 +681,8 @@ class ChangeTags {
 	 * @return Status
 	 * @since 1.25
 	 */
-	public static function canDeactivateTag( $tag, ?Authority $performer = null ) {
+	public static function canDeactivateTag( string $tag, ?Authority $performer = null ) {
+		$changeTagsStore = MediaWikiServices::getInstance()->getChangeTagsStore();
 		if ( $performer !== null ) {
 			if ( !$performer->isAllowed( 'managechangetags' ) ) {
 				return Status::newFatal( 'tags-manage-no-permission' );
@@ -937,10 +693,13 @@ class ChangeTags {
 					$performer->getUser()->getName()
 				);
 			}
+			if ( $changeTagsStore->filterViewableTags( [ $tag ], $performer ) === [] ) {
+				return Status::newFatal( 'tags-deactivate-not-found', $tag );
+			}
 		}
 
 		// only explicitly-defined tags can be deactivated
-		$explicitlyDefinedTags = MediaWikiServices::getInstance()->getChangeTagsStore()->listExplicitlyDefinedTags();
+		$explicitlyDefinedTags = $changeTagsStore->listExplicitlyDefinedTags();
 		if ( !in_array( $tag, $explicitlyDefinedTags ) ) {
 			return Status::newFatal( 'tags-deactivate-not-allowed', $tag );
 		}
@@ -1008,6 +767,11 @@ class ChangeTags {
 		$title = Title::makeTitleSafe( NS_MEDIAWIKI, "Tag-$tag-description" );
 		if ( $title === null ) {
 			return Status::newFatal( 'tags-create-invalid-title-chars' );
+		}
+
+		$changeTagsStore = MediaWikiServices::getInstance()->getChangeTagsStore();
+		if ( $changeTagsStore->isRestrictedTag( $tag ) ) {
+			return Status::newFatal( 'tags-create-reserved-prefix', ChangeTagsStore::PRIVATE_TAG_PREFIX );
 		}
 
 		return Status::newGood();
@@ -1100,24 +864,6 @@ class ChangeTags {
 	}
 
 	/**
-	 * Permanently removes all traces of a tag from the DB. Good for removing
-	 * misspelt or temporary tags.
-	 *
-	 * This function should be directly called by maintenance scripts only, never
-	 * by user-facing code. See deleteTagWithChecks() for functionality that can
-	 * safely be exposed to users.
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore instead. Hard-deprecated since 1.44.
-	 * @param string $tag Tag to remove
-	 * @return Status The returned status will be good unless a hook changed it
-	 * @since 1.25
-	 */
-	public static function deleteTagEverywhere( $tag ) {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->deleteTagEverywhere( $tag );
-	}
-
-	/**
 	 * Is it OK to allow the user to delete this tag?
 	 *
 	 * @param string $tag Tag that you are interested in deleting
@@ -1129,9 +875,10 @@ class ChangeTags {
 	 * @return Status
 	 * @since 1.25
 	 */
-	public static function canDeleteTag( $tag, ?Authority $performer = null, int $flags = 0 ) {
+	public static function canDeleteTag( string $tag, ?Authority $performer = null, int $flags = 0 ) {
 		$user = null;
 		$services = MediaWikiServices::getInstance();
+		$changeTagsStore = $services->getChangeTagsStore();
 		if ( $performer !== null ) {
 			if ( !$performer->isAllowed( 'deletechangetags' ) ) {
 				return Status::newFatal( 'tags-delete-no-permission' );
@@ -1142,11 +889,13 @@ class ChangeTags {
 					$performer->getUser()->getName()
 				);
 			}
+			if ( $changeTagsStore->filterViewableTags( [ $tag ], $performer ) === [] ) {
+				return Status::newFatal( 'tags-delete-not-found', $tag );
+			}
 			// ChangeTagCanDelete hook still needs a full User object
 			$user = $services->getUserFactory()->newFromAuthority( $performer );
 		}
 
-		$changeTagsStore = $services->getChangeTagsStore();
 		$tagUsage = $changeTagsStore->tagUsageStatistics();
 		if (
 			!isset( $tagUsage[$tag] ) &&
@@ -1223,90 +972,6 @@ class ChangeTags {
 	}
 
 	/**
-	 * Lists those tags which core or extensions report as being "active".
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore instead. Hard-deprecated since 1.44.
-	 * @return array
-	 * @since 1.25
-	 */
-	public static function listSoftwareActivatedTags() {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->listSoftwareActivatedTags();
-	}
-
-	/**
-	 * Basically lists defined tags which count even if they aren't applied to anything.
-	 * It returns a union of the results of listExplicitlyDefinedTags() and
-	 * listSoftwareDefinedTags()
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore instead. Hard-deprecated since 1.44.
-	 * @return string[] Array of strings: tags
-	 */
-	public static function listDefinedTags() {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->listDefinedTags();
-	}
-
-	/**
-	 * Lists tags explicitly defined in the `change_tag_def` table of the database.
-	 *
-	 * Tries memcached first.
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore instead. Hard-deprecated since 1.44.
-	 * @return string[] Array of strings: tags
-	 * @since 1.25
-	 */
-	public static function listExplicitlyDefinedTags() {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->listExplicitlyDefinedTags();
-	}
-
-	/**
-	 * Lists tags defined by core or extensions using the ListDefinedTags hook.
-	 * Extensions need only define those tags they deem to be in active use.
-	 *
-	 * Tries memcached first.
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore instead. Hard-deprecated since 1.44.
-	 * @return string[] Array of strings: tags
-	 * @since 1.25
-	 */
-	public static function listSoftwareDefinedTags() {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->listSoftwareDefinedTags();
-	}
-
-	/**
-	 * Invalidates the short-term cache of defined tags used by the
-	 * list*DefinedTags functions, as well as the tag statistics cache.
-	 * @deprecated since 1.41 use ChangeTagsStore instead. Hard-deprecated since 1.44.
-	 * @since 1.25
-	 */
-	public static function purgeTagCacheAll() {
-		wfDeprecated( __METHOD__, '1.41' );
-		MediaWikiServices::getInstance()->getChangeTagsStore()->purgeTagCacheAll();
-	}
-
-	/**
-	 * Returns a map of any tags used on the wiki to number of edits
-	 * tagged with them, ordered descending by the hitcount.
-	 * This does not include tags defined somewhere that have never been applied.
-	 *
-	 * @deprecated since 1.41 use ChangeTagsStore. Hard-deprecated since 1.44.
-	 * @return array Array of string => int
-	 */
-	public static function tagUsageStatistics() {
-		wfDeprecated( __METHOD__, '1.41' );
-		return MediaWikiServices::getInstance()->getChangeTagsStore()->tagUsageStatistics();
-	}
-
-	/**
-	 * Maximum length of a tag description in UTF-8 characters.
-	 * Longer descriptions will be truncated.
-	 */
-	private const TAG_DESC_CHARACTER_LIMIT = 120;
-
-	/**
 	 * Get information about change tags, without parsing messages, for tag filter dropdown menus.
 	 * By default, this will return explicitly-defined and software-defined tags that are currently active (have hits)
 	 *
@@ -1328,6 +993,7 @@ class ChangeTags {
 	 * This data is consumed by the `mediawiki.rcfilters.filters.ui` module,
 	 * specifically `mw.rcfilters.dm.FilterGroup` and `mw.rcfilters.dm.FilterItem`.
 	 *
+	 * @deprecated Since 1.47. Use {@link ChangeTagsFormatter::getChangeTagListSummary()} instead.
 	 * @param MessageLocalizer $localizer
 	 * @param Language $lang
 	 * @param bool $activeOnly
@@ -1340,57 +1006,12 @@ class ChangeTags {
 		bool $activeOnly = self::TAG_SET_ACTIVE_ONLY,
 		bool $useAllTags = self::USE_ALL_TAGS
 	) {
-		$changeTagsStore = MediaWikiServices::getInstance()->getChangeTagsStore();
-
-		if ( $useAllTags ) {
-			$tagKeys = $changeTagsStore->listDefinedTags();
-			$cacheKey = 'tags-list-summary';
-		} else {
-			$tagKeys = $changeTagsStore->getCoreDefinedTags();
-			$cacheKey = 'core-software-tags-summary';
-		}
-
-		// if $tagHitCounts exists, check against it later to determine whether or not to omit tags
-		$tagHitCounts = null;
-		if ( $activeOnly ) {
-			$tagHitCounts = $changeTagsStore->tagUsageStatistics();
-		} else {
-			// The full set of tags should use a different cache key than the subset
-			$cacheKey .= '-all';
-		}
-
-		$cache = MediaWikiServices::getInstance()->getMainWANObjectCache();
-		return $cache->getWithSetCallback(
-			$cache->makeKey( $cacheKey, $lang->getCode() ),
-			WANObjectCache::TTL_DAY,
-			static function ( $oldValue, &$ttl, array &$setOpts ) use ( $localizer, $tagKeys, $tagHitCounts ) {
-				$result = [];
-				foreach ( $tagKeys as $tagName ) {
-					// Only list tags that are still actively defined
-					if ( $tagHitCounts !== null ) {
-						// Only list tags with more than 0 hits
-						$hits = $tagHitCounts[$tagName] ?? 0;
-						if ( $hits <= 0 ) {
-							continue;
-						}
-					}
-
-					$labelMsg = self::tagShortDescriptionMessage( $tagName, $localizer );
-					$helpLink = self::tagHelpLink( $tagName, $localizer );
-					$descriptionMsg = self::tagLongDescriptionMessage( $tagName, $localizer );
-					// Don't cache the message object, use the correct MessageLocalizer to parse later.
-					$result[] = [
-						'name' => $tagName,
-						'labelMsg' => (bool)$labelMsg,
-						'label' => $labelMsg ? $labelMsg->plain() : $tagName,
-						'descriptionMsg' => (bool)$descriptionMsg,
-						'description' => $descriptionMsg ? $descriptionMsg->plain() : '',
-						'helpLink' => $helpLink,
-						'cssClass' => Sanitizer::escapeClass( 'mw-tag-' . $tagName ),
-					];
-				}
-				return $result;
-			}
+		wfDeprecated( __METHOD__, '1.47' );
+		return MediaWikiServices::getInstance()->getChangeTagsFormatter()->getChangeTagListSummary(
+			new SimpleLocalizationContext( $localizer, $lang ),
+			( $localizer instanceof IContextSource ? $localizer : RequestContext::getMain() )->getAuthority(),
+			$activeOnly,
+			$useAllTags
 		);
 	}
 
@@ -1402,6 +1023,7 @@ class ChangeTags {
 	 * parsing is expensive, so to detect whether the tag list has changed, use
 	 * getChangeTagListSummary() instead.
 	 *
+	 * @deprecated Since 1.47. Use {@link ChangeTagsFormatter::getChangeTagList()} instead.
 	 * @param MessageLocalizer $localizer
 	 * @param Language $lang
 	 * @param bool $activeOnly
@@ -1414,40 +1036,14 @@ class ChangeTags {
 		bool $activeOnly = self::TAG_SET_ACTIVE_ONLY, bool $useAllTags = self::USE_ALL_TAGS,
 		$labelsOnly = false
 	) {
-		$tags = self::getChangeTagListSummary( $localizer, $lang, $activeOnly, $useAllTags );
-
-		foreach ( $tags as &$tagInfo ) {
-			if ( $tagInfo['labelMsg'] ) {
-				// Optimization: Skip the parsing if the label contains only plain text (T344352)
-				if ( wfEscapeWikiText( $tagInfo['label'] ) !== $tagInfo['label'] ) {
-					// Use localizer with the correct page title to parse plain message from the cache.
-					$labelMsg = new RawMessage( $tagInfo['label'] );
-					$tagInfo['label'] = Sanitizer::stripAllTags( $localizer->msg( $labelMsg )->parse() );
-				}
-			} else {
-				$tagInfo['label'] = $localizer->msg( 'tag-hidden', $tagInfo['name'] )->text();
-			}
-			// Optimization: Skip parsing the descriptions if not needed by the caller (T344352)
-			if ( $labelsOnly ) {
-				unset( $tagInfo['description'] );
-			} elseif ( $tagInfo['descriptionMsg'] ) {
-				// Optimization: Skip the parsing if the description contains only plain text (T344352)
-				if ( wfEscapeWikiText( $tagInfo['description'] ) !== $tagInfo['description'] ) {
-					$descriptionMsg = new RawMessage( $tagInfo['description'] );
-					$tagInfo['description'] = Sanitizer::stripAllTags( $localizer->msg( $descriptionMsg )->parse() );
-				}
-				$tagInfo['description'] = $lang->truncateForVisual( $tagInfo['description'],
-					self::TAG_DESC_CHARACTER_LIMIT );
-			}
-			unset( $tagInfo['labelMsg'] );
-			unset( $tagInfo['descriptionMsg'] );
-		}
-
-		// Instead of sorting by hit count (disabled for now), sort by display name
-		usort( $tags, static function ( $a, $b ) {
-			return strcasecmp( $a['label'], $b['label'] );
-		} );
-		return $tags;
+		wfDeprecated( __METHOD__, '1.47' );
+		return MediaWikiServices::getInstance()->getChangeTagsFormatter()->getChangeTagList(
+			new SimpleLocalizationContext( $localizer, $lang ),
+			( $localizer instanceof IContextSource ? $localizer : RequestContext::getMain() )->getAuthority(),
+			$activeOnly,
+			$useAllTags,
+			$labelsOnly
+		);
 	}
 
 	/**

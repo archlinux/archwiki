@@ -2,13 +2,13 @@
 	"@metadata": {
 		"authors": [
 			"Adriendelucca",
+			"Ar choler",
 			"Fohanno",
 			"Fulup",
 			"Huñvreüs",
 			"Maoris",
 			"Pymouss",
-			"Y-M D",
-			"Ar choler"
+			"Y-M D"
 		]
 	},
 	"collabpad-disabled": "CollabPad n'eo ket gweredekaet er wiki-mañ.",
@@ -44,6 +44,7 @@
 	"visualeditor-ca-editsource-section": "kemmañ ar vammenn",
 	"visualeditor-ca-editsource-section-hint": "Kemmañ kod tarzh ar rann : $1",
 	"visualeditor-categories-tool": "Rummadoù",
+	"visualeditor-config-save-invalid-schema": "Diwiriek eo ar c'hefleuniadur : $1",
 	"visualeditor-changedesc-mwcategory-sortkey-changed": "Kemmet eo bet an alc'hwez urzhiañ eus $1 da $2",
 	"visualeditor-changedesc-mwcategory-sortkey-set": "Alc'hwez urzhiañ lakaet da $1",
 	"visualeditor-changedesc-mwcategory-sortkey-unset": "An alc'hwez rummañ n'eo ket bet despizet diwar $1",
@@ -253,6 +254,7 @@
 	"visualeditor-includes-includeonly-description": "Pa vo implijet endalc'had ar bajenn-mañ en ur bajenn all e vo enklozet amañ an endalc'had ouzhpenn a zo amañ da heul :",
 	"visualeditor-includes-documentation": "[//www.mediawiki.org/wiki/Special:MyLanguage/Transclusion#Partial_transclusion Deskit hiroc\"h a-zivout an treuzenklozadur darnel]",
 	"visualeditor-languages-tool": "Yezhoù",
+	"visualeditor-linkcompletion-header": "Ensoc'hañ ul liamm :",
 	"visualeditor-linkcontext-uneditable": "Digarezit, er mod tarzh hepken e c'heller kemmañ al liamm-mañ evit ar mare.",
 	"visualeditor-linkinspector-button-link-external": "Lec'hienn ziavaez",
 	"visualeditor-linkinspector-button-link-internal": "Klask pajennoù diabarzh",
@@ -356,6 +358,7 @@
 	"visualeditor-loaderror-wrongmode": "Klasket eo bet kargañ an aozer en un doare fall (seurt roadennoù : \"$1\", mod embanner : \"$2\").",
 	"visualeditor-settings-tool": "Arventennoù ar bajenn",
 	"visualeditor-special-characters-group-other": "Implijet alies",
+	"visualeditor-templatecompletion-header": "Ensoc'hañ ur patrom :",
 	"visualeditor-templatesused-tool": "Patromoù implijet",
 	"visualeditor-title-error": "Titl fall.",
 	"visualeditor-toload": "Emañ ar gwelaozer o vont da gargañ. Ma welit c'hoazh ar gemennadenn-mañ a-benn un nebeut eilennoù, [$1 freskait ar bajenn].",

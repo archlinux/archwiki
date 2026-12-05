@@ -11,7 +11,7 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "skin",
 	"requires": {
-		"MediaWiki": ">= 1.46"
+		"MediaWiki": ">= 1.47.0"
 	},
 	"ValidSkinNames": {
 		"monobook": {
@@ -35,7 +35,10 @@
 						"associated-pages",
 						"views",
 						"actions",
-						"variants"
+						"variants",
+						"footer-info",
+						"footer-places",
+						"footer-icons"
 					],
 					"messages": [
 						"tagline",

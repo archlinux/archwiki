@@ -2,8 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"Abshirdheere",
-			"QalasQalas",
-			"AhmedG612"
+			"AhmedG612",
+			"QalasQalas"
 		]
 	},
 	"minerva-last-modified-date": "Wax ka beddelkii ugu dambeeyay wuxuu ahaa $1, saacadda $2",
@@ -47,10 +47,14 @@
 	"minerva-page-actions-overflow": "Dheeraad",
 	"minerva-page-actions-language-switcher": "Luqadaha",
 	"minerva-page-actions-history": "Taariikh",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 luuqadda|$1 luuqadaha}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 dood|$1 doodo}}",
+	"minerva-page-tags-talkpage-generic": "doodaha",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue Dood]",
 	"minerva-skin-desc": "Muuqaal ku habboon moobilka oo si jawaab leh u shaqeeya",
 	"skin-minerva-issue-learn-more": "Wax badan baro",
 	"skin-minerva-mobile-option-MinervaShowCategories": "Qaybaha",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Eeg qaybaha bogagga",
-	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Nasiib darro, isku kooxaynta natiijooyinka bog ahaan lama heli karo mobilka. Haddii aad rabto inaad isticmaasho habka ku kooxee bog ahaan fadlan booqo bogga shaashada."
+	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Nasiib darro, isku kooxaynta natiijooyinka bog ahaan lama heli karo mobilka. Haddii aad rabto inaad isticmaasho habka ku kooxee bog ahaan fadlan booqo bogga shaashada.",
+	"minimal-minerva-lead-section-read-more": "Sii akhri"
 }

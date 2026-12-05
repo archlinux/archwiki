@@ -57,6 +57,7 @@ $specialPageAliases['he'] = [
 	'TopicSubscriptions' => [ 'מינויים_לנושאים' ],
 	'FindComment' => [ 'מציאת_תגובה' ],
 	'GoToComment' => [ 'מעבר_לתגובה' ],
+	'DiscussionToolsDebug' => [ 'נתונים_של_כלי_שיחה' ],
 ];
 
 /** Korean (한국어) */
@@ -85,6 +86,13 @@ $specialPageAliases['pl'] = [
 	'TopicSubscriptions' => [ 'Subskrypcje_wątków', 'Subskrybowane_wątki' ],
 	'FindComment' => [ 'Znajdź_komentarz' ],
 	'GoToComment' => [ 'Przejdź_do_komentarza' ],
+];
+
+/** Ukrainian (Українська) */
+$specialPageAliases['uk'] = [
+	'TopicSubscriptions' => [ 'Підписки_на_теми' ],
+	'FindComment' => [ 'Знайти_коментар' ],
+	'DiscussionToolsDebug' => [ 'Структура_даних_інструментів_обговорення' ],
 ];
 
 /** Urdu (اردو) */

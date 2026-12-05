@@ -13,9 +13,6 @@
 mw.editcheck.ToneCheck = function MWToneCheck() {
 	// Parent constructor
 	mw.editcheck.ToneCheck.super.apply( this, arguments );
-
-	// Bind with no arguments so it can be used as an event listener
-	this.showSuccessHandler = this.showSuccess.bind( this );
 };
 
 /* Inheritance */
@@ -40,7 +37,9 @@ mw.editcheck.ToneCheck.static.description = ve.deferJQueryMsg( 'editcheck-tone-d
 
 mw.editcheck.ToneCheck.static.footer = ve.deferJQueryMsg( 'editcheck-tone-footer' );
 
-mw.editcheck.ToneCheck.static.success = OO.ui.deferMsg( 'editcheck-tone-thank' );
+mw.editcheck.ToneCheck.static.footerIcon = 'robot';
+
+mw.editcheck.ToneCheck.static.successResult = OO.ui.deferMsg( 'editcheck-tone-thank' );
 
 mw.editcheck.ToneCheck.static.choices = [
 	{
@@ -176,7 +175,10 @@ mw.editcheck.ToneCheck.prototype.newAction = function ( fragment, outcome ) {
 };
 
 mw.editcheck.ToneCheck.prototype.act = function ( choice, action, surface ) {
-	action.off( 'discard', this.showSuccessHandler );
+	// Acting again (recheck, dismiss, or re-starting edit) cancels an
+	// intent to complete from a previous 'edit' choice that never
+	// resolved via a natural discard.
+	action.cancelComplete();
 	// The 'interacted' tag was previously used for not showing the user
 	// the tone check again in pre-save if they had already interacted with it.
 	// Per T409991 this is no longer the behavior we want. Keeping the tag for future use.
@@ -199,7 +201,6 @@ mw.editcheck.ToneCheck.prototype.act = function ( choice, action, surface ) {
 			]
 		} ).then( ( reason ) => {
 			this.dismiss( action );
-			this.showSuccess();
 			return ve.createDeferred().resolve( { action: choice, reason } ).promise();
 		} );
 	} else if ( choice === 'edit' && surface ) {
@@ -210,15 +211,15 @@ mw.editcheck.ToneCheck.prototype.act = function ( choice, action, surface ) {
 		const closePromise = this.controller.inBeforeSave ? this.controller.closeDialog() : ve.createDeferred().resolve().promise();
 		return closePromise.then( () => {
 			const fragment = action.fragments[ action.fragments.length - 1 ].collapseToEnd();
-			// prevent triggering branch node change listeners and thus clearing staleness immediately:
-			this.controller.updateCurrentBranchNodeFromSelection( fragment.getSelection() );
 			// If we transitioned from the pre-save mode to mid-edit we need
 			// to switch to the new action-object. If we didn't, this will just
 			// find `action` again.
 			const newAction = this.controller.getActions().find( ( cAct ) => cAct.equals( action ) );
 			if ( newAction ) {
-				newAction.updateStale( true );
-				newAction.once( 'discard', newAction.check.showSuccessHandler );
+				newAction.startRevising();
+				// Count revising as complete once this action is discarded,
+				// e.g. because the user's edit resolved the tone issue.
+				newAction.intendComplete();
 				// If we transitioned, this will result in us waiting until
 				// the sidebar is open:
 				this.controller.refresh( true ).then( () => {
@@ -263,11 +264,11 @@ mw.editcheck.ToneCheck.prototype.act = function ( choice, action, surface ) {
 		// Caller requires a Deferred as it then calls '.always()'
 		// eslint-disable-next-line no-jquery/no-when
 		return $.when( recheckDeferred, minimumTimeDeferred ).then( ( result ) => {
-			action.updateStale( false );
+			action.stopRevising();
 			action.untag( 'pending' );
-
 			progress.$element.remove();
 			if ( !result ) {
+				action.complete();
 				this.onSuccess( action );
 			}
 		} );
@@ -275,7 +276,6 @@ mw.editcheck.ToneCheck.prototype.act = function ( choice, action, surface ) {
 };
 
 mw.editcheck.ToneCheck.prototype.onSuccess = function ( action ) {
-	this.showSuccess();
 	this.controller.removeAction( 'onBranchNodeChange', action, false );
 };
 

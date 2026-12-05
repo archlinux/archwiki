@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 /**
  * @license GPL-2.0-or-later
  *
@@ -20,14 +21,16 @@ class OATHAuthServices {
 	public function __construct( private readonly MediaWikiServices $services ) {
 	}
 
-	public static function getInstance( ?MediaWikiServices $services = null ): self {
-		return new self(
-			$services ?? MediaWikiServices::getInstance(),
-		);
+	public static function getInstance( MediaWikiServices $services ): self {
+		return new self( $services );
 	}
 
 	public function getEncryptionHelper(): EncryptionHelper {
 		return $this->services->getService( 'OATHAuth.EncryptionHelper' );
+	}
+
+	public function getExpiringRecoveryCodeGenerator(): ExpiringRecoveryCodeGenerator {
+		return $this->services->getService( 'OATHAuth.ExpiringRecoveryCodeGenerator' );
 	}
 
 	public function getLogger(): OATHAuthLogger {

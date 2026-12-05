@@ -8,7 +8,6 @@ use Cite\MarkSymbolRenderer;
 use Cite\Validator;
 use MediaWiki\Config\Config;
 use MediaWiki\Html\HtmlHelper;
-use MediaWiki\MediaWikiServices;
 use Wikimedia\Parsoid\Core\DOMCompat;
 use Wikimedia\Parsoid\Core\DomSourceRange;
 use Wikimedia\Parsoid\Core\Sanitizer;
@@ -39,8 +38,6 @@ class References {
 	/** A conflict in the content that is visible to the user */
 	private const CONFLICT_VISIBLE = 2;
 
-	private readonly MarkSymbolRenderer $markSymbolRenderer;
-	private readonly ParsoidValidator $validator;
 	/** @var array<string,array<string,string>>
 	 * @internal Local copy of ref body HTML for conflict detection. Top level
 	 * key is the ref group name, second level key is the ref name
@@ -49,9 +46,8 @@ class References {
 
 	public function __construct(
 		private readonly Config $mainConfig,
+		private readonly MarkSymbolRenderer $markSymbolRenderer,
 	) {
-		$this->markSymbolRenderer = MediaWikiServices::getInstance()->getService( 'Cite.MarkSymbolRenderer' );
-		$this->validator = new ParsoidValidator();
 	}
 
 	private static function hasRef( ParsoidExtensionAPI $extApi, Node $node ): bool {
@@ -205,9 +201,7 @@ class References {
 			$referencesData->isKnown( $arguments['group'], $arguments['name'] )
 		) );
 
-		foreach ( $status->getMessages() as $msg ) {
-			$errs[] = ErrorUtils::fromMessageSpecifier( $msg );
-		}
+		array_push( $errs, ...ErrorUtils::fromStatus( $status ) );
 
 		// Extract and validate attribute values
 		$groupName = $arguments['group'];
@@ -266,10 +260,10 @@ class References {
 			if ( !$isEmptyBody ) {
 				if ( !$ref->contentId ) {
 					// Create a main ref and transfer the tag body to it,
-					$ref->isSyntheticMainRef = true;
 					$ref->contentId = $contentId;
 				}
 				$refDataMw->mainBody = ParsoidAnchorFormatter::getNoteTextIdentifier( $ref );
+				$refDataMw->mainBodyHtml = $extApi->domToHtml( $refFragment, true );
 			}
 
 			// Switch $ref to a newly-created subref (or reuse a duplicate)
@@ -344,12 +338,8 @@ class References {
 		// Guaranteed from this point on
 		'@phan-var RefGroupItem $ref';
 
-		if ( isset( $arguments['dir'] ) ) {
-			$dirError = $this->validator->validateDir( $refDir, $ref );
-			if ( $dirError ) {
-				$errs[] = $dirError;
-			}
-		}
+		$dirError = Validator::validateDirAttribute( $ref->name, $ref->dir, $refDir );
+		array_push( $errs, ...ErrorUtils::fromStatus( $dirError ) );
 		if ( $conflicts === self::CONFLICT_VISIBLE && $refFragmentHtml !== '' ) {
 			$errs[] = new DataMwError( 'cite_error_references_duplicate_key', [ $arguments['name'] ] );
 		}
@@ -397,10 +387,14 @@ class References {
 			$refDataMw
 		);
 
-		// The current <ref> is inside <references>, and no previous <ref> had the same name. There
-		// are no (visible) nodes that can be used to track errors.
-		if ( $referencesData->inReferenceList() && !$ref->nodes ) {
-			$refGroup->inReferencesListErrors[$about] = $errs;
+		if ( $referencesData->inReferenceList() ) {
+			// The current <ref> is inside <references>, and no previous <ref> had the same name.
+			// There are no (visible) nodes that can be used to track errors.
+			if ( !$ref->nodes ) {
+				$refGroup->inReferencesListErrors[$about] = $errs;
+			} else {
+				ErrorUtils::addErrorsToNode( array_first( $ref->nodes ), $errs );
+			}
 		} else {
 			// FIXME(T214241): Should the errors be added to data-mw if
 			// $isTplWrapper?  Here and other calls to addErrorsToNode.
@@ -411,7 +405,10 @@ class References {
 		$refLink = $doc->createElement( 'a' );
 		DOMUtils::addAttributes( $refLink, [
 			'href' => $extApi->getPageUri() . '#' .
-				Sanitizer::escapeIdForLink( ParsoidAnchorFormatter::getNoteIdentifier( $ref ) )
+				Sanitizer::escapeIdForLink( ParsoidAnchorFormatter::getNoteIdentifier( $ref ) ),
+			// Mark as a same-page link, so that post-processing (T436914) does not
+			// need to compare the href against the page title
+			'class' => 'mw-selflink-fragment',
 		] );
 		if ( $ref->group ) {
 			$refLink->setAttribute( 'data-mw-group', $ref->group );
@@ -566,83 +563,22 @@ class References {
 			) )
 		);
 
-		// T401887: Any main+details refs should have the main part appear in the
-		// reference list as a synthetic list-defined ref to help VE
-		$syntheticRefsHtml = [];
-		if ( $refGroup ) {
-			$doc = $refsNode->ownerDocument;
-			// TODO: use names rather than index numbers when handling RefGroupItems
-			$mainRefIndexes = [];
-			// Find all main refs with a subref.
-			foreach ( $refGroup->toArray() as $ref ) {
-				if ( $ref->subrefIndex !== null ) {
-					$mainRefIndexes[ $ref->numberInGroup ] = 1;
-				}
-			}
-			// Skip any main refs which already appear as list-defined refs.
-			foreach ( $refGroup->toArray() as $ref ) {
-				if ( array_key_exists( $ref->numberInGroup, $mainRefIndexes ) ) {
-					if ( $ref->embeddedNodes ) {
-						unset( $mainRefIndexes[ $ref->numberInGroup ] );
-					}
-				}
-			}
-			foreach ( $refGroup->toArray() as $ref ) {
-				if ( ( $ref->isSyntheticMainRef ||
-					( array_key_exists( $ref->numberInGroup, $mainRefIndexes ) && $ref->contentId !== null ) ) &&
-					// T415526: gradual migration away from synthetic ref
-					!$this->mainConfig->get( 'CiteRemoveSyntheticRefsUnsafe' )
-				) {
-					$sup = $doc->createElement( 'sup' );
-					DOMUtils::addAttributes( $sup, [
-						'typeof' => 'mw:Extension/ref',
-					] );
-					$dataMw = new DataMw( [
-						'name' => 'ref',
-						'attrs' => (object)[
-							'name' => $ref->name,
-							'group' => $ref->group,
-						],
-						'body' => DataMwBody::new( [
-							'id' => ParsoidAnchorFormatter::getNoteTextIdentifier( $ref ),
-						] ),
-						'isSyntheticMainRef' => 1,
-					] );
-					DOMDataUtils::setDataMw( $sup, $dataMw );
-					$refFragment = $extApi->getContentDOM( $ref->contentId )->firstChild->firstChild;
-					if ( $refFragment ) {
-						DOMCompat::setInnerHTML( $sup, $extApi->domToHtml( $refFragment, false, false ) );
-						$syntheticRefsHtml[] = $extApi->domToHtml( $sup, false, false );
-					}
-				}
-			}
-		}
-
-		$nestedRefsHTML = array_merge( $nestedRefsHTML, $syntheticRefsHtml );
-
 		if ( !$isTemplateWrapper ) {
 			$dataMw = DOMDataUtils::getDataMw( $refsNode );
 			// Mark this auto-generated so that we can skip this during
 			// html -> wt and so that clients can strip it if necessary.
 			if ( $autoGenerated ) {
 				$dataMw->autoGenerated = true;
-			}
-			if ( $nestedRefsHTML ) {
+			} elseif ( $nestedRefsHTML ) {
 				$dataMw->body = new DataMwBody;
 				$dataMw->body->setHtml( $extApi, $extApi->htmlToDom( "\n" . implode( $nestedRefsHTML ) ) );
-			} elseif ( !$autoGenerated && empty( $nodeDp->selfClose ) ) {
+			} elseif ( empty( $nodeDp->selfClose ) ) {
 				$dataMw->body = new DataMwBody;
 				$dataMw->body->setHtml( $extApi, $extApi->htmlToDom( '' ) );
 			} else {
 				unset( $dataMw->body );
 			}
 			unset( $nodeDp->selfClose );
-		} elseif ( $syntheticRefsHtml ) {
-			$dataMw = DOMDataUtils::getDataMw( $refsNode );
-			$dataMw->body = new DataMwBody;
-			$dataMw->body->setHtml( $extApi, $extApi->htmlToDom(
-				"\n" . implode( $syntheticRefsHtml )
-			) );
 		}
 
 		$hasResponsiveWrapper = false;
@@ -673,7 +609,10 @@ class References {
 			foreach ( $refGroup->toArray() as $ref ) {
 				// Skip sub-references in the outer loop
 				if ( $ref->subrefIndex === null ) {
-					$refGroup->renderReferenceListElement( $extApi, $refsNode, $ref, $this->markSymbolRenderer );
+					$refGroup->renderReferenceListElement(
+						$extApi, $refsNode, $ref, $this->markSymbolRenderer,
+						$this->mainConfig->get( 'CiteDefaultRefDirAuto' )
+					);
 					// Render and append related sub-refs to main ref node
 					$subRefs = $this->renderSubReferencesList( $extApi, $doc, $refGroup, $ref );
 					if ( $subRefs ) {
@@ -721,10 +660,15 @@ class References {
 			}
 		}
 
-		// T364830: Remove any templated refslist with zero refs
+		// T364830 (ruwiki specific): Remove any templated refslist with zero refs (but keep template info if it exists)
 		if ( $refsNode->firstChild === null && WTUtils::fromTemplatedContent( $refsNode ) ) {
 			$nodeToDelete = $hasResponsiveWrapper ? $refsNode->parentNode : $refsNode;
-			$nodeToDelete->parentNode->removeChild( $nodeToDelete );
+			$about = $nodeToDelete->getAttribute( 'about' );
+			if ( !DOMUtils::hasTypeOf( $nodeToDelete, 'mw:Transclusion' )
+				|| $nodeToDelete->nextElementSibling?->getAttribute( 'about' ) !== $about
+			) {
+				$nodeToDelete->parentNode->removeChild( $nodeToDelete );
+			}
 		}
 
 		// Remove the group from refsData
@@ -788,7 +732,10 @@ class References {
 		foreach ( $refGroup->toArray() as $ref ) {
 			if ( $ref->numberInGroup === $mainRef->numberInGroup && $ref !== $mainRef ) {
 				$ol ??= $doc->createElement( 'ol' );
-				$refGroup->renderReferenceListElement( $extApi, $ol, $ref, $this->markSymbolRenderer );
+				$refGroup->renderReferenceListElement(
+					$extApi, $ol, $ref, $this->markSymbolRenderer,
+					$this->mainConfig->get( 'CiteDefaultRefDirAuto' )
+				);
 			}
 		}
 		if ( $ol ) {

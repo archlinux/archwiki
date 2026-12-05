@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Investigate\Pagers;
 
 use MediaWiki\CommentFormatter\CommentFormatter;
@@ -58,7 +60,7 @@ class TimelineRowFormatter {
 		}
 
 		$user = $this->userFactory->newFromUserIdentity(
-			new UserIdentityValue( $row->user ?? 0, $row->user_text )
+			new UserIdentityValue( (int)( $row->user ?? 0 ), $row->user_text )
 		);
 
 		// Get either the RevisionRecord or ManualLogEntry associated with this row.
@@ -86,6 +88,7 @@ class TimelineRowFormatter {
 				'actionText' => $this->getActionText( $logEntry ),
 				'ipInfo' => $this->getIpInfo( $row->ip_hex ),
 				'userAgent' => $this->getUserAgent( $row->agent ?? '' ),
+				'clientHints' => $this->getClientHints( $row->client_hints ?? null ),
 				'comment' => $this->getComment( $row, $revRecord, $logEntry ),
 			],
 		];
@@ -128,6 +131,17 @@ class TimelineRowFormatter {
 
 	private function getUserAgent( string $userAgent ): string {
 		return htmlspecialchars( $userAgent );
+	}
+
+	private function getClientHints( ?string $clientHints ): string {
+		if ( $clientHints === null || $clientHints === '' ) {
+			return '';
+		}
+		return Html::rawElement(
+			'span',
+			[ 'class' => 'ext-checkuser-investigate-timeline-row-client-hints' ],
+			$clientHints
+		);
 	}
 
 	/**
@@ -375,7 +389,7 @@ class TimelineRowFormatter {
 				$this->msg( 'rev-deleted-user' )->text()
 			);
 		} else {
-			$userId = $row->user ?? 0;
+			$userId = (int)( $row->user ?? 0 );
 			if ( $userId > 0 ) {
 				$user = $this->userFactory->newFromId( $userId );
 			} else {

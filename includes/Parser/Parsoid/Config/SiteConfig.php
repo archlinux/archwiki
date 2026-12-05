@@ -10,7 +10,6 @@ declare( strict_types = 1 );
 
 namespace MediaWiki\Parser\Parsoid\Config;
 
-use Liuggio\StatsdClient\Factory\StatsdDataFactoryInterface;
 use MediaWiki\Config\Config;
 use MediaWiki\Config\MutableConfig;
 use MediaWiki\Config\ServiceOptions;
@@ -24,12 +23,12 @@ use MediaWiki\Language\LanguageConverter;
 use MediaWiki\Language\LanguageConverterFactory;
 use MediaWiki\Language\LanguageFactory;
 use MediaWiki\Language\LanguageNameUtils;
+use MediaWiki\Linker\Linker;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Parser\MagicWordArray;
 use MediaWiki\Parser\MagicWordFactory;
 use MediaWiki\Parser\ParserFactory;
-use MediaWiki\Parser\ParserOutput;
 use MediaWiki\SpecialPage\SpecialPageFactory;
 use MediaWiki\Title\NamespaceInfo;
 use MediaWiki\Title\Title;
@@ -42,9 +41,8 @@ use Wikimedia\Bcp47Code\Bcp47Code;
 use Wikimedia\ObjectFactory\ObjectFactory;
 use Wikimedia\Parsoid\Config\SiteConfig as ISiteConfig;
 use Wikimedia\Parsoid\Core\ContentMetadataCollector;
+use Wikimedia\Parsoid\Core\LinkTarget as ParsoidLinkTarget;
 use Wikimedia\Parsoid\DOM\Document;
-use Wikimedia\Parsoid\Utils\Utils;
-use Wikimedia\Stats\PrefixingStatsdDataFactoryProxy;
 use Wikimedia\Stats\StatsFactory;
 use Wikimedia\Stats\StatsUtils;
 
@@ -96,7 +94,6 @@ class SiteConfig extends ISiteConfig {
 		private readonly array $parsoidSettings,
 		private readonly ObjectFactory $objectFactory,
 		private readonly Language $contLang,
-		private readonly StatsdDataFactoryInterface $stats,
 		private readonly StatsFactory $statsFactory,
 		private readonly MagicWordFactory $magicWordFactory,
 		private readonly NamespaceInfo $namespaceInfo,
@@ -162,17 +159,6 @@ class SiteConfig extends ISiteConfig {
 			$component = rtrim( $component, '.' );
 		}
 		return $component;
-	}
-
-	public function metrics(): ?StatsdDataFactoryInterface {
-		// TODO: inject
-		static $prefixedMetrics = null;
-		$prefixedMetrics ??= new PrefixingStatsdDataFactoryProxy(
-			// Our stats will also get prefixed with 'MediaWiki.'
-			$this->stats,
-			$this->getStatsPrefix()
-		);
-		return $prefixedMetrics;
 	}
 
 	/**
@@ -537,6 +523,7 @@ class SiteConfig extends ISiteConfig {
 	 * @param ContentMetadataCollector $metadata
 	 * @param string $defaultTitle
 	 * @param Bcp47Code $lang
+	 * @suppress PhanPluginNeverReturnMethod
 	 */
 	public function exportMetadataToHeadBcp47(
 		Document $document,
@@ -544,25 +531,7 @@ class SiteConfig extends ISiteConfig {
 		string $defaultTitle,
 		Bcp47Code $lang
 	): void {
-		'@phan-var ParserOutput $metadata'; // @var ParserOutput $metadata
-		// Look for a displaytitle.
-		//
-		// Temporarily (while we wait for ParserCache content to expire),
-		// explicitly cast to handle titles that are numbers. A separate patch
-		// ensures that ParserOutput only contains strings for displaytitle
-		// (and other number-like string properties).
-		$displayTitle = (string)$metadata->getPageProperty( 'displaytitle' ) ?:
-			// Use the default title, properly escaped
-			Utils::escapeHtml( $defaultTitle );
-		$this->exportMetadataHelper(
-			$document,
-			$this->config->get( MainConfigNames::LoadScript ),
-			$metadata->getModules(),
-			$metadata->getModuleStyles(),
-			$metadata->getJsConfigVars(),
-			$displayTitle,
-			$lang
-		);
+		throw new \RuntimeException( 'This is no longer called from anywhere.' );
 	}
 
 	public function timezoneOffset(): int {
@@ -787,6 +756,10 @@ class SiteConfig extends ISiteConfig {
 		return $this->config->get( MainConfigNames::ExternalLinkTarget );
 	}
 
+	public function getUploadUrl( ParsoidLinkTarget $fileName ): string {
+		return Linker::getUploadUrl( $fileName, prefixedURL: true );
+	}
+
 	/**
 	 * Return the localization key we should use for asynchronous
 	 * fallback content.
@@ -837,4 +810,5 @@ class SiteConfig extends ISiteConfig {
 	public function clearDeprecationFilters(): void {
 		MWDebug::clearDeprecationFilters();
 	}
+
 }

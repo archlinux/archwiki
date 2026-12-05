@@ -267,7 +267,7 @@ abstract class EchoEventPresentationModel implements JsonSerializable, MessageLo
 	}
 
 	/**
-	 * @return string[] ['wikitext to display', 'username for GENDER']
+	 * @return string[]|false ['wikitext to display', 'username for GENDER'], false if no agent
 	 *
 	 * We have to display wikitext so we can add CSS classes for revision deleted user.
 	 * The goal of this function is for callers not to worry about whether
@@ -277,14 +277,11 @@ abstract class EchoEventPresentationModel implements JsonSerializable, MessageLo
 	 * [ $formattedName, $genderName ] = $this->getAgentForOutput();
 	 * $msg->params( $formattedName, $genderName );
 	 * @endcode
-	 *
-	 * Avoid calling this method if the event has no agent.
-	 * If called anyway, it will return a placeholder entry.
 	 */
-	final protected function getAgentForOutput(): array {
+	final protected function getAgentForOutput() {
 		$agent = $this->event->getAgent();
 		if ( !$agent ) {
-			$agent = MediaWikiServices::getInstance()->getActorStore()->getUnknownActor();
+			return false;
 		}
 
 		if ( $this->userCan( RevisionRecord::DELETED_USER ) ) {
@@ -454,17 +451,24 @@ abstract class EchoEventPresentationModel implements JsonSerializable, MessageLo
 		global $wgEchoCrossWikiNotifications;
 		$primaryLink = $this->getPrimaryLink();
 		if ( $primaryLink ) {
-			$eventIds = [ $this->event->getId() ];
-			if ( $this->getBundledIds() ) {
-				$eventIds = array_merge( $eventIds, $this->getBundledIds() );
-			}
+			// Events that were never persisted have no ID, so there is nothing to mark as
+			// read. This happens for notifications delivered by instant email only, where
+			// notifyWithEmail() does not call acquireId() the way the digest path does.
+			// Filter rather than check the current event alone, since a bundle may also
+			// contain unpersisted events.
+			$eventIds = array_filter( array_merge(
+				[ $this->event->getId() ],
+				$this->getBundledIds() ?: []
+			) );
 
-			$queryParams = [ 'markasread' => implode( '|', $eventIds ) ];
-			if ( $wgEchoCrossWikiNotifications ) {
-				$queryParams['markasreadwiki'] = WikiMap::getCurrentWikiId();
-			}
+			if ( $eventIds ) {
+				$queryParams = [ 'markasread' => implode( '|', $eventIds ) ];
+				if ( $wgEchoCrossWikiNotifications ) {
+					$queryParams['markasreadwiki'] = WikiMap::getCurrentWikiId();
+				}
 
-			$primaryLink['url'] = wfAppendQuery( $primaryLink['url'], $queryParams );
+				$primaryLink['url'] = wfAppendQuery( $primaryLink['url'], $queryParams );
+			}
 		}
 		return $primaryLink;
 	}

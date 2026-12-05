@@ -33,6 +33,10 @@ ve.init.mw.MobileArticleTarget = function VeInitMwMobileArticleTarget( overlay, 
 	// Parent constructor
 	ve.init.mw.MobileArticleTarget.super.call( this, config );
 
+	// MobileFrontend logs editAttemptStep for both of its editors, so take only
+	// the timing metrics here. See T110272.
+	this.events = new ve.init.mw.ArticleTargetEvents( this, { trackEditAttemptStep: false } );
+
 	// eslint-disable-next-line no-jquery/no-global-selector
 	this.$editableContent = $( '#mw-content-text' );
 
@@ -238,7 +242,7 @@ ve.init.mw.MobileArticleTarget.prototype.onContainerScroll = function () {
 		$overlaySurface.css( 'transform', 'translateY( ' + viewportHeight + 'px )' );
 		window.scroll( scrollX, scrollY + viewportHeight );
 
-		// Prepate to animate toolbar sliding into view
+		// Prepare to animate toolbar sliding into view
 		$header.removeClass( 'toolbar-shown toolbar-shown-done' );
 		const headerHeight = $header[ 0 ].offsetHeight;
 		const headerTranslateY = Math.max( -headerHeight, pos );
@@ -451,6 +455,10 @@ ve.init.mw.MobileArticleTarget.prototype.saveComplete = function ( data ) {
 	// This is set in this.overlay.onSaveComplete, but we can't call that until we have
 	// computed the fragment.
 	this.overlay.saved = true;
+	// Likewise expose the revision id before teardown, which reads it
+	// synchronously for the returntoapp redirect (onSaveComplete also sets
+	// this, but too late).
+	this.overlay.savedRevId = data.newrevid;
 
 	// Parent method
 	ve.init.mw.MobileArticleTarget.super.prototype.saveComplete.apply( this, arguments );

@@ -19,9 +19,9 @@ use MediaWiki\ResourceLoader as RL;
 use MediaWiki\ResourceLoader\CodexModule;
 use MediaWiki\ResourceLoader\Context;
 use MediaWiki\ResourceLoader\DateFormatterConfig;
+use MediaWiki\ResourceLoader\FileModule;
 use MediaWiki\ResourceLoader\FilePath;
 use MediaWiki\ResourceLoader\ForeignApiModule;
-use MediaWiki\ResourceLoader\LessVarFileModule;
 use MediaWiki\ResourceLoader\Module;
 use MediaWiki\ResourceLoader\OOUIFileModule;
 use MediaWiki\ResourceLoader\OOUIIconPackModule;
@@ -76,7 +76,7 @@ return [
 		],
 	],
 	'jquery.makeCollapsible.styles' => [
-		'class' => LessVarFileModule::class,
+		'class' => FileModule::class,
 		'lessMessages' => [
 			'collapsible-collapse',
 			'collapsible-expand',
@@ -87,14 +87,13 @@ return [
 	],
 
 	'mediawiki.skinning.content.parsoid' => [
+		'deprecated' => '[1.47] Skins already provide these styles. Do not add this module.',
 		// Style Parsoid HTML+RDFa output consistent with wikitext from PHP parser
 		// with the interface.css styles; skinStyles should be used if your
 		// skin over-rides common content styling.
 		'skinStyles' => [
 			'default' => [
-				'resources/src/mediawiki.skinning/content.parsoid.less',
-				'resources/src/mediawiki.skinning/content.media-common.less',
-				'resources/src/mediawiki.skinning/content.media-screen.less',
+				'resources/src/mediawiki.skinning/mediawiki.skinning.content.parsoid.less',
 			],
 		],
 	],
@@ -119,6 +118,7 @@ return [
 			'resources/src/mediawiki.skinning.typeaheadSearch/urlGenerator.js',
 		],
 		'messages' => [
+			'searchsuggest-redirected-from',
 			'search-close',
 			'searchbutton',
 			'searchresults',
@@ -134,26 +134,6 @@ return [
 			'useLanguageSelector.js',
 			'languageSearch.js',
 			'debounce.js',
-			'menuHelper.js',
-			[
-				'name' => 'supportedLanguages.json',
-				'callback' => static function ( Context $context ) {
-					$services = MediaWikiServices::getInstance();
-
-					return $services->getLanguageNameUtils()
-						->getLanguageNames(
-							$context->getLanguage(),
-							LanguageNameUtils::SUPPORTED
-						);
-				},
-				'versionCallback' => static function ( Context $context ) {
-					return [
-						$context->getLanguage(),
-						// In case a new language is added
-						MediaWikiServices::getInstance()->getMainConfig()->get( 'CacheEpoch' )
-					];
-				},
-			],
 		],
 		'dependencies' => [
 			'mediawiki.api',
@@ -166,10 +146,8 @@ return [
 		'remoteBasePath' => '',
 		'packageFiles' => [
 			'lookup.js',
-			'lookup-factory.js',
-			'LookupLanguageSelector.vue',
-			'multiselect-factory.js',
-			'MultiselectLookupLanguageSelector.vue',
+			'useLanguageLookup.js',
+			'LanguageSelector.vue',
 		],
 		'codexComponents' => [
 			'CdxField',
@@ -185,30 +163,10 @@ return [
 			'vue'
 		]
 	],
-	'mediawiki.languageselector' => [
-		'localBasePath' => MW_INSTALL_PATH . '/resources/src/mediawiki.languageselector',
-		'remoteBasePath' => '',
-		'packageFiles' => [
-			'index.js',
-		],
-		'dependencies' => [
-			'mediawiki.languageselector.lookup',
-		]
-	],
 
 	/* Polyfills */
 	'web2017-polyfills' => [
-		'scripts' => [
-			'resources/lib/intersection-observer/intersection-observer.js',
-			'resources/lib/fetch-polyfill/fetch.umd.js',
-			// The URL polyfill depends on the following in addition to the ES6 baseline
-			// https://github.com/Financial-Times/polyfill-library/blob/v3.110.1/polyfills/URL/config.toml#L10
-			// - ES6 Symbol.iterator (no fill needed, used conditionally)
-			'resources/lib/url/URL.js',
-			'resources/lib/url/URL-toJSON.js',
-		],
-		'skipFunction' => 'resources/src/skip-web2017-polyfills.js',
-		'dependencies' => []
+		'deprecated' => '[1.47] No longer needed. See https://phabricator.wikimedia.org/T443153',
 	],
 
 	/* Base modules */
@@ -639,6 +597,34 @@ return [
 		]
 	],
 
+	'vue-router' => [
+		'packageFiles' => [
+			[
+				'name' => 'resources/lib/vue-router/vue-router.js',
+				'callback' => static function ( Context $context, Config $config ) {
+					// Use the development version if development mode is enabled, or if we're in debug mode
+					$file = $config->get( MainConfigNames::VueDevelopmentMode ) || $context->getDebug() ?
+						'resources/lib/vue-router/vue-router.global.js' :
+						'resources/lib/vue-router/vue-router.global.prod.js';
+					// The file shipped by Vue Router does var VueRouter = ...;, but doesn't export it
+					// Add module.exports = VueRouter; programmatically, and import Vue
+					return "var Vue=require('vue');" .
+						file_get_contents( MW_INSTALL_PATH . "/$file" ) .
+						';module.exports=VueRouter;';
+				},
+				'versionCallback' => static function ( Context $context, Config $config ) {
+					$file = $config->get( MainConfigNames::VueDevelopmentMode ) || $context->getDebug() ?
+						'resources/lib/vue-router/vue-router.global.js' :
+						'resources/lib/vue-router/vue-router.global.prod.js';
+					return new FilePath( $file );
+				}
+			],
+		],
+		'dependencies' => [
+			'vue',
+		],
+	],
+
 	'vuex' => [
 		'packageFiles' => [
 			[
@@ -675,41 +661,47 @@ return [
 				'callback' => static function ( Context $context, Config $config ) {
 					// Use the development version if development mode is enabled, or if we're in debug mode
 					$developmentMode = $config->get( MainConfigNames::VueDevelopmentMode ) || $context->getDebug();
-
+					$prefix = $developmentMode ?
+						'var Vue=require("vue");var devtoolsApi=require("./vue-devtools-api.js");' :
+						'var Vue=require("vue");';
 					$file = $developmentMode ?
 						'resources/lib/pinia/pinia.iife.js' :
 						'resources/lib/pinia/pinia.iife.prod.js';
-
 					// The file shipped by Pinia does var Pinia = ...;, but doesn't export it
-					// Add module.exports = Pinia; programmatically, and inject vue-demi.
-					return "var VueDemi=require('./vue-demi.js');" .
+					// Add module.exports = Pinia; programmatically, and import Vue
+					return $prefix .
 						file_get_contents( MW_INSTALL_PATH . "/$file" ) .
-						';module.exports=Pinia;';
+						'module.exports=Pinia;';
 				},
 				'versionCallback' => static function ( Context $context, Config $config ) {
 					$file = $config->get( MainConfigNames::VueDevelopmentMode ) || $context->getDebug() ?
 						'resources/lib/pinia/pinia.iife.js' :
 						'resources/lib/pinia/pinia.iife.prod.js';
 					return new FilePath( $file );
-				}
+				},
 			],
 			[
-				'name' => 'resources/lib/pinia/vue-demi.js',
+				'name' => 'resources/lib/pinia/vue-devtools-api.js',
 				'callback' => static function ( Context $context, Config $config ) {
-					$developmentMode = $config->get( MainConfigNames::VueDevelopmentMode ) || $context->getDebug();
-
-					// In non-development mode, Pinia doesn't need vue-demi, so don't load it.
-					// Instead, just wrap Vue.
-					if ( !$developmentMode ) {
-						return "module.exports=require('vue');";
+					// Vue DevTools is only required in DEBUG mode with ES2020+ browsers, stub out otherwise
+					if ( !$config->get( MainConfigNames::VueDevelopmentMode ) && !$context->getDebug() ) {
+						return 'module.exports={};';
 					}
 
-					return new FilePath( 'resources/lib/vue-demi/index.cjs' );
-				}
-			]
+					// The file shipped by VueDevToolsApi does var VueDevToolsApi = ...;, but doesn't export it
+					// Add module.exports = VueDevToolsApi; programmatically
+					return file_get_contents(
+							MW_INSTALL_PATH . '/resources/lib/vue-devtools-api/vue-devtools-api.global.js'
+						) .
+						'module.exports=VueDevToolsApi;';
+				},
+				'versionCallback' => static function ( Context $context, Config $config ) {
+					return new FilePath( 'resources/lib/vue-devtools-api/vue-devtools-api.global.js' );
+				},
+			],
 		],
 		'dependencies' => [
-			'vue'
+			'vue',
 		],
 	],
 
@@ -863,7 +855,7 @@ return [
 		]
 	],
 	'mediawiki.diff.styles' => [
-		'class' => LessVarFileModule::class,
+		'class' => FileModule::class,
 		'lessMessages' => [
 			'diff-line-deleted',
 			'diff-newline'
@@ -938,7 +930,6 @@ return [
 		'dependencies' => [
 			'mediawiki.api',
 			'oojs',
-			'web2017-polyfills',
 		],
 	],
 	'mediawiki.helplink' => [
@@ -947,7 +938,7 @@ return [
 		],
 	],
 	'mediawiki.hlist' => [
-		'class' => LessVarFileModule::class,
+		'class' => FileModule::class,
 		'lessMessages' => [
 			'colon-separator',
 			'parentheses-start',
@@ -1300,8 +1291,7 @@ return [
 				MainConfigNames::GenerateThumbnailOnParse,
 				MainConfigNames::LoadScript,
 				MainConfigNames::AutoCreateTempUser,
-				MainConfigNames::ThumbnailSteps,
-				MainConfigNames::ThumbnailStepsRatio,
+				MainConfigNames::ThumbnailSteps
 			] ],
 			[ 'name' => 'portletLinkOptions.json', 'callback' => Skin::getPortletLinkOptions( ... ) ],
 			[
@@ -1311,7 +1301,6 @@ return [
 		],
 		'dependencies' => [
 			'jquery.client',
-			'web2017-polyfills',
 		],
 		'messages' => [ 'brackets', 'word-separator' ],
 	],
@@ -1526,6 +1515,15 @@ return [
 			'postedit-confirmation-published',
 			'postedit-temp-created-label',
 			'postedit-temp-created',
+			'postedit-confirmation-published-title',
+			'postedit-confirmation-created-title',
+			'postedit-confirmation-saved-title',
+			'postedit-confirmation-restored-title',
+			'postedit-temp-created-createaccount-benefits',
+			'postedit-temp-created-createaccount-benefit-1',
+			'postedit-temp-created-createaccount-benefit-2',
+			'postedit-temp-created-createaccount-benefit-3',
+			'createaccount',
 		],
 	],
 	'mediawiki.action.view.redirect' => [
@@ -1773,11 +1771,14 @@ return [
 			'clearAddressBar.js',
 			'teleportTarget.js',
 			'toggleAllCollapsibles.js',
+			'wprovStrip.js',
+			'share.js',
 			[ 'name' => 'config.json', 'callback' => static function (
 				Context $context,
 				Config $config
 			) {
 				$readyConfig = [
+					'watchLoadingStates' => true,
 					'search' => true,
 					'searchModule' => 'mediawiki.searchSuggest',
 					'collapsible' => true,
@@ -1806,7 +1807,8 @@ return [
 			'userlogout-temp-messagebox-body',
 			'userlogout-submit',
 			'temp-user-logout-confirm-title',
-			'logging-out-notify'
+			'logging-out-notify',
+			'sharesection-clipboard-message',
 		],
 		'skinStyles' => [
 			'default' => 'teleportTarget.less'
@@ -1819,10 +1821,15 @@ return [
 			'watch-ajax.js',
 			[
 				'name' => 'config.json',
-				'config' => [ MainConfigNames::WatchlistExpiry, MainConfigNames::EnableWatchlistLabels ],
+				'config' => [
+					MainConfigNames::WatchlistExpiry,
+					MainConfigNames::EnableWatchlistLabels,
+					MainConfigNames::EnableWatchstarPopover,
+				],
 			],
 		],
 		'dependencies' => [
+			'mediawiki.page.ready',
 			'mediawiki.api',
 			'mediawiki.user',
 			'mediawiki.util',
@@ -2094,7 +2101,6 @@ return [
 			'quotation-marks',
 		],
 		'dependencies' => [
-			'web2017-polyfills',
 			'jquery.makeCollapsible',
 			'mediawiki.String',
 			'mediawiki.api',
@@ -2126,7 +2132,7 @@ return [
 	'mediawiki.interface.helpers.styles' => [
 		'localBasePath' => MW_INSTALL_PATH . '/resources/src/mediawiki.interface.helpers.styles',
 		'remoteBasePath' => "$wgResourceBasePath/resources/src/mediawiki.interface.helpers.styles",
-		'class' => LessVarFileModule::class,
+		'class' => FileModule::class,
 		'lessMessages' => [
 			'comma-separator',
 			'parentheses-start',
@@ -2149,7 +2155,6 @@ return [
 			'resources/src/mediawiki.special/apisandbox.css',
 			'resources/src/mediawiki.special/comparepages.less',
 			'resources/src/mediawiki.special/contributions.less',
-			'resources/src/mediawiki.special/edittags.css',
 			'resources/src/mediawiki.special/movePage.css',
 			'resources/src/mediawiki.special/newpages.less',
 			'resources/src/mediawiki.special/pagesWithProp.css',
@@ -2217,7 +2222,6 @@ return [
 			'mediawiki.widgets.datetime',
 			'mediawiki.widgets.TitlesMultiselectWidget',
 			'jquery.makeCollapsible',
-			'web2017-polyfills'
 		],
 		'messages' => [
 			'apisandbox-intro',
@@ -2318,6 +2322,7 @@ return [
 		'scripts' => [
 			'action.delete.js',
 			'special.changecredentials.js',
+			'special.edittags.js',
 			'special.import.js',
 			'special.movePage.js',
 			'special.mute.js',
@@ -2325,6 +2330,7 @@ return [
 			'special.revisionDelete.js',
 			'special.undelete.js',
 			'special.undelete.loadMoreRevisions.js',
+			'special.version.js',
 		],
 		'styles' => [ 'styles.less' ],
 		'dependencies' => [
@@ -2368,10 +2374,8 @@ return [
 		'scripts' => [
 			'patrol.js',
 			'rollback.js',
-			'edittags.js',
 		],
 		'dependencies' => [
-			'jquery.chosen',
 			'jquery.lengthLimit',
 			'jquery.spinner',
 			'mediawiki.api',
@@ -2385,8 +2389,6 @@ return [
 			'rollback-confirmation-confirm',
 			'rollback-confirmation-yes',
 			'rollback-confirmation-no',
-			'tags-edit-chosen-placeholder',
-			'tags-edit-chosen-no-results',
 		],
 	],
 	'mediawiki.special.block.codex' => [
@@ -2467,6 +2469,7 @@ return [
 			'block-log-flags-nocreate',
 			'block-log-flags-noemail',
 			'block-log-flags-nousertalk',
+			'block-createpage-namespaces-placeholder',
 			'block-namespaces-placeholder',
 			'block-options',
 			'block-pages-placeholder',
@@ -2505,6 +2508,7 @@ return [
 			'blocklist-editing-sitewide',
 			'blocklist-editing-page',
 			'blocklist-editing-ns',
+			'blocklist-editing-createpage-ns',
 			'blocklist-editing-action',
 			'blocklist-expiry',
 			'blocklist-params',
@@ -2532,6 +2536,7 @@ return [
 			'ipb-edit-dropdown',
 			'ipb-hardblock',
 			'block-multiblocks-new-feature',
+			'ipb-createpage-namespaces-label',
 			'ipb-namespaces-label',
 			'ipb-needreblock',
 			'ipb-pages-label',
@@ -2704,7 +2709,6 @@ return [
 		'dependencies' => [
 			'mediawiki.api',
 			'mediawiki.Title',
-			'web2017-polyfills'
 		],
 		'messages' => [
 			'search-interwiki-more-results',
@@ -2735,10 +2739,16 @@ return [
 		],
 	],
 	'mediawiki.special.upload' => [
+		'localBasePath' => MW_INSTALL_PATH . '/resources/src/mediawiki.special.upload',
+		'remoteBasePath' => "$wgResourceBasePath/resources/src/mediawiki.special.upload",
 		'templates' => [
-			'thumbnail.html' => 'resources/src/mediawiki.special.upload/templates/thumbnail.html',
+			'thumbnail.html' => 'templates/thumbnail.html',
 		],
-		'scripts' => 'resources/src/mediawiki.special.upload/upload.js',
+		'packageFiles' => [
+			'upload.js',
+			'warnings.js',
+			'chunkedUpload.js',
+		],
 		'messages' => [
 			'widthheight',
 			'size-bytes',
@@ -2746,28 +2756,68 @@ return [
 			'size-megabytes',
 			'size-gigabytes',
 			'largefileserver',
+			'upload-maxfilesize',
+			'upload-progressbar-label',
+			'upload-progress-publishing',
+			'uploaderror',
+			'uploadwarning',
+			'uploadwarning-text',
+			'uploadwarning-exists',
+			'uploadwarning-exists-normalized',
+			'uploadwarning-page-exists',
+			'uploadwarning-thumbnail-yes',
+			'api-error-unknown-warning',
+			'badfilename',
+			'deletionlog',
+			'empty-file',
+			'file-deleted-duplicate',
+			'file-deleted-duplicate-notitle',
+			'file-exists-duplicate',
+			'file-thumbnail-no',
+			'fileexists-duplicate-version',
+			'fileexists-no-change',
+			'filename-bad-prefix',
+			'filewasdeleted',
 		],
 		'dependencies' => [
+			'mediawiki.codex.messagebox.styles',
+			'mediawiki.special.upload.styles',
 			'mediawiki.special',
 			'jquery.spinner',
 			'mediawiki.jqueryMsg',
 			'mediawiki.api',
 			'mediawiki.libs.jpegmeta',
 			'mediawiki.Title',
+			'mediawiki.Upload',
 			'mediawiki.util',
 			'mediawiki.confirmCloseWindow',
 			'user.options',
 		],
 	],
+	'mediawiki.special.upload.styles' => [
+		'class' => CodexModule::class,
+		'codexComponents' => [
+			'CdxProgressBar',
+		],
+		'codexStyleOnly' => true,
+	],
 	'mediawiki.authenticationPopup' => [
+		'class' => CodexModule::class,
+		'localBasePath' => MW_INSTALL_PATH . '/resources/src/mediawiki.authenticationPopup',
+		'remoteBasePath' => "$wgResourceBasePath/resources/src/mediawiki.authenticationPopup",
+		'codexComponents' => [
+			'CdxButton',
+			'CdxDialog',
+			'CdxProgressIndicator',
+		],
 		'packageFiles' => [
-			'resources/src/mediawiki.authenticationPopup/index.js',
-			'resources/src/mediawiki.authenticationPopup/constants.js',
-			'resources/src/mediawiki.authenticationPopup/AuthPopup.js',
-			'resources/src/mediawiki.authenticationPopup/AuthMessageDialog.js',
-			'resources/src/mediawiki.authenticationPopup/AuthPopupError.js',
+			'index.js',
+			'constants.js',
+			'AuthPopup.js',
+			'AuthMessageDialog.vue',
+			'AuthPopupError.js',
 			[
-				'name' => 'resources/src/mediawiki.authenticationPopup/config.json',
+				'name' => 'config.json',
 				'callback' => static function ( Context $context ) {
 					$specials = MediaWikiServices::getInstance()->getSpecialPageFactory();
 					return [
@@ -2781,22 +2831,34 @@ return [
 		],
 		'messages' => [
 			'userlogin-authpopup-loggingin-title',
-			'userlogin-authpopup-loggingin-body',
-			'userlogin-authpopup-loggingin-body-link',
+			'userlogin-authpopup-loggingin-body-popup',
+			'userlogin-authpopup-fallback',
 			'userlogin-authpopup-retry',
 			'userlogin-authpopup-cancel',
 		],
 		'dependencies' => [
-			'jquery.spinner',
 			'mediawiki.Title',
-			'oojs-ui-windows',
-		]
+		],
 	],
 	'mediawiki.authenticationPopup.success' => [
 		'packageFiles' => [
 			'resources/src/mediawiki.authenticationPopup/success.js',
 			'resources/src/mediawiki.authenticationPopup/constants.js',
 		]
+	],
+	'mediawiki.authenticationPopup.cancel' => [
+		'packageFiles' => [
+			'resources/src/mediawiki.authenticationPopup/cancel.js',
+			'resources/src/mediawiki.authenticationPopup/constants.js',
+		]
+	],
+	'mediawiki.editPage.reauthPopup' => [
+		'packageFiles' => [
+			'resources/src/mediawiki.editPage.reauthPopup/init.js',
+		],
+		'dependencies' => [
+			'mediawiki.authenticationPopup',
+		],
 	],
 	'mediawiki.special.userlogin.common.styles' => [
 		'styles' => [
@@ -2819,18 +2881,21 @@ return [
 		'remoteBasePath' => "$wgResourceBasePath/resources/src/mediawiki.special.createaccount",
 		'packageFiles' => [
 			'signup.js',
-			'HtmlformChecker.js',
+			'validators.js',
 			'HtmlformCheckerV2.js',
 			'username-policy-popover.js',
 			'UsernamePolicyPopover.vue',
 		],
 		'messages' => [
 			'createacct-emailrequired',
+			'badretype',
 			'noname',
 			'userexists',
 			'createacct-normalization',
 			'available-username',
 			'available-username-check-feedback',
+			'createacct-username-policy-popover-title',
+			'createacct-username-policy-link',
 		],
 		'dependencies' => [
 			'mediawiki.api',
@@ -3021,6 +3086,7 @@ return [
 		'remoteBasePath' => "$wgResourceBasePath/resources/src/mediawiki.tempUserCreated",
 		'packageFiles' => [
 			'mediawiki.tempUserCreated.js',
+			'UserCreatedPopover.vue',
 			[ 'name' => 'contLangMessages.json', 'callback' => static function ( MessageLocalizer $messageLocalizer ) {
 				return [
 					'tempuser-helppage' => $messageLocalizer->msg( 'tempuser-helppage' )->inContentLanguage()->text(),
@@ -3029,10 +3095,16 @@ return [
 		],
 		'dependencies' => [
 			'mediawiki.util',
+			'vue',
+			'@wikimedia/codex',
 		],
 	],
 
-	/* MediaWiki UI */
+	/* Legacy modules */
+	'mediawiki.skins.legacy' => [
+		'class' => SkinModule::class,
+		'features' => [ 'content-media-legacy' ],
+	],
 
 	// Lightweight compatibility module for legacy message box styles
 	'mediawiki.legacy.messageBox' => [
@@ -3493,17 +3565,67 @@ return [
 		'localBasePath' => MW_INSTALL_PATH . '/resources/src/mediawiki.watchstar.widgets',
 		'remoteBasePath' => "$wgResourceBasePath/resources/src/mediawiki.watchstar.widgets",
 		'packageFiles' => [
-			'init.js',
-			'WatchlistPopup.vue',
+			'WatchlistPopup.js',
 			[ 'name' => 'data.json', 'callback' => static function ( MessageLocalizer $messageLocalizer ) {
 				return WatchAction::getExpiryOptions( $messageLocalizer, false );
 			} ]
 		],
+		'styles' => 'WatchlistPopup.css',
+		'dependencies' => [
+			'oojs-ui',
+			'mediawiki.api',
+		],
+		'messages' => [
+			'accesskey-ca-watch',
+			'addedwatchexpiry-options-label',
+			'addedwatchexpiryhours',
+			'addedwatchexpiryhours-talk',
+			'addedwatchexpirydays',
+			'addedwatchexpirydays-talk',
+			'addedwatchexpirytext',
+			'addedwatchexpirytext-talk',
+			'addedwatchindefinitelytext',
+			'addedwatchindefinitelytext-talk',
+			'watchlist-expiry-days-left',
+			'watchlist-expiry-hours-left'
+		],
+	],
+	'mediawiki.watchstar.popover' => [
+		'class' => CodexModule::class,
+		'localBasePath' => MW_INSTALL_PATH . '/resources/src/mediawiki.watchstar.popover',
+		'remoteBasePath' => "$wgResourceBasePath/resources/src/mediawiki.watchstar.popover",
+		'codexComponents' => [
+			'CdxButton',
+			'CdxField',
+			'CdxIcon',
+			'CdxMultiselectLookup',
+			'CdxPopover',
+			'CdxSelect'
+		],
+		'packageFiles' => [
+			'init.js',
+			'WatchlistPopup.vue',
+			[
+				'name' => 'icons.json',
+				'callback' => 'MediaWiki\\ResourceLoader\\CodexModule::getIcons',
+				'callbackParam' => [
+					'cdxIconUndo',
+					'cdxIconSuccess',
+					'cdxIconError',
+					'cdxIconInfoFilled',
+					'cdxIconClose',
+				],
+			],
+			[
+				'name' => 'data.json',
+				'callback' => static function ( MessageLocalizer $messageLocalizer ) {
+					return WatchAction::getExpiryOptions( $messageLocalizer, false );
+				}
+			]
+		],
 		'dependencies' => [
 			'mediawiki.api',
 			'vue',
-			'@wikimedia/codex',
-			'mediawiki.DateFormatter',
 		],
 		'messages' => [
 			'accesskey-ca-watch',
@@ -3521,9 +3643,11 @@ return [
 			'watchstar-popup-already-watched',
 			'watchstar-popup-expiry-help',
 			'watchstar-popup-labels',
+			'watchstar-popup-labels-add',
 			'watchstar-popup-labels-help',
 			'watchstar-popup-labels-no-results',
-			'watchstar-popup-title'
+			'watchstar-popup-labels-none',
+			'watchstar-popup-undo'
 		],
 	],
 

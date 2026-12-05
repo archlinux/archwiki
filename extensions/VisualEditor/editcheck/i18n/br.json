@@ -2,8 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"Adriendelucca",
-			"Huñvreüs",
-			"Ar choler"
+			"Ar choler",
+			"Huñvreüs"
 		]
 	},
 	"editchecks": "Kemmañ ar c’hemmoù",
@@ -22,7 +22,6 @@
 	"editcheck-dialog-addref-reject-common-knowledge": "Brudet-kenañ eo an titouroù emaon o tegas",
 	"editcheck-dialog-addref-reject-uncertain": "N’on ket sur peseurt dave menegiñ",
 	"editcheck-dialog-addref-reject-other": "All",
-	"editcheck-dialog-addref-success-notify": "Trugarez eus bezañ meneget un daveǃ",
 	"editcheck-dialog-addref-title": "Menegiñ un dave",
 	"editcheck-dialog-title": "A-raok embann",
 	"editcheck-copyvio-title": "Endalc’had peget",
@@ -35,9 +34,8 @@
 	"editcheck-copyvio-keep-permission": "Hervez aotreoù implijout frank eo embannet an endalc’h-mañ.",
 	"editcheck-copyvio-keep-other": "Ne dalvez netra eus ar pezh skrivet a-us",
 	"editcheck-copyvio-keep-notify": "Trugarez deoc'h da vezañ roet hoc’h abeg evit mirout an destenn peget !",
-	"editcheck-copyvio-remove-notify": "Trugarez deoc'h da sikouriñ da virout ar ouiziegezh frank !",
 	"editcheck-preference-suggestions-label": "Mod kinnigoù",
-	"editcheck-preference-suggestions-description": "Kinnigoù kemmañ kefluniet gant ar gumuniezh evit gwellaat ar pennadoù. Er [[:mw:Special:MyLanguage/VisualEditor|gwelaozer]] e vo kavet.",
+	"editcheck-preference-suggestions-description": "Kinnigoù evit kemmañ savet gant ar gumuniezh evit gwellaat ar pennadoù. Er [[:mw:Special:MyLanguage/Help:VisualEditor/User_guide|gwelaozer]] e vint kavet.",
 	"editcheck-tone-title": "Adwelet an ton?",
 	"editcheck-tone-description": "Alies e vez adwelet ar seurt gerioù-se gant implijerien all, a lavar ez eo digempouez an ton. [{{int:editcheck-tone-descriptionlink}} Gouzout hiroc'h]",
 	"editcheck-tone-footer": "Anavezet en ur ober gant ur [{{int:editcheck-tone-footerlink}} patrom BERT]",

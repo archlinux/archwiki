@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\Tests\Integration\Services;
 
 use MediaWiki\Extension\CheckUser\CheckUserQueryInterface;
@@ -214,7 +216,7 @@ class CheckUserLookupUtilsTest extends MediaWikiIntegrationTestCase {
 				(object)[
 					'log_type' => 'type',
 					'log_action' => 'action',
-					'log_params' => LogPage::makeParamBlob( [ '4::target' => 'Testing', '5::noredir' => '0' ] ),
+					'log_params' => LogPage::makeParamBlob( [ 'Testing', '0' ] ),
 					'log_deleted' => 0,
 					'title' => 'title',
 					'namespace' => 0,
@@ -282,7 +284,7 @@ class CheckUserLookupUtilsTest extends MediaWikiIntegrationTestCase {
 				'Missing target for log entry being displayed in CheckUser result interface',
 				$this->anything()
 			)
-			->willReturn( function ( $message, array $context ) use ( $row )  {
+			->willReturnCallback( function ( $message, array $context ) use ( $row ): void {
 				$this->assertSame( $row, $context['row'] );
 				$this->assertInstanceOf( RuntimeException::class, $context['exception'] );
 			} );

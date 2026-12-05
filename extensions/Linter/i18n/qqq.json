@@ -10,8 +10,10 @@
 			"Mormegil",
 			"Robby",
 			"Sunpriat",
+			"Tacsipacsi",
 			"Umherirrender",
-			"Verdy p"
+			"Verdy p",
+			"Pikne"
 		]
 	},
 	"linterrors": "{{doc-special|LintErrors}}",
@@ -54,6 +56,8 @@
 	"linter-category-multiple-unclosed-formatting-tags-desc": "Description of category\n\nSimilar messages:\n* {{msg-mw|Linter-category-bogus-image-options-desc}}\n* {{msg-mw|Linter-category-deletable-table-tag-desc}}\n* {{msg-mw|Linter-category-fostered-desc}}\netc.",
 	"linter-category-obsolete-tag": "Name of lint error category. See [[:mw:Help:Lint errors/obsolete-tag]]",
 	"linter-category-obsolete-tag-desc": "Description of category\n\nSimilar messages:\n* {{msg-mw|Linter-category-bogus-image-options-desc}}\n* {{msg-mw|Linter-category-deletable-table-tag-desc}}\n* {{msg-mw|Linter-category-fostered-desc}}\netc.",
+	"linter-category-pre-expansion": "Name of lint error category. See [[:mw:Help:Lint errors/pre-expansion]]\n\nSee also:\n* {{msg-mw|linterror-pre-expansion}}",
+	"linter-category-pre-expansion-desc": "Description of category, see [[mw:Special:MyLanguage/Help:Lint errors/pre-expansion|documentation]].\n\nSimilar messages:\n* {{msg-mw|Linter-category-bogus-image-options-desc}}\n* {{msg-mw|Linter-category-deletable-table-tag-desc}}\n* {{msg-mw|Linter-category-fostered-desc}}\netc.",
 	"linter-category-pwrap-bug-workaround": "Name of lint error category. See [[:mw:Help:Lint errors/pwrap-bug-workaround]]",
 	"linter-category-pwrap-bug-workaround-desc": "Description of category\n\nSimilar messages:\n* {{msg-mw|Linter-category-bogus-image-options-desc}}\n* {{msg-mw|Linter-category-deletable-table-tag-desc}}\n* {{msg-mw|Linter-category-fostered-desc}}\netc.",
 	"linter-category-self-closed-tag": "Name of lint error category. See [[:mw:Help:Lint errors/self-closed-tag]]",
@@ -133,5 +137,6 @@
 	"category-by-template": "Page title for Special:LintTemplateErrors, $1 is the localized category description",
 	"category-by-template-view": "Link text that goes to Special:LintTemplateErrors for the specific category.",
 	"category-by-template-desc": "Description that goes on Special:LintTemplateErrors for the specific category. $1 is the category name.",
-	"linter-template-errors-index-desc": "Description text shown on Special:LintTemplateErrors index page that explains what the page contains"
+	"linter-template-errors-index-desc": "Description text shown on Special:LintTemplateErrors index page that explains what the page contains",
+	"linter-template-errors-pages-link": "Link text shown next to a transclusion count on Special:LintTemplateErrors that links to the list of pages containing the lint errors caused by that transclusion."
 }

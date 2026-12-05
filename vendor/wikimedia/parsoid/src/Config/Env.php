@@ -84,7 +84,6 @@ class Env {
 
 	/** @var ('byte'|'ucs2'|'char') */
 	private string $currentOffsetType = 'byte';
-	private bool $skipLanguageConversionPass = false;
 
 	/** @var array<string,mixed> */
 	private array $behaviorSwitches = [];
@@ -121,18 +120,6 @@ class Env {
 	 */
 	private string $outputContentVersion;
 
-	/**
-	 * If non-null, the language variant used for Parsoid HTML;
-	 * we convert to this if wt2html, or from this if html2wt.
-	 */
-	private ?Bcp47Code $htmlVariantLanguage;
-
-	/**
-	 * If non-null, the language variant to be used for wikitext.
-	 * If null, heuristics will be used to identify the original wikitext variant
-	 * in wt2html mode, and in html2wt mode new or edited HTML will be left unconverted.
-	 */
-	private ?Bcp47Code $wtVariantLanguage;
 	private ParserPipelineFactory $pipelineFactory;
 
 	/**
@@ -195,18 +182,6 @@ class Env {
 	 *                See `Parsoid\Wt2Html\DOM\Processors\ConvertOffsets`.
 	 *  - logLinterData: (bool) Should we log linter data if linting is enabled?
 	 *  - linterOverrides: (array) Override the site linting configs.
-	 *  - skipLanguageConversionPass: (bool) Should we skip the language
-	 *      conversion pass? (defaults to false)
-	 *  - htmlVariantLanguage: Bcp47Code|null
-	 *      If non-null, the language variant used for Parsoid HTML
-	 *      as a BCP 47 object.
-	 *      We convert to this if wt2html, or from this if html2wt.
-	 *  - wtVariantLanguage: Bcp47Code|null
-	 *      If non-null, the language variant to be used for wikitext
-	 *      as a BCP 47 object.
-	 *      If null, heuristics will be used to identify the original
-	 *      wikitext variant in wt2html mode, and in html2wt mode new
-	 *      or edited HTML will be left unconverted.
 	 *  - logLevels: (string[]) Levels to log
 	 *  - topLevelDoc: Document Set explicitly
 	 *      when serializing otherwise it gets initialized for parsing.
@@ -237,10 +212,6 @@ class Env {
 			throw new \UnexpectedValueException(
 				$this->outputContentVersion . ' is not an available content version.' );
 		}
-		$this->skipLanguageConversionPass =
-			$options['skipLanguageConversionPass'] ?? false;
-		$this->htmlVariantLanguage = $options['htmlVariantLanguage'] ?? null;
-		$this->wtVariantLanguage = $options['wtVariantLanguage'] ?? null;
 		$this->nativeTemplateExpansion = !empty( $options['nativeTemplateExpansion'] );
 		$this->requestOffsetType = $options['offsetType'] ?? 'byte';
 		$this->logLinterData = !empty( $options['logLinterData'] );
@@ -275,6 +246,7 @@ class Env {
 			'dumpFlags' => $this->dumpFlags,
 			'traceFlags' => $this->traceFlags,
 			'ownerDoc' => $this->getTopLevelDoc(),
+			'siteConfig' => $this->siteConfig,
 		] );
 		if ( $this->hasTraceFlag( 'time' ) ) {
 			$this->profiling = true;
@@ -530,7 +502,13 @@ class Env {
 				}
 				$newBits = array_slice( $titleBits, 0, -$levels );
 				if ( $str !== $relUp[0] ) {
-					$newBits[] = substr( $str, $levels * 3 );
+					$lastBit = substr( $str, $levels * 3 );
+					if ( str_starts_with( $lastBit, "#" ) ) {
+						// Fragments should not get appended after a trailing "/"
+						$newBits[count( $newBits ) - 1] .= $lastBit;
+					} else {
+						$newBits[] = $lastBit;
+					}
 				}
 				$str = implode( '/', $newBits );
 				$reNormalize = true;
@@ -549,7 +527,7 @@ class Env {
 		}
 
 		// Strip leading ':'
-		if ( $titleKey !== '' && $titleKey[0] === ':' && !$resolveOnly ) {
+		if ( !$resolveOnly && str_starts_with( $titleKey, ':' ) ) {
 			$titleKey = substr( $titleKey, 1 );
 		}
 		return $titleKey;
@@ -717,7 +695,7 @@ class Env {
 			}
 			$this->remexPipeline = new RemexPipeline( $this );
 			// Prepare and load.
-			DOMDataUtils::prepareAndLoadDoc( $this->topLevelDoc, [ 'serializeNewEmptyDp' => true ] );
+			DOMDataUtils::prepareAndLoadDoc( $this->topLevelDoc, $this->siteConfig, [ 'serializeNewEmptyDp' => true ] );
 		}
 	}
 
@@ -959,32 +937,6 @@ class Env {
 	}
 
 	/**
-	 * If non-null, the language variant used for Parsoid HTML; we convert
-	 * to this if wt2html, or from this (if html2wt).
-	 *
-	 * @return ?Bcp47Code a BCP-47 language code
-	 */
-	public function getHtmlVariantLanguageBcp47(): ?Bcp47Code {
-		return $this->htmlVariantLanguage; // Stored as BCP-47
-	}
-
-	/**
-	 * If non-null, the language variant to be used for wikitext.  If null,
-	 * heuristics will be used to identify the original wikitext variant
-	 * in wt2html mode, and in html2wt mode new or edited HTML will be left
-	 * unconverted.
-	 *
-	 * @return ?Bcp47Code a BCP-47 language code
-	 */
-	public function getWtVariantLanguageBcp47(): ?Bcp47Code {
-		return $this->wtVariantLanguage;
-	}
-
-	public function getSkipLanguageConversionPass(): bool {
-		return $this->skipLanguageConversionPass;
-	}
-
-	/**
 	 * Determine appropriate vary headers for the HTML form of this page.
 	 * @return string
 	 */
@@ -1043,12 +995,8 @@ class Env {
 		$target = $siteConfig->getExternalLinkTarget();
 		if ( $target ) {
 			$attribs['target'] = $target;
-			if ( !in_array( $target, [ '_self', '_parent', '_top' ], true ) ) {
-				// T133507. New windows can navigate parent cross-origin.
-				// Including noreferrer due to lacking browser
-				// support of noopener. Eventually noreferrer should be removed.
-				array_push( $attribs['rel'], 'noreferrer', 'noopener' );
-			}
+			// T133507/T427561: we used to set `rel` attributes here, but
+			// no longer need to do so.
 		}
 		return $attribs;
 	}

@@ -26,24 +26,13 @@ use Wikimedia\ParamValidator\ParamValidator;
 abstract class EditHandler extends ActionModuleBasedHandler {
 	use TokenAwareHandlerTrait;
 
-	protected Config $config;
-	protected IContentHandlerFactory $contentHandlerFactory;
-	protected TitleParser $titleParser;
-	protected TitleFormatter $titleFormatter;
-	protected RevisionLookup $revisionLookup;
-
 	public function __construct(
-		Config $config,
-		IContentHandlerFactory $contentHandlerFactory,
-		TitleParser $titleParser,
-		TitleFormatter $titleFormatter,
-		RevisionLookup $revisionLookup
+		protected readonly Config $config,
+		protected readonly IContentHandlerFactory $contentHandlerFactory,
+		protected readonly TitleParser $titleParser,
+		protected readonly TitleFormatter $titleFormatter,
+		protected readonly RevisionLookup $revisionLookup,
 	) {
-		$this->config = $config;
-		$this->contentHandlerFactory = $contentHandlerFactory;
-		$this->titleParser = $titleParser;
-		$this->titleFormatter = $titleFormatter;
-		$this->revisionLookup = $revisionLookup;
 	}
 
 	/** @inheritDoc */
@@ -116,31 +105,31 @@ abstract class EditHandler extends ActionModuleBasedHandler {
 	/**
 	 * @inheritDoc
 	 */
-	protected function throwHttpExceptionForActionModuleError( IApiMessage $msg, $statusCode = 400 ) {
+	protected function throwHttpExceptionForActionModuleError( IApiMessage $msg, $statusCode = 0 ) {
 		$code = $msg->getApiCode();
 
 		if ( $code === 'protectedpage' ) {
-			throw new LocalizedHttpException( MessageValue::newFromSpecifier( $msg ), 403 );
+			throw new LocalizedHttpException( $msg, 403 );
 		}
 
 		if ( $code === 'badtoken' ) {
-			throw new LocalizedHttpException( MessageValue::newFromSpecifier( $msg ), 403 );
+			throw new LocalizedHttpException( $msg, 403 );
 		}
 
 		if ( $code === 'missingtitle' ) {
-			throw new LocalizedHttpException( MessageValue::newFromSpecifier( $msg ), 404 );
+			throw new LocalizedHttpException( $msg, 404 );
 		}
 
 		if ( $code === 'articleexists' ) {
-			throw new LocalizedHttpException( MessageValue::newFromSpecifier( $msg ), 409 );
+			throw new LocalizedHttpException( $msg, 409 );
 		}
 
 		if ( $code === 'editconflict' ) {
-			throw new LocalizedHttpException( MessageValue::newFromSpecifier( $msg ), 409 );
+			throw new LocalizedHttpException( $msg, 409 );
 		}
 
 		if ( $code === 'ratelimited' ) {
-			throw new LocalizedHttpException( MessageValue::newFromSpecifier( $msg ), 429 );
+			throw new LocalizedHttpException( $msg, 429 );
 		}
 
 		// Fall through to generic handling of the error (status 400).
@@ -186,6 +175,7 @@ abstract class EditHandler extends ActionModuleBasedHandler {
 				// Handler::parseBodyData(), and return a 415 if it is not present.
 				ParamValidator::PARAM_REQUIRED => true,
 				Handler::PARAM_DESCRIPTION => new MessageValue( 'rest-requestheader-desc-contenttype' ),
+				Handler::PARAM_EXAMPLE => 'application/json',
 			],
 		];
 	}

@@ -10,26 +10,21 @@
 mw.editcheck.EditCheckGutterSectionWidget = function MWEditCheckGutterSectionWidget( config ) {
 	this.controller = config.controller;
 	this.actions = config.actions;
-
-	this.icon = new OO.ui.IconWidget();
-	this.iconLabel = new OO.ui.LabelWidget( {
-		label: this.actions.length.toString(),
-		invisibleLabel: this.actions.length === 1
-	} );
-
-	this.actionButton = new OO.ui.ButtonWidget( {
-		icon: 'check',
-		flags: [ 'invert' ],
-		label: 'act',
-		invisibleLabel: true,
-		framed: false
-	} );
-	this.actionButton.toggle( false );
+	this.navigableActions = config.navigableActions;
 
 	this.$element = $( '<div>' )
 		.addClass( 've-ui-editCheck-gutter-action' )
-		.append( this.icon.$element, this.iconLabel.$element, this.actionButton.$element )
 		.on( 'click', this.onClick.bind( this ) );
+
+	// The icon keeps itself in view while a tall section scrolls past
+	this.iconWidget = new mw.editcheck.EditCheckGutterSectionIconWidget( {
+		$section: this.$element
+	} );
+	this.$element.append( this.iconWidget.$element );
+
+	// Its metrics are viewport-derived, so refresh on resize. Rare, so debounced.
+	this.updateStickyDebounced = ve.debounce( this.updateSticky.bind( this ), 100 );
+	$( window ).on( 'resize', this.updateStickyDebounced );
 
 	if ( config.rect ) {
 		this.setPosition( config.rect );
@@ -55,14 +50,17 @@ mw.editcheck.EditCheckGutterSectionWidget.prototype.isFocused = function () {
  * @return {mw.editcheck.EditCheckAction}
  */
 mw.editcheck.EditCheckGutterSectionWidget.prototype.getPrimaryAction = function () {
-	if ( this.controller.focusedAction && this.actions.includes( this.controller.focusedAction ) ) {
+	// Regular actions take priority over systemCheck actions
+	const filteredActions = this.actions.filter( ( action ) => !action.check.isSystemCheck() );
+	if ( this.controller.focusedAction && filteredActions.includes( this.controller.focusedAction ) ) {
 		return this.controller.focusedAction;
 	}
-	const check = this.actions.find( ( action ) => !action.isSuggestion() );
+	// And checks take priority over suggestion actions
+	const check = filteredActions.find( ( action ) => !action.isSuggestion() );
 	if ( check ) {
 		return check;
 	}
-	return this.actions[ 0 ];
+	return filteredActions[ 0 ] || this.actions[ 0 ];
 };
 
 /**
@@ -70,6 +68,7 @@ mw.editcheck.EditCheckGutterSectionWidget.prototype.getPrimaryAction = function 
  */
 mw.editcheck.EditCheckGutterSectionWidget.prototype.update = function () {
 	const action = this.getPrimaryAction();
+	const allExperimentalSuggestions = this.actions.every( ( a ) => a.isExperimental() && a.isSuggestion() );
 
 	this.$element
 		.removeClass( ( index, classes ) => (
@@ -83,20 +82,11 @@ mw.editcheck.EditCheckGutterSectionWidget.prototype.update = function () {
 		.addClass( 've-ui-editCheck-gutter-action-' + action.getType() )
 		.toggleClass( 've-ui-editCheck-gutter-action-inactive', !this.isFocused() )
 		.toggleClass( 've-ui-editCheck-gutter-action-stale', action.isStale() )
-		.toggleClass( 've-ui-editCheck-gutter-action-suggestion', action.isSuggestion() );
+		.toggleClass( 've-ui-editCheck-gutter-action-suggestion', action.isSuggestion() )
+		.toggleClass( 've-ui-editCheck-gutter-action-quickaction', !!action.gutterQuickAction );
 
-	if ( action.gutterQuickAction ) {
-		this.$element.addClass( 've-ui-editCheck-gutter-action-quickaction' );
-		this.icon.toggle( false );
-		this.iconLabel.toggle( false );
-		this.actionButton.toggle( true );
-	} else {
-		this.icon.setIcon( mw.editcheck.EditCheckActionWidget.static.iconMap[ action.getType() ] || 'notice' );
-		this.icon.setFlags( action.getType() );
-		this.icon.toggle( true );
-		this.iconLabel.toggle( true );
-		this.actionButton.toggle( false );
-	}
+	const realActions = this.actions.filter( ( act ) => !act.check.isSystemCheck() );
+	this.iconWidget.setAction( action, realActions.length, allExperimentalSuggestions );
 };
 
 /**
@@ -114,6 +104,22 @@ mw.editcheck.EditCheckGutterSectionWidget.prototype.setPosition = function ( rec
 };
 
 /**
+ * Keep this section's icon in view as the section scrolls past. Call after moving
+ * the section, or when the viewport has changed.
+ */
+mw.editcheck.EditCheckGutterSectionWidget.prototype.updateSticky = function () {
+	// A debounced resize can still land after teardown
+	if ( !this.controller ) {
+		return;
+	}
+	this.iconWidget.setStickyMetrics(
+		mw.editcheck.EditCheckGutterSectionIconWidget.static.getStickyMetrics(
+			this.controller.getTarget()
+		)
+	);
+};
+
+/**
  * Handle click events
  */
 mw.editcheck.EditCheckGutterSectionWidget.prototype.onClick = function () {
@@ -121,6 +127,10 @@ mw.editcheck.EditCheckGutterSectionWidget.prototype.onClick = function () {
 		return;
 	}
 	const action = this.getPrimaryAction();
+	if ( !action.collapsible ) {
+		// e.g. a plain success message
+		return;
+	}
 	// Should we trigger the popup? By default yes, unless
 	// we're in the onBeforeSave mode where we can assume
 	// something else is handling it.
@@ -134,12 +144,16 @@ mw.editcheck.EditCheckGutterSectionWidget.prototype.onClick = function () {
 	if ( action.gutterQuickAction ) {
 		// This is an abridged set of what ve.ui.EditCheckDialog.prototype.onAct does
 		const promise = action.check.act( action.gutterQuickAction, action, surface );
-		this.actionButton.setDisabled( true );
+		this.iconWidget.setActing( true );
 		this.acting = true;
 		( promise || ve.createDeferred().resolve().promise() ).always( () => {
-			this.actionButton.setDisabled( false );
-			this.acting = false;
 			controller.updatePositionsDebounced();
+			if ( !this.controller ) {
+				// A redraw removed this widget while the action ran
+				return;
+			}
+			this.iconWidget.setActing( false );
+			this.acting = false;
 			if ( controller.getActions().includes( action ) ) {
 				// The action wasn't removed, so show its dialog again
 				this.showDialogWithAction( action );
@@ -147,10 +161,10 @@ mw.editcheck.EditCheckGutterSectionWidget.prototype.onClick = function () {
 		} );
 		return;
 	}
-	const currentWindow = surface.getToolbarDialogs( ve.ui.FixedEditCheckDialog.static.position ).getCurrentWindow();
+	const currentWindow = surface.getToolbarDialogs( ve.ui.MobileEditCheckDialog.static.position ).getCurrentWindow();
 	if (
-		currentWindow && currentWindow.constructor.static.name === 'fixedEditCheckDialog' &&
-		this.actions.every( ( sact ) => currentWindow.hasAction( sact ) )
+		currentWindow && currentWindow.constructor.static.name === 'mobileEditCheckDialog' &&
+		this.actions.every( ( sact ) => currentWindow.hasActionInSection( sact ) )
 	) {
 		// Second click: defocus and close
 		this.controller.focusAction( null );
@@ -165,45 +179,58 @@ mw.editcheck.EditCheckGutterSectionWidget.prototype.onClick = function () {
  * Show the edit check dialog with this widget's actions and with a specific action focused
  *
  * @param {mw.editcheck.EditCheckAction} action Action to focus
- * @param {boolean} [alignToTop] Align the selection to the top of the viewport
+ * @param {Object} [scrollConfig] Configuration for scrolling
  */
-mw.editcheck.EditCheckGutterSectionWidget.prototype.showDialogWithAction = function ( action, alignToTop ) {
+mw.editcheck.EditCheckGutterSectionWidget.prototype.showDialogWithAction = function ( action, scrollConfig ) {
 	const controller = this.controller;
 	const surface = controller.surface;
 	action.select( surface, false, false );
-	const currentWindow = surface.getToolbarDialogs( ve.ui.FixedEditCheckDialog.static.position ).getCurrentWindow();
-	if ( !currentWindow || currentWindow.constructor.static.name !== 'fixedEditCheckDialog' ) {
-		if ( alignToTop ) {
+	const currentWindow = surface.getToolbarDialogs( ve.ui.MobileEditCheckDialog.static.position ).getCurrentWindow();
+	if ( !currentWindow || currentWindow.constructor.static.name !== 'mobileEditCheckDialog' ) {
+		let scrollPromise;
+		if ( scrollConfig && scrollConfig.alignToTop ) {
 			// Scroll immediately, because we don't need to wait for the padding to settle
-			controller.focusAction( action, true, alignToTop );
+			scrollPromise = controller.focusAction( action, true, scrollConfig );
+		} else {
+			scrollPromise = ve.createDeferred().resolve().promise();
 		}
 		const windowAction = ve.ui.actionFactory.create( 'window', this.controller.surface, 'check' );
-		windowAction.open(
-			'fixedEditCheckDialog',
-			{
-				controller,
-				inBeforeSave: false,
-				actions: this.actions,
-				newActions: [ action ],
-				footer: this.actions.length !== 1,
-				// Just filter out any discarded actions from the allowed set
-				updateFilter: ( updatedActions, newActions, discardedActions, prevActions ) => prevActions.filter( ( a ) => !discardedActions.includes( a ) )
-			}
-		).then( () => {
-			if ( alignToTop ) {
+		scrollPromise.then( () => (
+			windowAction.open(
+				'mobileEditCheckDialog',
+				{
+					controller,
+					inBeforeSave: false,
+					scope: this.navigableActions,
+					newActions: [ action ],
+					sectionActions: this.actions,
+					footer: true
+				}
+			).then(
+				// Note: windowAction.open returns a thenable window lifecycle instance... which
+				// resolves when the window closes. Get `opening` from the instance:
+				( instance ) => instance.opened
+			)
+		) ).then( () => {
+			if ( scrollConfig && scrollConfig.alignToTop ) {
 				// We already focused and scrolled because it was safe to do so
 				return;
 			}
-			// Wait for window to open and new surface padding to be applied
-			// before trying to focus and scroll.
+			// Wait for new surface padding to be applied before trying to
+			// focus and scroll. `opened` does not include the surrounding
+			// animation, so wait for it too.
 			setTimeout( () => {
-				controller.focusAction( action, true, alignToTop );
+				if ( action.completed ) {
+					// The action was resolved while waiting
+					return;
+				}
+				controller.focusAction( action, true, scrollConfig );
 			}, OO.ui.theme.getDialogTransitionDuration() );
 		} );
 	} else {
-		controller.focusAction( action, true, alignToTop );
-		currentWindow.showActions( this.actions, [ action ] );
-		currentWindow.footer.toggle( this.actions.length !== 1 );
+		controller.focusAction( action, true, scrollConfig );
+		currentWindow.setScope( this.navigableActions, action );
+		currentWindow.sectionActions = this.actions;
 	}
 };
 
@@ -211,6 +238,8 @@ mw.editcheck.EditCheckGutterSectionWidget.prototype.showDialogWithAction = funct
  * Teardown the widget
  */
 mw.editcheck.EditCheckGutterSectionWidget.prototype.teardown = function () {
+	$( window ).off( 'resize', this.updateStickyDebounced );
+	this.iconWidget.teardown();
 	this.$element.remove();
 
 	this.controller = null;

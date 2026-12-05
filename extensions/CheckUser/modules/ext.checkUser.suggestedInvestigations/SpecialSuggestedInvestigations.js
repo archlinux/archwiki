@@ -1,5 +1,6 @@
 'use strict';
 
+const utils = require( './utils.js' );
 /**
  * Runs the JavaScript for the Special:SuggestedInvestigations page, called from the dispatcher.
  *
@@ -88,11 +89,23 @@ module.exports = function ( win ) {
 		}
 	} );
 
+	const activeFilters = mw.config.get( 'wgCheckUserSuggestedInvestigationsActiveFilters' );
+
+	$( '.mw-checkuser-suggestedinvestigations-queue-view-button' ).on( 'click', function () {
+		const newQueueView = $( this ).attr( 'data-queue-view' );
+		const currentQueueView = mw.config.get( 'wgCheckUserSuggestedInvestigationsQueueView' );
+		if ( newQueueView !== currentQueueView ) {
+			utils.updateFiltersOnPage( {
+				queueView: newQueueView,
+				username: activeFilters.username || [] // T438308
+			}, win );
+		}
+	} );
+
 	// Render the filter dialog when any of the filter buttons are clicked
 	const FilterDialog = require( './components/FilterDialog.vue' );
 
 	let suggestedInvestigationsFilterApp = null;
-	const activeFilters = mw.config.get( 'wgCheckUserSuggestedInvestigationsActiveFilters' );
 
 	$( '.mw-checkuser-suggestedinvestigations-filter-button' ).on( 'click', ( event ) => {
 		event.preventDefault();

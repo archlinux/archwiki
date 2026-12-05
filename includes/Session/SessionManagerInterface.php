@@ -8,6 +8,7 @@ namespace MediaWiki\Session;
 
 use MediaWiki\Request\WebRequest;
 use MediaWiki\User\User;
+use MediaWiki\User\UserIdentity;
 use Psr\Log\LoggerAwareInterface;
 
 /**
@@ -89,4 +90,32 @@ interface SessionManagerInterface extends LoggerAwareInterface {
 	 */
 	public function getVaryCookies();
 
+	/**
+	 * Gathers the OpenAPI security schemes from all registered SessionProviders.
+	 *
+	 * @since 1.47
+	 * @return array<string, array> An associative array of security schemes for the OpenAPI
+	 *   components.securitySchemes object.
+	 */
+	public function getAllOpenApiSecuritySchemes(): array;
+
+	/**
+	 * Return a set of key-value pairs applicable for use as claims in a JSON Web Token.
+	 *
+	 * @param UserIdentity $user The user who is the subject of the claim.
+	 * @return array A set of JWT claims (key-value pairs) as a JSON array.
+	 *
+	 * @since 1.47
+	 */
+	public function getJwtData( UserIdentity $user ): array;
+
+	/**
+	 * Return a string that can be used to identify a user (e.g. in a JWT 'sub' field).
+	 *
+	 * @param UserIdentity $user The user who is the subject of the claim.
+	 * @return string identifier of the form `mw:<scope>:<id>` for non-anonymous users, mw:anon for anons.
+	 *
+	 * @since 1.47
+	 */
+	public function getSubjectIdentifier( UserIdentity $user ): string;
 }

@@ -1,4 +1,5 @@
 <?php
+declare( strict_types=1 );
 
 /**
  * @license GPL-2.0-or-later
@@ -24,15 +25,18 @@ use UnexpectedValueException;
  * @ingroup Extensions
  */
 class RecoveryCodeKeys extends AuthKey {
+	public const int VERSION = 1;
+
 	/** @var RecoveryCode[] List of recovery codes in this key */
 	private array $recoveryCodes;
 
+	public bool $forceReEncrypt = false;
+
 	/**
-	 * @param array $data
 	 * @return RecoveryCodeKeys|null on invalid data
 	 * @throws UnexpectedValueException When encryption is not configured but db is encrypted
 	 */
-	public static function newFromArray( array $data ) {
+	public static function newFromArray( array $data, bool $fromMaintenanceScript = false ) {
 		if ( !array_key_exists( 'recoverycodekeys', $data ) ) {
 			return null;
 		}
@@ -45,7 +49,11 @@ class RecoveryCodeKeys extends AuthKey {
 				$codeData = [];
 			}
 
-			if ( isset( $data['nonce'] ) ) {
+			if (
+				( !$fromMaintenanceScript && isset( $data['version'] ) && $data['format'] === 'encrypted' ) ||
+				// If we're being called from a maintenance script, allow the old format.
+				( $fromMaintenanceScript && isset( $data['nonce'] ) )
+			) {
 				$recoveryCodes[] = RecoveryCode::newFromEncrypted( $code, $data['nonce'], $codeData );
 			} else {
 				$recoveryCodes[] = RecoveryCode::newFromPlaintext( $code, $codeData );
@@ -159,15 +167,29 @@ class RecoveryCodeKeys extends AuthKey {
 	}
 
 	/**
-	 * Removes all codes with expiration date from this key
+	 * Removes all codes with expiration date from this key. Does not remove initial codes.
 	 */
 	public function removeTemporaryCodes(): void {
-		$this->recoveryCodes = array_filter( $this->recoveryCodes, static fn ( $code ) => $code->isPermanent() );
+		$this->recoveryCodes = array_filter(
+			$this->recoveryCodes,
+			static fn ( RecoveryCode $code ) =>
+				$code->isPermanent() || $code->isInitial()
+		);
+	}
+
+	/**
+	 * Removes all initial codes from this key.
+	 */
+	public function removeInitialCodes(): void {
+		$this->recoveryCodes = array_filter(
+			$this->recoveryCodes,
+			static fn ( RecoveryCode $code ) => !$code->isInitial()
+		);
 	}
 
 	/**
 	 * Returns the number of recovery codes to generate by default. Ensures that the return value is not
-	 * greater than value returned by {@see getMaxNumberOfCodes}.
+	 * greater than the value returned by {@see getMaxNumberOfCodes}.
 	 */
 	private function getNumberOfCodesToGenerate(): int {
 		$codesCount = MediaWikiServices::getInstance()->getMainConfig()->get( 'OATHRecoveryCodesCount' );
@@ -238,7 +260,8 @@ class RecoveryCodeKeys extends AuthKey {
 		// T408299 - array_values() to renumber array keys
 		$codes = array_values( $this->recoveryCodes );
 
-		$encryptionHelper = OATHAuthServices::getInstance()->getEncryptionHelper();
+		$encryptionHelper = OATHAuthServices::getInstance( MediaWikiServices::getInstance() )
+			->getEncryptionHelper();
 		if ( !$encryptionHelper->isEnabled() || !count( $codes ) ) {
 			// fallback to unencrypted recovery codes
 			$plaintextCodes = [];
@@ -250,15 +273,21 @@ class RecoveryCodeKeys extends AuthKey {
 				}
 			}
 			return [
+				'version' => self::VERSION,
+				'format' => 'unencrypted',
 				'recoverycodekeys' => $plaintextCodes
 			];
 		}
 
 		// Ensure that all codes are encoded using the same nonce
-		$nonce = $codes[0]->getNonce() ?? $encryptionHelper->generateNonce();
+		if ( $this->forceReEncrypt ) {
+			$nonce = $encryptionHelper->generateNonce();
+		} else {
+			$nonce = $codes[0]->getNonce() ?? $encryptionHelper->generateNonce();
+		}
 		$encryptedCodes = [];
 		foreach ( $codes as $code ) {
-			if ( $code->getData() ) {
+			if ( !$this->forceReEncrypt && $code->getData() ) {
 				$encryptedCodes[] = [ $code->encryptCode( $nonce ), $code->getData() ];
 			} else {
 				$encryptedCodes[] = $code->encryptCode( $nonce );
@@ -266,6 +295,8 @@ class RecoveryCodeKeys extends AuthKey {
 		}
 
 		return [
+			'version' => self::VERSION,
+			'format' => 'encrypted',
 			'recoverycodekeys' => $encryptedCodes,
 			'nonce' => $nonce,
 		];

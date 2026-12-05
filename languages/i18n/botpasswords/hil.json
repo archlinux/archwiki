@@ -13,6 +13,7 @@
 	"botpasswords-createnew": "Maghimo sang bag-o nga password sang bot",
 	"botpasswords-editexisting": "I-edit ang nagaluntad nga password sang bot",
 	"botpasswords-label-needsreset": "(kinahanglan i-reset ang password)",
+	"botpasswords-reset-instructions": "Para ma-reset ang password sang bot: i-klik ang nagakaigo nga entry sa idalom, tan-awa ang \"$1\", kag i-klik ang \"$2\". Para sa dugang nga impormasyon, tan-awa ang [[mw:Manual:Bot_passwords|ang dokumentasyon]].",
 	"botpasswords-label-appid": "Ngalan sang bot:",
 	"botpasswords-label-create": "Naghimo",
 	"botpasswords-label-update": "Paathag",

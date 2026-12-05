@@ -67,7 +67,9 @@ final class PolicyMappingsExtension extends Extension implements Countable, Iter
         $mappings = [];
         foreach ($this->mappings as $mapping) {
             $idp = $mapping->issuerDomainPolicy();
-            $mappings[$idp] ??= [];
+            if (! isset($mappings[$idp])) {
+                $mappings[$idp] = [];
+            }
             array_push($mappings[$idp], $mapping->subjectDomainPolicy());
         }
         return $mappings;

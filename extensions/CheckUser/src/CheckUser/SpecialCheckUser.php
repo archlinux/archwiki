@@ -1,5 +1,7 @@
 <?php
 
+declare( strict_types=1 );
+
 namespace MediaWiki\Extension\CheckUser\CheckUser;
 
 use MediaWiki\Block\DatabaseBlockStore;
@@ -14,8 +16,8 @@ use MediaWiki\Extension\CheckUser\CheckUser\Widgets\CIDRCalculator;
 use MediaWiki\Extension\CheckUser\Hook\HookRunner;
 use MediaWiki\Extension\CheckUser\Services\CheckUserLogService;
 use MediaWiki\Extension\CheckUser\Services\CheckUserLookupUtils;
+use MediaWiki\Extension\CheckUser\Services\CheckUserMultiLockUrlLookup;
 use MediaWiki\Extension\CheckUser\Services\CheckUserUtilityService;
-use MediaWiki\Extension\CheckUser\Services\TokenManager;
 use MediaWiki\Extension\CheckUser\Services\TokenQueryManager;
 use MediaWiki\Extension\CheckUser\Services\UserAgentClientHintsFormatter;
 use MediaWiki\Extension\CheckUser\Services\UserAgentClientHintsLookup;
@@ -91,6 +93,7 @@ class SpecialCheckUser extends SpecialPage {
 		private readonly TempUserConfig $tempUserConfig,
 		private readonly SuggestedInvestigationsMessageRenderer $suggestedInvestigationsMessageRenderer,
 		private readonly SuggestedInvestigationsCaseLookupService $siCaseLookupService,
+		private readonly CheckUserMultiLockUrlLookup $multiLockUrlLookup,
 	) {
 		parent::__construct( 'CheckUser' );
 
@@ -140,10 +143,7 @@ class SpecialCheckUser extends SpecialPage {
 		// If the client has provided a token, they are trying to paginate.
 		//  If the token is valid, then use the values from this and later
 		//  don't log this as a new check.
-		$tokenData = $this->tokenQueryManager->getDataFromRequest(
-			$this->getRequest(),
-			TokenManager::AUDIENCE_CHECKUSER
-		);
+		$tokenData = $this->tokenQueryManager->getDataFromRequest( $this->getRequest() );
 		$validatedRequest = $this->getRequest();
 		$user = '';
 		if ( $tokenData ) {
@@ -460,7 +460,8 @@ class SpecialCheckUser extends SpecialPage {
 	}
 
 	protected function checkReason(): bool {
-		return ( !$this->getConfig()->get( 'CheckUserForceSummary' ) || strlen( $this->opts->getValue( 'reason' ) ) );
+		return ( !$this->getConfig()->get( 'CheckUserForceSummary' ) ||
+			strlen( (string)$this->opts->getValue( 'reason' ) ) );
 	}
 
 	/**
@@ -515,7 +516,8 @@ class SpecialCheckUser extends SpecialPage {
 				$this->blockStore,
 				$this->linkBatchFactory,
 				$this->tempUserConfig,
-				$this->siCaseLookupService
+				$this->siCaseLookupService,
+				$this->multiLockUrlLookup
 			),
 			self::SUBTYPE_GET_ACTIONS => new CheckUserGetActionsPager(
 				$this->opts,
@@ -566,6 +568,7 @@ class SpecialCheckUser extends SpecialPage {
 	}
 
 	/**
+	 * @codeCoverageIgnore Merely declarative
 	 * @inheritDoc
 	 */
 	protected function getGroupName() {

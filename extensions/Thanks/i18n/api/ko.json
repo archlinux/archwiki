@@ -2,8 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"In2acous",
-			"Ykhwong",
-			"Tensama0415"
+			"Tensama0415",
+			"Ykhwong"
 		]
 	},
 	"apihelp-flowthank-summary": "플로 댓글에 공개 감사 표현 알림 보내기",

@@ -12,9 +12,9 @@ use Exception;
 use InvalidArgumentException;
 use Less_Environment;
 use Less_Parser;
-use LogicException;
 use MediaWiki\CommentStore\CommentStore;
 use MediaWiki\Config\Config;
+use MediaWiki\Context\RequestContext;
 use MediaWiki\Exception\MWExceptionHandler;
 use MediaWiki\Exception\MWExceptionRenderer;
 use MediaWiki\HookContainer\HookContainer;
@@ -22,7 +22,6 @@ use MediaWiki\Html\Html;
 use MediaWiki\Html\HtmlJsCode;
 use MediaWiki\MainConfigNames;
 use MediaWiki\MediaWikiServices;
-use MediaWiki\Output\OutputPage;
 use MediaWiki\Profiler\ProfilingContext;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Request\HeaderCallback;
@@ -37,6 +36,7 @@ use RuntimeException;
 use stdClass;
 use Throwable;
 use UnexpectedValueException;
+use Wikimedia\Http\HttpHeader;
 use Wikimedia\Http\HttpStatus;
 use Wikimedia\Minify\CSSMin;
 use Wikimedia\Minify\IdentityMinifierState;
@@ -257,11 +257,8 @@ class ResourceLoader implements LoggerAwareInterface {
 		foreach ( $registrations as $name => $info ) {
 			// Warn on duplicate registrations
 			if ( isset( $this->moduleInfos[$name] ) ) {
-				// A module has already been registered by this name
-				$this->logger->warning(
-					'ResourceLoader duplicate registration warning. ' .
-					'Another module has already been registered as ' . $name
-				);
+				// (T438387) Add a PHP warning to make CI & production log this in channel:error
+				trigger_error( "ResourceLoader duplicate module registration: \"$name\"", E_USER_WARNING );
 			}
 
 			// Check validity
@@ -837,24 +834,24 @@ class ResourceLoader implements LoggerAwareInterface {
 		if ( $context->getImageObj() ) {
 			// Output different headers if we're outputting textual errors.
 			if ( $errors ) {
-				header( 'Content-Type: text/plain; charset=utf-8' );
+				HttpHeader::send( 'Content-Type: text/plain; charset=utf-8' );
 			} else {
 				$context->getImageObj()->sendResponseHeaders( $context );
 			}
 		} elseif ( $context->isSourceMap() ) {
-			header( 'Content-Type: application/json' );
+			HttpHeader::send( 'Content-Type: application/json' );
 		} elseif ( $context->getOnly() === 'styles' ) {
-			header( 'Content-Type: text/css; charset=utf-8' );
-			header( 'Access-Control-Allow-Origin: *' );
+			HttpHeader::send( 'Content-Type: text/css; charset=utf-8' );
+			HttpHeader::send( 'Access-Control-Allow-Origin: *' );
 		} else {
-			header( 'Content-Type: text/javascript; charset=utf-8' );
+			HttpHeader::send( 'Content-Type: text/javascript; charset=utf-8' );
 		}
 		// See RFC 2616 § 14.19 ETag
 		// https://www.w3.org/Protocols/rfc2616/rfc2616-sec14.html#sec14.19
-		header( 'ETag: ' . $etag );
+		HttpHeader::send( 'ETag: ' . $etag );
 		if ( $context->getDebug() ) {
 			// Do not cache debug responses
-			header( 'Cache-Control: private, no-cache, must-revalidate' );
+			HttpHeader::send( 'Cache-Control: private, no-cache, must-revalidate' );
 		} else {
 			// T132418: When a resource expires mid-way a browsing session, prefer to renew it in
 			// the background instead of blocking the next page load (eg. startup module, or CSS).
@@ -862,12 +859,12 @@ class ResourceLoader implements LoggerAwareInterface {
 				? ", stale-while-revalidate=" . min( 60, intval( $maxage / 2 ) )
 				: ''
 			);
-			header( "Cache-Control: public, max-age=$maxage, s-maxage=$maxage" . $staleDirective );
-			header( 'Expires: ' . ConvertibleTimestamp::convert( TS::RFC2822, time() + $maxage ) );
+			HttpHeader::send( "Cache-Control: public, max-age=$maxage, s-maxage=$maxage" . $staleDirective );
+			HttpHeader::send( 'Expires: ' . ConvertibleTimestamp::convert( TS::RFC2822, time() + $maxage ) );
 		}
 
 		foreach ( $this->extraHeaders as $header ) {
-			header( $header );
+			HttpHeader::send( $header );
 		}
 	}
 
@@ -926,8 +923,8 @@ class ResourceLoader implements LoggerAwareInterface {
 	 */
 	private function sendSourceMapVersionMismatch( $currentVersion ) {
 		HttpStatus::header( 404 );
-		header( 'Content-Type: text/plain; charset=utf-8' );
-		header( 'X-Content-Type-Options: nosniff' );
+		HttpHeader::send( 'Content-Type: text/plain; charset=utf-8' );
+		HttpHeader::send( 'X-Content-Type-Options: nosniff' );
 		echo "Can't deliver a source map for the requested version " .
 			"since the version is now '$currentVersion'\n";
 	}
@@ -938,8 +935,8 @@ class ResourceLoader implements LoggerAwareInterface {
 	 */
 	private function sendSourceMapTypeNotImplemented() {
 		HttpStatus::header( 404 );
-		header( 'Content-Type: text/plain; charset=utf-8' );
-		header( 'X-Content-Type-Options: nosniff' );
+		HttpHeader::send( 'Content-Type: text/plain; charset=utf-8' );
+		HttpHeader::send( 'X-Content-Type-Options: nosniff' );
 		echo "Can't make a source map for this content type\n";
 	}
 
@@ -1484,14 +1481,11 @@ MESSAGE;
 	 * Combines an associative array mapping media type to CSS into a
 	 * single stylesheet with "@media" blocks.
 	 *
+	 * @internal For use by ResourceLoader and Installer
 	 * @param array<string,string|string[]> $stylePairs Map from media type to CSS string(s)
-	 * @param WebRequest|null $request Null (deprecated since 1.46) falls back to $wgRequest
 	 * @return string[] CSS strings
 	 */
-	public static function makeCombinedStyles( array $stylePairs, $request = null ) {
-		if ( $request === null ) {
-			wfDeprecated( __METHOD__ . ' with null $request', '1.46' );
-		}
+	public static function makeCombinedStyles( array $stylePairs ) {
 		$out = [];
 		foreach ( $stylePairs as $media => $styles ) {
 			// FileModule::getStyle can return the styles as a string or an
@@ -1503,9 +1497,6 @@ MESSAGE;
 				if ( $style === '' ) {
 					continue;
 				}
-				// Transform the media type based on request params and config
-				// The way that this relies on $wgRequest to propagate request params is slightly evil
-				$media = OutputPage::transformCssMedia( $media, $request );
 
 				if ( $media === '' || $media == 'all' ) {
 					$out[] = $style;
@@ -1516,33 +1507,6 @@ MESSAGE;
 			}
 		}
 		return $out;
-	}
-
-	/**
-	 * Wrapper around json_encode that avoids needless escapes,
-	 * and pretty-prints in debug mode.
-	 *
-	 * @param mixed $data
-	 * @return string|false JSON string, false on error
-	 */
-	private static function encodeJsonForScript( $data ) {
-		// Keep output as small as possible by disabling needless escape modes
-		// that PHP uses by default.
-		// However, while most module scripts are only served on HTTP responses
-		// for JavaScript, some modules can also be embedded in the HTML as inline
-		// scripts. This, and the fact that we sometimes need to export strings
-		// containing user-generated content and labels that may genuinely contain
-		// a sequences like "</script>", we need to encode either '/' or '<'.
-		// By default PHP escapes '/'. Let's escape '<' instead which is less common
-		// and allows URLs to mostly remain readable.
-		$jsonFlags = JSON_UNESCAPED_SLASHES |
-			JSON_UNESCAPED_UNICODE |
-			JSON_HEX_TAG |
-			JSON_HEX_AMP;
-		if ( self::inDebugMode() ) {
-			$jsonFlags |= JSON_PRETTY_PRINT;
-		}
-		return json_encode( $data, $jsonFlags );
 	}
 
 	/**
@@ -1719,32 +1683,6 @@ MESSAGE;
 	}
 
 	/**
-	 * Return JS code which will set the MediaWiki configuration array to
-	 * the given value.
-	 *
-	 * @param array $configuration List of configuration values keyed by variable name
-	 * @return string JavaScript code
-	 * @throws LogicException
-	 *
-	 * @deprecated since 1.44; hard-deprecated since 1.46. Consider using package files
-	 * instead or you can return mw.config.set() combined with RL\Context::encodeJson,
-	 * if available. If not, use FormatJson::encode.
-	 */
-	public static function makeConfigSetScript( array $configuration ) {
-		wfDeprecated( __METHOD__, '1.44' );
-		$json = self::encodeJsonForScript( $configuration );
-		if ( $json === false ) {
-			$e = new LogicException(
-				'JSON serialization of config data failed. ' .
-				'This usually means the config data is not valid UTF-8.'
-			);
-			MWExceptionHandler::logException( $e );
-			return 'mw.log.error(' . self::encodeJsonForScript( $e->__toString() ) . ');';
-		}
-		return "mw.config.set($json);";
-	}
-
-	/**
 	 * Convert an array of module names to a packed query string.
 	 *
 	 * For example, `[ 'foo.bar', 'foo.baz', 'bar.baz', 'bar.quux' ]`
@@ -1820,16 +1758,17 @@ MESSAGE;
 	 * - 2) Cookie,
 	 * - 3) Site configuration.
 	 *
+	 * @deprecated since 1.47
 	 * @return int
 	 */
 	public static function inDebugMode() {
+		wfDeprecated( __METHOD__, '1.47' );
 		if ( self::$debugMode === null ) {
-			global $wgRequest;
-
 			$resourceLoaderDebug = MediaWikiServices::getInstance()->getMainConfig()->get(
 				MainConfigNames::ResourceLoaderDebug );
-			$str = $wgRequest->getRawVal( 'debug' ) ??
-				$wgRequest->getCookie( 'resourceLoaderDebug', '', $resourceLoaderDebug ? 'true' : '' );
+			$request = RequestContext::getMain()->getRequest();
+			$str = $request->getRawVal( 'debug' ) ??
+				$request->getCookie( 'resourceLoaderDebug', '', $resourceLoaderDebug ? 'true' : '' );
 			self::$debugMode = Context::debugFromString( $str );
 		}
 		return self::$debugMode;
@@ -1887,7 +1826,7 @@ MESSAGE;
 			$context->getVersion(),
 			$context->getDebug(),
 			$context->getOnly(),
-			$context->getRequest()->getBool( 'printable' ),
+			null,
 			null,
 			$extraQuery
 		);
@@ -1904,14 +1843,14 @@ MESSAGE;
 	 * @param string|null $version
 	 * @param int $debug
 	 * @param string|null $only
-	 * @param bool $printable
+	 * @param bool|null $printable Unused as of MW 1.47
 	 * @param bool|null $handheld Unused as of MW 1.38
 	 * @param array $extraQuery
 	 * @return array
 	 */
 	public static function makeLoaderQuery( array $modules, $lang, $skin, $user = null,
 		$version = null, $debug = Context::DEBUG_OFF, $only = null,
-		$printable = false, $handheld = null, array $extraQuery = []
+		$printable = null, $handheld = null, array $extraQuery = []
 	) {
 		$query = [
 			'modules' => self::makePackedModulesString( $modules ),
@@ -1937,9 +1876,6 @@ MESSAGE;
 		}
 		if ( $only !== null ) {
 			$query['only'] = $only;
-		}
-		if ( $printable ) {
-			$query['printable'] = 1;
 		}
 		foreach ( $extraQuery as $name => $value ) {
 			$query[$name] = $value;

@@ -50,15 +50,12 @@ class HookContainer implements SalvageableService {
 	 * - the second is a list of handlers
 	 * - each handler is an associative array with some well known keys, as returned by normalizeHandler()
 	 * @var array<array>
-	 * @phan-var array<string,array<string|int,array{callback:callable,functionName:string}>>
+	 * @phan-var array<string,array<string|int,array{callback:callable,functionName?:string}>>
 	 */
 	private $handlers = [];
 
 	/** @var array<object> handler name and their handler objects */
 	private $handlerObjects = [];
-
-	/** @var HookRegistry */
-	private $registry;
 
 	/**
 	 * Handlers registered by calling register().
@@ -66,18 +63,13 @@ class HookContainer implements SalvageableService {
 	 */
 	private $extraHandlers = [];
 
-	/** @var ObjectFactory */
-	private $objectFactory;
-
 	/** @var int The next ID to be used by scopedRegister() */
 	private $nextScopedRegisterId = 0;
 
 	public function __construct(
-		HookRegistry $hookRegistry,
-		ObjectFactory $objectFactory
+		private readonly HookRegistry $hookRegistry,
+		private readonly ObjectFactory $objectFactory,
 	) {
-		$this->registry = $hookRegistry;
-		$this->objectFactory = $objectFactory;
 	}
 
 	/**
@@ -137,7 +129,7 @@ class HookContainer implements SalvageableService {
 			// Handler returned false, signal abort to caller
 			if ( $return === false ) {
 				if ( !$abortable ) {
-					throw new UnexpectedValueException( "Handler {$handler['functionName']}" .
+					throw new UnexpectedValueException( 'Handler ' . self::getHandlerName( $handler ) .
 						" return false for unabortable $hook." );
 				}
 
@@ -145,7 +137,7 @@ class HookContainer implements SalvageableService {
 			} elseif ( $return !== null && $return !== true ) {
 				throw new UnexpectedValueException(
 					"Hook handlers can only return null or a boolean. Got an unexpected value from " .
-					"handler {$handler['functionName']} for $hook" );
+					'handler ' . self::getHandlerName( $handler ) . " for $hook" );
 			}
 		}
 
@@ -247,8 +239,9 @@ class HookContainer implements SalvageableService {
 	 *
 	 * @return array|false
 	 *  - callback: (callable) Executable handler function
-	 *  - functionName: (string) Handler name for passing to wfDeprecated() or Exceptions thrown
-	 * @phan-return array{callback:callable,functionName:string}|false
+	 *  - functionName: (string, optional) Handler name for passing to wfDeprecated() or
+	 *    Exceptions thrown. Use getHandlerName() instead, which computes it if not set.
+	 * @phan-return array{callback:callable,functionName?:string}|false
 	 */
 	private function normalizeHandler( string $hook, $handler, array $options = [] ) {
 		// 1 - Class instance with `on$hook` method.
@@ -270,7 +263,6 @@ class HookContainer implements SalvageableService {
 		if ( self::mayBeCallable( $handler ) ) {
 			return [
 				'callback' => $handler,
-				'functionName' => self::callableToString( $handler ),
 			];
 		}
 
@@ -278,7 +270,7 @@ class HookContainer implements SalvageableService {
 		if ( is_array( $handler ) && !empty( $handler['handler'] ) ) {
 			// Skip hooks that both acknowledge deprecation and are deprecated in core
 			if ( $handler['deprecated'] ?? false ) {
-				$deprecatedHooks = $this->registry->getDeprecatedHooks();
+				$deprecatedHooks = $this->hookRegistry->getDeprecatedHooks();
 				$deprecated = $deprecatedHooks->isHookDeprecated( $hook );
 				if ( $deprecated ) {
 					return false;
@@ -288,7 +280,6 @@ class HookContainer implements SalvageableService {
 			$callback = $this->makeExtensionHandlerCallback( $hook, $handler, $options );
 			return [
 				'callback' => $callback,
-				'functionName' => self::callableToString( $callback ),
 			];
 		}
 
@@ -379,8 +370,8 @@ class HookContainer implements SalvageableService {
 		$names = array_merge(
 			array_keys( array_filter( $this->handlers ) ),
 			array_keys( array_filter( $this->extraHandlers ) ),
-			array_keys( array_filter( $this->registry->getGlobalHooks() ) ),
-			array_keys( array_filter( $this->registry->getExtensionHooks() ) )
+			array_keys( array_filter( $this->hookRegistry->getGlobalHooks() ) ),
+			array_keys( array_filter( $this->hookRegistry->getExtensionHooks() ) )
 		);
 
 		return array_unique( $names );
@@ -393,13 +384,13 @@ class HookContainer implements SalvageableService {
 	 * @param array $options Handler options, which may include:
 	 *   - noServices: Do not allow hook handlers with service dependencies
 	 * @return array[] A list of handler entries
-	 * @phan-return array<string|int,array{callback:callable,functionName:string}>
+	 * @phan-return array<string|int,array{callback:callable,functionName?:string}>
 	 */
 	private function getHandlers( string $hook, array $options = [] ): array {
 		if ( !isset( $this->handlers[$hook] ) ) {
 			$handlers = [];
-			$registeredHooks = $this->registry->getExtensionHooks();
-			$configuredHooks = $this->registry->getGlobalHooks();
+			$registeredHooks = $this->hookRegistry->getExtensionHooks();
+			$configuredHooks = $this->hookRegistry->getGlobalHooks();
 
 			$rawHandlers = array_merge(
 				$configuredHooks[ $hook ] ?? [],
@@ -437,8 +428,8 @@ class HookContainer implements SalvageableService {
 		if ( isset( $this->handlers[ $hook ] ) ) {
 			$rawHandlers = $this->handlers[ $hook ];
 		} else {
-			$registeredHooks = $this->registry->getExtensionHooks();
-			$configuredHooks = $this->registry->getGlobalHooks();
+			$registeredHooks = $this->hookRegistry->getExtensionHooks();
+			$configuredHooks = $this->hookRegistry->getGlobalHooks();
 
 			$rawHandlers = array_merge(
 				$configuredHooks[ $hook ] ?? [],
@@ -485,7 +476,16 @@ class HookContainer implements SalvageableService {
 		}
 
 		$handler = $this->normalizeHandler( $hook, $handler );
-		return $handler ? $handler['functionName'] : null;
+		return $handler ? self::getHandlerName( $handler ) : null;
+	}
+
+	/**
+	 * @param array $handler A normalized handler, as returned by normalizeHandler()
+	 * @phan-param array{callback:callable,functionName?:string} $handler
+	 * @return string
+	 */
+	private static function getHandlerName( array $handler ): string {
+		return $handler['functionName'] ?? self::callableToString( $handler['callback'] );
 	}
 
 	/**
@@ -495,8 +495,8 @@ class HookContainer implements SalvageableService {
 	 * 3. an extension registers a handler in the new way but does not acknowledge deprecation
 	 */
 	public function emitDeprecationWarnings() {
-		$deprecatedHooks = $this->registry->getDeprecatedHooks();
-		$extensionHooks = $this->registry->getExtensionHooks();
+		$deprecatedHooks = $this->hookRegistry->getDeprecatedHooks();
+		$extensionHooks = $this->hookRegistry->getExtensionHooks();
 
 		foreach ( $extensionHooks as $name => $handlers ) {
 			if ( $deprecatedHooks->isHookDeprecated( $name ) ) {
@@ -531,7 +531,7 @@ class HookContainer implements SalvageableService {
 	 */
 	private function checkDeprecation( string $hook, $handler, ?array $deprecationInfo = null ): void {
 		if ( !$deprecationInfo ) {
-			$deprecatedHooks = $this->registry->getDeprecatedHooks();
+			$deprecatedHooks = $this->hookRegistry->getDeprecatedHooks();
 			$deprecationInfo = $deprecatedHooks->getDeprecationInfo( $hook );
 		}
 

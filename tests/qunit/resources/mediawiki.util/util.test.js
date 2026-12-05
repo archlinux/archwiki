@@ -156,6 +156,28 @@ QUnit.module( 'mediawiki.util', QUnit.newMwEnvironment( {
 		href = util.getUrl( 'Sandbox', {} );
 		assert.strictEqual( href, '/wiki/Sandbox', 'title with empty query string' );
 
+		// T424249
+		mw.config.set( {
+			wgVariantArticlePath: '/$2/$1',
+			wgUserVariant: 'zh-my'
+		} );
+		href = util.getUrl( 'Sandbox' );
+		assert.strictEqual( href, '/zh-my/Sandbox', 'title with variant' );
+
+		href = util.getUrl( 'Sandbox', { variant: 'zh-cn' } );
+		assert.strictEqual( href, '/zh-cn/Sandbox', 'title with explicitly specified variant' );
+
+		href = util.getUrl( 'Sandbox', { action: 'edit' } );
+		assert.strictEqual( href, '/w/index.php?title=Sandbox&action=edit', 'title with action and variant fallback' );
+
+		href = util.getUrl( 'Sandbox', { action: 'edit', variant: 'zh-cn' } );
+		assert.strictEqual( href, '/w/index.php?title=Sandbox&action=edit&variant=zh-cn', 'title with action and explicitly specified variant fallback' );
+
+		mw.config.set( {
+			wgVariantArticlePath: false,
+			wgUserVariant: false
+		} );
+
 		href = util.getUrl( '#Fragment' );
 		assert.strictEqual( href, '#Fragment', 'empty title with fragment' );
 
@@ -430,8 +452,62 @@ QUnit.module( 'mediawiki.util', QUnit.newMwEnvironment( {
 		);
 	} );
 
+	QUnit.test( 'addPortletLink (config object)', ( assert ) => {
+		$( '#qunit-fixture' ).html( '<ul id="p-toolbox"></ul>' );
+
+		const link = util.addPortletLink( 'p-toolbox', {
+			href: '#',
+			text: 'Label',
+			id: 't-foo',
+			tooltip: 'Tooltip [shift-x]',
+			accesskey: 'z'
+		} );
+
+		assert.strictEqual(
+			link.querySelector( 'a' ).title,
+			'Tooltip [test-z]',
+			'Change a pre-existing accesskey in a tooltip using config object'
+		);
+		assert.domEqual(
+			link,
+			{
+				tagName: 'LI',
+				attributes: { id: 't-foo', class: 'mw-list-item mw-list-item-js' },
+				contents: [
+					{
+						tagName: 'A',
+						attributes: { href: '#', title: 'Tooltip [test-z]', accesskey: 'z' },
+						contents: [ 'Label' ]
+					}
+				]
+			},
+			'Link element created using config object'
+		);
+	} );
+
+	QUnit.test( 'addPortletLink (hook options)', ( assert ) => {
+		const done = assert.async();
+		$( '#qunit-fixture' ).html( '<ul id="p-toolbox"></ul>' );
+
+		const testOptions = {
+			href: '#',
+			text: 'Label',
+			id: 't-unique-hook-test',
+			customProperty: 'customValue'
+		};
+
+		mw.hook( 'util.addPortletLink' ).add( ( link, options ) => {
+			if ( options.id === 't-unique-hook-test' ) {
+				assert.strictEqual( options.customProperty, 'customValue', 'Custom options are passed in the hook' );
+				done();
+			}
+		} );
+
+		util.addPortletLink( 'p-toolbox', testOptions );
+	} );
+
 	QUnit.test( 'addPortletLink (nested list)', ( assert ) => {
-		// Regresion test for T37082
+		// Regression test for T37082
 		$( '#qunit-fixture' ).html(
 			'<ul id="p-toolbox">' +
 				'<li id="x-foo"><a href="#">Foo</a></li>' +
@@ -488,7 +564,7 @@ QUnit.module( 'mediawiki.util', QUnit.newMwEnvironment( {
 		false,
 		true,
 		':fc:100::', // starting with lone ":"
-		'fc:100:::', // ending with a tripple ":::"
+		'fc:100:::', // ending with a triple ":::"
 		'fc:300', // 2 words
 		'fc:100:300', // 3 words
 		'fc:100:a:d:1:e:ac:0::', // 8 words ending with "::"
@@ -499,7 +575,7 @@ QUnit.module( 'mediawiki.util', QUnit.newMwEnvironment( {
 		'::fc:100:a:d:1:e:ac:0:1', // 9 words
 		':fc::100', // starting with lone ":"
 		'fc::100:', // ending with lone ":"
-		'fc:::100', // tripple ":::" in the middle
+		'fc:::100', // triple ":::" in the middle
 		'fc::100:a:d:1:e:ac:0', // 8 words containing double "::"
 		'fc::100:a:d:1:e:ac:0:1' // 9 words
 	], ( assert, ip ) => {
@@ -718,8 +794,7 @@ QUnit.module( 'mediawiki.util', QUnit.newMwEnvironment( {
 	}, ( assert, data ) => {
 		// See also server-side logic test for File::adjustThumbWidthForSteps in FileTest.php
 		mw.util.setOptionsForTest( {
-			ThumbnailSteps: [ 100, 200 ],
-			ThumbnailStepsRatio: data.enabled ? 1 : 0
+			ThumbnailSteps: data.enabled ? [ 100, 200 ] : []
 		} );
 
 		const actual = mw.util.adjustThumbWidthForSteps( data.thumbWidth, data.originalWidth );

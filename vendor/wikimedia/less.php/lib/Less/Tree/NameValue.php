@@ -1,6 +1,4 @@
 <?php
-declare( strict_types = 1 );
-
 /**
  * A simple CSS name-value pair, e.g. `width: 100px;`
  *
@@ -32,13 +30,13 @@ class Less_Tree_NameValue extends Less_Tree implements Less_Tree_HasValuePropert
 		$this->currentFileInfo = $currentFileInfo;
 	}
 
-	public function genCSS( ?Less_Environment $context, $output ) {
+	public function genCSS( $output ) {
 		$output->add(
 			$this->name
-				. ( ( $context && $context->compress ) ? ':' : ': ' )
+				. ( Less_Parser::$options['compress'] ? ':' : ': ' )
 				. $this->value
 				. $this->important
-				. ( ( ( Less_Environment::$lastRule && $context && $context->compress ) ) ? "" : ";" ),
+				. ( ( ( Less_Environment::$lastRule && Less_Parser::$options['compress'] ) ) ? "" : ";" ),
 			$this->currentFileInfo, $this->index );
 	}
 

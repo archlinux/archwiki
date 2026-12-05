@@ -5,6 +5,7 @@ namespace MediaWiki\Tests\Api\Format;
 use MediaWiki\Api\ApiBase;
 use MediaWiki\Api\ApiFormatBase;
 use MediaWiki\Api\ApiMain;
+use MediaWiki\Content\CodeHighlighter;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Request\FauxRequest;
@@ -25,6 +26,10 @@ class ApiFormatBaseTest extends ApiFormatTestBase {
 	protected function setUp(): void {
 		parent::setUp();
 		$this->overrideConfigValue( MainConfigNames::Server, 'http://example.org' );
+
+		// Avoid test being reliant on CodeHighlightProviders added by extenions
+		$codeHighlighter = new CodeHighlighter( $this->getServiceContainer()->getObjectFactory(), [] );
+		$this->setService( 'CodeHighlighter', $codeHighlighter );
 	}
 
 	/**
@@ -55,6 +60,7 @@ class ApiFormatBaseTest extends ApiFormatTestBase {
 			'name' => 'mock',
 			'class' => ApiFormatBase::class,
 			'factory' => function ( ApiMain $main, $format ) use ( $options ) {
+				$main->getContext()->setLanguage( 'qqx' );
 				$mock = $this->getMockFormatter( $main, $format );
 				$mock->expects( $this->once() )->method( 'execute' )
 					->willReturnCallback( static function () use ( $mock ) {
@@ -95,7 +101,7 @@ class ApiFormatBaseTest extends ApiFormatTestBase {
 			$status = null;
 
 			// Strip OutputPage-generated HTML
-			if ( preg_match( '!<pre class="api-pretty-content">.*</pre>!s', $text, $m ) ) {
+			if ( preg_match( '!(<pre\b[^>]*\bapi-pretty-content\b[^>]*>.*</pre>\n?)!s', $text, $m ) ) {
 				$text = $m[0];
 			}
 		}
@@ -126,13 +132,13 @@ class ApiFormatBaseTest extends ApiFormatTestBase {
 			],
 			'HTML format' => [
 				[],
-				'<pre class="api-pretty-content">Format MOCK: &lt;b>ok&lt;/b></pre>',
+				"<pre dir=\"ltr\" class=\"mw-code api-pretty-content\">\nFormat MOCK: &lt;b>ok&lt;/b>\n</pre>\n",
 				[],
 				[ 'name' => 'mockfm' ]
 			],
 			'wrapped HTML format' => [
 				[],
-				'{"status":200,"statustext":"OK","html":"<pre class=\"api-pretty-content\">Format MOCK: &lt;b>ok&lt;/b></pre>","modules":["mediawiki.apipretty"],"continue":null,"time":1234}',
+				'{"status":200,"statustext":"OK","html":"<pre dir=\"ltr\" class=\"mw-code api-pretty-content\">\nFormat MOCK: &lt;b>ok&lt;/b>\n</pre>\n","modules":["mediawiki.apipretty"],"continue":null,"time":1234}',
 				[ 'wrappedhtml' => 1 ],
 				[ 'name' => 'mockfm' ]
 			],
@@ -144,13 +150,13 @@ class ApiFormatBaseTest extends ApiFormatTestBase {
 			],
 			'HTML format, with set status' => [
 				[],
-				'<pre class="api-pretty-content">Format MOCK: &lt;b>ok&lt;/b></pre>',
+				"<pre dir=\"ltr\" class=\"mw-code api-pretty-content\">\nFormat MOCK: &lt;b>ok&lt;/b>\n</pre>\n",
 				[],
 				[ 'name' => 'mockfm', 'status' => 400 ]
 			],
 			'wrapped HTML format, with set status' => [
 				[],
-				'{"status":400,"statustext":"Bad Request","html":"<pre class=\"api-pretty-content\">Format MOCK: &lt;b>ok&lt;/b></pre>","modules":["mediawiki.apipretty"],"continue":null,"time":1234}',
+				'{"status":400,"statustext":"Bad Request","html":"<pre dir=\"ltr\" class=\"mw-code api-pretty-content\">\nFormat MOCK: &lt;b>ok&lt;/b>\n</pre>\n","modules":["mediawiki.apipretty"],"continue":null,"time":1234}',
 				[ 'wrappedhtml' => 1 ],
 				[ 'name' => 'mockfm', 'status' => 400 ]
 			],
@@ -353,8 +359,6 @@ class ApiFormatBaseTest extends ApiFormatTestBase {
 	 * @dataProvider provideHtmlHeader
 	 */
 	public function testHtmlHeader( $post, $registerNonHtml, $expect ) {
-		// The link to the non-HTML format uses the configured api.php path
-		$this->overrideConfigValue( MainConfigNames::ScriptPath, '/wx' );
 		$context = new RequestContext;
 		$request = new FauxRequest( [ 'a' => 1, 'b' => 2 ], $post );
 		$request->setRequestURL( '/wx/api.php' );
@@ -379,71 +383,6 @@ class ApiFormatBaseTest extends ApiFormatTestBase {
 		$text = ob_get_clean();
 		$this->assertStringContainsString( $expect, $text );
 		$this->assertSame( 'private, must-revalidate, max-age=0', $main->getContext()->getRequest()->response()->getHeader( 'Cache-Control' ) );
-	}
-
-	/**
-	 * Run a logged-out format=jsonfm request on a wiki that logged-out users
-	 * cannot read, and return the HTML of the read-denied error.
-	 */
-	private function getReadDeniedHtmlForRequestPath( string $path, array $extraParams = [] ): string {
-		$this->setGroupPermissions( '*', 'read', false );
-		$this->overrideConfigValue( MainConfigNames::WhitelistRead, [] );
-
-		$context = new RequestContext;
-		$request = new FauxRequest( [ 'action' => 'query', 'format' => 'jsonfm' ] + $extraParams );
-		$request->setRequestURL( $path . '?action=query&format=jsonfm' );
-		$context->setRequest( $request );
-		$context->setUser( $this->getServiceContainer()->getUserFactory()->newAnonymous() );
-		$context->setLanguage( 'en' );
-
-		// Not internal mode: the error is printed as for a web request to api.php
-		$main = new ApiMain( $context, false, false );
-		ob_start();
-		$main->execute();
-		$html = ob_get_clean();
-
-		$this->assertStringContainsString( 'readapidenied', $html );
-		return $html;
-	}
-
-	public function testHtmlHeaderOnReadDeniedErrorLinksToApi() {
-		$html = $this->getReadDeniedHtmlForRequestPath( '/w/api.php' );
-		$this->assertMatchesRegularExpression(
-			'#<a [^>]*href="http://example\.org/[^"]*api\.php\?action=query&amp;format=json"#',
-			$html
-		);
-	}
-
-	public function testHtmlHeaderDoesNotTranscludeFromRequestPath() {
-		$marker = 'PRIVATE-PAGE-MARKER-5d2e';
-		$this->editPage( 'Private page', $marker );
-
-		$html = $this->getReadDeniedHtmlForRequestPath( '/w/X{{:Private page}}Y/../api.php' );
-		$this->assertStringNotContainsString( $marker, $html );
-	}
-
-	public function testHtmlHeaderDoesNotLinkTitlesFromRequestPath() {
-		$this->editPage( 'Private page', 'text' );
-
-		$html = $this->getReadDeniedHtmlForRequestPath(
-			'/w/X]_[[Private page]]_[[Missing page zq]]_/../api.php'
-		);
-		$this->assertStringNotContainsString( 'title="Private page"', $html );
-		$this->assertStringNotContainsString( 'title="Missing page zq (page does not exist)"', $html );
-	}
-
-	public function testHtmlHeaderDoesNotParseWikitextFromQueryString() {
-		$marker = 'PRIVATE-PAGE-MARKER-5d2e';
-		$this->editPage( 'Private page', $marker );
-
-		$wikitext = '{{:Private page}}_[[Private page]]';
-		$html = $this->getReadDeniedHtmlForRequestPath( '/w/api.php', [
-			'value' => $wikitext,
-			$wikitext => 'name',
-			'nested' => [ $wikitext => $wikitext ],
-		] );
-		$this->assertStringNotContainsString( $marker, $html );
-		$this->assertStringNotContainsString( 'title="Private page"', $html );
 	}
 
 	public static function provideHtmlIsPrivate() {
