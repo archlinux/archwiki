@@ -68,8 +68,8 @@
 	"nuke-namespace-noscript": "이름공간 ID를 한 줄씩 입력하세요. 모든 이름공간을 검색하려면 비워두세요. 유효하지 않은 ID는 무시됩니다.",
 	"nuke-linkoncontribs": "문서 대량 삭제",
 	"nuke-linkoncontribs-text": "{{GENDER:$1|이 사용자}}가 유일한 기여자인 문서를 대량 삭제",
-	"nuke-daterange-helper-text-max-age-different": "사용자 이름이나 IP 주소를 지정하면 생성한지 최대 {{PLURAL:$1|하루가|$1일이}} 된 문서를 검색할 수 있습니다. 그렇게 하지 않으면 성능상의 이유로 생성된지 최대 {{PLURAL:$2|하루가|$2일이}} 된 문서만 검색할 수 있습니다.",
-	"nuke-daterange-helper-text-max-age-same": "성능상의 이유로 생성된지 최대 {{PLURAL:$1|하루가|$1일이}} 된 문서만 검색할 수 있습니다.",
+	"nuke-daterange-helper-text-max-age-different": "사용자 이름이나 IP 주소를 지정하면 생성한지 최대 {{PLURAL:$1|하루가|$1일이}} 된 문서를 가져올 수 있습니다. 그렇게 하지 않으면 성능상의 이유로 생성된지 최대 {{PLURAL:$2|하루가|$2일이}} 된 문서만 가져올 수 있습니다.",
+	"nuke-daterange-helper-text-max-age-same": "성능상의 이유로 생성된지 최대 {{PLURAL:$1|하루가|$1일이}} 된 문서만 가져올 수 있습니다.",
 	"tag-nuke": "대량 삭제",
 	"tag-nuke-description": "Nuke 확장 기능으로 수행된 삭제"
 }

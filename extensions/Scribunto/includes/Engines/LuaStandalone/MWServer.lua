@@ -639,6 +639,125 @@ function MWServer:getStructuredTrace( level )
 	return trace
 end
 
+--- table.move(), matching the one LuaSandbox provides (T178146).
+--
+-- Lua 5.1 has no table.move, and LuaSandbox exposes its own on every Lua
+-- version, so the standalone engine needs one too for both engines to offer
+-- the same environment. Like LuaSandbox's, it requires both the source and
+-- the destination to be real tables (no __index/__newindex fallback), and
+-- for a long range it walks the source table's actual entries rather than
+-- the requested [f, e] range, so table.move( t, 1, 2^40, 1, {} ) costs as
+-- much as the size of t, not 2^40 iterations.
+do
+	-- Below this many elements, copy the range directly instead of walking
+	-- the whole source table. Same threshold as LuaSandbox.
+	local SMALL_RANGE = 10
+	-- LuaSandbox's LUA_MAXINTEGER for a 64-bit lua_Integer, as a double.
+	local MAX_INTEGER = 2^63
+
+	local floor, next, rawequal, rawget, rawset, select, type, tonumber =
+		math.floor, next, rawequal, rawget, rawset, select, type, tonumber
+
+	-- The type name for an argument error, which like luaL_typename() is
+	-- 'no value' rather than 'nil' for an argument that wasn't passed at all.
+	local function argTypeName( value, argIndex, argCount )
+		if argIndex > argCount then
+			return 'no value'
+		end
+		return type( value )
+	end
+
+	local function checkTable( value, argIndex, argCount )
+		if type( value ) ~= 'table' then
+			error( string.format( "bad argument #%d to 'move' (table expected, got %s)",
+				argIndex, argTypeName( value, argIndex, argCount ) ), 3 )
+		end
+	end
+
+	-- Like Lua 5.1's luaL_checkinteger(): accept a number or a numeric
+	-- string, and truncate it towards zero.
+	local function checkInteger( value, argIndex, argCount )
+		local number = tonumber( value )
+		if type( value ) ~= 'number' and type( value ) ~= 'string' or number == nil then
+			error( string.format( "bad argument #%d to 'move' (number expected, got %s)",
+				argIndex, argTypeName( value, argIndex, argCount ) ), 3 )
+		end
+		if number >= 0 then
+			return floor( number )
+		end
+		return -floor( -number )
+	end
+
+	-- Whether a key is an integer in [f, e]
+	local function isKeyInRange( key, f, e )
+		return type( key ) == 'number' and key == floor( key ) and key >= f and key <= e
+	end
+
+	function MWServer.tableMove( ... )
+		local argCount = select( '#', ... )
+		local a1, f, e, t, a2 = ...
+		f = checkInteger( f, 2, argCount )
+		e = checkInteger( e, 3, argCount )
+		t = checkInteger( t, 4, argCount )
+		checkTable( a1, 1, argCount )
+		if a2 == nil then
+			a2 = a1
+		else
+			checkTable( a2, 5, argCount )
+		end
+
+		if e < f then
+			return a2
+		end
+		if not ( f > 0 or e < MAX_INTEGER + f ) then
+			error( "bad argument #3 to 'move' (too many elements to move)", 2 )
+		end
+		if not ( t <= MAX_INTEGER - ( e - f + 1 ) + 1 ) then
+			error( "bad argument #4 to 'move' (destination wrap around)", 2 )
+		end
+
+		if e - f < SMALL_RANGE then
+			-- Copy in the order that keeps an overlapping move correct, as
+			-- Lua 5.3's native table.move does.
+			if not rawequal( a1, a2 ) or t > e or t <= f then
+				for i = 0, e - f do
+					rawset( a2, t + i, rawget( a1, f + i ) )
+				end
+			else
+				for i = e - f, 0, -1 do
+					rawset( a2, t + i, rawget( a1, f + i ) )
+				end
+			end
+			return a2
+		end
+
+		if not rawequal( a1, a2 ) then
+			-- Different tables can't overlap, and next() allows assigning
+			-- to fields of a table other than the one being traversed.
+			for key, value in next, a1 do
+				if isKeyInRange( key, f, e ) then
+					rawset( a2, t + ( key - f ), value )
+				end
+			end
+			return a2
+		end
+
+		-- Same table: collect the entries to move first, since next() doesn't
+		-- allow adding fields to the table it is traversing, and the source
+		-- and destination ranges may overlap.
+		local movedValues = {}
+		for key, value in next, a1 do
+			if isKeyInRange( key, f, e ) then
+				movedValues[key] = value
+			end
+		end
+		for key, value in next, movedValues do
+			rawset( a2, t + ( key - f ), value )
+		end
+		return a2
+	end
+end
+
 --- Create a table to be used as a restricted environment, based on the current
 -- global environment.
 --
@@ -676,6 +795,10 @@ function MWServer:newEnvironment()
 	-- Cloning 'string' doesn't work right, because strings still use the old
 	-- 'string' as the metatable. So just copy it.
 	env.string = string
+
+	-- Replace any native table.move, so its semantics match LuaSandbox's
+	-- on every Lua version.
+	env.table.move = MWServer.tableMove
 
 	env._G = env
 	env.tostring = function( val )

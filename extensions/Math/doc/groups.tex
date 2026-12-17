@@ -40,15 +40,23 @@
 
 \texttt{\textbackslash pagecolor} is not rendered.
 
-\section{ Group \texttt{declh\textunderscore function}}
+\section{ Group \texttt{declaration}}
 
-\texttt{\textbackslash bf} is rendered as $\bf$
+\texttt{\textbackslash bf} applied on $\frac{x}{X}$ is rendered as ${\bf \frac{x}{X}}$
 
-\texttt{\textbackslash cal} is rendered as $\cal$
+\texttt{\textbackslash cal} applied on $\frac{x}{X}$ is rendered as ${\cal \frac{x}{X}}$
 
-\texttt{\textbackslash it} is rendered as $\it$
+\texttt{\textbackslash displaystyle} applied on $\frac{x}{X}$ is rendered as ${\displaystyle \frac{x}{X}}$
 
-\texttt{\textbackslash rm} is rendered as $\rm$
+\texttt{\textbackslash it} applied on $\frac{x}{X}$ is rendered as ${\it \frac{x}{X}}$
+
+\texttt{\textbackslash rm} applied on $\frac{x}{X}$ is rendered as ${\rm \frac{x}{X}}$
+
+\texttt{\textbackslash scriptscriptstyle} applied on $\frac{x}{X}$ is rendered as ${\scriptscriptstyle \frac{x}{X}}$
+
+\texttt{\textbackslash scriptstyle} applied on $\frac{x}{X}$ is rendered as ${\scriptstyle \frac{x}{X}}$
+
+\texttt{\textbackslash textstyle} applied on $\frac{x}{X}$ is rendered as ${\textstyle \frac{x}{X}}$
 
 \section{ Group \texttt{definecolor\textunderscore function}}
 
@@ -234,6 +242,8 @@
 
 \texttt{\textbackslash ce} is rendered as $\ce{x}$
 
+\texttt{\textbackslash pu} is not part of the \LaTeX{} package mhchem.
+
 \section{ Group \texttt{hline\textunderscore function}}
 
 \texttt{\textbackslash hline} applied in a table is rendered as $\begin{matrix} x_{11} & x_{12} \\ \hline \end{matrix}$
@@ -319,148 +329,6 @@
 \texttt{\textbackslash sen} is rendered as $\operatorname{sen} y$
 
 \texttt{\textbackslash sgn} is rendered as $\operatorname{sgn} y$
-
-\section{ Group \texttt{mhchem\textunderscore bond}}
-
-\texttt{\textbackslash bond} is rendered as $\ce{\bond{-}}$
-
-\section{ Group \texttt{mhchem\textunderscore macro\textunderscore 1p}}
-
-\texttt{\textbackslash ce} is rendered as $\ce{\ce{x}}$
-
-\texttt{\textbackslash mathbf} is rendered as $\ce{\mathbf{x}}$
-
-\section{ Group \texttt{mhchem\textunderscore macro\textunderscore 2p}}
-
-\texttt{\textbackslash frac} applied on ${x}{x}$ is rendered as $\ce{\frac{x}{x}}$
-
-\texttt{\textbackslash overset} applied on ${x}{x}$ is rendered as $\ce{\overset{x}{x}}$
-
-\texttt{\textbackslash underset} applied on ${x}{x}$ is rendered as $\ce{\underset{x}{x}}$
-
-\section{ Group \texttt{mhchem\textunderscore macro\textunderscore 2pc}}
-
-\texttt{\textbackslash color} is rendered as $\ce{\color{red}{red}}$
-
-\section{ Group \texttt{mhchem\textunderscore macro\textunderscore 2pu}}
-
-\texttt{\textbackslash underbrace} is rendered as $\ce{\underbrace{x}}$
-
-\section{ Group \texttt{mhchem\textunderscore single\textunderscore macro}}
-
-\texttt{\textbackslash Alpha} is rendered as $\ce{\Alpha}$
-
-\texttt{\textbackslash Beta} is rendered as $\ce{\Beta}$
-
-\texttt{\textbackslash Chi} is rendered as $\ce{\Chi}$
-
-\texttt{\textbackslash Delta} is rendered as $\ce{\Delta}$
-
-\texttt{\textbackslash Epsilon} is rendered as $\ce{\Epsilon}$
-
-\texttt{\textbackslash Eta} is rendered as $\ce{\Eta}$
-
-\texttt{\textbackslash Gamma} is rendered as $\ce{\Gamma}$
-
-\texttt{\textbackslash Iota} is rendered as $\ce{\Iota}$
-
-\texttt{\textbackslash Kappa} is rendered as $\ce{\Kappa}$
-
-\texttt{\textbackslash Lambda} is rendered as $\ce{\Lambda}$
-
-\texttt{\textbackslash Mu} is rendered as $\ce{\Mu}$
-
-\texttt{\textbackslash Nu} is rendered as $\ce{\Nu}$
-
-\texttt{\textbackslash Omega} is rendered as $\ce{\Omega}$
-
-\texttt{\textbackslash Omicron} is rendered as $\ce{\Omicron}$
-
-\texttt{\textbackslash Phi} is rendered as $\ce{\Phi}$
-
-\texttt{\textbackslash Pi} is rendered as $\ce{\Pi}$
-
-\texttt{\textbackslash Psi} is rendered as $\ce{\Psi}$
-
-\texttt{\textbackslash Rho} is rendered as $\ce{\Rho}$
-
-\texttt{\textbackslash Sigma} is rendered as $\ce{\Sigma}$
-
-\texttt{\textbackslash Tau} is rendered as $\ce{\Tau}$
-
-\texttt{\textbackslash Theta} is rendered as $\ce{\Theta}$
-
-\texttt{\textbackslash Upsilon} is rendered as $\ce{\Upsilon}$
-
-\texttt{\textbackslash Zeta} is rendered as $\ce{\Zeta}$
-
-\texttt{\textbackslash alpha} is rendered as $\ce{\alpha}$
-
-\texttt{\textbackslash approx} is rendered as $\ce{\approx}$
-
-\texttt{\textbackslash beta} is rendered as $\ce{\beta}$
-
-\texttt{\textbackslash ca} was never used. \newline  \url{https://phabricator.wikimedia.org/T323878}
-
-\texttt{\textbackslash chi} is rendered as $\ce{\chi}$
-
-\texttt{\textbackslash circ} is rendered as $\ce{\circ}$
-
-\texttt{\textbackslash delta} is rendered as $\ce{\delta}$
-
-\texttt{\textbackslash epsilon} is rendered as $\ce{\epsilon}$
-
-\texttt{\textbackslash eta} is rendered as $\ce{\eta}$
-
-\texttt{\textbackslash gamma} is rendered as $\ce{\gamma}$
-
-\texttt{\textbackslash iota} is rendered as $\ce{\iota}$
-
-\texttt{\textbackslash kappa} is rendered as $\ce{\kappa}$
-
-\texttt{\textbackslash lambda} is rendered as $\ce{\lambda}$
-
-\texttt{\textbackslash mu} is rendered as $\ce{\mu}$
-
-\texttt{\textbackslash nu} is rendered as $\ce{\nu}$
-
-\texttt{\textbackslash omega} is rendered as $\ce{\omega}$
-
-\texttt{\textbackslash omicron} is rendered as $\ce{\omicron}$
-
-\texttt{\textbackslash phi} is rendered as $\ce{\phi}$
-
-\texttt{\textbackslash pi} is rendered as $\ce{\pi}$
-
-\texttt{\textbackslash pm} is rendered as $\ce{\pm}$
-
-\texttt{\textbackslash psi} is rendered as $\ce{\psi}$
-
-\texttt{\textbackslash rho} is rendered as $\ce{\rho}$
-
-\texttt{\textbackslash sigma} is rendered as $\ce{\sigma}$
-
-\texttt{\textbackslash tau} is rendered as $\ce{\tau}$
-
-\texttt{\textbackslash theta} is rendered as $\ce{\theta}$
-
-\texttt{\textbackslash upsilon} is rendered as $\ce{\upsilon}$
-
-\texttt{\textbackslash varepsilon} is rendered as $\ce{\varepsilon}$
-
-\texttt{\textbackslash varkappa} is rendered as $\ce{\varkappa}$
-
-\texttt{\textbackslash varphi} is rendered as $\ce{\varphi}$
-
-\texttt{\textbackslash varpi} is rendered as $\ce{\varpi}$
-
-\texttt{\textbackslash varrho} is rendered as $\ce{\varrho}$
-
-\texttt{\textbackslash varsigma} is rendered as $\ce{\varsigma}$
-
-\texttt{\textbackslash vartheta} is rendered as $\ce{\vartheta}$
-
-\texttt{\textbackslash zeta} is rendered as $\ce{\zeta}$
 
 \section{ Group \texttt{nullary\textunderscore macro}}
 
@@ -701,8 +569,6 @@
 \texttt{\textbackslash diamondsuit} is rendered as $\diamondsuit$
 
 \texttt{\textbackslash digamma} is rendered as $\digamma$
-
-\texttt{\textbackslash displaystyle} is rendered as $\displaystyle$
 
 \texttt{\textbackslash div} is rendered as $\div$
 
@@ -1136,10 +1002,6 @@
 
 \texttt{\textbackslash rtimes} is rendered as $\rtimes$
 
-\texttt{\textbackslash scriptscriptstyle} is rendered as $\scriptscriptstyle$
-
-\texttt{\textbackslash scriptstyle} is rendered as $\scriptstyle$
-
 \texttt{\textbackslash searrow} is rendered as $\searrow$
 
 \texttt{\textbackslash setminus} is rendered as $\setminus$
@@ -1227,8 +1089,6 @@
 \texttt{\textbackslash swarrow} is rendered as $\swarrow$
 
 \texttt{\textbackslash tau} is rendered as $\tau$
-
-\texttt{\textbackslash textstyle} is rendered as $\textstyle$
 
 \texttt{\textbackslash therefore} is rendered as $\therefore$
 
@@ -1389,6 +1249,132 @@
 \texttt{\textbackslash textvisiblespace} is rendered as $\textvisiblespace$
 
 \texttt{\textbackslash varstigma} is rendered as $\varstigma$
+
+\section{ Group \texttt{op\textunderscore limits}}
+
+\texttt{\textbackslash Pr} (displaylimits) is rendered as $\displaystyle \Pr_a^b$ in display style and as $\Pr_a^b$ inline
+
+\texttt{\textbackslash arccos} (nolimits) is rendered as $\displaystyle \arccos_a^b$ in display style and as $\arccos_a^b$ inline
+
+\texttt{\textbackslash arcsin} (nolimits) is rendered as $\displaystyle \arcsin_a^b$ in display style and as $\arcsin_a^b$ inline
+
+\texttt{\textbackslash arctan} (nolimits) is rendered as $\displaystyle \arctan_a^b$ in display style and as $\arctan_a^b$ inline
+
+\texttt{\textbackslash arg} (nolimits) is rendered as $\displaystyle \arg_a^b$ in display style and as $\arg_a^b$ inline
+
+\texttt{\textbackslash bigcap} (displaylimits) is rendered as $\displaystyle \bigcap_a^b$ in display style and as $\bigcap_a^b$ inline
+
+\texttt{\textbackslash bigcup} (displaylimits) is rendered as $\displaystyle \bigcup_a^b$ in display style and as $\bigcup_a^b$ inline
+
+\texttt{\textbackslash bigodot} (displaylimits) is rendered as $\displaystyle \bigodot_a^b$ in display style and as $\bigodot_a^b$ inline
+
+\texttt{\textbackslash bigoplus} (displaylimits) is rendered as $\displaystyle \bigoplus_a^b$ in display style and as $\bigoplus_a^b$ inline
+
+\texttt{\textbackslash bigotimes} (displaylimits) is rendered as $\displaystyle \bigotimes_a^b$ in display style and as $\bigotimes_a^b$ inline
+
+\texttt{\textbackslash bigsqcup} (displaylimits) is rendered as $\displaystyle \bigsqcup_a^b$ in display style and as $\bigsqcup_a^b$ inline
+
+\texttt{\textbackslash biguplus} (displaylimits) is rendered as $\displaystyle \biguplus_a^b$ in display style and as $\biguplus_a^b$ inline
+
+\texttt{\textbackslash bigvee} (displaylimits) is rendered as $\displaystyle \bigvee_a^b$ in display style and as $\bigvee_a^b$ inline
+
+\texttt{\textbackslash bigwedge} (displaylimits) is rendered as $\displaystyle \bigwedge_a^b$ in display style and as $\bigwedge_a^b$ inline
+
+\texttt{\textbackslash coprod} (displaylimits) is rendered as $\displaystyle \coprod_a^b$ in display style and as $\coprod_a^b$ inline
+
+\texttt{\textbackslash cos} (nolimits) is rendered as $\displaystyle \cos_a^b$ in display style and as $\cos_a^b$ inline
+
+\texttt{\textbackslash cosh} (nolimits) is rendered as $\displaystyle \cosh_a^b$ in display style and as $\cosh_a^b$ inline
+
+\texttt{\textbackslash cot} (nolimits) is rendered as $\displaystyle \cot_a^b$ in display style and as $\cot_a^b$ inline
+
+\texttt{\textbackslash coth} (nolimits) is rendered as $\displaystyle \coth_a^b$ in display style and as $\coth_a^b$ inline
+
+\texttt{\textbackslash csc} (nolimits) is rendered as $\displaystyle \csc_a^b$ in display style and as $\csc_a^b$ inline
+
+\texttt{\textbackslash deg} (nolimits) is rendered as $\displaystyle \deg_a^b$ in display style and as $\deg_a^b$ inline
+
+\texttt{\textbackslash det} (displaylimits) is rendered as $\displaystyle \det_a^b$ in display style and as $\det_a^b$ inline
+
+\texttt{\textbackslash dim} (nolimits) is rendered as $\displaystyle \dim_a^b$ in display style and as $\dim_a^b$ inline
+
+\texttt{\textbackslash exp} (nolimits) is rendered as $\displaystyle \exp_a^b$ in display style and as $\exp_a^b$ inline
+
+\texttt{\textbackslash gcd} (displaylimits) is rendered as $\displaystyle \gcd_a^b$ in display style and as $\gcd_a^b$ inline
+
+\texttt{\textbackslash hom} (nolimits) is rendered as $\displaystyle \hom_a^b$ in display style and as $\hom_a^b$ inline
+
+\texttt{\textbackslash iiiint} (nolimits) is rendered as $\displaystyle \iiiint_a^b$ in display style and as $\iiiint_a^b$ inline
+
+\texttt{\textbackslash iiint} (nolimits) is rendered as $\displaystyle \iiint_a^b$ in display style and as $\iiint_a^b$ inline
+
+\texttt{\textbackslash iint} (nolimits) is rendered as $\displaystyle \iint_a^b$ in display style and as $\iint_a^b$ inline
+
+\texttt{\textbackslash inf} (displaylimits) is rendered as $\displaystyle \inf_a^b$ in display style and as $\inf_a^b$ inline
+
+\texttt{\textbackslash injlim} (displaylimits) is rendered as $\displaystyle \injlim_a^b$ in display style and as $\injlim_a^b$ inline
+
+\texttt{\textbackslash int} (nolimits) is rendered as $\displaystyle \int_a^b$ in display style and as $\int_a^b$ inline
+
+\texttt{\textbackslash ker} (nolimits) is rendered as $\displaystyle \ker_a^b$ in display style and as $\ker_a^b$ inline
+
+\texttt{\textbackslash lg} (nolimits) is rendered as $\displaystyle \lg_a^b$ in display style and as $\lg_a^b$ inline
+
+\texttt{\textbackslash lim} (displaylimits) is rendered as $\displaystyle \lim_a^b$ in display style and as $\lim_a^b$ inline
+
+\texttt{\textbackslash liminf} (displaylimits) is rendered as $\displaystyle \liminf_a^b$ in display style and as $\liminf_a^b$ inline
+
+\texttt{\textbackslash limits} is rendered for example as $\mathop\cap\limits_a^b$
+
+\texttt{\textbackslash limsup} (displaylimits) is rendered as $\displaystyle \limsup_a^b$ in display style and as $\limsup_a^b$ inline
+
+\texttt{\textbackslash ln} (nolimits) is rendered as $\displaystyle \ln_a^b$ in display style and as $\ln_a^b$ inline
+
+\texttt{\textbackslash log} (nolimits) is rendered as $\displaystyle \log_a^b$ in display style and as $\log_a^b$ inline
+
+\texttt{\textbackslash mathop} (displaylimits) is rendered as $\displaystyle \mathop{X}_a^b$ in display style and as $\mathop{X}_a^b$ inline
+
+\texttt{\textbackslash max} (displaylimits) is rendered as $\displaystyle \max_a^b$ in display style and as $\max_a^b$ inline
+
+\texttt{\textbackslash min} (displaylimits) is rendered as $\displaystyle \min_a^b$ in display style and as $\min_a^b$ inline
+
+\texttt{\textbackslash nolimits} is rendered for example as $\mathop\cap\nolimits_a^b$
+
+\texttt{\textbackslash oint} (nolimits) is rendered as $\displaystyle \oint_a^b$ in display style and as $\oint_a^b$ inline
+
+\texttt{\textbackslash operatorname} (nolimits) is rendered as $\displaystyle \operatorname{X}_a^b$ in display style and as $\operatorname{X}_a^b$ inline
+
+\texttt{\textbackslash overarc} (limits) is rendered as $\displaystyle \overarc{X}_a^b$ in display style and as $\overarc{X}_a^b$ inline
+
+\texttt{\textbackslash overbrace} (limits) is rendered as $\displaystyle \overbrace{X}_a^b$ in display style and as $\overbrace{X}_a^b$ inline
+
+\texttt{\textbackslash prod} (displaylimits) is rendered as $\displaystyle \prod_a^b$ in display style and as $\prod_a^b$ inline
+
+\texttt{\textbackslash projlim} (displaylimits) is rendered as $\displaystyle \projlim_a^b$ in display style and as $\projlim_a^b$ inline
+
+\texttt{\textbackslash sec} (nolimits) is rendered as $\displaystyle \sec_a^b$ in display style and as $\sec_a^b$ inline
+
+\texttt{\textbackslash sin} (nolimits) is rendered as $\displaystyle \sin_a^b$ in display style and as $\sin_a^b$ inline
+
+\texttt{\textbackslash sinh} (nolimits) is rendered as $\displaystyle \sinh_a^b$ in display style and as $\sinh_a^b$ inline
+
+\texttt{\textbackslash sum} (displaylimits) is rendered as $\displaystyle \sum_a^b$ in display style and as $\sum_a^b$ inline
+
+\texttt{\textbackslash sup} (displaylimits) is rendered as $\displaystyle \sup_a^b$ in display style and as $\sup_a^b$ inline
+
+\texttt{\textbackslash tan} (nolimits) is rendered as $\displaystyle \tan_a^b$ in display style and as $\tan_a^b$ inline
+
+\texttt{\textbackslash tanh} (nolimits) is rendered as $\displaystyle \tanh_a^b$ in display style and as $\tanh_a^b$ inline
+
+\texttt{\textbackslash underbrace} (limits) is rendered as $\displaystyle \underbrace{X}_a^b$ in display style and as $\underbrace{X}_a^b$ inline
+
+\texttt{\textbackslash varinjlim} (displaylimits) is rendered as $\displaystyle \varinjlim_a^b$ in display style and as $\varinjlim_a^b$ inline
+
+\texttt{\textbackslash varliminf} (displaylimits) is rendered as $\displaystyle \varliminf_a^b$ in display style and as $\varliminf_a^b$ inline
+
+\texttt{\textbackslash varlimsup} (displaylimits) is rendered as $\displaystyle \varlimsup_a^b$ in display style and as $\varlimsup_a^b$ inline
+
+\texttt{\textbackslash varprojlim} (displaylimits) is rendered as $\displaystyle \varprojlim_a^b$ in display style and as $\varprojlim_a^b$ inline
 
 \section{ Group \texttt{other\textunderscore delimiters1}}
 

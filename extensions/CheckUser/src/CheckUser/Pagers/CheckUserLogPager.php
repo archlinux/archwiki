@@ -227,10 +227,9 @@ class CheckUserLogPager extends RangeChronologicalPager {
 					$lang->userTime( wfTimestamp( TS_MW, $row->cul_timestamp ), $contextUser ),
 					$row
 				)
-			)->params(
-				$userName,
-				$targetName
-			)->parse();
+			)
+			->params( wfEscapeWikiText( $userName ), wfEscapeWikiText( $targetName ) )
+			->parse();
 		$rowContent .= $this->commentFormatter->formatBlock(
 			$this->commentStore->getComment( 'cul_reason', $row )->text
 		);

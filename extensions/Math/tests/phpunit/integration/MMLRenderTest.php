@@ -54,7 +54,7 @@ class MMLRenderTest extends MediaWikiIntegrationTestCase {
 	public function testNoLimits() {
 		$input = "\\displaystyle \int\\nolimits_0^\infty f(x) dx";
 		$mathMLtexVC = $this->generateMML( $input );
-		$this->assertStringContainsString( 'movablelimits="false"', $mathMLtexVC );
+		$this->assertStringContainsString( '<msubsup>', $mathMLtexVC );
 		$this->assertStringNotContainsString( "nolimits", $mathMLtexVC );
 	}
 
@@ -62,6 +62,39 @@ class MMLRenderTest extends MediaWikiIntegrationTestCase {
 		$input = "\\tbinom{n}{k} \\dbinom{n}{k} \\binom{n}{k}";
 		$mathMLtexVC = $this->generateMML( $input );
 		$this->assertStringNotContainsString( "maxsize", $mathMLtexVC );
+	}
+
+	public function testBinomInheritsSurroundingStyle() {
+		// amsmath defines \binom as \genfrac()\z@{} and \dbinom as \genfrac(){0pt}0:
+		// https://archive.softwareheritage.org/swh:1:cnt:63c753577180436201384e6d5856e19b60994157;origin=https://github.com/latex3/latex2e;visit=swh:1:snp:b0ee00ac9658057bb387804cccae97bce8af59b5;anchor=swh:1:rev:cf95df5b80349c35628d021bf35418f5d844f2e5;path=/required/amsmath/amsmath.dtx;lines=630-641
+		$binom = $this->generateMML( "\\textstyle \\binom{n}{k}" );
+
+		$this->assertStringNotContainsString( 'displaystyle="true"', $binom );
+		$this->assertStringNotContainsString( 'minsize', $binom );
+	}
+
+	public function testDbinomUsesDisplayStyle() {
+		// amsmath defines \binom as \genfrac()\z@{} and \dbinom as \genfrac(){0pt}0:
+		// https://archive.softwareheritage.org/swh:1:cnt:63c753577180436201384e6d5856e19b60994157;origin=https://github.com/latex3/latex2e;visit=swh:1:snp:b0ee00ac9658057bb387804cccae97bce8af59b5;anchor=swh:1:rev:cf95df5b80349c35628d021bf35418f5d844f2e5;path=/required/amsmath/amsmath.dtx;lines=630-641
+		$dbinom = $this->generateMML( "\\textstyle \\dbinom{n}{k}" );
+
+		$this->assertStringContainsString(
+			'<mstyle displaystyle="true" scriptlevel="0">',
+			$dbinom
+		);
+		$this->assertSame( 2, substr_count( $dbinom, 'minsize="2.047em"' ) );
+	}
+
+	public function testContextualBinomialSizing() {
+		$mathMLtexVC = $this->generateMML( "\\frac{1}{\\binom{n}{k}}" );
+		$this->assertStringNotContainsString( '<mstyle', $mathMLtexVC );
+
+		$mathMLtexVC = $this->generateMML( "\\frac{1}{\\dbinom{n}{k}}" );
+		$this->assertSame( 1, substr_count( $mathMLtexVC, '<mstyle' ) );
+
+		$mathMLtexVC = $this->generateMML( "\\displaystyle \\frac n { {n+k} \\choose k}" );
+		$this->assertStringNotContainsString( 'minsize', $mathMLtexVC );
+		$this->assertStringNotContainsString( 'maxsize', $mathMLtexVC );
 	}
 
 	public function testBracketSizesOpen() {
@@ -337,6 +370,29 @@ class MMLRenderTest extends MediaWikiIntegrationTestCase {
 		$this->assertStringContainsString( "movablelimits", $mathMLtexVC );
 	}
 
+	public function testSidesetLiteral() {
+		$input = "\\sideset{_a^b}{_c^d}D";
+		$mathMLtexVC = $this->generateMML( $input );
+		$this->assertStringNotContainsString( "merror", $mathMLtexVC );
+		$this->assertStringContainsString( "mmultiscripts", $mathMLtexVC );
+		$this->assertStringContainsString( "<mi>D</mi>", $mathMLtexVC );
+	}
+
+	public function testSidesetMathop() {
+		$input = "\\sideset{_a^b}{_c^d}{\\mathop{D}}";
+		$mathMLtexVC = $this->generateMML( $input );
+		$this->assertStringNotContainsString( "merror", $mathMLtexVC );
+		$this->assertStringContainsString( "mmultiscripts", $mathMLtexVC );
+		$this->assertStringContainsString( "<mi>D</mi>", $mathMLtexVC );
+	}
+
+	public function testSidesetMathbf() {
+		$input = "\\sideset{_a}{_{t}^{-\\alpha}}{\\mathbf{D}}f(t)";
+		$mathMLtexVC = $this->generateMML( $input );
+		$this->assertStringNotContainsString( "merror", $mathMLtexVC );
+		$this->assertStringContainsString( "mmultiscripts", $mathMLtexVC );
+	}
+
 	public function testLimitsProd() {
 		$input = "\\prod\\limits_{j=1}^k A_{\\alpha_j}";
 		$mathMLtexVC = $this->generateMML( $input );
@@ -396,14 +452,14 @@ class MMLRenderTest extends MediaWikiIntegrationTestCase {
 		$this->assertStringContainsString( "&#xA7;", $mathMLtexVC, );
 	}
 
-	public function testDerivatives1() {
+	public function testDoublePrime() {
 		$input = "b_{f''}";
 		$mathMLtexVC = $this->generateMML( $input );
 		$this->assertStringContainsString( "<mo>&#x2033;", $mathMLtexVC );
 		$this->assertStringContainsString( "msup", $mathMLtexVC, );
 	}
 
-	public function testDerivatives2() {
+	public function testQuadruplePrime() {
 		$input = "f''''(x)";
 		$mathMLtexVC = $this->generateMML( $input );
 		$this->assertStringContainsString( "<mo>&#x2057;", $mathMLtexVC );
@@ -414,8 +470,9 @@ class MMLRenderTest extends MediaWikiIntegrationTestCase {
 		$input = "\\textstyle \\lim_{n \\to \\infty}x_n";
 		$mathMLtexVC = $this->generateMML( $input );
 		$this->assertStringContainsString( "lim", $mathMLtexVC );
-		$this->assertStringContainsString( "munder", $mathMLtexVC, );
-		$this->assertStringContainsString( "movablelimits=\"true\"", $mathMLtexVC );
+		// In text style TeX puts the limits aside.
+		$this->assertStringContainsString( "<msub>", $mathMLtexVC );
+		$this->assertStringNotContainsString( "munder", $mathMLtexVC );
 	}
 
 	public function testColorGeneration1() {
@@ -531,6 +588,46 @@ class MMLRenderTest extends MediaWikiIntegrationTestCase {
 		$this->assertGreaterThan( $posSupEnd, $posFunApply, "Function application should be last" );
 		$this->assertGreaterThan( $posAccent, $posSupEnd, "Accent needs to be within msup" );
 		$this->assertGreaterThan( $posA, $posAccent, "Accent should follow a" );
+	}
+
+	/**
+	 * @dataProvider provideExplicitPrimeSuperscripts
+	 */
+	public function testExplicitPrimeSuperscriptMatchesApostrophes( string $explicit, string $apostrophes ) {
+		// T422149
+		$this->assertSame( $this->generateMML( $apostrophes ), $this->generateMML( $explicit ) );
+	}
+
+	public static function provideExplicitPrimeSuperscripts() {
+		return [
+			'single' => [ 'f^{\\prime}', "f'" ],
+			'without braces' => [ 'f^\\prime', "f'" ],
+			'double' => [ 'f^{\\prime\\prime}', "f''" ],
+			'triple' => [ 'f^{\\prime\\prime\\prime}', "f'''" ],
+			'quadruple' => [ 'f^{\\prime\\prime\\prime\\prime}', "f''''" ],
+			'five' => [ 'f^{\\prime\\prime\\prime\\prime\\prime}', "f'''''" ],
+			'with subscript' => [ 'f_i^{\\prime\\prime}', "f_i''" ],
+			'before subscript' => [ 'f^{\\prime\\prime}_i', "f_i''" ],
+			'followed by content' => [ 'f^{\\prime\\prime}+x', "f''+x" ],
+			'left-right single' => [ '\\left( f \\right)^{\\prime}', "\\left( f \\right)'" ],
+			'left-right double' => [ '\\left( f \\right)^{\\prime\\prime}', "\\left( f \\right)''" ],
+			'named function' => [ '\\sin^{\\prime} x', "\\sin' x" ],
+			'named function without braces' => [ '\\sin^\\prime x', "\\sin' x" ],
+			'named function double' => [ '\\sin^{\\prime\\prime} x', "\\sin'' x" ],
+			'operatorname' => [ '\\operatorname{f}^{\\prime} x', "\\operatorname{f}' x" ],
+		];
+	}
+
+	public function testNestedExplicitPrimeSuperscriptIsNormalized() {
+		$mathMLtexVC = $this->generateMML( 'a_{f^{\\prime\\prime}}' );
+		$this->assertSame( 1, substr_count( $mathMLtexVC, '&#x2033;</mo>' ) );
+		$this->assertStringNotContainsString( '&#x2032;</mo>', $mathMLtexVC );
+	}
+
+	public function testMixedExplicitPrimeSuperscriptIsNotNormalized() {
+		$mathMLtexVC = $this->generateMML( 'f^{\\prime x}' );
+		$this->assertSame( 1, substr_count( $mathMLtexVC, '&#x2032;</mo>' ) );
+		$this->assertStringContainsString( '<mi>x</mi>', $mathMLtexVC );
 	}
 
 	public function testOperatorAccentApplied() {

@@ -6,7 +6,8 @@
 			"SaldırganSincap",
 			"ديفيد",
 			"زكريا",
-			"محمد أحمد عبد الفتاح"
+			"محمد أحمد عبد الفتاح",
+			"Mohammed Qays"
 		]
 	},
 	"nuke": "حذف كمي",
@@ -38,7 +39,7 @@
 	"nuke-associated-redirect": "تحويلات",
 	"nuke-date-limited": "يمكن حذف الصفحات التي أُنشئت خلال آخر {{PLURAL:$1| يوم|يوم $1}} فقط. يُرجى تغيير التاريخ ليصبح ضمن النطاق المسموح به.",
 	"nuke-editby": "من إنشاء [[Special:Contributions/$1|{{GENDER:$1|$1}}]].",
-	"nuke-redirectsto": "إعادة التوجيه:[[$1]]",
+	"nuke-redirectsto": "تحويلة:[[$1]]",
 	"nuke-delete-summary": "تم وضع '''{{PLURAL:$1|صفحة واحدة|$1 صفحات}}''' في قائمة الانتظار للحذف.",
 	"nuke-delete-summary-user": "تم وضع '''{{PLURAL:$1|صفحة واحدة|$1 صفحات}}''' {{GENDER:$2|تم إنشاؤها}} بواسطة [[{{ns:user}}:$2|$2]] ([[{{ns:user_talk}}:$2|{{int:talkpagelinktext}}]] {{int:pipe-separator}} [[{{ns:special}}:Contributions/$2|{{int:contribslink}}]] {{int:pipe-separator}} [[{{ns:special}}:Block/$2|{{int:blocklink}}]])  للحذف.",
 	"nuke-deleted": "صفحة '''$1''' حذفت.",

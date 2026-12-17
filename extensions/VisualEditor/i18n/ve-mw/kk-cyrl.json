@@ -7,7 +7,8 @@
 			"Moonborn",
 			"TMg",
 			"Нұрлан Рахымжанов",
-			"СеніңШешең"
+			"СеніңШешең",
+			"Wikuiser"
 		]
 	},
 	"tooltip-ca-ve-edit": "Бұл бетті өңдеу",
@@ -151,7 +152,7 @@
 	"visualeditor-linkinspector-educationpopup-title": "Сілтемелер",
 	"visualeditor-linkinspector-illegal-title": "Жарамсыз бет атауы",
 	"visualeditor-linkinspector-invalid-external": "Толық URL енгізіңіз, мысалы https://example.org",
-	"visualeditor-linknodeinspector-add-label": "Деңгей қосу",
+	"visualeditor-linknodeinspector-add-label": "Таңба қосу",
 	"visualeditor-linknodeinspector-title": "Мысал сілтеме",
 	"visualeditor-magiclinknodeinspector-convert-link": "Қарапайым сілтемеге түрлендіру",
 	"visualeditor-magiclinknodeinspector-title-isbn": "ISBN сілтеме",

@@ -1,0 +1,14 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-titleblacklist-summary": "Vèrifica un tìtoło de pàjina, un nome de file o un nome utensa co ła łista TitleBlacklist.",
+	"apihelp-titleblacklist-param-title": "Ła stringa da vałidar co ła łista dei tìtołi mìa consentìi.",
+	"apihelp-titleblacklist-param-action": "L’asion da controłar.",
+	"apihelp-titleblacklist-param-nooverride": "No provar a ignorar ła łista dei tìtołi mìa consentìi.",
+	"apihelp-titleblacklist-example-1": "Controła se [[Foo]] el xe inte ła łista dei tìtołi mìa consentìi",
+	"apihelp-titleblacklist-example-2": "Controła se [[Bar]] el xe inte ła łista dei tìtołi mìa consentìi par ła modifica",
+	"apihelp-createaccount-param-ignoretitleblacklist": "Ignora i controłi de inpersonasion (ghe vołe uno de sti diriti: <code>tboverride</code>, <code>tboverride-account</code>)."
+}

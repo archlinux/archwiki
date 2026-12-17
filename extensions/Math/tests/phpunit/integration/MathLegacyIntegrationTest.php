@@ -25,13 +25,13 @@ class MathLegacyIntegrationTest
 
 		$wt = '<math>TEST_FORMULA_1</math> <math>TEST_FORMULA_2</math>';
 
-		$title = Title::newFromText( 'TestPage' );
+		$title = Title::makeTitle( NS_MAIN, 'TestPage' );
 		$parserOptions = ParserOptions::newCanonical( 'canonical' );
 		$parserOptions->setOption( 'math', MathConfig::MODE_SOURCE );
 
 		$parser = $this->getServiceContainer()->getParserFactory()->getInstance();
 		$output = $parser->parse( $wt, $title, $parserOptions );
-		$html = $output->getRawText();
+		$html = $output->getContentHolderText();
 		$this->assertStringContainsString( 'source:TEST_FORMULA_1:modified', $html );
 		$this->assertStringContainsString( 'source:TEST_FORMULA_2:modified', $html );
 		$this->assertMathHookFiredAll( [

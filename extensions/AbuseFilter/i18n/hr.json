@@ -527,6 +527,7 @@
 	"abusefilter-view-privatedetails-legend": "Vidi privatne detalje",
 	"abusefilter-view-privatedetails-reason": "Razlog pristupu privatnim detaljima:",
 	"abusefilter-log-details-id": "Evidencijski ID",
+	"blockedexternaldomains": "Blokirane vanjske domene",
 	"abusefilter-blocked-domains-add-explanation": "Ovdje možete dodati internetsku domenu na popis blokiranih domena.",
 	"abusefilter-blocked-domains-attempted": "Tekst koji ste htjeli objaviti blokirao je naš filter. Blokirano je dodavanje sljedeće domene: $1",
 	"log-description-abusefilterblockeddomainhit": "Evidencija pokušaja dodavanja [[Special:BlockedExternalDomains|blokiranih internetskih domena]].",

@@ -5,14 +5,11 @@ declare( strict_types = 1 );
 namespace MediaWiki\Extension\Math\WikiTexVC;
 
 use Exception;
-use LogicException;
-use MediaWiki\Extension\Math\WikiTexVC\Mhchem\MhchemParser;
 use MediaWiki\Extension\Math\WikiTexVC\MMLmappings\Util\MMLParsingUtil;
 use MediaWiki\Extension\Math\WikiTexVC\MMLmappings\Util\MMLutil;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\Fun2;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\TexArray;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\TexNode;
-use stdClass;
 
 /**
  * A TeX/LaTeX validator and MathML converter.
@@ -34,7 +31,6 @@ class TexVC {
 		'teubner',
 		'mhchem',
 		'mathoid',
-		'mhchemtexified',
 		'intent'
 	];
 
@@ -64,18 +60,21 @@ class TexVC {
 	 *  - : Generic/Default failure code. Might be an invalid argument,
 	 *      output file already exist, a problem with an external
 	 *      command ...
-	 * @param string|TexArray|stdClass $input tex to be checked as string,
+	 * @param string|TexArray $input tex to be checked as string,
 	 * can also be the output of former parser call
 	 * @param array $options array options for settings of the check
 	 * @param array &$warnings reference on warnings occurring during the check
-	 * @param bool $texifyMhchem create TeX for mhchem in input before checking further
 	 * @return array|string[] output with information status (see above)
 	 * @throws Exception in case of a major problem with the check and activated debug option.
 	 */
-	public function check( $input, $options = [], &$warnings = [], bool $texifyMhchem = false ) {
+	public function check( $input, $options = [], &$warnings = [] ) {
 		$options = ParserUtil::createOptions( $options );
 		try {
-			$input = $this->preProcessInput( $texifyMhchem, $options, $input );
+			$parsed = is_string( $input );
+			$input = $this->preProcessInput( $options, $input );
+			if ( $parsed ) {
+				array_push( $warnings, ...$this->parser->warnings );
+			}
 		} catch ( Exception $ex ) {
 			if (
 				$ex instanceof SyntaxError &&
@@ -90,14 +89,6 @@ class TexVC {
 				return $this->check( $input, $options, $warnings );
 			}
 
-			if ( $ex instanceof SyntaxError && $options['usemhchem'] && !$options['oldmhchem'] ) {
-				$warnings[] = [
-					'type' => 'mhchem-deprecation',
-					'details' => $this->handleTexError( $ex, $options )
-				];
-				$options['oldmhchem'] = true;
-				return $this->check( $input, $options, $warnings );
-			}
 			return $this->handleTexError( $ex, $options );
 		}
 		$output = $input->render();
@@ -223,20 +214,8 @@ class TexVC {
 		}
 	}
 
-	public function preProcessInput( bool $texifyMhchem, array $options, TexArray|string|stdClass $input ): TexArray {
-		if ( $texifyMhchem && ( $options['usemhchem'] ?? false ) ) {
-			// Parse the chemical equations to TeX with mhChemParser in PHP as preprocessor
-			$mhChemParser = new MHChemParser();
-			$input = $mhChemParser->toTex( $input, "tex", true );
-		}
-
-		if ( is_string( $input ) ) {
-			$input = $this->parser->parse( $input, $options );
-		}
-		if ( !$input instanceof TexArray ) {
-			throw new LogicException( 'Tex Array object expected' );
-		}
-		return $input;
+	public function preProcessInput( array $options, TexArray|string $input ): TexArray {
+		return is_string( $input ) ? $this->parser->parse( $input, $options ) : $input;
 	}
 
 	public function postProcess( array $options, TexArray $input, array $result ): array {
@@ -256,16 +235,6 @@ class TexVC {
 			return [
 				'status' => 'C',
 				'details' => 'mhchem package required.'
-			];
-		}
-		if (
-			!$options['usemhchemtexified'] &&
-			( $result['mhchemtexified_required']
-				?? $input->containsFunc( $this->tu->getBaseElements()['mhchemtexified_required'] ) )
-		) {
-			return [
-				'status' => 'C',
-				'details' => 'virtual mhchemtexified package required.'
 			];
 		}
 

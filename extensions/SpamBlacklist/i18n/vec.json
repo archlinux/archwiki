@@ -1,0 +1,24 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"spam-blacklist": " #<!-- leave this line exactly as it is --> <pre>\n# I URL esterni che corisponde a sta łista i vegnarà blocà co i vien zontà a na pàjina.\n# Sta łista ła vałe soło par sta wiki; varda anca ła łista de bloco globałe.\n# Par ła documentasion varda https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:SpamBlacklist\n#\n# Ła sintasi ła ze ła seguente:\n#   * Tuto cueło che va da'l caràtare \"#\" fin a ła fine de ła riga el ze un comento\n#   * Ogni riga mìa voda ła ze un fragmento de espresion regołare che corisponde soło ai nomi host inte i URL\n\n #</pre> <!-- leave this line exactly as it is -->",
+	"spam-whitelist": " #<!-- leave this line exactly as it is --> <pre>\n# I URL esterni che corisponde a sta łista *no* i vegnarà blocà,\n# gnanca se łe voze de ła łista de bloco łe li blocaria.\n#\n# Ła sintasi ła ze ła seguente:\n#   * Tuto cueło che va da'l caràtare \"#\" fin a ła fine de ła riga el ze un comento\n#   * Ogni riga mìa voda ła ze un fragmento de espresion regołare che corisponde soło ai nomi host inte i URL\n\n #</pre> <!-- leave this line exactly as it is -->",
+	"email-blacklist": " #<!-- leave this line exactly as it is --> <pre>\n# I indirisi email che corisponde a sta łista no se podarà doparar par rejistrarse o mandar email\n# Sta łista ła vałe soło par sta wiki; varda anca ła łista de bloco globałe.\n# Par ła documentasion varda https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:SpamBlacklist\n#\n# Ła sintasi ła ze ła seguente:\n#   * Tuto cueło che va da'l caràtare \"#\" fin a ła fine de ła riga el ze un comento\n#   * Ogni riga mìa voda ła ze un fragmento de espresion regołare che corisponde soło ai nomi host inte i indirisi email\n\n #</pre> <!-- leave this line exactly as it is -->",
+	"email-whitelist": " #<!-- leave this line exactly as it is --> <pre>\n# I indirisi email che corisponde a sta łista *no* i vegnarà blocà,\n# gnanca se łe voze de ła łista de bloco łe li blocaria.\n#\n# Ła sintasi ła ze ła seguente:\n#   * Tuto cueło che va da'l caràtare \"#\" fin a ła fine de ła riga el ze un comento\n#   * Ogni riga mìa voda ła ze un fragmento de espresion regołare che corisponde soło ai nomi host inte i indirisi email\n\n #</pre> <!-- leave this line exactly as it is -->",
+	"spam-blacklisted-email": "Indiriso email mìa consentìo",
+	"spam-blacklisted-email-text": "Par deso el to indiriso email no’l xe autorixà a mandar email a altre utense.",
+	"spam-blacklisted-email-signup": "L’indiriso email fornìo no’l se poł doparar par deso.",
+	"spam-blacklisted-email-change": "L’indiriso email fornìo no’l se poł doparar par deso.",
+	"spam-invalid-lines-error": "Inte ła łista de bloco antispam, sta {{PLURAL:$1|riga ła ga na|righe łe ga}} {{PLURAL:$1|espresion regołare mìa vàłida|espresion regołari mìa vàłide}} e {{PLURAL:$1|ła va coreta|łe va corete}} prima de salvar ła pàjina:\n$2",
+	"spam-blacklist-desc": "Strumento antispam baxà so espresion regołari, che parmete de blocar URL inte łe pàjine e indirisi email de łe utense rejistrà",
+	"log-name-spamblacklist": "Rejistro de ła łista de bloco antispam",
+	"log-description-spamblacklist": "Sti eventi i rejistra łe corispondense co ła łista de bloco antispam.",
+	"logentry-spamblacklist-hit": "{{GENDER:$2|$1}} el ga fato scatar ła łista de bloco antispam so $3 tentando de xontar $4.",
+	"right-spamblacklistlog": "Vardar el rejistro de ła łista de bloco antispam",
+	"action-spamblacklistlog": "vardar el rejistro de ła łista de bloco antispam",
+	"right-sboverride": "Saltar ła łista de bloco antispam",
+	"action-sboverride": "saltar ła łista de bloco antispam"
+}

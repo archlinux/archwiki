@@ -1,0 +1,11 @@
+{
+	"@metadata": {
+		"authors": [
+			"Patsagorn Y."
+		]
+	},
+	"apierror-discussiontools-commentid-notfound": "ไม่พบความเห็นที่มีไอดี '$1'",
+	"apierror-discussiontools-commentname-ambiguous": "พบความเห็นหลายรายการที่มีชื่อ '$1' ต้องการ <var>commentid</var> เพิ่มเติม",
+	"apihelp-discussiontoolsedit-param-commentid": "รหัสความเห็น",
+	"apihelp-discussiontoolsedit-param-wikitext": "ข้อความวิกิ"
+}

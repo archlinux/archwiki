@@ -6,7 +6,10 @@
 			"Omshivaprakash",
 			"VASANTH S.N.",
 			"~aanzx",
-			"ಮಲ್ನಾಡಾಚ್ ಕೊಂಕ್ಣೊ"
+			"ಮಲ್ನಾಡಾಚ್ ಕೊಂಕ್ಣೊ",
+			"ChiK",
+			"Srf123",
+			"Srt123"
 		]
 	},
 	"mobile-frontend-editor-edit": "ಸಂಪಾದಿಸಿ",
@@ -14,12 +17,25 @@
 	"mobile-frontend-home-button": "ಮುಖ್ಯಪುಟ",
 	"mobile-frontend-language-article-heading": "ಭಾಷೆ",
 	"mobile-frontend-main-menu-button-tooltip": "ಮುಖ್ಯ ಮೆನು ತೆರೆ",
+	"mobile-frontend-main-menu-contributions": "ಕಾಣಿಕೆಗಳು",
 	"mobile-frontend-main-menu-login": "ಲಾಗ್ ಇನ್",
 	"mobile-frontend-main-menu-logout": "ಲಾಗ್ ಔಟ್",
 	"mobile-frontend-main-menu-nearby": "ಹತ್ತಿರದ",
 	"mobile-frontend-main-menu-settings": "ವ್ಯವಸ್ಥೆಗಳು",
 	"mobile-frontend-main-menu-watchlist": "ವೀಕ್ಷಣಾಪಟ್ಟಿ",
 	"mobile-frontend-meta-data-issues": "ಪುಟ ಸಮಸ್ಯೆಗಳು",
+	"mobile-frontend-meta-data-issues-categories": "ಈ ವರ್ಗದ ಬಗ್ಗೆ",
+	"mobile-frontend-meta-data-issues-header": "ಪುಟ ಸಮಸ್ಯೆಗಳು",
+	"minerva-meta-data-issues-section-header": "ವಿಭಾಗದ ಸಮಸ್ಯೆಗಳು",
 	"mobile-frontend-placeholder": "{{SITENAME}} ಅನ್ನು ಹುಡುಕಿ",
-	"mobile-frontend-random-button": "ಹೀಗೇ ಒಂದು ಪುಟ"
+	"mobile-frontend-random-button": "ಹೀಗೇ ಒಂದು ಪುಟ",
+	"mobile-frontend-talk-back-to-filepage": "\"$1\" ಕಡತಕ್ಕೆ ಹಿಂತಿರುಗಿ.",
+	"mobile-frontend-talk-back-to-page": "\"$1\" ಪುಟಕ್ಕೆ ಹಿಂತಿರುಗಿ.",
+	"mobile-frontend-user-button-tooltip": "ನನ್ನ ಅಧಿಸೂಚನೆಗಳನ್ನು ತೋರಿಸಿ",
+	"mobile-frontend-user-page-contributions": "ಕಾಣಿಕೆಗಳು",
+	"minerva-page-actions-overflow": "ಇನ್ನಷ್ಟು",
+	"minerva-page-actions-language-switcher": "ಭಾಷೆಗಳು",
+	"minerva-page-actions-history": "ಇತಿಹಾಸ",
+	"skin-minerva-issue-learn-more": "ಇನ್ನಷ್ಟು ತಿಳಿಯಿರಿ",
+	"skin-minerva-mobile-option-MinervaShowCategories": "ವರ್ಗಗಳು"
 }

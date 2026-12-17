@@ -36,21 +36,17 @@
 	},
 	"(": {
 		"delimiter": [
-			"(",
-			{
-				"stretchy": "false"
-			}
+			"("
 		]
 	},
 	")": {
 		"delimiter": [
-			")",
-			{
-				"stretchy": "false"
-			}
-		]
+			")"
+		],
+		"dots_lookahead": "rightdelim"
 	},
 	"*": {
+		"dots_lookahead": "dotsb",
 		"operator_infix": [
 			" exports.MO.BIN3"
 		],
@@ -69,6 +65,7 @@
 		]
 	},
 	"+": {
+		"dots_lookahead": "dotsb",
 		"operator_infix": [
 			" exports.MO.BIN4"
 		]
@@ -85,6 +82,7 @@
 		]
 	},
 	"-": {
+		"dots_lookahead": "dotsb",
 		"operator_infix": [
 			" exports.MO.BIN4"
 		],
@@ -104,7 +102,11 @@
 	},
 	".": {
 		"delimiter": [
-			""
+			"",
+			{
+				"stretchy": "true",
+				"symmetric": "true"
+			}
 		],
 		"operator_infix": [
 			" [0, 3], MmlNode_js_1.TEXCLASS.PUNCT\"], { separator=> [ true }]"
@@ -112,7 +114,11 @@
 	},
 	"/": {
 		"delimiter": [
-			"/"
+			"/",
+			{
+				"stretchy": "true",
+				"symmetric": "true"
+			}
 		],
 		"operator_infix": [
 			" exports.MO.ORD11",
@@ -130,6 +136,7 @@
 		]
 	},
 	":": {
+		"dots_lookahead": "dotsb",
 		"operator_infix": [
 			" [1, 2], MmlNode_js_1.TEXCLASS.REL\"], null]"
 		]
@@ -149,6 +156,7 @@
 		"delimiter": [
 			"⟨"
 		],
+		"dots_lookahead": "dotsb",
 		"operator_infix": [
 			" exports.MO.REL",
 			true
@@ -165,6 +173,7 @@
 		]
 	},
 	"=": {
+		"dots_lookahead": "dotsb",
 		"operator_infix": [
 			" exports.MO.REL"
 		]
@@ -188,6 +197,7 @@
 		"delimiter": [
 			"⟩"
 		],
+		"dots_lookahead": "dotsb",
 		"operator_infix": [
 			" exports.MO.REL",
 			true
@@ -230,13 +240,10 @@
 		"color": "#473992"
 	},
 	"Bmatrix": {
-		"callback": [
-			"array",
-			null,
-			"\\{",
-			"\\}",
-			"c"
-		]
+		"matrix": {
+			"open": "{",
+			"close": "}"
+		}
 	},
 	"BrickRed": {
 		"color": "#B6321C"
@@ -407,13 +414,10 @@
 		"color": "#EF58A0"
 	},
 	"Vmatrix": {
-		"callback": [
-			"array",
-			null,
-			"\\Vert",
-			"\\Vert",
-			"c"
-		]
+		"matrix": {
+			"open": "‖",
+			"close": "‖"
+		}
 	},
 	"White": {
 		"color": "#FFFFFF"
@@ -432,20 +436,11 @@
 	},
 	"[": {
 		"delimiter": [
-			"[",
-			{
-				"stretchy": "false"
-			}
+			"["
 		]
 	},
 	"\\": {
 		"callback": "crLaTeX"
-	},
-	"\\ ": {
-		"callback": [
-			"macro",
-			"\\text{ }"
-		]
 	},
 	"\\!": {
 		"callback": [
@@ -498,7 +493,6 @@
 			"customLetters",
 			"A"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{A}"
 	},
 	"\\And": {
@@ -532,7 +526,6 @@
 			"customLetters",
 			"B"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{B}"
 	},
 	"\\Big": {
@@ -540,7 +533,7 @@
 		"callback": [
 			"makeBig",
 			"ORD",
-			1.15
+			"1.624em"
 		]
 	},
 	"\\Bigg": {
@@ -548,7 +541,7 @@
 		"callback": [
 			"makeBig",
 			"ORD",
-			1.75
+			"2.471em"
 		]
 	},
 	"\\Biggl": {
@@ -556,7 +549,7 @@
 		"callback": [
 			"makeBig",
 			"OPEN",
-			1.75
+			"2.471em"
 		]
 	},
 	"\\Biggr": {
@@ -564,15 +557,16 @@
 		"callback": [
 			"makeBig",
 			"CLOSE",
-			1.75
-		]
+			"2.471em"
+		],
+		"dots_lookahead": "rightdelim"
 	},
 	"\\Bigl": {
 		"big_literals": true,
 		"callback": [
 			"makeBig",
 			"OPEN",
-			1.15
+			"1.624em"
 		]
 	},
 	"\\Bigr": {
@@ -580,8 +574,9 @@
 		"callback": [
 			"makeBig",
 			"CLOSE",
-			1.15
-		]
+			"1.624em"
+		],
+		"dots_lookahead": "rightdelim"
 	},
 	"\\Box": {
 		"ams_required": true,
@@ -612,7 +607,6 @@
 			"customLetters",
 			"X"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{X}"
 	},
 	"\\Complex": {
@@ -638,10 +632,12 @@
 	},
 	"\\Delta": {
 		"identifier": [
-			"Δ"
+			"Δ",
+			{
+				"mathvariant": "normal"
+			}
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\Diamond": {
@@ -673,7 +669,6 @@
 			"customLetters",
 			"E"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{E}"
 	},
 	"\\Eta": {
@@ -681,7 +676,6 @@
 			"customLetters",
 			"H"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{H}"
 	},
 	"\\Finv": {
@@ -702,10 +696,12 @@
 	},
 	"\\Gamma": {
 		"identifier": [
-			"Γ"
+			"Γ",
+			{
+				"mathvariant": "normal"
+			}
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\H": {
@@ -728,7 +724,6 @@
 			"customLetters",
 			"I"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{I}"
 	},
 	"\\Join": {
@@ -741,7 +736,6 @@
 			"customLetters",
 			"K"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{K}"
 	},
 	"\\Koppa": {
@@ -749,30 +743,28 @@
 		"teubner_required": true,
 		"unicode_char": "Ϟ"
 	},
-	"\\LaTeX": {
-		"callback": [
-			"macro",
-			"L\\kern-.325em\\raise.21em{\\scriptstyle{A}}\\kern-.17em\\TeX"
-		]
-	},
 	"\\Lambda": {
 		"identifier": [
-			"Λ"
+			"Λ",
+			{
+				"mathvariant": "normal"
+			}
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\Larr": {
 		"nullary_macro_aliase": "\\Leftarrow"
 	},
 	"\\Leftarrow": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⇐"
 		]
 	},
 	"\\Leftrightarrow": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⇔"
@@ -818,7 +810,6 @@
 			"customLetters",
 			"M"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{M}"
 	},
 	"\\N": {
@@ -829,7 +820,6 @@
 			"customLetters",
 			"N"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{N}"
 	},
 	"\\O": {
@@ -837,10 +827,12 @@
 	},
 	"\\Omega": {
 		"identifier": [
-			"Ω"
+			"Ω",
+			{
+				"mathvariant": "normal"
+			}
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\Omicron": {
@@ -848,8 +840,7 @@
 			"customLetters",
 			"O"
 		],
-		"mhchem_single_macro": true,
-		"nullary_macro_aliase": "O"
+		"nullary_macro_aliase": "\\mathrm{O}"
 	},
 	"\\P": {
 		"callback": [
@@ -862,31 +853,38 @@
 	},
 	"\\Phi": {
 		"identifier": [
-			"Φ"
+			"Φ",
+			{
+				"mathvariant": "normal"
+			}
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\Pi": {
 		"identifier": [
-			"Π"
+			"Π",
+			{
+				"mathvariant": "normal"
+			}
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\Pr": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedOp",
 		"latex_function_names": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\Psi": {
 		"identifier": [
-			"Ψ"
+			"Ψ",
+			{
+				"mathvariant": "normal"
+			}
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\Q": {
@@ -915,10 +913,10 @@
 			"customLetters",
 			"P"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{P}"
 	},
 	"\\Rightarrow": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⇒"
@@ -955,10 +953,12 @@
 	},
 	"\\Sigma": {
 		"identifier": [
-			"Σ"
+			"Σ",
+			{
+				"mathvariant": "normal"
+			}
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\Stigma": {
@@ -985,21 +985,16 @@
 			"customLetters",
 			"T"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{T}"
-	},
-	"\\TeX": {
-		"callback": [
-			"macro",
-			"T\\kern-.14em\\lower.5ex{E}\\kern-.115em X"
-		]
 	},
 	"\\Theta": {
 		"identifier": [
-			"Θ"
+			"Θ",
+			{
+				"mathvariant": "normal"
+			}
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\Uarr": {
@@ -1019,9 +1014,11 @@
 	},
 	"\\Upsilon": {
 		"identifier": [
-			"Υ"
+			"Υ",
+			{
+				"mathvariant": "normal"
+			}
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\Vdash": {
@@ -1046,7 +1043,10 @@
 	},
 	"\\Xi": {
 		"identifier": [
-			"Ξ"
+			"Ξ",
+			{
+				"mathvariant": "normal"
+			}
 		],
 		"is_literal": true,
 		"nullary_macro": true
@@ -1059,7 +1059,6 @@
 			"customLetters",
 			"Z"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "\\mathrm{Z}"
 	},
 	"\\\\": {
@@ -1074,14 +1073,22 @@
 		"mathchar": "&#x005F;"
 	},
 	"\\above": {
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": "over"
 	},
 	"\\abovewithdelims": {
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": "over"
 	},
 	"\\acute": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"00B4"
 		],
 		"fun_ar1": true,
@@ -1108,7 +1115,6 @@
 			"α"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\amalg": {
@@ -1134,7 +1140,7 @@
 		"nullary_macro": true
 	},
 	"\\approx": {
-		"mhchem_single_macro": true,
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"≈"
@@ -1149,7 +1155,8 @@
 	},
 	"\\arccos": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\arccot": {
 		"mediawiki_function_names": true
@@ -1162,18 +1169,18 @@
 	},
 	"\\arcsin": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\arctan": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\arg": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
-	},
-	"\\array": {
-		"callback": "matrix"
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\arrowvert": {
 		"delimiter": [
@@ -1181,6 +1188,7 @@
 		]
 	},
 	"\\ast": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∗"
@@ -1193,10 +1201,18 @@
 		]
 	},
 	"\\atop": {
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": "over",
 		"fun_infix": true
 	},
 	"\\atopwithdelims": {
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": "over"
 	},
 	"\\backepsilon": {
@@ -1212,7 +1228,7 @@
 		"identifier": [
 			"‵",
 			{
-				"variantForm": "True"
+				"data-mjx-alternate": "1"
 			}
 		],
 		"nullary_macro": true
@@ -1233,7 +1249,11 @@
 	},
 	"\\backslash": {
 		"delimiter": [
-			"\\"
+			"\\",
+			{
+				"stretchy": "true",
+				"symmetric": "true"
+			}
 		],
 		"identifier": [
 			"∖",
@@ -1245,8 +1265,9 @@
 	},
 	"\\bar": {
 		"callback": [
-			"accent",
-			"00AF"
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
+			"00AF",
+			false
 		],
 		"fun_ar1": true,
 		"is_letter_mod": true
@@ -1315,7 +1336,6 @@
 			"β"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\beth": {
@@ -1338,24 +1358,23 @@
 			"setFont",
 			"bold"
 		],
-		"declh_function": true
+		"declaration": true
 	},
 	"\\big": {
 		"big_literals": true,
 		"callback": [
 			"makeBig",
 			"ORD",
-			0.85
+			"1.2em"
 		]
 	},
 	"\\bigcap": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"⋂",
-			{
-				"movesupsub": true
-			}
+			"⋂"
 		]
 	},
 	"\\bigcirc": {
@@ -1366,13 +1385,12 @@
 		]
 	},
 	"\\bigcup": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"⋃",
-			{
-				"movesupsub": true
-			}
+			"⋃"
 		]
 	},
 	"\\bigg": {
@@ -1380,7 +1398,7 @@
 		"callback": [
 			"makeBig",
 			"ORD",
-			1.45
+			"2.047em"
 		]
 	},
 	"\\biggl": {
@@ -1388,7 +1406,7 @@
 		"callback": [
 			"makeBig",
 			"OPEN",
-			1.45
+			"2.047em"
 		]
 	},
 	"\\biggr": {
@@ -1396,52 +1414,50 @@
 		"callback": [
 			"makeBig",
 			"CLOSE",
-			1.45
-		]
+			"2.047em"
+		],
+		"dots_lookahead": "rightdelim"
 	},
 	"\\bigl": {
 		"big_literals": true,
 		"callback": [
 			"makeBig",
 			"OPEN",
-			0.85
+			"1.2em"
 		]
 	},
 	"\\bigm": {
 		"callback": [
 			"makeBig",
 			"REL",
-			0.85
+			"1.2em"
 		]
 	},
 	"\\bigodot": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"⨀",
-			{
-				"movesupsub": true
-			}
+			"⨀"
 		]
 	},
 	"\\bigoplus": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"⨁",
-			{
-				"movesupsub": true
-			}
+			"⨁"
 		]
 	},
 	"\\bigotimes": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"⨂",
-			{
-				"movesupsub": true
-			}
+			"⨂"
 		]
 	},
 	"\\bigr": {
@@ -1449,17 +1465,17 @@
 		"callback": [
 			"makeBig",
 			"CLOSE",
-			0.85
-		]
+			"1.2em"
+		],
+		"dots_lookahead": "rightdelim"
 	},
 	"\\bigsqcup": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"⨆",
-			{
-				"movesupsub": true
-			}
+			"⨆"
 		]
 	},
 	"\\bigstar": {
@@ -1485,43 +1501,44 @@
 		]
 	},
 	"\\biguplus": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"⨄",
-			{
-				"movesupsub": true
-			}
+			"⨄"
 		]
 	},
 	"\\bigvee": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"⋁",
-			{
-				"movesupsub": true
-			}
+			"⋁"
 		]
 	},
 	"\\bigwedge": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"⋀",
-			{
-				"movesupsub": true
-			}
+			"⋀"
 		]
 	},
 	"\\binom": {
 		"ams_required": true,
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": [
 			"genFrac",
 			"(",
 			")",
 			"0",
-			"0"
+			""
 		],
 		"fun_ar2": true
 	},
@@ -1568,10 +1585,7 @@
 		]
 	},
 	"\\bmod": {
-		"callback": [
-			"macro",
-			"\\mmlToken{mo}[lspace=\"0.2777777777777778em\" rspace=\"0.2777777777777778em\"]{mod}"
-		],
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::bmod",
 		"fun_ar1": true,
 		"is_letter_mod": true
 	},
@@ -1582,8 +1596,8 @@
 	"\\boldsymbol": {
 		"ams_required": true,
 		"callback": [
-			"boldsymbol",
-			""
+			"mathFont",
+			"bold-italic"
 		],
 		"fun_ar1": true,
 		"is_letter_mod": true
@@ -1592,8 +1606,7 @@
 		"callback": [
 			"chemCustom",
 			"\\bond"
-		],
-		"mhchem_bond": true
+		]
 	},
 	"\\bot": {
 		"identifier": [
@@ -1615,13 +1628,6 @@
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⊡"
-		]
-	},
-	"\\boxed": {
-		"callback": [
-			"macro",
-			"\\fbox{$\\displaystyle{#1}$}",
-			1
 		]
 	},
 	"\\boxminus": {
@@ -1646,6 +1652,10 @@
 		]
 	},
 	"\\brace": {
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": [
 			"over",
 			"{",
@@ -1658,6 +1668,10 @@
 		]
 	},
 	"\\brack": {
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": [
 			"over",
 			"[",
@@ -1666,7 +1680,7 @@
 	},
 	"\\breve": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"02D8"
 		],
 		"fun_ar1": true,
@@ -1676,6 +1690,7 @@
 		"nullary_macro_aliase": "\\bullet"
 	},
 	"\\bullet": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∙"
@@ -1694,15 +1709,14 @@
 			"&#x223C;",
 			true
 		],
-		"mhchem_required": true,
-		"mhchem_single_macro": true
+		"mhchem_required": true
 	},
 	"\\cal": {
 		"callback": [
 			"setFont",
 			"-tex-calligraphic"
 		],
-		"declh_function": true
+		"declaration": true
 	},
 	"\\cancel": {
 		"callback": [
@@ -1714,35 +1728,26 @@
 		"is_letter_mod": true
 	},
 	"\\cancelto": {
+		"arg_styles": [
+			"sup",
+			null
+		],
 		"callback": [
 			"cancelTo",
-			"updiagonalstrike downdiagonalstrike northeastarrow"
+			"northeastarrow"
 		],
 		"cancel_required": true,
 		"fun_ar2": true
 	},
 	"\\cap": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∩"
 		]
 	},
-	"\\cases": {
-		"callback": [
-			"matrix",
-			"{",
-			"",
-			[
-				"l",
-				"l"
-			],
-			null,
-			".1em",
-			null,
-			true
-		]
-	},
 	"\\cdot": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⋅"
@@ -1766,7 +1771,6 @@
 			"ce"
 		],
 		"fun_mhchem": true,
-		"mhchem_macro_1p": true,
 		"mhchem_required": true
 	},
 	"\\centerdot": {
@@ -1775,20 +1779,25 @@
 		"operator_rendering": [
 			"⋅",
 			{
-				"variantForm": "True"
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
 	"\\cfrac": {
 		"ams_required": true,
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": [
 			"cFrac"
 		],
-		"fun_ar2": true
+		"fun_ar2": true,
+		"style": "display"
 	},
 	"\\check": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"02C7"
 		],
 		"fun_ar1": true,
@@ -1806,10 +1815,13 @@
 			"χ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\choose": {
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": [
 			"over",
 			"(",
@@ -1818,7 +1830,7 @@
 		"fun_infix": true
 	},
 	"\\circ": {
-		"mhchem_single_macro": true,
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∘"
@@ -1900,8 +1912,7 @@
 	},
 	"\\color": {
 		"color_function": true,
-		"color_required": true,
-		"mhchem_macro_2pc": true
+		"color_required": true
 	},
 	"\\complement": {
 		"ams_required": true,
@@ -1912,6 +1923,7 @@
 		"nullary_macro": true
 	},
 	"\\cong": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"≅"
@@ -1923,36 +1935,41 @@
 		"unicode_char": "ϙ"
 	},
 	"\\coprod": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"∐",
-			{
-				"movesupsub": true
-			}
+			"∐"
 		]
 	},
 	"\\cos": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\cosh": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\cot": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\coth": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\csc": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\cup": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∪"
@@ -2038,6 +2055,10 @@
 	},
 	"\\dbinom": {
 		"ams_required": true,
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": [
 			"genFrac",
 			"(",
@@ -2045,7 +2066,8 @@
 			"0",
 			"0"
 		],
-		"fun_ar2": true
+		"fun_ar2": true,
+		"style": "display"
 	},
 	"\\ddagger": {
 		"nullary_macro": true,
@@ -2055,19 +2077,19 @@
 	},
 	"\\ddddot": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"20DC"
 		]
 	},
 	"\\dddot": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"20DB"
 		]
 	},
 	"\\ddot": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"00A8"
 		],
 		"fun_ar1": true,
@@ -2085,23 +2107,28 @@
 	},
 	"\\deg": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\delta": {
 		"identifier": [
 			"δ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\det": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedOp",
 		"latex_function_names": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\dfrac": {
 		"ams_required": true,
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": [
 			"genFrac",
 			"",
@@ -2109,7 +2136,8 @@
 			"",
 			"0"
 		],
-		"fun_ar2": true
+		"fun_ar2": true,
+		"style": "display"
 	},
 	"\\diagdown": {
 		"ams_required": true,
@@ -2153,18 +2181,11 @@
 	},
 	"\\dim": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\displaylines": {
-		"callback": [
-			"matrix",
-			null,
-			null,
-			null,
-			null,
-			".5em",
-			"D"
-		]
+		"style": "display"
 	},
 	"\\displaystyle": {
 		"callback": [
@@ -2173,9 +2194,11 @@
 			true,
 			0
 		],
-		"nullary_macro": true
+		"declaration": true,
+		"style": "display"
 	},
 	"\\div": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"÷"
@@ -2195,7 +2218,7 @@
 	},
 	"\\dot": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"02D9"
 		],
 		"fun_ar1": true,
@@ -2326,7 +2349,7 @@
 	},
 	"\\emptyset": {
 		"identifier": [
-			"∅",
+			"∅︀",
 			{
 				"mathvariant": "normal"
 			}
@@ -2344,38 +2367,13 @@
 			"ϵ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\eqalign": {
-		"callback": [
-			"matrix",
-			null,
-			null,
-			[
-				"r",
-				"l"
-			],
-			"(0, lengths_js_1.em)(MathSpace::thickmathspace)",
-			".5em",
-			"D"
-		]
+		"style": "display"
 	},
 	"\\eqalignno": {
-		"callback": [
-			"matrix",
-			null,
-			null,
-			[
-				"r",
-				"l"
-			],
-			"(0, lengths_js_1.em)(MathSpace::thickmathspace)",
-			".5em",
-			"D",
-			null,
-			"right"
-		]
+		"style": "display"
 	},
 	"\\eqcirc": {
 		"ams_required": true,
@@ -2406,6 +2404,7 @@
 		]
 	},
 	"\\equiv": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"≡"
@@ -2416,7 +2415,6 @@
 			"η"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\eth": {
@@ -2449,7 +2447,8 @@
 	},
 	"\\exp": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\fallingdotseq": {
 		"ams_required": true,
@@ -2478,9 +2477,12 @@
 		"nullary_macro": true
 	},
 	"\\frac": {
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": "frac",
-		"fun_ar2": true,
-		"mhchem_macro_2p": true
+		"fun_ar2": true
 	},
 	"\\frak": {
 		"callback": [
@@ -2499,15 +2501,16 @@
 			"γ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\gcd": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedOp",
 		"latex_function_names": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\ge": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro_aliase": "\\geq",
 		"operator_rendering": [
 			"≥"
@@ -2534,6 +2537,7 @@
 		]
 	},
 	"\\geq": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"≥"
@@ -2560,6 +2564,7 @@
 		]
 	},
 	"\\gg": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"≫"
@@ -2616,7 +2621,7 @@
 	},
 	"\\grave": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"0060"
 		],
 		"fun_ar1": true,
@@ -2678,7 +2683,7 @@
 		"operator_rendering": [
 			"≩",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -2690,8 +2695,9 @@
 	},
 	"\\hat": {
 		"callback": [
-			"accent",
-			"0302"
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
+			"0302",
+			false
 		],
 		"fun_ar1": true,
 		"is_letter_mod": true
@@ -2700,7 +2706,7 @@
 		"identifier": [
 			"ℏ",
 			{
-				"alternate": "1"
+				"data-mjx-alternate": "1"
 			}
 		],
 		"nullary_macro": true
@@ -2739,7 +2745,8 @@
 	},
 	"\\hom": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\hookleftarrow": {
 		"nullary_macro": true,
@@ -2777,22 +2784,23 @@
 		"callback": "hskip"
 	},
 	"\\iff": {
-		"callback": [
-			"macro",
-			"\\;\\Longleftrightarrow\\;"
-		],
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::spacedArrow",
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true
 	},
 	"\\iiiint": {
 		"ams_required": true,
 		"nullary_macro": true,
+		"op_limits": "nolimits",
 		"operator_rendering": [
 			"⨌"
 		]
 	},
 	"\\iiint": {
 		"ams_required": true,
+		"dots_lookahead": "dotsi",
 		"nullary_macro": true,
+		"op_limits": "nolimits",
 		"operator_rendering": [
 			"∭",
 			[]
@@ -2800,7 +2808,9 @@
 	},
 	"\\iint": {
 		"ams_required": true,
+		"dots_lookahead": "dotsi",
 		"nullary_macro": true,
+		"op_limits": "nolimits",
 		"operator_rendering": [
 			"∬",
 			[]
@@ -2818,13 +2828,12 @@
 	},
 	"\\implies": {
 		"ams_required": true,
-		"callback": [
-			"macro",
-			"\\;\\Longrightarrow\\;"
-		],
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::spacedArrow",
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true
 	},
 	"\\in": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∈"
@@ -2833,6 +2842,7 @@
 	"\\inf": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedOp",
 		"latex_function_names": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\infin": {
@@ -2854,10 +2864,13 @@
 			"inj lim"
 		],
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\int": {
+		"dots_lookahead": "dotsi",
 		"nullary_macro": true,
+		"op_limits": "nolimits",
 		"operator_rendering": [
 			"∫",
 			[]
@@ -2880,7 +2893,7 @@
 		"stix_required": true
 	},
 	"\\intent": {
-		"callback": "intent",
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun2::intent",
 		"fun_ar2": true,
 		"intent_required": true
 	},
@@ -2893,21 +2906,11 @@
 			"⊺"
 		]
 	},
-	"\\intop": {
-		"operator_rendering": [
-			"∫",
-			{
-				"movesupsub": true,
-				"movablelimits": true
-			}
-		]
-	},
 	"\\iota": {
 		"identifier": [
 			"ι"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\isin": {
@@ -2918,7 +2921,7 @@
 			"setFont",
 			"-tex-mathit"
 		],
-		"declh_function": true
+		"declaration": true
 	},
 	"\\jmath": {
 		"identifier": [
@@ -2932,17 +2935,17 @@
 			"κ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\ker": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\kern": {
 		"callback": "hskip",
 		"fun_ar1": true,
-		"mhchemtexified_required": true
+		"mhchem_required": true
 	},
 	"\\koppa": {
 		"nullary_macro_in_mbox": true,
@@ -2964,10 +2967,10 @@
 			"λ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\land": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∧"
@@ -3016,6 +3019,7 @@
 		]
 	},
 	"\\le": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro_aliase": "\\leq",
 		"operator_rendering": [
 			"≤"
@@ -3030,6 +3034,7 @@
 		"left_function": true
 	},
 	"\\leftarrow": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"←"
@@ -3062,6 +3067,7 @@
 		]
 	},
 	"\\leftrightarrow": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"↔"
@@ -3096,26 +3102,14 @@
 		]
 	},
 	"\\leq": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"≤"
 		]
 	},
 	"\\leqalignno": {
-		"callback": [
-			"matrix",
-			null,
-			null,
-			[
-				"r",
-				"l"
-			],
-			"(0, lengths_js_1.em)(MathSpace::thickmathspace)",
-			".5em",
-			"D",
-			null,
-			"left"
-		]
+		"style": "display"
 	},
 	"\\leqq": {
 		"ams_required": true,
@@ -3181,7 +3175,8 @@
 	},
 	"\\lg": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\lgroup": {
 		"delimiter": [
@@ -3195,7 +3190,8 @@
 	},
 	"\\lim": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedOp",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "displaylimits"
 	},
 	"\\liminf": {
 		"callback": [
@@ -3203,11 +3199,13 @@
 			"lim inf"
 		],
 		"latex_function_names": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\limits": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::limits",
-		"nullary_macro": true
+		"nullary_macro": true,
+		"op_limits": "limits"
 	},
 	"\\limsup": {
 		"callback": [
@@ -3215,9 +3213,11 @@
 			"lim sup"
 		],
 		"latex_function_names": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\ll": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"≪"
@@ -3226,7 +3226,7 @@
 	"\\llap": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::lap",
 		"fun_ar1": true,
-		"mhchemtexified_required": true
+		"mhchem_required": true
 	},
 	"\\llcorner": {
 		"ams_required": true,
@@ -3254,7 +3254,8 @@
 	},
 	"\\ln": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\lnapprox": {
 		"ams_required": true,
@@ -3295,22 +3296,23 @@
 	},
 	"\\log": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\longLeftrightharpoons": {
 		"callback": [
-			"macro",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::longHarpoons",
 			"\\stackrel{\\textstyle\\vphantom{{-}}{\\rightharpoonup}}{\\smash{{\\leftharpoondown}\\!\\!{-}}}"
 		],
-		"mhchemtexified_required": true,
+		"mhchem_required": true,
 		"nullary_macro": true
 	},
 	"\\longRightleftharpoons": {
 		"callback": [
-			"macro",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::longHarpoons",
 			"\\stackrel{\\textstyle{-}\\!\\!{\\rightharpoonup}}{\\smash{\\leftharpoondown}}"
 		],
-		"mhchemtexified_required": true,
+		"mhchem_required": true,
 		"nullary_macro": true
 	},
 	"\\longleftarrow": {
@@ -3326,11 +3328,8 @@
 		]
 	},
 	"\\longleftrightarrows": {
-		"callback": [
-			"macro",
-			"\\stackrel{\\longrightarrow}{\\smash{\\longleftarrow}\\Rule{0px}{.25em}{0px}}"
-		],
-		"mhchemtexified_required": true,
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::longleftrightarrows",
+		"mhchem_required": true,
 		"nullary_macro": true
 	},
 	"\\longmapsto": {
@@ -3350,10 +3349,10 @@
 	},
 	"\\longrightleftharpoons": {
 		"callback": [
-			"macro",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::longHarpoons",
 			"\\stackrel{\\textstyle{-}\\!\\!{\\rightharpoonup}}{\\smash{{\\leftharpoondown}\\!\\!{-}}}"
 		],
-		"mhchemtexified_required": true,
+		"mhchem_required": true,
 		"nullary_macro": true
 	},
 	"\\looparrowleft": {
@@ -3371,6 +3370,7 @@
 		]
 	},
 	"\\lor": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∨"
@@ -3379,7 +3379,7 @@
 	"\\lower": {
 		"callback": "raiseLower",
 		"fun_ar2": true,
-		"mhchemtexified_required": true
+		"mhchem_required": true
 	},
 	"\\lozenge": {
 		"ams_required": true,
@@ -3422,11 +3422,12 @@
 		"operator_rendering": [
 			"≨",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
 	"\\mapsto": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"↦",
@@ -3453,8 +3454,7 @@
 			"bold"
 		],
 		"fun_ar1nb": true,
-		"is_letter_mod": true,
-		"mhchem_macro_1p": true
+		"is_letter_mod": true
 	},
 	"\\mathbfcal": {
 		"callback": [
@@ -3521,9 +3521,9 @@
 		"is_letter_mod": true
 	},
 	"\\mathchoice": {
-		"callback": "mathChoice",
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun4::mathChoice",
 		"fun_ar4": true,
-		"mhchemtexified_required": true
+		"mhchem_required": true
 	},
 	"\\mathclose": {
 		"callback": [
@@ -3568,7 +3568,8 @@
 			"OP"
 		],
 		"fun_ar1nb": true,
-		"is_letter_mod": true
+		"is_letter_mod": true,
+		"op_limits": "displaylimits"
 	},
 	"\\mathopen": {
 		"callback": [
@@ -3604,7 +3605,7 @@
 	},
 	"\\mathring": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"02DA"
 		]
 	},
@@ -3642,12 +3643,6 @@
 			"sans-serif"
 		]
 	},
-	"\\mathstrut": {
-		"callback": [
-			"macro",
-			"\\vphantom{(}"
-		]
-	},
 	"\\mathtt": {
 		"callback": [
 			"mathFont",
@@ -3662,12 +3657,10 @@
 			"normal"
 		]
 	},
-	"\\matrix": {
-		"callback": "matrix"
-	},
 	"\\max": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedOp",
 		"latex_function_names": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\mbox": {
@@ -3693,6 +3686,7 @@
 		"nullary_macro": true
 	},
 	"\\mid": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∣"
@@ -3701,6 +3695,7 @@
 	"\\min": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedOp",
 		"latex_function_names": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\mit": {
@@ -3712,15 +3707,11 @@
 	"\\mkern": {
 		"callback": "hskip",
 		"fun_ar1": true,
-		"mhchemtexified_required": true
+		"mhchem_required": true
 	},
 	"\\mod": {
 		"ams_required": true,
-		"callback": [
-			"macro",
-			"\\mathchoice{\\kern18mu}{\\kern12mu}{\\kern12mu}{\\kern12mu}\\mmlToken{mi}{mod}\\,\\,#1",
-			1
-		],
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::mod",
 		"nullary_macro": true
 	},
 	"\\models": {
@@ -3730,6 +3721,7 @@
 		]
 	},
 	"\\mp": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∓"
@@ -3738,7 +3730,7 @@
 	"\\mskip": {
 		"callback": "hskip",
 		"fun_ar1": true,
-		"mhchemtexified_required": true
+		"mhchem_required": true
 	},
 	"\\mspace": {
 		"callback": "hskip"
@@ -3748,7 +3740,6 @@
 			"μ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\multimap": {
@@ -3819,10 +3810,11 @@
 		"ams_required": true,
 		"nullary_macro": true,
 		"operator_rendering": [
-			"≆"
+			"≇"
 		]
 	},
 	"\\ne": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro_aliase": "\\neq",
 		"operator_rendering": [
 			"≠"
@@ -3862,6 +3854,7 @@
 		]
 	},
 	"\\neq": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"≠"
@@ -3893,7 +3886,7 @@
 		"operator_rendering": [
 			"≱",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -3903,7 +3896,7 @@
 		"operator_rendering": [
 			"⪈",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -3915,6 +3908,7 @@
 		]
 	},
 	"\\ni": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∋"
@@ -3947,7 +3941,7 @@
 		"operator_rendering": [
 			"≰",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -3957,7 +3951,7 @@
 		"operator_rendering": [
 			"⪇",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -3982,10 +3976,12 @@
 	},
 	"\\nolimits": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::limits",
-		"nullary_macro": true
+		"nullary_macro": true,
+		"op_limits": "nolimits"
 	},
 	"\\not": {
 		"callback": "not",
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true
 	},
 	"\\notChar": {
@@ -4019,7 +4015,7 @@
 		"operator_rendering": [
 			"⋠",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -4036,7 +4032,7 @@
 		"operator_rendering": [
 			"∤",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -4046,7 +4042,7 @@
 		"operator_rendering": [
 			"∦",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -4070,7 +4066,7 @@
 		"operator_rendering": [
 			"⊈",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -4087,7 +4083,7 @@
 		"operator_rendering": [
 			"⋡",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -4104,7 +4100,7 @@
 		"operator_rendering": [
 			"⊉",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -4141,7 +4137,6 @@
 			"ν"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\nvDash": {
@@ -4165,6 +4160,7 @@
 		]
 	},
 	"\\odot": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⊙",
@@ -4202,7 +4198,9 @@
 			"\\u222E",
 			[]
 		],
-		"nullary_macro": true
+		"dots_lookahead": "dotsi",
+		"nullary_macro": true,
+		"op_limits": "nolimits"
 	},
 	"\\ointctrclockwise": {
 		"callback": [
@@ -4224,17 +4222,16 @@
 			"ω"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\omicron": {
 		"identifier": [
 			"ο"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro_aliase": "o"
 	},
 	"\\ominus": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⊖",
@@ -4246,12 +4243,14 @@
 	"\\operatorname": {
 		"ams_required": true,
 		"callback": [
-			"handleOperatorName"
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1nb::handleOperatorName"
 		],
 		"fun_ar1nb": true,
-		"ignore_identifier": true
+		"ignore_identifier": true,
+		"op_limits": "nolimits"
 	},
 	"\\oplus": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⊕",
@@ -4273,6 +4272,7 @@
 		]
 	},
 	"\\otimes": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⊗",
@@ -4282,6 +4282,10 @@
 		]
 	},
 	"\\over": {
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": "over",
 		"fun_infix": true
 	},
@@ -4292,7 +4296,7 @@
 			1
 		],
 		"fun_ar1nb": true,
-		"over_operator": true
+		"op_limits": "limits"
 	},
 	"\\overbrace": {
 		"callback": [
@@ -4301,7 +4305,7 @@
 			1
 		],
 		"fun_ar1nb": true,
-		"over_operator": true
+		"op_limits": "limits"
 	},
 	"\\overleftarrow": {
 		"callback": [
@@ -4344,11 +4348,18 @@
 	},
 	"\\overset": {
 		"ams_required": true,
+		"arg_styles": [
+			"sup",
+			null
+		],
 		"callback": "overset",
-		"fun_ar2": true,
-		"mhchem_macro_2p": true
+		"fun_ar2": true
 	},
 	"\\overwithdelims": {
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": "over"
 	},
 	"\\owns": {
@@ -4361,6 +4372,7 @@
 		"color_required": true
 	},
 	"\\parallel": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∥"
@@ -4376,6 +4388,7 @@
 		"nullary_macro": true
 	},
 	"\\perp": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⊥"
@@ -4391,7 +4404,6 @@
 			"ϕ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\pi": {
@@ -4399,7 +4411,6 @@
 			"π"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\pitchfork": {
@@ -4414,42 +4425,18 @@
 		"nullary_macro_aliase": "\\pm"
 	},
 	"\\pm": {
-		"mhchem_single_macro": true,
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"±"
 		]
 	},
-	"\\pmatrix": {
-		"callback": [
-			"matrix",
-			"(",
-			")"
-		]
-	},
-	"\\pmb": {
-		"callback": [
-			"macro",
-			"\\rlap{#1}\\kern1px{#1}",
-			1
-		]
-	},
 	"\\pmod": {
-		"callback": [
-			"macro",
-			"\\pod{\\mmlToken{mi}{mod}\\kern 6mu #1}",
-			1
-		],
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::pmod",
 		"fun_ar1": true
 	},
-	"\\pod": {
-		"callback": [
-			"macro",
-			"\\mathchoice{\\kern18mu}{\\kern8mu}{\\kern8mu}{\\kern8mu}(#1)",
-			1
-		]
-	},
 	"\\prec": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"≺"
@@ -4470,6 +4457,7 @@
 		]
 	},
 	"\\preceq": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⪯"
@@ -4510,13 +4498,12 @@
 		]
 	},
 	"\\prod": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"∏",
-			{
-				"movesupsub": true
-			}
+			"∏"
 		]
 	},
 	"\\projlim": {
@@ -4526,9 +4513,11 @@
 			"proj lim"
 		],
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\propto": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∝"
@@ -4539,14 +4528,15 @@
 			"ψ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\pu": {
 		"callback": [
 			"machine",
 			"pu"
-		]
+		],
+		"fun_mhchem": true,
+		"mhchem_required": true
 	},
 	"\\qquad": {
 		"callback": [
@@ -4575,7 +4565,7 @@
 	"\\raise": {
 		"callback": "raiseLower",
 		"fun_ar2": true,
-		"mhchemtexified_required": true
+		"mhchem_required": true
 	},
 	"\\rang": {
 		"other_delimiters2": "\\rangle"
@@ -4584,6 +4574,7 @@
 		"delimiter": [
 			"⟩"
 		],
+		"dots_lookahead": "rightdelim",
 		"other_delimiters1": true
 	},
 	"\\rarr": {
@@ -4593,18 +4584,21 @@
 		"delimiter": [
 			"}"
 		],
+		"dots_lookahead": "rightdelim",
 		"other_delimiters1": true
 	},
 	"\\rbrack": {
 		"delimiter": [
 			"]"
 		],
+		"dots_lookahead": "rightdelim",
 		"other_delimiters1": true
 	},
 	"\\rceil": {
 		"delimiter": [
 			"⌉"
 		],
+		"dots_lookahead": "rightdelim",
 		"other_delimiters1": true
 	},
 	"\\real": {
@@ -4623,12 +4617,14 @@
 		"delimiter": [
 			"⌋"
 		],
+		"dots_lookahead": "rightdelim",
 		"other_delimiters1": true
 	},
 	"\\rgroup": {
 		"delimiter": [
 			"⟯"
-		]
+		],
+		"dots_lookahead": "rightdelim"
 	},
 	"\\rhd": {
 		"operator_rendering": [
@@ -4640,13 +4636,13 @@
 			"ρ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\right": {
 		"right_function": true
 	},
 	"\\rightarrow": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"→"
@@ -4715,19 +4711,20 @@
 	"\\rlap": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::lap",
 		"fun_ar1": true,
-		"mhchemtexified_required": true
+		"mhchem_required": true
 	},
 	"\\rm": {
 		"callback": [
 			"setFont",
 			"normal"
 		],
-		"declh_function": true
+		"declaration": true
 	},
 	"\\rmoustache": {
 		"delimiter": [
 			"⎱"
-		]
+		],
+		"dots_lookahead": "rightdelim"
 	},
 	"\\rtimes": {
 		"ams_required": true,
@@ -4754,7 +4751,8 @@
 			false,
 			2
 		],
-		"nullary_macro": true
+		"declaration": true,
+		"style": "scriptscript"
 	},
 	"\\scriptstyle": {
 		"callback": [
@@ -4763,7 +4761,8 @@
 			false,
 			1
 		],
-		"nullary_macro": true
+		"declaration": true,
+		"style": "script"
 	},
 	"\\sdot": {
 		"nullary_macro_aliase": "\\cdot"
@@ -4776,7 +4775,8 @@
 	},
 	"\\sec": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\sect": {
 		"nullary_macro_aliase": "\\S"
@@ -4785,6 +4785,7 @@
 		"mediawiki_function_names": true
 	},
 	"\\setminus": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∖"
@@ -4814,7 +4815,7 @@
 		"operator_rendering": [
 			"∣",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -4824,14 +4825,14 @@
 		"operator_rendering": [
 			"∥",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
 	"\\sideset": {
 		"ams_required": true,
 		"callback": [
-			"SideSet"
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun2nb::sideset"
 		],
 		"fun_ar2nb": true
 	},
@@ -4840,16 +4841,17 @@
 			"σ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\sim": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∼"
 		]
 	},
 	"\\simeq": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"≃"
@@ -4857,18 +4859,13 @@
 	},
 	"\\sin": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\sinh": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
-	},
-	"\\skew": {
-		"callback": [
-			"macro",
-			"{{#2{#3\\mkern#1mu}\\mkern-#1mu}{}}",
-			3
-		]
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\smallfrown": {
 		"ams_required": true,
@@ -4876,7 +4873,7 @@
 		"operator_rendering": [
 			"⌢",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -4894,7 +4891,7 @@
 		"operator_rendering": [
 			"∖",
 			{
-				"variantForm": "True"
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -4904,7 +4901,7 @@
 		"operator_rendering": [
 			"⌣",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -4912,7 +4909,7 @@
 		"callback": "smash",
 		"fun_ar1": true,
 		"fun_ar1opt": true,
-		"mhchemtexified_required": true
+		"mhchem_required": true
 	},
 	"\\smile": {
 		"nullary_macro": true,
@@ -4957,7 +4954,8 @@
 	"\\sqrt": {
 		"callback": "sqrt",
 		"fun_ar1": true,
-		"fun_ar1opt": true
+		"fun_ar1opt": true,
+		"opt_arg_style": "scriptscript"
 	},
 	"\\sqsubset": {
 		"ams_required": true,
@@ -4992,19 +4990,12 @@
 		],
 		"nullary_macro": true
 	},
-	"\\stackbin": {
-		"callback": [
-			"macro",
-			"\\mathbin{\\mathop{#2}\\limits^{#1}}",
-			2
-		]
-	},
 	"\\stackrel": {
-		"callback": [
-			"macro",
-			"\\mathrel{\\mathop{#2}\\limits^{#1}}",
-			2
+		"arg_styles": [
+			"sup",
+			null
 		],
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun2::stackrel",
 		"fun_ar2": true
 	},
 	"\\star": {
@@ -5025,12 +5016,14 @@
 		"nullary_macro_aliase": "\\subseteq"
 	},
 	"\\subset": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⊂"
 		]
 	},
 	"\\subseteq": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⊆"
@@ -5057,14 +5050,8 @@
 			"⫋"
 		]
 	},
-	"\\substack": {
-		"callback": [
-			"macro",
-			"\\begin{subarray}{c}#1\\end{subarray}",
-			1
-		]
-	},
 	"\\succ": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"≻"
@@ -5085,6 +5072,7 @@
 		]
 	},
 	"\\succeq": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⪰"
@@ -5119,30 +5107,32 @@
 		]
 	},
 	"\\sum": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true,
 		"operator_rendering": [
-			"∑",
-			{
-				"movesupsub": true
-			}
+			"∑"
 		]
 	},
 	"\\sup": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedOp",
 		"latex_function_names": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\supe": {
 		"nullary_macro_aliase": "\\supseteq"
 	},
 	"\\supset": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⊃"
 		]
 	},
 	"\\supseteq": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⊇"
@@ -5157,6 +5147,7 @@
 	},
 	"\\supsetneq": {
 		"ams_required": true,
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"⊋"
@@ -5312,22 +5303,27 @@
 	},
 	"\\tan": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\tanh": {
 		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::namedFn",
-		"latex_function_names": true
+		"latex_function_names": true,
+		"op_limits": "nolimits"
 	},
 	"\\tau": {
 		"identifier": [
 			"τ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\tbinom": {
 		"ams_required": true,
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": [
 			"genFrac",
 			"(",
@@ -5335,7 +5331,8 @@
 			"0",
 			"1"
 		],
-		"fun_ar2": true
+		"fun_ar2": true,
+		"style": "text"
 	},
 	"\\text": {
 		"ams_required": true,
@@ -5344,7 +5341,7 @@
 	},
 	"\\textbf": {
 		"callback": [
-			"hBox",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::hBox",
 			null,
 			"bold"
 		],
@@ -5353,7 +5350,7 @@
 	},
 	"\\textit": {
 		"callback": [
-			"hBox",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::hBox",
 			null,
 			"italic"
 		],
@@ -5362,12 +5359,12 @@
 	},
 	"\\textnormal": {
 		"callback": [
-			"hBox"
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::hBox"
 		]
 	},
 	"\\textrm": {
 		"callback": [
-			"hBox",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::hBox",
 			null,
 			"normal"
 		],
@@ -5376,7 +5373,7 @@
 	},
 	"\\textsf": {
 		"callback": [
-			"hBox",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::hBox",
 			null,
 			"sans-serif"
 		],
@@ -5390,11 +5387,12 @@
 			false,
 			0
 		],
-		"nullary_macro": true
+		"declaration": true,
+		"style": "text"
 	},
 	"\\texttt": {
 		"callback": [
-			"hBox",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::hBox",
 			null,
 			"monospace"
 		],
@@ -5403,7 +5401,7 @@
 	},
 	"\\textup": {
 		"callback": [
-			"hBox",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::hBox",
 			null,
 			"normal"
 		]
@@ -5414,6 +5412,10 @@
 	},
 	"\\tfrac": {
 		"ams_required": true,
+		"arg_styles": [
+			"num",
+			"denom"
+		],
 		"callback": [
 			"genFrac",
 			"",
@@ -5421,7 +5423,8 @@
 			"",
 			"1"
 		],
-		"fun_ar2": true
+		"fun_ar2": true,
+		"style": "text"
 	},
 	"\\therefore": {
 		"ams_required": true,
@@ -5435,7 +5438,6 @@
 			"θ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\thetasym": {
@@ -5447,7 +5449,7 @@
 		"operator_rendering": [
 			"≈",
 			{
-				"variantForm": "true"
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -5457,7 +5459,7 @@
 		"operator_rendering": [
 			"∼",
 			{
-				"variantForm": "true"
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -5469,25 +5471,24 @@
 	},
 	"\\tilde": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"007E"
 		],
 		"fun_ar1": true,
 		"is_letter_mod": true
 	},
 	"\\times": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"×"
 		]
 	},
 	"\\to": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
-			"→",
-			{
-				"accent": "false"
-			}
+			"→"
 		]
 	},
 	"\\top": {
@@ -5514,7 +5515,7 @@
 		"identifier": [
 			"▽",
 			{
-				"variantForm": "true"
+				"data-mjx-alternate": "1"
 			}
 		],
 		"nullary_macro": true
@@ -5540,6 +5541,7 @@
 		]
 	},
 	"\\triangleright": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"▹"
@@ -5553,11 +5555,8 @@
 		]
 	},
 	"\\tripledash": {
-		"callback": [
-			"macro",
-			"\\vphantom{-}\\raise{2mu}\\\\kern{2mu}\\tiny\\text{-}\\kern{1mu}\\text{-}\\kern{1mu}\\text{-}\\kern{2mu}}"
-		],
-		"mhchemtexified_required": true,
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::tripledash",
+		"mhchem_required": true,
 		"nullary_macro": true
 	},
 	"\\tt": {
@@ -5600,7 +5599,7 @@
 			1
 		],
 		"fun_ar1nb": true,
-		"mhchem_macro_2pu": true
+		"op_limits": "limits"
 	},
 	"\\underleftarrow": {
 		"callback": [
@@ -5636,9 +5635,12 @@
 	},
 	"\\underset": {
 		"ams_required": true,
+		"arg_styles": [
+			"sub",
+			null
+		],
 		"callback": "underset",
-		"fun_ar2": true,
-		"mhchem_macro_2p": true
+		"fun_ar2": true
 	},
 	"\\unlhd": {
 		"operator_rendering": [
@@ -5654,6 +5656,7 @@
 		"delimiter": [
 			"↑"
 		],
+		"dots_lookahead": "dotsb",
 		"other_delimiters1": true
 	},
 	"\\updownarrow": {
@@ -5686,7 +5689,6 @@
 		"identifier": [
 			"υ"
 		],
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\upuparrows": {
@@ -5709,7 +5711,7 @@
 		"operator_rendering": [
 			"⊨",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -5781,16 +5783,13 @@
 			"ε"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\varinjlim": {
 		"ams_required": true,
-		"callback": [
-			"macro",
-			"\\mathop{\\xrightarrow{\\mmlToken{mi}{lim}}}"
-		],
-		"nullary_macro": true
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::varlim",
+		"nullary_macro": true,
+		"op_limits": "displaylimits"
 	},
 	"\\varkappa": {
 		"ams_required": true,
@@ -5798,25 +5797,20 @@
 			"ϰ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\varliminf": {
 		"ams_required": true,
-		"callback": [
-			"macro",
-			"\\mathop{\\underline{\\mmlToken{mi}{lim}}}"
-		],
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::varlim",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\varlimsup": {
 		"ams_required": true,
-		"callback": [
-			"macro",
-			"\\mathop{\\overline{\\mmlToken{mi}{lim}}}"
-		],
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::varlim",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\varnothing": {
@@ -5824,7 +5818,7 @@
 		"identifier": [
 			"∅",
 			{
-				"variantForm": "true"
+				"data-mjx-alternate": "1"
 			}
 		],
 		"is_literal": true,
@@ -5844,7 +5838,6 @@
 			"φ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\varpi": {
@@ -5852,16 +5845,13 @@
 			"ϖ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\varprojlim": {
 		"ams_required": true,
-		"callback": [
-			"macro",
-			"\\mathop{\\xleftarrow{\\mmlToken{mi}{lim}}}"
-		],
+		"callback": "MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Literal::varlim",
 		"nullary_macro": true,
+		"op_limits": "displaylimits",
 		"operator": true
 	},
 	"\\varpropto": {
@@ -5870,7 +5860,7 @@
 		"operator_rendering": [
 			"∝",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -5879,7 +5869,6 @@
 			"ϱ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\varsigma": {
@@ -5887,7 +5876,6 @@
 			"ς"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\varstigma": {
@@ -5901,7 +5889,7 @@
 		"operator_rendering": [
 			"⊊",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -5911,7 +5899,7 @@
 		"operator_rendering": [
 			"⫋",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -5921,7 +5909,7 @@
 		"operator_rendering": [
 			"⊋",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -5931,7 +5919,7 @@
 		"operator_rendering": [
 			"⫌",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -5940,7 +5928,6 @@
 			"ϑ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\vartriangle": {
@@ -5949,7 +5936,7 @@
 		"operator_rendering": [
 			"△",
 			{
-				"variantForm": true
+				"data-mjx-alternate": "1"
 			}
 		]
 	},
@@ -5994,13 +5981,15 @@
 	},
 	"\\vec": {
 		"callback": [
-			"accent",
-			"2192"
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
+			"2192",
+			false
 		],
 		"fun_ar1": true,
 		"is_letter_mod": true
 	},
 	"\\vee": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∨"
@@ -6032,6 +6021,7 @@
 		"ignore_identifier": true
 	},
 	"\\wedge": {
+		"dots_lookahead": "dotsb",
 		"nullary_macro": true,
 		"operator_rendering": [
 			"∧"
@@ -6042,7 +6032,7 @@
 	},
 	"\\widehat": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"005E",
 			1
 		],
@@ -6051,7 +6041,7 @@
 	},
 	"\\widetilde": {
 		"callback": [
-			"accent",
+			"MediaWiki\\Extension\\Math\\WikiTexVC\\Nodes\\Fun1::accent",
 			"007E",
 			1
 		],
@@ -6075,20 +6065,28 @@
 		]
 	},
 	"\\xLeftrightharpoons": {
+		"arg_styles": [
+			"script"
+		],
 		"callback": [
 			"xArrow",
 			8652,
 			5,
 			7
-		]
+		],
+		"opt_arg_style": "script"
 	},
 	"\\xRightleftharpoons": {
+		"arg_styles": [
+			"script"
+		],
 		"callback": [
 			"xArrow",
 			8652,
 			5,
 			7
-		]
+		],
+		"opt_arg_style": "script"
 	},
 	"\\xcancel": {
 		"callback": [
@@ -6108,59 +6106,72 @@
 	},
 	"\\xleftarrow": {
 		"ams_required": true,
+		"arg_styles": [
+			"script"
+		],
 		"callback": [
 			"xArrow",
 			8592,
 			10,
 			5
 		],
+		"dots_lookahead": "dotsb",
 		"fun_ar1nb": true,
 		"fun_ar1opt": true,
-		"is_letter_mod": true
+		"is_letter_mod": true,
+		"opt_arg_style": "script"
 	},
 	"\\xleftrightarrow": {
+		"arg_styles": [
+			"script"
+		],
 		"callback": [
 			"xArrow",
 			8596,
 			6,
 			6
-		]
+		],
+		"opt_arg_style": "script"
 	},
 	"\\xrightarrow": {
 		"ams_required": true,
+		"arg_styles": [
+			"script"
+		],
 		"callback": [
 			"xArrow",
 			8594,
 			5,
 			10
 		],
+		"dots_lookahead": "dotsb",
 		"fun_ar1nb": true,
 		"fun_ar1opt": true,
-		"is_letter_mod": true
+		"is_letter_mod": true,
+		"opt_arg_style": "script"
 	},
 	"\\xrightleftharpoons": {
+		"arg_styles": [
+			"script"
+		],
 		"callback": [
 			"xArrow",
 			8652,
 			5,
 			7
-		]
+		],
+		"opt_arg_style": "script"
 	},
 	"\\zeta": {
 		"identifier": [
 			"ζ"
 		],
 		"is_literal": true,
-		"mhchem_single_macro": true,
 		"nullary_macro": true
 	},
 	"\\{": {
 		"delimiter": [
-			"{",
-			{
-				"fence": "false",
-				"stretchy": "false"
-			}
+			"{"
 		]
 	},
 	"\\|": {
@@ -6170,20 +6181,15 @@
 	},
 	"\\}": {
 		"delimiter": [
-			"}",
-			{
-				"fence": "false",
-				"stretchy": "false"
-			}
-		]
+			"}"
+		],
+		"dots_lookahead": "rightdelim"
 	},
 	"]": {
 		"delimiter": [
-			"]",
-			{
-				"stretchy": "false"
-			}
-		]
+			"]"
+		],
+		"dots_lookahead": "rightdelim"
 	},
 	"^": {
 		"operator_infix": [
@@ -6196,125 +6202,79 @@
 		]
 	},
 	"alignat": {
-		"callback": [
-			"alignAt",
-			null,
-			true,
-			true
-		]
+		"style": "display"
 	},
 	"alignat*": {
-		"callback": [
-			"alignAt",
-			null,
-			false,
-			true
-		]
+		"style": "display"
 	},
 	"aligned": {
-		"callback": [
-			"alignAt",
-			null,
-			null,
-			null,
-			[
+		"matrix": {
+			"align": [
 				"r",
 				"l"
 			],
-			"ParseUtil_js_1.default.cols(0, 2)",
-			".5em",
-			"D"
-		]
+			"repeat": 5,
+			"class": "mwe-math-columnspacing-0em-2em",
+			"vline": false,
+			"rowspacing": 0.3
+		},
+		"style": "display"
 	},
 	"alignedat": {
-		"callback": [
-			"alignAt",
-			null,
-			false,
-			false
-		]
-	},
-	"array": {
-		"callback": [
-			"matrix"
-		]
+		"matrix": {
+			"align": [
+				"r",
+				"l"
+			],
+			"class": "mwe-math-columnspacing-0em",
+			"vline": false,
+			"rowspacing": 0.3
+		},
+		"style": "display"
 	},
 	"bmatrix": {
-		"callback": [
-			"array",
-			null,
-			"[",
-			"]",
-			"c"
-		]
+		"matrix": {
+			"open": "[",
+			"close": "]"
+		}
 	},
 	"cases": {
-		"callback": [
-			"matrix",
-			"{",
-			"",
-			[
+		"matrix": {
+			"open": "{",
+			"close": "",
+			"align": [
 				"l",
 				"l"
 			],
-			null,
-			".1em",
-			null,
-			true
-		]
+			"rowspacing": 0.2
+		}
 	},
 	"matrix": {
-		"callback": [
-			"array",
-			null,
-			null,
-			null,
-			"c"
-		]
+		"matrix": {
+			"open": "",
+			"close": ""
+		}
 	},
 	"pmatrix": {
-		"callback": [
-			"array",
-			null,
-			"(",
-			")",
-			"c"
-		]
+		"matrix": {
+			"open": "(",
+			"close": ")"
+		}
 	},
 	"smallmatrix": {
-		"callback": [
-			"array",
-			null,
-			null,
-			null,
-			"c",
-			"ParseUtil_js_1.default.cols(1 / 3)",
-			".2em",
-			"S",
-			1
-		]
-	},
-	"subarray": {
-		"callback": [
-			"array",
-			null,
-			null,
-			null,
-			null,
-			"ParseUtil_js_1.default.cols(0)",
-			"0.1em",
-			"S",
-			1
-		]
+		"matrix": {
+			"open": "",
+			"close": "",
+			"class": "mwe-math-smallmatrix",
+			"rowspacing": 0.2
+		},
+		"style": "script"
 	},
 	"vmatrix": {
-		"callback": [
-			"array",
-			null,
-			"\\vert",
-			"\\vert",
-			"c"
-		]
+		"matrix": {
+			"open": "|",
+			"close": "|"
+		}
 	},
 	"|": {
 		"delimiter": [

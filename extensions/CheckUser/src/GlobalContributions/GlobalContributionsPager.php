@@ -1106,7 +1106,8 @@ class GlobalContributionsPager extends ContributionsPager implements CheckUserQu
 		if ( !$this->externalRevisionIsDeleted( $row ) ) {
 			return true;
 		}
-		return $this->permissions->hasPermission( 'deletedtext', $row->sourcewiki );
+
+		return $this->userCanSeeExternalDeletedField( $row, 'deletedtext' );
 	}
 
 	/**
@@ -1117,7 +1118,26 @@ class GlobalContributionsPager extends ContributionsPager implements CheckUserQu
 		if ( !$this->externalCommentIsDeleted( $row ) ) {
 			return true;
 		}
-		return $this->permissions->hasPermission( 'deletedhistory', $row->sourcewiki );
+
+		return $this->userCanSeeExternalDeletedField( $row, 'deletedhistory' );
+	}
+
+	/**
+	 * Check that the user has the given right on the source wiki of the row. If the row is
+	 * suppressed, the user must also have suppressrevision or viewsuppressed on that wiki.
+	 *
+	 * @param mixed $row
+	 * @param string $rightToViewDeleted
+	 */
+	private function userCanSeeExternalDeletedField( $row, string $rightToViewDeleted ): bool {
+		$wikiId = $row->sourcewiki;
+		if ( !$this->permissions->hasPermission( $rightToViewDeleted, $wikiId ) ) {
+			return false;
+		}
+
+		return !( $row->{$this->revisionDeletedField} & RevisionRecord::DELETED_RESTRICTED ) ||
+			$this->permissions->hasPermission( 'suppressrevision', $wikiId ) ||
+			$this->permissions->hasPermission( 'viewsuppressed', $wikiId );
 	}
 
 	/**

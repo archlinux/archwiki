@@ -5,7 +5,8 @@
 			"Minisarm",
 			"NGC 54",
 			"Paloi Sciurala",
-			"XXN"
+			"XXN",
+			"SlartibartfastT"
 		]
 	},
 	"templatedata-desc": "Implementează datele stocate pentru parametrii formatelor (folosind JSON)",
@@ -40,7 +41,7 @@
 	"templatedata-doc-params": "Parametrii formatului",
 	"templatedata-editbutton": "Gestionează datele formatului",
 	"templatedata-errormsg-jsonbadformat": "Format JSON greșit. Puteți anula această operațiune pentru a-l corecta, șterge etichetele <templatedata> curente și încerca din nou. Sau puteți continua pentru a înlocui actualul bloc TemplateData cu unul nou.",
-	"templatedata-exists-on-related-page": "Rețineți că există deja un bloc TemplateData pe pagina în cauză, „[[$1]]”.",
+	"templatedata-exists-on-related-page": "Atenție: există deja un bloc TemplateData pe pagina asociată „[[$1]]”.",
 	"templatedata-helplink": "Informații despre datele formatului",
 	"templatedata-invalid-duplicate-value": "Proprietatea „$1” („$3”) este o dublură pentru „$2”.",
 	"templatedata-invalid-empty-array": "Proprietatea „$1” trebuie să aibă cel puțin o valoare în matricea sa.",

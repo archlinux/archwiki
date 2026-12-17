@@ -1,0 +1,18 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-query+linterrors-summary": "Recupera na łista de erori de sintasi",
+	"apihelp-query+linterrors-param-categories": "Categorie de erori de sintasi",
+	"apihelp-query+linterrors-param-invisible-categories": "Categorie invixìbiłi de erori de sintasi",
+	"apihelp-query+linterrors-param-limit": "Nùmaro de rexułtati da recuperar",
+	"apihelp-query+linterrors-param-from": "ID Lint da cui scumisiar l’interogasion",
+	"apihelp-query+linterrors-param-namespace": "Includi soło i erori de sintasi dei spasi dei nomi indicà",
+	"apihelp-query+linterrors-param-pageid": "Includi soło i erori de sintasi dei ID de pàjina indicà",
+	"apihelp-query+linterrors-param-title": "Includi soło i erori de sintasi de ła pàjina co’l tìtoło indicà",
+	"apihelp-query+linterrors-example-1": "Recupera tuti i erori de sintasi de ła categoria obsolete-tag",
+	"apihelp-query+linterstats-summary": "Recupera el nùmaro de erori de sintasi de ogni categoria",
+	"apihelp-query+linterstats-example-1": "Recupera el nùmaro de erori de sintasi de ogni categoria"
+}

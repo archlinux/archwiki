@@ -293,7 +293,7 @@ class SpecialGlobalContributions extends ContributionsSpecialPage {
 				$target
 			);
 		} else {
-			return $target;
+			return htmlspecialchars( $target );
 		}
 	}
 }

@@ -2,16 +2,18 @@
 	"@metadata": {
 		"authors": [
 			"Candalua",
-			"Fierodelveneto"
+			"Fierodelveneto",
+			"Vajotwo"
 		]
 	},
-	"fancycaptcha-addurl": "La to modifica la include dei novi colegamenti esterni.\nPar jutarne a conbàtar el spam, par piaser inserissi ne la casela le parole che vien fora qua soto ([[Special:Captcha/help|magiori informazion]]):",
-	"fancycaptcha-badlogin": "Par precauzion contro i tentativi de forzatura automatica de le password, par piaser inserissi ne la casela le parole che vien fora qua soto ([[Special:Captcha/help|magiori informazion]]):",
+	"fancycaptcha-desc": "Generador de CAPTCHA Fancy par Confirm Edit",
+	"fancycaptcha-addurl": "El to canbiamento el contien novi łigamenti esterni.\nPar protèjar ła wiki dal spam automàtego, te domandemo de inserir inte ła caxeła łe parołe che łe conpare de soto ([[Special:Captcha/help|altre informasion]]):",
+	"fancycaptcha-badlogin": "Par protèjar ła wiki dai tentativi automàteghi de scoprir łe password, te domandemo de inserir inte ła caxeła łe parołe che łe conpare de soto ([[Special:Captcha/help|altre informasion]]):",
 	"fancycaptcha-captcha": "Controło de sicuresa",
 	"fancycaptcha-accountcreate": "Par protexare ła wiki contro ła creasion automadega de novi utenti, scrivi in tel recuadro łe parołe che łe te vien mostrae soto cuà ([[Special:Captcha/help|pì informasion]]):",
 	"fancycaptcha-create": "Par crear la pagina, par piaser inserissi ne la casela le parole che vien fora qua soto ([[Special:Captcha/help|magiori informazion]]):",
 	"fancycaptcha-edit": "Par modificar la pagina, par piaser inserissi ne la casela le parole che vien fora qua soto ([[Special:Captcha/help|magiori informazion]]):",
 	"fancycaptcha-imgcaptcha-ph": "Scrivi el testo che te vedi in te ła someja",
-	"fancycaptcha-sendemail": "Par precauzion contro i tentativi de forzatura automatica de le password, par piaser inserissi ne la casela le parole che vien fora qua soto ([[Special:Captcha/help|magiori informazion]]):",
+	"fancycaptcha-sendemail": "Par protèjar ła wiki dal spam automàtego, te domandemo de inserir inte ła caxeła łe parołe che łe conpare de soto ([[Special:Captcha/help|altre informasion]]):",
 	"fancycaptcha-reload-text": "Ajorna"
 }

@@ -11,9 +11,12 @@ use MediaWiki\Extension\Nuke\Test\NukeIntegrationTestTrait;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Permissions\UltimateAuthority;
 use MediaWiki\Request\FauxRequest;
+use MediaWiki\Revision\RevisionRecord;
+use MediaWiki\RevisionDelete\RevisionDeleteUser;
 use MediaWiki\Tests\Specials\SpecialPageTestBase;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\Title\Title;
+use MediaWiki\User\User;
 use Wikimedia\IPUtils;
 
 /**
@@ -2497,5 +2500,261 @@ class SpecialNukeHTMLFormTest extends SpecialPageTestBase {
 
 		// Page should still be listed
 		$this->assertStringContainsString( 'SomePage', $html );
+	}
+
+	/**
+	 * Run the list action as a logged-out viewer and return the HTML.
+	 */
+	private function listAsAnon( array $params ): string {
+		$this->disableAutoCreateTempUser();
+		$anon = $this->getServiceContainer()->getUserFactory()->newAnonymous( '127.0.0.1' );
+		$request = new FauxRequest( [ 'action' => SpecialNuke::ACTION_LIST ] + $params );
+		[ $html ] = $this->executeSpecialPage( '', $request, 'qqx', $anon );
+		return $html;
+	}
+
+	public function testListHidesSuppressedCreatorInAllUserList(): void {
+		$hidden = $this->getMutableTestUser()->getUser();
+		$visible = $this->getMutableTestUser()->getUser();
+		$this->editPage( 'HiddenCreatorPage', 'test', '', NS_MAIN, $hidden );
+		$this->editPage( 'VisibleCreatorPage', 'test', '', NS_MAIN, $visible );
+		$this->runDeferredUpdates();
+		RevisionDeleteUser::suppressUserName( $hidden->getName(), $hidden->getId() );
+
+		// No filters, so the newest pages of all users are listed
+		$html = $this->listAsAnon( [] );
+
+		$this->assertStringNotContainsString(
+			$hidden->getName(),
+			$html,
+			'Suppressed creator name must not be shown to a logged-out viewer'
+		);
+		$this->assertStringContainsString(
+			'HiddenCreatorPage',
+			$html,
+			'Page of the suppressed creator should still be listed'
+		);
+		$this->assertStringContainsString(
+			'(rev-deleted-user)',
+			$html,
+			'Suppressed creator name should be replaced with the removed-username message'
+		);
+		$this->assertStringContainsString(
+			'(nuke-editby: ' . $visible->getName() . ')',
+			$html,
+			'Creator name that is not hidden should still be shown'
+		);
+	}
+
+	public function testListHidesSuppressedCreatorAsTarget(): void {
+		$hidden = $this->getMutableTestUser()->getUser();
+		$this->editPage( 'HiddenTargetPage', 'test', '', NS_MAIN, $hidden );
+		RevisionDeleteUser::suppressUserName( $hidden->getName(), $hidden->getId() );
+
+		$html = $this->listAsAnon( [ 'target' => $hidden->getName() ] );
+		$this->assertStringNotContainsString(
+			'HiddenTargetPage',
+			$html,
+			'Pages must not confirm that a suppressed name created them'
+		);
+
+		$sysop = $this->getTestSysop()->getUser();
+		$request = new FauxRequest( [
+			'action' => SpecialNuke::ACTION_LIST,
+			'target' => $hidden->getName(),
+		] );
+		[ $html ] = $this->executeSpecialPage( '', $request, 'qqx', $sysop );
+		$this->assertStringNotContainsString(
+			'HiddenTargetPage',
+			$html,
+			'A viewer without the viewsuppressed right must not see pages of a suppressed name'
+		);
+
+		$suppressor = $this->getTestUser( [ 'sysop', 'suppress' ] )->getUser();
+		[ $html ] = $this->executeSpecialPage( '', $request, 'qqx', $suppressor );
+		$this->assertStringContainsString(
+			'(nuke-editby: ' . $hidden->getName() . ')',
+			$html,
+			'A viewer with the viewsuppressed right should still see the name'
+		);
+	}
+
+	public function testListHidesSuppressedCreatorOfAssociatedPages(): void {
+		$visible = $this->getMutableTestUser()->getUser();
+		$hidden = $this->getMutableTestUser()->getUser();
+		$this->insertPage( 'AssociatedSubject', 'test', NS_MAIN, $visible );
+		$this->insertPage( 'AssociatedSubject', 'test', NS_TALK, $hidden );
+		$this->insertPage( 'AssociatedRedirect', '#REDIRECT [[AssociatedSubject]]', NS_MAIN, $hidden );
+		RevisionDeleteUser::suppressUserName( $hidden->getName(), $hidden->getId() );
+
+		$html = $this->listAsAnon( [
+			'target' => $visible->getName(),
+			'includeTalkPages' => true,
+			'includeRedirects' => true,
+		] );
+
+		$this->assertStringNotContainsString(
+			$hidden->getName(),
+			$html,
+			'Suppressed creator of a talk page or redirect must not be shown'
+		);
+		$this->assertStringContainsString( 'Talk:AssociatedSubject', $html, 'Talk page should still be listed' );
+		$this->assertStringContainsString( 'AssociatedRedirect', $html, 'Redirect should still be listed' );
+		$this->assertSame(
+			2,
+			substr_count( $html, '(rev-deleted-user)' ),
+			'Talk page and redirect should both show the removed-username message'
+		);
+	}
+
+	public function testListHidesCreatorBlockedWithHideUser(): void {
+		$hidden = $this->getMutableTestUser()->getUser();
+		$this->editPage( 'HideUserBlockPage', 'test', '', NS_MAIN, $hidden );
+		// Make sure recentchanges rows exist before they are suppressed
+		$this->runDeferredUpdates();
+
+		$performer = $this->getTestUser( [ 'sysop', 'suppress' ] )->getUser();
+		$status = $this->getServiceContainer()->getBlockUserFactory()->newBlockUser(
+			$hidden,
+			$performer,
+			'infinity',
+			'test',
+			[ 'isHideUser' => true ]
+		)->placeBlock();
+		$this->assertStatusGood( $status );
+		$this->runDeferredUpdates();
+
+		$html = $this->listAsAnon( [] );
+		$this->assertStringContainsString( 'HideUserBlockPage', $html );
+		$this->assertStringNotContainsString( $hidden->getName(), $html );
+		$this->assertStringContainsString( '(rev-deleted-user)', $html );
+
+		$html = $this->listAsAnon( [ 'target' => $hidden->getName() ] );
+		$this->assertStringNotContainsString( 'HideUserBlockPage', $html );
+	}
+
+	public function testListHiddenTargetLooksLikeNonexistentTarget(): void {
+		$hidden = $this->getMutableTestUser()->getUser();
+		$this->editPage( 'ParityPage', 'test', '', NS_MAIN, $hidden );
+		$this->runDeferredUpdates();
+		RevisionDeleteUser::suppressUserName( $hidden->getName(), $hidden->getId() );
+
+		$hiddenName = $hidden->getName();
+		$missingName = 'NukeNoSuchUserXyz';
+		$normalise = static fn ( string $html, string $name ): string =>
+			str_replace( $name, '<NAME>', $html );
+
+		// Ignore the per-request edit token and OOUI's auto-incrementing element IDs
+		$strip = static fn ( string $html ): string =>
+			preg_replace(
+				[ '/value="[^"]*" name="wpEditToken"/', '/ooui-php-\\d+/' ],
+				[ '', 'ooui-php-N' ],
+				$html
+			);
+
+		$hiddenHtml = $strip( $normalise( $this->listAsAnon( [ 'target' => $hiddenName ] ), $hiddenName ) );
+		$missingHtml = $strip( $normalise( $this->listAsAnon( [ 'target' => $missingName ] ), $missingName ) );
+		$this->assertSame(
+			$missingHtml,
+			$hiddenHtml,
+			'A hidden name must be indistinguishable from a name that does not exist'
+		);
+	}
+
+	/**
+	 * Run the list action as the given user and return the HTML.
+	 */
+	private function listAs( User $user, array $params ): string {
+		$request = new FauxRequest( [ 'action' => SpecialNuke::ACTION_LIST ] + $params );
+		[ $html ] = $this->executeSpecialPage( '', $request, 'qqx', $user );
+		return $html;
+	}
+
+	public function testListRevDeletedCreatorIsShownToUserWithDeletedHistory(): void {
+		$creator = $this->getMutableTestUser()->getUser();
+		$status = $this->editPage( 'RevDelCreatorPage', 'test', '', NS_MAIN, $creator );
+		$this->runDeferredUpdates();
+		$revId = $status->getNewRevision()->getId();
+		// Hide the user field only. Do not suppress it.
+		$this->getDb()->newUpdateQueryBuilder()
+			->update( 'revision' )
+			->set( [ 'rev_deleted' => RevisionRecord::DELETED_USER ] )
+			->where( [ 'rev_id' => $revId ] )
+			->caller( __METHOD__ )
+			->execute();
+		$this->getDb()->newUpdateQueryBuilder()
+			->update( 'recentchanges' )
+			->set( [ 'rc_deleted' => RevisionRecord::DELETED_USER ] )
+			->where( [ 'rc_this_oldid' => $revId ] )
+			->caller( __METHOD__ )
+			->execute();
+
+		$this->disableAutoCreateTempUser();
+		$anon = $this->getServiceContainer()->getUserFactory()->newAnonymous( '127.0.0.1' );
+		$sysop = $this->getTestSysop()->getUser();
+		$expectedName = '(nuke-editby: ' . $creator->getName() . ')';
+
+		// All-user list: a user with deletedhistory sees the name, an anon does not
+		$html = $this->listAs( $sysop, [] );
+		$this->assertStringContainsString( 'RevDelCreatorPage', $html );
+		$this->assertStringContainsString( $expectedName, $html );
+
+		$html = $this->listAs( $anon, [] );
+		$this->assertStringContainsString( 'RevDelCreatorPage', $html );
+		$this->assertStringNotContainsString( $creator->getName(), $html );
+		$this->assertStringContainsString( '(rev-deleted-user)', $html );
+
+		// Target search: a user with deletedhistory sees the page, an anon does not
+		$html = $this->listAs( $sysop, [ 'target' => $creator->getName() ] );
+		$this->assertStringContainsString( 'RevDelCreatorPage', $html );
+		$this->assertStringContainsString( $expectedName, $html );
+
+		$html = $this->listAs( $anon, [ 'target' => $creator->getName() ] );
+		$this->assertStringNotContainsString( 'RevDelCreatorPage', $html );
+	}
+
+	public function testListSuppressedCreatorInAllUserListByViewer(): void {
+		$creator = $this->getMutableTestUser()->getUser();
+		$this->editPage( 'SuppressedListPage', 'test', '', NS_MAIN, $creator );
+		$this->runDeferredUpdates();
+		RevisionDeleteUser::suppressUserName( $creator->getName(), $creator->getId() );
+
+		$sysop = $this->getTestSysop()->getUser();
+		$suppressor = $this->getTestUser( [ 'sysop', 'suppress' ] )->getUser();
+
+		// deletedhistory alone is not enough to see a suppressed name
+		$html = $this->listAs( $sysop, [] );
+		$this->assertStringContainsString( 'SuppressedListPage', $html );
+		$this->assertStringNotContainsString( $creator->getName(), $html );
+		$this->assertStringContainsString( '(rev-deleted-user)', $html );
+
+		$html = $this->listAs( $suppressor, [] );
+		$this->assertStringContainsString( 'SuppressedListPage', $html );
+		$this->assertStringContainsString( '(nuke-editby: ' . $creator->getName() . ')', $html );
+	}
+
+	public function testListTargetHiddenRowsDoNotUseLimit(): void {
+		$user = $this->getMutableTestUser()->getUser();
+		$this->editPage( 'OlderVisiblePage', 'test', '', NS_MAIN, $user );
+		$status = $this->editPage( 'NewerHiddenPage', 'test', '', NS_MAIN, $user );
+		$this->getDb()->newUpdateQueryBuilder()
+			->update( 'revision' )
+			->set( [ 'rev_deleted' => RevisionRecord::DELETED_USER ] )
+			->where( [ 'rev_id' => $status->getNewRevision()->getId() ] )
+			->caller( __METHOD__ )
+			->execute();
+
+		$html = $this->listAsAnon( [ 'target' => $user->getName(), 'limit' => 1 ] );
+
+		$this->assertStringNotContainsString(
+			'NewerHiddenPage',
+			$html,
+			'Page with a hidden creator must not be listed for a target search'
+		);
+		$this->assertStringContainsString(
+			'OlderVisiblePage',
+			$html,
+			'Hidden rows must not count towards the limit'
+		);
 	}
 }

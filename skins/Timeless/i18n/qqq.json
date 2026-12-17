@@ -7,7 +7,8 @@
 			"Pamputt",
 			"Robby",
 			"Shirayuki",
-			"Umherirrender"
+			"Umherirrender",
+			"Srf123"
 		]
 	},
 	"timeless-prefs-talkpage": "{{optional}}\nLink to the skin's talk page on MediaWiki.org; it is shown before the preview link in skin preferences on Special:Preferences. Inspired by [https://phabricator.wikimedia.org/T307113 T307113].",
@@ -23,7 +24,7 @@
 	"timeless-sitetools": "Label for general site tools menu in sidebar",
 	"timeless-pageactions": "Label for some page actions",
 	"timeless-userpagetools": "Label for actions associated with a user page.",
-	"timeless-action-addsection": "Label for newsection link on talkpages",
+	"timeless-action-addsection": "Label for newsection link on talkpages\n{{Identical|New topic}}",
 	"timeless-view-view": "Label for the 'view' link action tab\n{{Identical|Read}}",
 	"timeless-pagemisc": "Label for more tools\n{{Identical|More}}",
 	"timeless-namespaces": "Label for page namespaces and watch tools\n{{Identical|Namespace}}",

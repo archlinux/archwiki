@@ -3,14 +3,22 @@
 namespace MediaWiki\Extension\Math\Tests\WikiTexVC\Nodes;
 
 use InvalidArgumentException;
+use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLarray;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLbase;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmo;
+use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmrow;
+use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmsup;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\DQ;
+use MediaWiki\Extension\Math\WikiTexVC\Nodes\FQ;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\Fun1nb;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\Literal;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\TexArray;
 use MediaWiki\Extension\Math\WikiTexVC\Nodes\TexNode;
+use MediaWiki\Extension\Math\WikiTexVC\Nodes\UQ;
+use MediaWiki\Extension\Math\WikiTexVC\Render\RenderContext;
+use MediaWiki\Extension\Math\WikiTexVC\TexVC;
 use MediaWikiIntegrationTestCase;
+use TypeError;
 
 /**
  * @covers \MediaWiki\Extension\Math\WikiTexVC\Nodes\TexArray
@@ -79,12 +87,11 @@ class TexArrayTest extends MediaWikiIntegrationTestCase {
 		$this->assertEquals( [], $n->extractSubscripts(), 'Should extract subscripts' );
 	}
 
-	public function testAddNotAppendsOverlayToMMLmoWhenNotFlagIsSet() {
-		$state = [ 'not' => true ];
+	public function testAddNotAppendsOverlayToMMLmo() {
 		$mmlmo = new MMLmo( "", [], "∈" );
 
 		$ta = new TexArray();
-		$result = $ta->addNot( $state, $mmlmo );
+		$result = $ta->addNot( $mmlmo );
 
 		$this->assertInstanceOf( MMLmo::class, $result );
 		$this->assertEquals(
@@ -94,48 +101,37 @@ class TexArrayTest extends MediaWikiIntegrationTestCase {
 		);
 	}
 
-	public function testAddNotDoesNothingWhenNotFlagIsNotSet() {
-		$state = [];
-		$mmlmo = new MMLmo( "", [], "∈" );
+	public function testNotNegatesFollowingOperator() {
+		$ta = new TexArray( new Literal( 'a' ), new Literal( '\\not ' ), new Literal( '\\in ' ), new Literal( 'b' ) );
+		$this->assertStringContainsString( '∈&#x338;</mo>', (string)$ta->toMMLTree() );
+	}
 
-		$ta = new TexArray();
-		$result = $ta->addNot( $state, $mmlmo );
-
-		$this->assertInstanceOf( MMLmo::class, $result );
-		$this->assertEquals(
-			"∈",
-			$result->getText(),
-			'Should not modify text for unset "not" flag'
-		);
+	public function testOperatorWithoutNotStaysUnchanged() {
+		$ta = new TexArray( new Literal( 'a' ), new Literal( '\\in ' ), new Literal( 'b' ) );
+		$this->assertStringNotContainsString( '&#x338;', (string)$ta->toMMLTree() );
 	}
 
 	public function testAddNotDoesNotProcessNonMMLmoObjects() {
-		$state = [ 'not' => true ];
 		$nonMMLmo = new MMLbase( 'dummy' );
 
 		$ta = new TexArray();
-		$result = $ta->addNot( $state, $nonMMLmo );
+		$result = $ta->addNot( $nonMMLmo );
 
 		$this->assertEquals( $nonMMLmo, $result, 'Should not modify non-MMLmo objects' );
 	}
 
-	public function testAddNotDoesNotProcessStringInput() {
-		$state = [ 'not' => true ];
-		$input = '∈';
+	public function testAddNotRejectsStringInput() {
+		$this->expectException( TypeError::class );
 
 		$ta = new TexArray();
-		$result = $ta->addNot( $state, $input );
-
-		$this->assertSame( $input, $result, 'Should not modify string input' );
+		$ta->addNot( '∈' );
 	}
 
-	public function testAddNotDoesNotProcessNullInput() {
-		$state = [ 'not' => true ];
+	public function testAddNotRejectsNullInput() {
+		$this->expectException( TypeError::class );
 
 		$ta = new TexArray();
-		$result = $ta->addNot( $state, null );
-
-		$this->assertNull( $result, 'Should not modify null input' );
+		$ta->addNot( null );
 	}
 
 	public function testUnshift() {
@@ -186,16 +182,16 @@ class TexArrayTest extends MediaWikiIntegrationTestCase {
 
 	public function testSquashLiterals() {
 		$ta = new TexArray( new Literal( 'a' ), new Literal( 'b' ) );
-		$state = [ 'squashLiterals' => true ];
-		$res  = $ta->toMMLTree( [], $state );
-		$this->assertEquals( '<mi>ab</mi>', $res );
+		$fun = new Fun1nb( '\\operatorname', $ta );
+		$this->assertEquals( '<mi mathvariant="normal">ab</mi>',
+			(string)$fun->renderArg( new RenderContext() ) );
 	}
 
 	public function testSquashLiteralsMacro() {
 		$ta = new TexArray( new Literal( 'a' ), new Literal( '\gamma' ) );
-		$state = [ 'squashLiterals' => true ];
-		$res  = $ta->toMMLTree( [], $state );
-		$this->assertEquals( '<mi>a</mi><mi>γ</mi>', $res );
+		$fun = new Fun1nb( '\\operatorname', $ta );
+		$this->assertEquals( '<mi mathvariant="normal">a</mi><mi mathvariant="normal">γ</mi>',
+			(string)$fun->renderArg( new RenderContext() ) );
 	}
 
 	public function testSumInLimits() {
@@ -206,6 +202,25 @@ class TexArrayTest extends MediaWikiIntegrationTestCase {
 		$this->assertEquals( $sum, $res[0] );
 	}
 
+	public static function provideNamedFunction(): array {
+		return [
+			'delimiter stays a separate literal' => [ '\\sin(x)', '\\sin', '(' ],
+			'space is part of the literal' => [ '\\sin x', '\\sin ', 'x' ],
+		];
+	}
+
+	/**
+	 * @dataProvider provideNamedFunction
+	 */
+	public function testNamedFunctionIsOneLiteral( string $input, string $name, string $next ) {
+		$result = ( new TexVC() )->check( $input );
+		$parsed = $result['input'];
+		$this->assertSame( $name, $parsed->first()->getArg() );
+		$this->assertSame( $next, $parsed->second()->getArg() );
+		$this->assertEquals( [ true, true ], $parsed->checkForNamedFctArgs( $parsed->first(), $parsed->second() ) );
+		$this->assertSame( $input, $result['output'] );
+	}
+
 	public function testCustomOpInLimits() {
 		$ta = new TexArray();
 		$custom = new Fun1nb( '\operatorname', new TexArray( new Literal( 'S' ) ) );
@@ -214,24 +229,109 @@ class TexArrayTest extends MediaWikiIntegrationTestCase {
 		$this->assertEquals( $custom, $res[0] );
 	}
 
-	public function testRenderADeriv() {
-		$n = new TexArray( new Literal( 'A' ) );
-		$state = [ 'deriv' => 1 ];
-		$mml = $n->toMMLTree( [], $state );
+	public function testLimitsAfterOrdinaryAtom() {
+		// TeX stops here: "Limit controls must follow a math operator".
+		// TeX's math_limit_switch: swh:1:cnt:62374028b2c5947fdcec6462027d6a37d1bd8444;lines=22026-22031
+		$result = ( new TexVC() )->check( 'X\\limits_a^b' );
+		$this->assertSame( '+', $result['status'] );
+		$this->assertStringContainsString( '<munderover>', (string)$result['input']->toMMLtree() );
+	}
+
+	public function testMathopInLimits() {
+		$ta = new TexArray();
+		$mathop = new Fun1nb( '\\mathop', new TexArray( new Literal( 'X' ) ) );
+		$res = $ta->checkForLimits( $mathop, new DQ( new Literal( '\\limits' ), new Literal( 'n' ) ) );
+		$this->assertEquals( [ $mathop, true ], $res );
+	}
+
+	public function testRenderAPrime() {
+		$n = new TexArray( new Literal( 'A' ), new Literal( "'" ) );
+		$mml = $n->toMMLTree();
 		$this->assertStringContainsString( '&#x2032;</mo>', $mml );
 	}
 
-	public function testRenderNullDeriv() {
-		$n = new TexArray( new Literal( 'A' ) );
-		$state = [ 'deriv' => 1 ];
-		$mml = $n->addDerivativesContext( $state, null );
-		$this->assertStringContainsString( '&#x2032;</mo>', $mml );
+	public function testRenderEmptyPlaceholderPrime() {
+		$mml = TexArray::addPrimeContext( new MMLarray(), 1 );
+		$this->assertInstanceOf( MMLmsup::class, $mml );
+		$this->assertSame( 'msup', $mml->getName() );
+		$this->assertCount( 2, $mml->getChildren() );
+		$this->assertInstanceOf( MMLmrow::class, $mml->getChildren()[0] );
+		$this->assertInstanceOf( MMLmo::class, $mml->getChildren()[1] );
+		$this->assertSame( '&#x2032;', $mml->getChildren()[1]->getText() );
 	}
 
-	public function testRenderStringDeriv() {
-		$n = new TexArray( new Literal( 'A' ) );
-		$state = [ 'deriv' => 1 ];
-		$mml = $n->addDerivativesContext( $state, "k" );
-		$this->assertStringContainsString( '&#x2032;</mo>', $mml );
+	public function testNormalizeExplicitPrimeSuperscript() {
+		$n = new TexArray( new UQ( new Literal( 'f' ), new Literal( '\\prime' ) ) );
+		$this->assertSame( '<msup><mi>f</mi><mo>&#x2032;</mo></msup>', (string)$n->toMMLTree() );
+	}
+
+	public static function provideEmptyGroup(): array {
+		return [
+			'after a relation' => [ 'a={}',
+				'<mi>a</mi><mo stretchy="false">=</mo><mrow data-mjx-texclass="ORD"></mrow>' ],
+			'before a binary operator' => [ '{}+B',
+				'<mrow data-mjx-texclass="ORD"></mrow><mo stretchy="false">+</mo><mi>B</mi>' ],
+			'between letters' => [ 'a{}b', '<mi>a</mi><mrow data-mjx-texclass="ORD"></mrow><mi>b</mi>' ],
+			'as a subscript' => [ 'x_{}', '<msub><mi>x</mi><mrow data-mjx-texclass="ORD"></mrow></msub>' ],
+		];
+	}
+
+	/**
+	 * @dataProvider provideEmptyGroup
+	 */
+	public function testEmptyGroupIsOrdAtom( string $input, string $mml ) {
+		$this->assertSame( $mml, (string)( new TexVC() )->parse( $input )->toMMLTree() );
+	}
+
+	public function testNormalizeExplicitPrimeOnNamedFunction() {
+		$n = ( new TexVC() )->parse( '\\sin^\\prime x' );
+		$this->assertSame(
+			'<msup><mi>sin</mi><mo>&#x2032;</mo></msup><mo>&#x2061;</mo><mi>x</mi>',
+			(string)$n->toMMLTree()
+		);
+	}
+
+	public function testNormalizeExplicitPrimesWithSubscript() {
+		$primes = new TexArray( new Literal( '\\prime' ), new Literal( '\\prime' ) );
+		$n = new TexArray( new FQ( new Literal( 'f' ), new Literal( 'i' ), $primes ) );
+		$this->assertSame(
+			'<msup><msub><mi>f</mi><mrow data-mjx-texclass="ORD"><mi>i</mi></mrow></msub>' .
+				'<mo>&#x2033;</mo></msup>',
+			(string)$n->toMMLTree()
+		);
+	}
+
+	/**
+	 * @dataProvider provideNonPrimeSuperscripts
+	 */
+	public function testDoNotNormalizeNonPrimeSuperscript( TexNode $superscript ) {
+		$n = new TexArray( new UQ( new Literal( 'f' ), $superscript ) );
+		$this->assertStringContainsString( '<msup><mi>f</mi>', (string)$n->toMMLTree() );
+	}
+
+	public static function provideNonPrimeSuperscripts() {
+		return [
+			'literal' => [ new Literal( 'x' ) ],
+			'mixed' => [ new TexArray( new Literal( '\\prime' ), new Literal( 'x' ) ) ],
+			'empty' => [ new TexArray() ],
+			'non-array' => [ new TexNode() ],
+		];
+	}
+
+	public function testRenderFollowingApostrophes() {
+		$n = new TexArray( new Literal( 'f' ), new Literal( "'" ), new Literal( "'" ) );
+		$this->assertSame( '<msup><mi>f</mi><mo>&#x2033;</mo></msup>', (string)$n->toMMLTree() );
+	}
+
+	public function testRenderPrimeOnNamedFunction() {
+		$mml = TexArray::addPrimeContext( new MMLmo( '', [], 'f' ), 1, true );
+		$this->assertInstanceOf( MMLarray::class, $mml );
+		$this->assertStringContainsString( '&#x2061;</mo>', (string)$mml );
+	}
+
+	public function testRenderStringPrimeRejected() {
+		$this->expectException( TypeError::class );
+
+		TexArray::addPrimeContext( "k", 1 );
 	}
 }

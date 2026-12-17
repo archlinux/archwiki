@@ -1,0 +1,21 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"codeeditor-desc": "Canbiamento co evidensiassion de ła sintasi par łe pàjine JavaScript e CSS, doparando l'[https://ace.c9.io/ editor Ace]",
+	"codeeditor-next-annotation": "Va a ła nota seguente",
+	"codeeditor-toolbar-toggle": "Ativa o disativa l'editor de còdaze",
+	"codeeditor-save-with-errors": "El documento el contien erori. Sito seguro de vołer pùblegar?",
+	"codeeditor-invisibleChars-toggle": "Mostra o scondi i caràteri invisìbiłi",
+	"codeeditor-lineWrapping-toggle": "Ativa o disativa el ritorno a capo automàtego",
+	"codeeditor-searchReplace-toggle": "Mostra o scondi ła fenestra de riserca e sostitusion",
+	"codeeditor-gotoline": "Va a ła riga nùmaro...",
+	"codeeditor-gotoline-placeholder": "riga[:cołona]",
+	"codeeditor-gotoline-prompt": "Inserisi un nùmaro de riga",
+	"codeeditor-indent": "Aumenta el rientro",
+	"codeeditor-outdent": "Diminuisi el rientro",
+	"codeeditor-error-title": "Dipendensa mia caregada",
+	"codeeditor-error-message": "CodeEditor ga bixogno che WikiEditor el sia caregà."
+}

@@ -1,0 +1,10 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-spamblacklist-example-1": "Controła do URL co ła łista de bloco",
+	"apihelp-spamblacklist-param-url": "URL da vałidar co ła łista de bloco.",
+	"apihelp-spamblacklist-summary": "Vèrifica uno o pì URL co ła łista de bloco antispam."
+}

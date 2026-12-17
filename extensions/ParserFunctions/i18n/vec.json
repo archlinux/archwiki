@@ -3,7 +3,8 @@
 		"authors": [
 			"Candalua",
 			"Fierodelveneto",
-			"GatoSelvadego"
+			"GatoSelvadego",
+			"Vajotwo"
 		]
 	},
 	"pfunc_desc": "Zonta al parser na serie de funsion logiche",
@@ -11,6 +12,7 @@
 	"pfunc_time_too_long": "Eror: massa chiamate a #time",
 	"pfunc_time_too_big": "Eror: #time suporta soło che fin al ano 9999",
 	"pfunc_time_too_small": "Eror: #time suporta soło che da l'ano 0.",
+	"pfunc_timef_bad_format": "Eror: formato mìa vàłido par #timef",
 	"pfunc_rel2abs_invalid_depth": "Eror: profondità mìa valida nel percorso \"$1\" (se gà proà a accédar a un nodo piassè sora de la raìsa)",
 	"pfunc_expr_stack_exhausted": "Eror ne l'espression: stack esaurìo",
 	"pfunc_expr_unexpected_number": "Eror ne l'espression: xe vegnù fora un nùmaro che no se se spetava",
@@ -22,8 +24,8 @@
 	"pfunc_expr_unrecognised_punctuation": "Eror d'espresion: \"$1\" no reconosesto.",
 	"pfunc_expr_unclosed_bracket": "Eror ne l'espression: parentesi verta e mìa sarà",
 	"pfunc_expr_division_by_zero": "Divixion par xèro",
-	"pfunc_expr_invalid_argument": "Argomento mìa valido par $1: < -1 or > 1",
-	"pfunc_expr_invalid_argument_ln": "Argomento mìa valido par ln: <= 0",
+	"pfunc_expr_invalid_argument": "Argomento mìa vàłido par $1: manco de -1 o pì de 1.",
+	"pfunc_expr_invalid_argument_ln": "Argomento mìa vàłido par ln: manco de 0 o uguałe a 0.",
 	"pfunc_expr_unknown_error": "Eror ne l'espression: eror sconossiùo ($1)",
 	"pfunc_expr_not_a_number": "In $1: el risultato no'l xe mìa un nùmaro",
 	"pfunc_string_too_long": "Eròr: la stringa la va fora dal limite de {{PLURAL:$1|1 caràtere|$1 caràteri}}"

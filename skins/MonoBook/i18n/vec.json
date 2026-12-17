@@ -1,10 +1,22 @@
 {
 	"@metadata": {
 		"authors": [
-			"Fierodelveneto"
+			"Fierodelveneto",
+			"Vajotwo"
 		]
 	},
-	"monobook.js": "/* El còdaxe JavaScript scrivesto cuà soto el vien xontà dai utenti che dopara ła skin MonoBook */",
+	"monobook-desc": "L’aspeto clàsego de MediaWiki dal 2004, ciamà cusì par via de ła foto in bianco e negro de un łibro inte’l sfondo de ła pàjina",
+	"monobook.css": "/* Tuto el CSS cua el vien cargà par łe utense de l’aspeto MonoBook */",
+	"monobook.js": "/* Tuto el JavaScript cua el vien cargà par łe utense de l’aspeto MonoBook */",
+	"monobook-jumptotop": "torna in alto",
+	"monobook-jumptopersonal": "strumenti utensa",
+	"monobook-jumptonavigation": "Va a ła navegasion",
+	"monobook-jumptosearch": "Va a ła riçerca",
+	"monobook-more-actions": "Altro",
+	"cactions-mobile": "Asion de ła pàjina",
+	"monobook-cactions-label": "Asion de ła pàjina",
+	"monobook-notifications-link": "Notìfeghe ($1)",
+	"monobook-notifications-link-none": "Notìfeghe",
 	"monobook-view-history": "Istoria",
 	"monobook-action-undelete": "Recupera {{PLURAL:$1|na revision|$1 revision}}"
 }

@@ -13,7 +13,7 @@
 	},
 	"captcha-edit": "Để sửa đổi trang này, xin hãy giải phép toán dưới đây và gõ câu trả lời vào ô ([[Special:Captcha/help|thông tin thêm]]):",
 	"captcha-edit-fail": "CAPTCHA bị thiếu hoặc không chính xác.",
-	"captcha-desc": "Chống spam và sự đoán mật khẩu dùng CAPTCHA",
+	"captcha-desc": "Áp dụng CAPTCHA để chống spam và dò mật khẩu",
 	"captcha-label": "CAPTCHA",
 	"captcha-help": "Giải mã CAPTCHA.",
 	"captcha-info-help": "Mô tả về CAPTCHA.",

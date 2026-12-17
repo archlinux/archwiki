@@ -128,12 +128,14 @@ class AbuseFilterViewExamineTest extends SpecialPageTestBase {
 			$this->authorityCannotUseProtectedVar
 		);
 
+		// The hit of a protected filter looks like a missing entry for a user without access.
 		$this->verifyHasExamineIntroMessage( $html );
 		$this->assertStringContainsString(
-			'(abusefilter-log-cannot-see-details)',
+			'(abusefilter-examine-notfound)',
 			$html,
-			'Missing protected filter access error.'
+			'Missing not found error for a hit of a protected filter.'
 		);
+		$this->assertStringNotContainsString( '(abusefilter-log-cannot-see-details)', $html );
 	}
 
 	public function testViewExamineForLogEntryWhereUserCannotSeeSpecificProtectedVariableDueToPermission() {
@@ -199,12 +201,14 @@ class AbuseFilterViewExamineTest extends SpecialPageTestBase {
 
 		// Verify that even though the Filter details could not be fetched, the filter is still considered
 		// protected (to assume the most strict restrictions).
+		// The hit of a protected filter looks like a missing entry for a user without access.
 		$this->verifyHasExamineIntroMessage( $html );
 		$this->assertStringContainsString(
-			'(abusefilter-log-cannot-see-details)',
+			'(abusefilter-examine-notfound)',
 			$html,
-			'Missing protected filter access error.'
+			'Missing not found error for a hit of a protected filter.'
 		);
+		$this->assertStringNotContainsString( '(abusefilter-log-cannot-see-details)', $html );
 	}
 
 	public function testViewExamineForLogEntryWhenProtectedVariablesUsedButReadOnly(): void {

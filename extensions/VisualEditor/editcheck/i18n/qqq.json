@@ -4,7 +4,8 @@
 			"Amire80",
 			"David Lynch",
 			"Ed Sanders",
-			"Stjn"
+			"Stjn",
+			"Raymond"
 		]
 	},
 	"editchecks": "{{doc-special|EditChecks}}",
@@ -60,7 +61,7 @@
 	"editcheck-tone-description": "Help text explaining the tone check",
 	"editcheck-tone-descriptionlink": "{{notranslate}}\nLink to learn more about paste check, shown as part of {{msg-mw|editcheck-tone-description}",
 	"editcheck-tone-footer": "Footer explaining the tone check model",
-	"editcheck-tone-footerlink": "{{notranslate}}\nLink to learn more about the tone check model, shown as part of {{msg-mw|editcheck-tone-footer}}",
+	"editcheck-tone-footerlink": "{{notranslate}}\nLink to learn more about the tone check model, used as the link in {{msg-mw|editcheck-attribution-ai-link}}",
 	"editcheck-tone-title-acted": "Title of tone check after it has been acted on",
 	"editcheck-tone-description-acted": "Help text explaining the tone check after it has been acted on. \"Look out\" here means \"Be aware of\" or \"Be careful of\".",
 	"editcheck-tone-reject-appropriate": "Answer option for tone check in response to {{msg-mw|editcheck-reject-description}}",

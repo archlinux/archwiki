@@ -1,14 +1,40 @@
 {
 	"@metadata": {
 		"authors": [
-			"Baloch Afghanistan"
+			"Baloch Afghanistan",
+			"Ibrahim khashrowdi"
 		]
 	},
+	"vector-languages": "زبانان",
+	"vector-language-button-label": "{{PLURAL:$1|$1 زُبان|$1 زُبانان}}",
+	"vector-no-language-button-label": "زُبانان هور کن",
 	"vector-action-addsection": "یک بخش ئی لۆڑ کورتین",
+	"vector-action-delete": "پاک کُرتین",
 	"vector-action-move": "انتقال",
+	"vector-action-protect": "پَهرێزیتین",
 	"vector-view-create": "جوڑ\t کورتین",
 	"vector-view-edit": "ایڈیٹ",
 	"vector-view-history": "تاریخچه ئی دیستین",
 	"vector-view-view": "وانتین",
-	"vector-more-actions": "گیشتیر"
+	"vector-more-actions": "گیشتیر",
+	"vector-appearance-label": "دیم و گِند",
+	"vector-feature-limited-width-name": "پَهنادی",
+	"vector-feature-limited-width-0-label": "پَراخ",
+	"vector-feature-limited-width-1-label": "میار",
+	"vector-feature-custom-font-size-name": "نِبیشتَگ",
+	"vector-feature-custom-font-size-0-label": "کَسان",
+	"vector-feature-custom-font-size-1-label": "میار",
+	"vector-feature-custom-font-size-2-label": "مَزَن",
+	"skin-theme-name": "رنگ",
+	"skin-theme-day-label": "رۆشنا",
+	"skin-theme-night-label": "تَهارینک",
+	"skin-theme-os-label": "وتکار",
+	"skin-theme-exclusion-notice": "ای تاکدیم مُدام رۆکێن داب ءَ اِنت.",
+	"vector-toc-label": "سَرگَپان",
+	"vector-toc-beginning": "بُنگیج",
+	"vector-main-menu-label": "بُنکی رِدبَند",
+	"vector-page-tools-label": "اَوزاران",
+	"vector-page-tools-general-label": "هَمَگانی",
+	"vector-page-tools-actions-label": "کار و کِرد",
+	"vector-unpin-element-label": "چیر داتین"
 }

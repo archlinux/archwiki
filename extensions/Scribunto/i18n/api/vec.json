@@ -1,0 +1,13 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-scribunto-console-summary": "Mòduło interno par gestir łe richieste XHR de ła consołe Scribunto.",
+	"apihelp-scribunto-console-param-title": "El tìtoło de’l mòduło da provar.",
+	"apihelp-scribunto-console-param-content": "El contenuto novo de’l mòduło.",
+	"apihelp-scribunto-console-param-session": "Token de sesion.",
+	"apihelp-scribunto-console-param-question": "Ła riga dopo da vałutar cofà script.",
+	"apihelp-scribunto-console-param-clear": "Inpòsta par netar el stato de ła sesion corente."
+}

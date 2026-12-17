@@ -29,7 +29,8 @@
 			"Temuri rajavi",
 			"Vlad5250",
 			"WindEwriX",
-			"Александр Сигачёв"
+			"Александр Сигачёв",
+			"Mitte27"
 		]
 	},
 	"wikieditor": "Расширенный интерфейс редактирования вики-текста",
@@ -187,7 +188,7 @@
 	"wikieditor-toolbar-help-content-indent1": "Обычный текст",
 	"wikieditor-toolbar-help-content-indent2": "Текст с отступом",
 	"wikieditor-toolbar-help-content-indent3": "Текст с отступом",
-	"tag-wikieditor-description": "Правка сделана с помощью [[mw:Special:MyLanguage/Extension:WikiEditor|WikiEditor]]-а (редактора вики-разметки 2010)",
+	"tag-wikieditor-description": "Правка сделана через [[mw:Special:MyLanguage/Extension:WikiEditor|WikiEditor]] (редактор вики-разметки 2010)",
 	"wikieditor-realtimepreview-preview": "Предпросмотр",
 	"wikieditor-realtimepreview-error": "Предпросмотр не загружается",
 	"wikieditor-realtimepreview-reload": "Перезагрузить",

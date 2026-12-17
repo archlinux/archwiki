@@ -9,6 +9,7 @@ use MediaWiki\Extension\Math\WikiTexVC\MMLmappings\TexConstants\TexClass;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLbase;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmo;
 use MediaWiki\Extension\Math\WikiTexVC\MMLnodes\MMLmrow;
+use MediaWiki\Extension\Math\WikiTexVC\Render\RenderContext;
 
 class Lr extends TexNode {
 
@@ -32,6 +33,10 @@ class Lr extends TexNode {
 		return $this->arg;
 	}
 
+	public function renderArg( RenderContext $ctx ): MMLbase {
+		return $this->renderChild( $this->arg, $ctx );
+	}
+
 	/** @inheritDoc */
 	public function inCurlies() {
 		return '{' . $this->render() . '}';
@@ -43,28 +48,28 @@ class Lr extends TexNode {
 	}
 
 	/** @inheritDoc */
-	public function toMMLTree( $arguments = [], &$state = [] ): MMLbase {
-		// TBD  set attributes for right AND left correctly
-		$rightAttrs = [];
-		if ( $this->right == "." ) {
-			$rightAttrs = [ "fence" => "true", "stretchy" => "true", "symmetric" => "true" ];
-		}
-
+	public function toMMLTree( RenderContext $ctx = new RenderContext() ): MMLbase {
 		$bm = new BaseMethods();
-		$left = $bm->checkAndParseDelimiter( $this->left, $this, [], null, true,
+		$left = $bm->checkAndParseDelimiter( $this->left, $this, [], null, false,
 			TexClass::OPEN );
 		if ( $left->isEmpty() ) {
 			$left = new MMLmo( TexClass::OPEN, [], $this->right );
 		}
-		$right = $bm->checkAndParseDelimiter( $this->right, $this, $rightAttrs, null, true,
+		$right = $bm->checkAndParseDelimiter( $this->right, $this, [], null, false,
 			TexClass::CLOSE );
 		if ( $right->isEmpty() ) {
-			$right = new MMLmo( TexClass::CLOSE, $rightAttrs, $this->right );
+			$right = new MMLmo( TexClass::CLOSE, [], $this->right );
 		}
-		// Don't apply outer ' inside the LR structure
-		unset( $state['deriv'] );
-		$inner = $this->getArg()->toMMLTree( [], $state );
+		$inner = $this->renderArg( $ctx );
 		return new MMLmrow( TexClass::INNER, [], $left, $inner, $right );
+	}
+
+	/** @inheritDoc */
+	public function argContext( TexNode $arg, RenderContext $ctx, array $links = [], ?array $colors = null
+	): RenderContext {
+		// Only the group directly before \right, not groups nested in it, see TexArray::checkForDots
+		return $ctx->forArgument( $ctx->style, $ctx->font, colorDefinitions: $colors, links: $links,
+			beforeRight: true );
 	}
 
 	/** @inheritDoc */

@@ -1,0 +1,8 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"securelinkfixer-desc": "Riscrive i URL in HTTPS se el domìnio el richiede senpre HTTPS"
+}

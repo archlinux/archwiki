@@ -1,0 +1,10 @@
+{
+	"@metadata": {
+		"authors": [
+			"Srf123"
+		]
+	},
+	"linter-form-namespace": "ನಾಮವರ್ಗ:",
+	"linter-numerrors": "($1 {{PLURAL:$1|ದೋಷ|ದೋಷಗಳು}})",
+	"linter-pager-category-header": "ವರ್ಗ"
+}

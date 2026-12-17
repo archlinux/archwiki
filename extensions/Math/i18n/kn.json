@@ -2,9 +2,11 @@
 	"@metadata": {
 		"authors": [
 			"Shushruth",
-			"ಮಲ್ನಾಡಾಚ್ ಕೊಂಕ್ಣೊ"
+			"ಮಲ್ನಾಡಾಚ್ ಕೊಂಕ್ಣೊ",
+			"Srf123"
 		]
 	},
+	"math-visualeditor-mwlatexdialog-card-options": "ಆಯ್ಕೆಗಳು",
 	"math_unknown_error": "ತಿಳಿದಿಲ್ಲದ ದೋಷ",
 	"prefs-math": "ಗಣಿತ"
 }

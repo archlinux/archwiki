@@ -1,0 +1,23 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-query+extracts-summary": "Retorna estrati in testo sénpleçe o HTML łimità de łe pàjine indicà.",
+	"apihelp-query+extracts-param-chars": "Cuanti caràtari retornar. El testo efetivamente retornà el podaria èsar un fià pì łongo.",
+	"apihelp-query+extracts-param-sentences": "Cuante fraxi retornar.",
+	"apihelp-query+extracts-param-limit": "Cuanti estrati retornar. (Se poł retornar pì estrati soło se exintro el xe inpostà so true.)",
+	"apihelp-query+extracts-param-intro": "Retorna soło el contenuto prima de ła prima sesion.",
+	"apihelp-query+extracts-param-plaintext": "Retorna i estrati cofà testo sénpleçe invese de HTML łimità.",
+	"apihelp-query+extracts-param-sectionformat": "Come formatar łe sesion inte’l modo testo sénpleçe:",
+	"apihelp-query+extracts-paramvalue-sectionformat-plain": "Nissuna formatasion.",
+	"apihelp-query+extracts-paramvalue-sectionformat-wiki": "Formatasion in stiłe wikitesto (== cussì ==).",
+	"apihelp-query+extracts-paramvalue-sectionformat-raw": "Raprexentasion interna de sto mòduło (tìtołi de sesion precedùi da &lt;ASCII 1&gt;&lt;ASCII 2&gt;&lt;section level&gt;&lt;ASCII 2&gt;&lt;ASCII 1&gt;).",
+	"apihelp-query+extracts-example-1": "Recupera un estrato de 175 caràtari",
+	"apiwarn-textextracts-limit": "<var>exlimit</var> el jera masa alto par na richiesta de estrati de voze intiere. El xe stà sbasà a $1.",
+	"apiwarn-textextracts-unsupportedmodel": "$1 el ga el modeło de contenuto $2, che no’l xe suportà. Se retorna un estrato vodo.",
+	"apiwarn-textextracts-title-in-file-namespace": "Xe stà domandà un estrato par un tìtoło inte’l spasio dei nomi File. No xe stà retornà gnente.",
+	"apiwarn-textextracts-sentences-and-html": "El paràmetro <var>$1sentences</var> el podaria dar rexułtati inprevisti co’l vien doparà inte’l modo HTML.",
+	"apiwarn-textextracts-malformed-html": "El HTML el podaria èsar mìa ben formà o mìa biłansà e no’l podaria includar łe imàjini in łinea. Dòparało a to riscio. I problemi conosesti i xe ełencà in https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:TextExtracts#Caveats."
+}

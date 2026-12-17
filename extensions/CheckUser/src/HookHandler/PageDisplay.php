@@ -103,13 +103,14 @@ class PageDisplay implements BeforePageDisplayHook {
 		if ( $hasEnabledInfoCard ) {
 			$authority = $out->getAuthority();
 
+			$isSitewideBlocked = (bool)$authority->getBlock()?->isSitewide();
 			$out->addJsConfigVars( [
 				'wgCheckUserCanViewCheckUserLog' =>
-					$authority->isAllowed( 'checkuser-log' ),
+					$authority->isAllowed( 'checkuser-log' ) && !$isSitewideBlocked,
 				'wgCheckUserCanBlock' =>
 					$authority->isAllowed( 'block' ),
 				'wgCheckUserCanPerformCheckUser' =>
-					$authority->isAllowed( 'checkuser' ),
+					$authority->isAllowed( 'checkuser' ) && !$isSitewideBlocked,
 				'wgCheckUserCanAccessTemporaryAccountLog' =>
 					$authority->isAllowed( 'checkuser-temporary-account-log' ),
 				'wgCheckUserCanViewSuggestedInvestigations' =>

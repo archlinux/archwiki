@@ -1,4 +1,5 @@
 <?php
+declare( strict_types = 1 );
 
 /**
  * Parse and compile Less files into CSS
@@ -58,7 +59,7 @@ class Less_Parser {
 
 	];
 
-	/** @var array{compress:bool,strictUnits:bool,relativeUrls:bool,urlArgs:string,numPrecision:int,import_dirs:array,cache_dir:?string,cache_incremental:bool,indentation:string} */
+	/** @var array{strictUnits:bool,relativeUrls:bool,urlArgs:string,import_dirs:array,cache_dir:?string,cache_incremental:bool,indentation:string} */
 	public static $options = [];
 
 	/** @var string Less input string */
@@ -155,6 +156,14 @@ class Less_Parser {
 	 */
 	public function SetOption( $option, $value ) {
 		switch ( $option ) {
+			case 'compress':
+				$this->env->compress = (bool)$value;
+				break;
+
+			case 'numPrecision':
+				$this->env->numPrecision = (int)$value;
+				break;
+
 			case 'strictMath':
 				if ( $value ) {
 					$this->env->math = Less_Environment::MATH_PARENS;
@@ -223,7 +232,7 @@ class Less_Parser {
 	public function getCss() {
 		$precision = ini_get( 'precision' );
 		@ini_set( 'precision', '16' );
-		$locale = setlocale( LC_NUMERIC, 0 );
+		$locale = setlocale( LC_NUMERIC, '0' );
 		setlocale( LC_NUMERIC, "C" );
 
 		$css = '';
@@ -248,12 +257,12 @@ class Less_Parser {
 				$generator = new Less_SourceMap_Generator( $evaldRoot, self::$contentsMap, self::$options );
 				// will also save file
 				// FIXME: should happen somewhere else?
-				$css = $generator->generateCSS();
+				$css = $generator->generateCSS( $this->env );
 			} else {
-				$css = $evaldRoot->toCSS();
+				$css = $evaldRoot->toCSS( $this->env );
 			}
 
-			if ( self::$options['compress'] ) {
+			if ( $this->env->compress ) {
 				$css = preg_replace( '/(^(\s)+)|((\s)+$)/', '', $css );
 			}
 
@@ -418,7 +427,9 @@ class Less_Parser {
 		if ( self::$has_extends ) {
 			$visitors[] = new Less_Visitor_processExtends();
 		}
-		$visitors[] = new Less_Visitor_toCSS();
+		$toCssEnv = new Less_Environment();
+		$toCssEnv->compress = $this->env->compress;
+		$visitors[] = new Less_Visitor_toCSS( $toCssEnv );
 
 		if ( self::$options['plugins'] ) {
 			foreach ( self::$options['plugins'] as $plugin ) {
@@ -606,12 +617,12 @@ class Less_Parser {
 
 		foreach ( $dirs as $path => $uri_root ) {
 
-			$path = self::WinPath( $path );
-			if ( !empty( $path ) ) {
-				$path = rtrim( $path, '/' ) . '/';
-			}
-
 			if ( !is_callable( $uri_root ) ) {
+				$path = self::WinPath( $path );
+				if ( !empty( $path ) ) {
+					$path = rtrim( $path, '/' ) . '/';
+				}
+
 				$uri_root = self::WinPath( $uri_root );
 				if ( !empty( $uri_root ) ) {
 					$uri_root = rtrim( $uri_root, '/' ) . '/';
@@ -651,7 +662,8 @@ class Less_Parser {
 				}
 
 			} elseif ( self::$options['cache_method'] === 'serialize' && file_exists( $cache_file ) ) {
-				$cache = unserialize( file_get_contents( $cache_file ) );
+				$cache = unserialize( file_get_contents( $cache_file ),
+					[ 'allowed_classes' => $this->getRuleClasses() ] );
 				if ( $cache ) {
 					touch( $cache_file );
 					$this->unsetInput();
@@ -682,6 +694,52 @@ class Less_Parser {
 		}
 
 		return $rules;
+	}
+
+	/**
+	 * Get the list of classes that the parse cache can contain.
+	 *
+	 * The list contains all non-abstract Less_Tree subclasses.
+	 * ParserTest makes sure that the list stays complete.
+	 */
+	private function getRuleClasses(): array {
+		return [
+			Less_Tree_Anonymous::class,
+			Less_Tree_Assignment::class,
+			Less_Tree_AtRule::class,
+			Less_Tree_Attribute::class,
+			Less_Tree_Call::class,
+			Less_Tree_Color::class,
+			Less_Tree_Comment::class,
+			Less_Tree_Condition::class,
+			Less_Tree_Declaration::class,
+			Less_Tree_DetachedRuleset::class,
+			Less_Tree_Dimension::class,
+			Less_Tree_Element::class,
+			Less_Tree_Expression::class,
+			Less_Tree_Extend::class,
+			Less_Tree_Import::class,
+			Less_Tree_JavaScript::class,
+			Less_Tree_Keyword::class,
+			Less_Tree_Media::class,
+			Less_Tree_Mixin_Call::class,
+			Less_Tree_Mixin_Definition::class,
+			Less_Tree_NamespaceValue::class,
+			Less_Tree_NameValue::class,
+			Less_Tree_Negative::class,
+			Less_Tree_Operation::class,
+			Less_Tree_Paren::class,
+			Less_Tree_Property::class,
+			Less_Tree_Quoted::class,
+			Less_Tree_Ruleset::class,
+			Less_Tree_Selector::class,
+			Less_Tree_UnicodeDescriptor::class,
+			Less_Tree_Unit::class,
+			Less_Tree_Url::class,
+			Less_Tree_Value::class,
+			Less_Tree_Variable::class,
+			Less_Tree_VariableCall::class,
+		];
 	}
 
 	/**
@@ -728,7 +786,7 @@ class Less_Parser {
 				Less_Version::cache_version,
 				self::$options['cache_method'],
 			];
-			return self::$options['cache_dir'] . Less_Cache::$prefix . base_convert( sha1( json_encode( $parts ) ), 16, 36 ) . '.lesscache';
+			return self::$options['cache_dir'] . Less_Cache::$prefix . sha1( json_encode( $parts ) ) . '.lesscache';
 		}
 	}
 
@@ -1310,7 +1368,8 @@ class Less_Parser {
 	private function parseEntitiesCall() {
 		$index = $this->pos;
 
-		if ( $this->peekReg( '/\\Gurl\(/i' ) ) {
+		// Optimization: Peek the "(" char first to avoid regex matching in the hot path
+		if ( ( $this->input[ $this->pos + 3 ] ?? null ) === '(' && $this->peekReg( '/\\Gurl\(/i' ) ) {
 			return;
 		}
 
@@ -1409,21 +1468,27 @@ class Less_Parser {
 	 *	 filter: progid:DXImageTransform.Microsoft.Alpha( *opacity=50* )
 	 *
 	 * @return Less_Tree_Assignment|null
-	 * @see less-2.5.3.js#parsers.entities.assignment
+	 * @see less-3.13.1.js#parsers.entities.assignment
 	 */
 	private function parseEntitiesAssignment() {
+		$this->save();
 		$key = $this->matchReg( '/\\G\w+(?=\s?=)/' );
 		if ( !$key ) {
+			$this->restore();
 			return;
 		}
 
 		if ( !$this->matchChar( '=' ) ) {
+			$this->restore();
 			return;
 		}
 
 		$value = $this->parseEntity();
 		if ( $value ) {
+			$this->forget();
 			return new Less_Tree_Assignment( $key, $value );
+		} else {
+			$this->restore();
 		}
 	}
 
@@ -3251,7 +3316,12 @@ class Less_Parser {
 			if ( $e ) {
 				$entities[] = $e;
 				// operations do not allow keyword "/" dimension (e.g. small/20px) so we support that here
-				if ( !$this->peekReg( '/\\G\/[\/*]/' ) ) {
+				// Optimization: Peek two chars directly to avoid unlikely regex in hot path
+				if ( !(
+					$this->input_len > ( $this->pos + 1 )
+					&& $this->input[$this->pos] === '/'
+					&& ( $this->input[$this->pos + 1] === '/' || $this->input[$this->pos + 1] === '*' )
+				) ) {
 					$delim = $this->matchChar( '/' );
 					if ( $delim ) {
 						$entities[] = new Less_Tree_Anonymous( $delim, $index );
@@ -3343,7 +3413,8 @@ class Less_Parser {
 		$s = '';
 
 		foreach ( $vars as $name => $value ) {
-			if ( strval( $value ) === "" ) {
+			$value = (string)$value;
+			if ( $value === "" ) {
 				$value = '~""';
 			}
 			$s .= ( str_starts_with( $name, '@' ) ? '' : '@' ) . $name . ': ' . $value . ( str_ends_with( $value, ';' ) ? '' : ';' );

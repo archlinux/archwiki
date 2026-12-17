@@ -3,14 +3,15 @@
 		"authors": [
 			"Candalua",
 			"Fierodelveneto",
-			"GatoSelvadego"
+			"GatoSelvadego",
+			"Vajotwo"
 		]
 	},
 	"categorytree": "Strutura ad àlbaro de le categorie",
 	"categorytree-portlet": "Categorie",
 	"categorytree-legend": "Mostra l'àlbaro de le categorie",
 	"categorytree-desc": "Acessorio AJAX par visualizar la [[Special:CategoryTree|strutura de le categorie]] del sito",
-	"categorytree-header": "Inserissi el nome de la categoria de cui te vol védar el contenuto soto forma de strutura ad àlbaro. Nota che la pagina la richiede le funzionalità avanzade de JavaScript ciamà AJAX; se te stè doparando un browser vecio assè o le funzion JavaScript le xe disabilità, sta pagina no la funzionarà mìa.",
+	"categorytree-header": "Inserisi el nome de na categorìa par vedar el so contegnùo soto forma de strutura a àlbaro. (El richiede JavaScript.)",
 	"categorytree-category": "Categoria",
 	"categorytree-go": "Mostra l'àlbaro",
 	"categorytree-parents": "Categorie superiori",

@@ -2,7 +2,7 @@
 /**
  * MediaWiki math extension
  *
- * @copyright 2002-2012 Tomasz Wegrzanowski, Brion Vibber, Moritz Schubotz,
+ * @copyright 2002-2012 Tomasz Wegrzanowski, Brooke Vibber, Moritz Schubotz,
  * and other MediaWiki contributors
  * @license GPL-2.0-or-later
  *
@@ -22,6 +22,7 @@ use Psr\Log\LoggerInterface;
 use Wikimedia\Message\MessageParam;
 use Wikimedia\Message\MessageSpecifier as MsgSp;
 use Wikimedia\ObjectCache\WANObjectCache;
+use Wikimedia\Parsoid\Ext\ParsoidExtensionAPI;
 use Wikimedia\StringUtils\StringUtils;
 
 /**
@@ -31,7 +32,7 @@ use Wikimedia\StringUtils\StringUtils;
  * Furthermore, this class handles the caching of the rendered output.
  *
  * @author Tomasz Wegrzanowski
- * @author Brion Vibber
+ * @author Brooke Vibber
  * @author Moritz Schubotz
  */
 abstract class MathRenderer {
@@ -66,19 +67,17 @@ abstract class MathRenderer {
 	protected $lastError = '';
 	/** @var string binary packed inputhash */
 	protected $inputHash = '';
-	/** @var string rendering mode */
-	protected $mode = MathConfig::MODE_MATHML;
+	/** @var string rendering mode. TODO: Make this a required constructor param */
+	protected $mode = MathConfig::MODE_NATIVE_MML;
 	/** @var string input type */
 	protected $inputType = 'tex';
-	/** @var MathRestbaseInterface used for checking */
-	protected $rbi;
 	/** @var array with rendering warnings */
 	protected $warnings;
 	/** @var LoggerInterface */
 	private $logger;
 
 	private WANObjectCache $cache;
-	private MathConfig $mathConfig;
+	protected MathConfig $mathConfig;
 	private bool $rawError = false;
 
 	public function setRawError( bool $rawError ): void {
@@ -131,21 +130,6 @@ abstract class MathRenderer {
 	}
 
 	/**
-	 * Static factory method for getting a renderer based on mode
-	 *
-	 * @deprecated since 3.0.0. Use Math.RendererFactory service instead.
-	 * @param string $tex LaTeX markup
-	 * @param array $params HTML attributes
-	 * @param string $mode indicating rendering mode
-	 * @return self appropriate renderer for mode
-	 */
-	public static function getRenderer( $tex, $params = [], $mode = MathConfig::MODE_MATHML ) {
-		return MediaWikiServices::getInstance()
-			->get( 'Math.RendererFactory' )
-			->getRenderer( $tex, $params, $mode );
-	}
-
-	/**
 	 * Performs the rendering
 	 *
 	 * @return bool if rendering was successful.
@@ -153,10 +137,9 @@ abstract class MathRenderer {
 	abstract public function render();
 
 	/**
-	 * @param bool $svg
 	 * @return string Html output that is embedded in the page
 	 */
-	abstract public function getHtmlOutput( bool $svg = true ): string;
+	abstract public function getHtmlOutput(): string;
 
 	/**
 	 * texvc error messages
@@ -212,19 +195,6 @@ abstract class MathRenderer {
 	}
 
 	/**
-	 * @return array with the database column names
-	 */
-	protected function dbInArray() {
-		$in = [ 'math_inputhash',
-			'math_mathml',
-			'math_inputtex',
-			'math_tex',
-			'math_svg'
-		];
-		return $in;
-	}
-
-	/**
 	 * Reads the values from the database but does not overwrite set values with empty values
 	 * @param array $rpage (a database row)
 	 */
@@ -246,26 +216,11 @@ abstract class MathRenderer {
 	}
 
 	/**
-	 * Writes rendering entry to cache.
-	 *
-	 * WARNING: Use writeCache() instead of this method to be sure that all
-	 * renderer specific (such as squid caching) are taken into account.
-	 * This function stores the values that are currently present in the class
-	 * to the cache even if they are empty.
-	 *
-	 * This function can be seen as protected function.
-	 */
-	public function writeToCache() {
-		$outArray = $this->dbOutArray();
-		$this->cache->set( $this->getCacheKey(), $outArray );
-	}
-
-	/**
 	 * Gets an array that matches the variables of the class to the database columns
 	 * @return array
 	 */
 	protected function dbOutArray() {
-		$out = [
+		return [
 			'math_inputhash' => $this->getInputHash(),
 			'math_mathml' => $this->mathml,
 			'math_inputtex' => $this->userInputTex,
@@ -273,15 +228,6 @@ abstract class MathRenderer {
 			'math_svg' => $this->svg,
 			'math_mode' => $this->mode
 		];
-		return $out;
-	}
-
-	/**
-	 * @param MathRestbaseInterface $param
-	 */
-	public function setRestbaseInterface( $param ) {
-		$this->rbi = $param;
-		$this->rbi->setPurge( $this->isPurge() );
 	}
 
 	public function hasWarnings(): bool {
@@ -294,10 +240,8 @@ abstract class MathRenderer {
 
 	/**
 	 * Adds tracking categories to the parser
-	 *
-	 * @param Parser $parser
 	 */
-	public function addTrackingCategories( $parser ) {
+	public function addTrackingCategories( Parser|ParsoidExtensionAPI $parser ) {
 		if ( !$this->checkTeX() ) {
 			$parser->addTrackingCategory( 'math-tracking-category-error' );
 		}
@@ -309,7 +253,7 @@ abstract class MathRenderer {
 
 	protected function getChecker(): BaseChecker {
 		return Math::getCheckerFactory()
-			->newDefaultChecker( $this->tex, $this->getInputType(), $this->rbi, $this->isPurge() );
+			->newLocalChecker( $this->tex, $this->getInputType(), $this->isPurge() );
 	}
 
 	/**
@@ -334,7 +278,9 @@ abstract class MathRenderer {
 		$this->debug( 'Writing of cache requested' );
 		if ( $this->isChanged() ) {
 			$this->debug( 'Change detected. Perform writing' );
-			$this->writeToCache();
+			// Write rendering entry to cache
+			$outArray = $this->dbOutArray();
+			$this->cache->set( $this->getCacheKey(), $outArray );
 			return true;
 		} else {
 			$this->debug( "Nothing was changed. Don't write to database" );
@@ -557,6 +503,8 @@ abstract class MathRenderer {
 	}
 
 	/**
+	 * Used for testing and indexing via the MathSearch extension.
+	 *
 	 * @param string $svg
 	 */
 	public function setSvg( $svg ) {
@@ -565,7 +513,7 @@ abstract class MathRenderer {
 	}
 
 	/**
-	 * Gets the SVG image
+	 * Used for testing and indexing via the MathSearch extension.
 	 *
 	 * @param string $render if set to 'render' (default) and no SVG image exists, the function
 	 *                       tries to generate it on the fly.
@@ -575,17 +523,8 @@ abstract class MathRenderer {
 	 * @return string XML-Document of the rendered SVG
 	 */
 	public function getSvg( $render = 'render' ) {
-		// Spaces will prevent the image from being displayed correctly in the browser
-		if ( !$this->svg && $this->rbi ) {
-			$this->svg = $this->rbi->getSvg();
-		}
 		return trim( $this->svg );
 	}
-
-	/**
-	 * @return string
-	 */
-	abstract protected function getMathTableName();
 
 	protected function getModeName(): Message {
 		return MediaWikiServices::getInstance()

@@ -70,7 +70,11 @@ class CheckUserPagerNavigationBuilderTest extends MediaWikiIntegrationTestCase {
 				'period' => 0, 'limit' => 123, 'reason' => 'testing reason', 'offset' => '20250504050405|1',
 				'dir' => 'prev', 'user' => '1.2.3.4',
 			],
-			$tokenManager->decode( $context->getRequest()->getSession(), $actualToken ),
+			$tokenManager->decode(
+				$context->getRequest()->getSession(),
+				$actualToken,
+				TokenManager::AUDIENCE_CHECKUSER
+			),
 			false,
 			true,
 			'CheckUser JWT token for paging returned unexpected data'

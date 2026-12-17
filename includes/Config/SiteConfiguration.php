@@ -582,10 +582,19 @@ class SiteConfiguration {
 			wfDeprecated( __METHOD__ . ' with non-string $wiki', '1.44' );
 		}
 		$wiki = (string)$wiki;
+
+		if ( !in_array( $wiki, $this->getLocalDatabases(), true ) ) {
+			return [ null, null ];
+		}
+
 		// Allow override
 		$def = $this->getWikiParams( $wiki );
 		if ( $def['suffix'] !== null && $def['lang'] !== null ) {
 			return [ $def['suffix'], $def['lang'] ];
+		}
+
+		if ( !preg_match( '/^[a-zA-Z0-9_\-]+$/', $wiki ) ) {
+			return [ null, null ];
 		}
 
 		$languageCode = str_replace( '_', '-', $wiki );

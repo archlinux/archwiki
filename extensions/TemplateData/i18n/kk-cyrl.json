@@ -2,7 +2,8 @@
 	"@metadata": {
 		"authors": [
 			"Amankel'dy",
-			"Arystanbek"
+			"Arystanbek",
+			"Wikuiser"
 		]
 	},
 	"templatedata-doc-desc-empty": "Сипаттамасы жоқ.",
@@ -10,13 +11,13 @@
 	"templatedata-doc-param-desc": "Сипаттамасы",
 	"templatedata-doc-param-desc-empty": "сипаттамасы жоқ",
 	"templatedata-doc-param-name": "Параметрі",
-	"templatedata-doc-param-status": "Статусы",
-	"templatedata-doc-param-status-deprecated": "Ескірген",
+	"templatedata-doc-param-status": "Күйі",
+	"templatedata-doc-param-status-deprecated": "ескірген",
 	"templatedata-doc-param-status-optional": "міндетті емес",
-	"templatedata-doc-param-status-required": "Міндетті",
+	"templatedata-doc-param-status-required": "міндетті",
 	"templatedata-doc-param-status-suggested": "ұсынылған",
 	"templatedata-doc-param-type": "Түрі",
-	"templatedata-doc-param-type-number": "Нөмері",
+	"templatedata-doc-param-type-number": "Нөмірі",
 	"templatedata-doc-param-type-string": "Жол",
 	"templatedata-doc-param-type-wiki-page-name": "Бет",
 	"templatedata-doc-param-type-wiki-user-name": "Қатысушы",
@@ -34,7 +35,7 @@
 	"templatedata-modal-notice-import-numparams": "$1 жаңа параметр импорталды.",
 	"templatedata-modal-table-param-default": "Әдепкі",
 	"templatedata-modal-table-param-description": "Сипаттамасы",
-	"templatedata-modal-table-param-label": "Деңгей",
+	"templatedata-modal-table-param-label": "Белгішесі ($1)",
 	"templatedata-modal-table-param-name": "Атауы",
 	"templatedata-modal-table-param-required": "Міндетті",
 	"templatedata-modal-table-param-type": "Түрі",

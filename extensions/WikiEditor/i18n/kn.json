@@ -6,7 +6,8 @@
 			"VASANTH S.N.",
 			"Yogesh",
 			"~aanzx",
-			"ಮಲ್ನಾಡಾಚ್ ಕೊಂಕ್ಣೊ"
+			"ಮಲ್ನಾಡಾಚ್ ಕೊಂಕ್ಣೊ",
+			"Srf123"
 		]
 	},
 	"wikieditor": "ಮುಂದುವರಿದ ವಿಕಿಪಠ್ಯ ಸಂಪಾದನೆಯ ಅಂತರ್‍ಸಂಪರ್ಕ",
@@ -19,10 +20,13 @@
 	"wikieditor-toolbar-tool-italic-example": "ಓರೆ ಅಕ್ಷರಗಳು",
 	"wikieditor-toolbar-tool-link": "ಸಂಪರ್ಕ",
 	"wikieditor-toolbar-tool-link-title": "ಸಂಪರ್ಕವನ್ನು ಅಳವಡಿಸಿ",
+	"wikieditor-toolbar-tool-link-int": "ವಿಕಿ ಪುಟಕ್ಕೆ",
+	"wikieditor-toolbar-tool-link-int-text": "ತೋರಿಸಬೇಕಾದ ಪಠ್ಯ:",
+	"wikieditor-toolbar-tool-link-ext": "ಹೊರಗಿನ ಜಾಲಪುಟಕ್ಕೆ",
 	"wikieditor-toolbar-tool-link-insert": "ಸಂಪರ್ಕವನ್ನು ಅಳವಡಿಸಿ",
 	"wikieditor-toolbar-tool-link-cancel": "ರದ್ದುಮಾಡಿ",
-	"wikieditor-toolbar-tool-link-int-target-status-exists": "ಪುಟ ಅಸ್ವಿತ್ವದಲ್ಲಿದೆ",
-	"wikieditor-toolbar-tool-link-int-target-status-notexists": "ಪುಟವು ಅಸ್ತಿತ್ವದಲ್ಲಿಲ್ಲ",
+	"wikieditor-toolbar-tool-link-int-target-status-exists": "ಈ ಪುಟವು {{SITENAME}} ತಾಣದಲ್ಲಿ ಅಸ್ತಿತ್ವದಲ್ಲಿದೆ",
+	"wikieditor-toolbar-tool-link-int-target-status-notexists": "ಈ ಪುಟವು {{SITENAME}} ತಾಣದಲ್ಲಿ ಅಸ್ತಿತ್ವದಲ್ಲಿಲ್ಲ",
 	"wikieditor-toolbar-tool-link-int-target-status-invalid": "ಅಸಿಂಧು ತಲೆಬರಹ",
 	"wikieditor-toolbar-tool-link-int-target-status-external": "ಬಾಹ್ಯ ಸಂಪರ್ಕ",
 	"wikieditor-toolbar-tool-link-lookslikeinternal-int": "ಆಂತರಿಕ ಸಂಪರ್ಕ",
@@ -44,6 +48,9 @@
 	"wikieditor-toolbar-tool-heading-5": "ದರ್ಜೆ ೫",
 	"wikieditor-toolbar-tool-heading-example": "ಶಿರೋಲೇಖ",
 	"wikieditor-toolbar-group-format": "ಪಟ್ಟಿ",
+	"wikieditor-toolbar-tool-olist": "ಸಂಖ್ಯೆಯ ಪಟ್ಟಿ",
+	"wikieditor-toolbar-tool-code": "ಗಣಕಯಂತ್ರದ ಕೋಡು",
+	"wikieditor-toolbar-tool-code-example": "ಗಣಕಯಂತ್ರದ ಕೋಡು",
 	"wikieditor-toolbar-tool-redirect": "ಪುನರ್ನಿರ್ದೇಶನಗಳು",
 	"wikieditor-toolbar-tool-big": "ದೊಡ್ದ",
 	"wikieditor-toolbar-tool-big-example": "ದೊಡ್ಡ ಪಠ್ಯ",
@@ -78,6 +85,7 @@
 	"wikieditor-toolbar-help-content-heading3-example": "== ಶೀರ್ಷಿಕೆ ಪಠ್ಯ ==",
 	"wikieditor-toolbar-help-content-heading4-example": "== ಶೀರ್ಷಿಕೆ ಪಠ್ಯ ==",
 	"wikieditor-toolbar-help-content-heading5-example": "== ಶೀರ್ಷಿಕೆ ಪಠ್ಯ ==",
+	"wikieditor-toolbar-help-content-olist-description": "ಸಂಖ್ಯೆಯ ಪಟ್ಟಿ",
 	"wikieditor-toolbar-help-content-file-description": "ಅಳವಡಿಸಲ್ಪಟ್ಟ ಫೈಲು",
 	"wikieditor-toolbar-help-content-signaturetimestamp-description": "ಸಮಯಮುದ್ರೆಯೊಂದಿಗೆ ನಿಮ್ಮ ಸಹಿ",
 	"wikieditor-toolbar-help-content-signature-description": "ಸಹಿ"

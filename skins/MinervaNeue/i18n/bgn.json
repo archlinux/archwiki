@@ -1,0 +1,20 @@
+{
+	"@metadata": {
+		"authors": [
+			"Baloch Afghanistan",
+			"Ibrahim khashrowdi"
+		]
+	},
+	"mobile-frontend-editor-edit": "ایڈیٹ",
+	"mobile-frontend-history": "ای تاکدیم ءِ رَد و بَدلانی تَاریخ ءَ بچار",
+	"mobile-frontend-language-article-heading": "زبان",
+	"mobile-frontend-main-menu-button-tooltip": "بُنیادین مینوی پاچ کورتین",
+	"mobile-frontend-main-menu-login": "پُترگ",
+	"mobile-frontend-main-menu-nearby": "نزّینکێن",
+	"mobile-frontend-main-menu-settings": "ترتیب و گیشّینگ",
+	"mobile-frontend-main-menu-watchlist": "دیدارلیست",
+	"mobile-frontend-placeholder": "{{SITENAME}} ءِ تها پَٹ و پُول کن",
+	"mobile-frontend-random-button": "سانچی",
+	"mobile-frontend-user-page-talk": "حبر/گپ",
+	"minerva-page-actions-overflow": "گێشتر"
+}

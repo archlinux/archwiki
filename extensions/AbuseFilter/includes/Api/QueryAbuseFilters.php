@@ -160,7 +160,10 @@ class QueryAbuseFilters extends ApiQueryBase {
 				$entry['actions'] = implode( ',', $filter->getActionsNames() );
 			}
 			if ( $fld_hits ) {
-				if ( $this->afPermManager->canSeeLogDetailsForFilter( $this->getAuthority(), $filter ) ) {
+				if (
+					$this->afPermManager->canSeeLogDetailsForFilter( $this->getAuthority(), $filter ) &&
+					$this->afPermManager->canSeeHitsOfFilter( $this->getAuthority(), $filter )
+				) {
 					$entry['hits'] = $filter->getHitCount();
 				}
 			}

@@ -1,0 +1,20 @@
+{
+	"@metadata": {
+		"authors": [
+			"Ezagren"
+		]
+	},
+	"editchecks": "Tukui babakan",
+	"editcheck-toolbar-suggestions-title": "Pindahakan saran",
+	"editcheck-suggestions-turned-on": "Saran nang dihidupakan",
+	"editcheck-suggestions-turned-off": "Saran nang kada dihandaki",
+	"editcheck-dialog-action-no": "Kada",
+	"editcheck-dialog-action-yes": "Inggih",
+	"editcheck-dialog-action-decline": "Indah",
+	"editcheck-dialog-action-revise": "Paubahan",
+	"editcheck-dialog-action-recheck": "Pariksa ulang",
+	"editcheck-dialog-action-replace": "Gantiakan",
+	"editcheck-dialog-action-back": "Bulik",
+	"editcheck-dialog-action-submit": "Kirim",
+	"editcheck-dialog-scroll-into-view": "Lihat saran"
+}

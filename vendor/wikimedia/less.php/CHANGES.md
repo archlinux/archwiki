@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.5.2
+
+Fixed:
+* SECURITY: Less_Cache: Limit unserialization via allowed_classes (Gergő Tisza) [T436720](https://phabricator.wikimedia.org/T436720)
+* Less_Cache: Remove base_convert() from cache filename to fix "PHP Notice: Input number is larger than PHP_INT_MAX" on PHP 8.6 (Umherirrender) [T446614](https://phabricator.wikimedia.org/T446614)
+* Less_Parser: Faster parseEntitiesCall by peeking char before regex (Timo Tijhof)
+
 ## v5.5.1
 
 Fixed:

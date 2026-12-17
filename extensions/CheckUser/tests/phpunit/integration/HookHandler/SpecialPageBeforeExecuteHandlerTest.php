@@ -38,6 +38,7 @@ class SpecialPageBeforeExecuteHandlerTest extends MediaWikiIntegrationTestCase {
 			],
 		];
 		$conf->suffixes = [ 'wiki' ];
+		$conf->wikis = [ 'enwiki', 'metawiki' ];
 		$this->setMwGlobals( 'wgConf', $conf );
 
 		$this->handler = new SpecialPageBeforeExecuteHandler();

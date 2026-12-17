@@ -11,6 +11,7 @@
 			"KormiSK"
 		]
 	},
+	"discussiontools": "Diskusné nástroje",
 	"discussiontools-autotopicsubpopup-body": "Keď niekto pridá nový príspevok do tejto diskusie, dostanete upozornenie. Nastavenia upozornení môžete zmeniť v nastaveniach.",
 	"discussiontools-autotopicsubpopup-dismiss": "V poriadku, rozumiem",
 	"discussiontools-autotopicsubpopup-preferences": "Zmeniť nastavenia",
@@ -52,6 +53,8 @@
 	"discussiontools-notification-added-topic-header": "$1 {{GENDER:$2|vytvoril|vytvorila|vytvoril(a)}} na stránke <strong>$3</strong> novú tému „<strong>$4</strong>“.",
 	"discussiontools-notification-removed-topic-view": "Zobraziť stránku",
 	"discussiontools-notification-removed-topic-disable": "Prestať dostávať takéto oznámenia",
+	"discussiontools-notification-topic-hidden": "(téma odstránená)",
+	"discussiontools-notification-subscribed-new-comment-header": "$1 {{GENDER:$2|odpovedal|odpovedala}} v sekcii „<strong>$4</strong>“.",
 	"discussiontools-notification-subscribed-new-comment-view": "Zobraziť komentár",
 	"discussiontools-pageframe-latestcomment": "Najnovší príspevok: $1 od {{GENDER:$2|redaktora|redaktorky}} $2 v téme „$3“",
 	"discussiontools-pageframe-latestcomment-notopic": "Najnovší príspevok: $1 od {{GENDER:$2|redaktora|redaktorky}} $2",
@@ -136,6 +139,8 @@
 	"discussiontools-topicsubscription-notify-subscribed-title": "Tému ste {{GENDER:|začal|začala|začali}} sledovať!",
 	"discussiontools-topicsubscription-notify-unsubscribed-body": "Už nebudete dostávať upozornenia o nových príspevkoch k tejto téme.",
 	"discussiontools-topicsubscription-notify-unsubscribed-title": "Tému ste {{GENDER:|prestal|prestala|prestali}} sledovať.",
+	"discussiontools-topicsubscription-pager-actions": "Akcie",
+	"discussiontools-topicsubscription-pager-created": "Poprvé {{GENDER:|začal|začala}} odoberať",
 	"discussiontools-topicsubscription-pager-newtopics-label": "Nové témy",
 	"discussiontools-topicsubscription-pager-notified": "Najnovšie upozornenie",
 	"discussiontools-topicsubscription-pager-notified-never": "nikdy",
@@ -148,6 +153,7 @@
 	"echo-category-title-dt-subscription-archiving": "{{PLURAL:$1|archiváciu}} diskusnej stránky",
 	"echo-pref-tooltip-dt-subscription": "Upozornite ma, keď niekto pridá nový komentár k téme, ktorú sledujem.",
 	"echo-pref-tooltip-dt-subscription-archiving": "Upozornite ma, keď je téma, ktorú sledujem, archivovaná alebo odstránená zo stránky, alebo keď oznámenia o nových komentároch zverejnených v danej téme nemožno odoslať z iných dôvodov.",
+	"tag-discussiontools-added-comment-description": "V tejto úprave bol pridaný komentár na diskusnej stránke",
 	"tag-discussiontools-description": "Úprava vykonaná pomocou Diskusných nástrojov",
 	"tag-discussiontools-edit": "Upravený príspevok",
 	"tag-discussiontools-edit-description": "Používateľ upravil existujúci príspevok pomocou Diskusných nástrojov",

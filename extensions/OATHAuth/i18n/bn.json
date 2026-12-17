@@ -111,6 +111,8 @@
 	"oathauth-delete-success": "সরানো হয়েছে!",
 	"oathauth-created-at": "$1-এ যোগ করা হয়েছে",
 	"oathauth-enable-success": "যোগ করা হয়েছে!",
+	"oathauth-passkeys-header": "পাসকি",
+	"oathauth-passkeys-add": "একটি পাসকি যোগ করুন",
 	"oathauth-passkey-dialog-title": "একটি পাসকি যোগ করুন",
 	"oathauth-passkey-dialog-back": "পিছনে",
 	"oathauth-passkey-dialog-add": "একটি পাসকি যোগ করুন",

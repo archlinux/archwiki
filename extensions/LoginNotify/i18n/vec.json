@@ -1,15 +1,21 @@
 {
 	"@metadata": {
 		"authors": [
-			"Fierodelveneto"
+			"Fierodelveneto",
+			"Vajotwo"
 		]
 	},
+	"loginnotify-desc": "Avixa łe utense dei acesi sospeti da dispoxitivi e/o indirisi IP mìa conosesti",
 	"echo-category-title-login-fail": "Proe de entrada fałie",
 	"echo-pref-tooltip-login-fail": "Dime co ghe xé de łe proe de entrada a ła me utensa fałie.",
 	"echo-category-title-login-success": "Entrada da on dispoxidivo no conosuo.",
 	"echo-pref-tooltip-login-success": "Dime ogni cual volta che calcheduni proa a ndar drento a ła me utensa da on dispoxidivo e on indiriso IP sconosuo.",
 	"loginnotify-primary-link": "Juto",
+	"loginnotify-unknown-ip": "Te ga provà a far l’aceso da un indiriso IP mìa conosesto. Deso {{SITENAME}} ła xe configurà par inpedir i acesi da indirisi IP mìa conosesti.",
 	"notification-loginnotify-login-fail-email-subject": "{{PLURAL:$2|Proa fałia|Difarenti proe fałie}} de entrada a {{SITENAME}} come $1",
 	"notification-loginnotify-login-success-email-subject": "Entrada a {{SITENAME}} come $1 da on dispoxidivo che no {{GENDER:$1|te ghè}} doparà in ultima.",
+	"notification-header-login-success": "Calchedun (probabiłmente {{GENDER:$1|ti}}) el ga fato l’aceso a’l to conto da poco, da un dispoxitivo novo. Se te si stà ti, no serve far gnente. Se no te si stà ti, se conseja de canbiar ła password e controłar l’atività de’l to conto.",
+	"notification-new-bundled-header-login-fail": "Da l’ùltemo to aceso, ghe xe stà {{PLURAL:$1|'''un tentativo mìa rivà a bon fin'''|'''$1 tentativi mìa rivà a bon fin'''}} de acédar a’l to conto da un dispoxitivo novo. Se no te si stà ti, controła che el to conto el gabia na password robusta.",
+	"notification-known-header-login-fail": "Da l’ùltemo to aceso, ghe xe stà {{PLURAL:$1|'''un tentativo mìa rivà a bon fin'''|'''$1 tentativi mìa rivà a bon fin'''}} de acédar a’l to conto. Se no te si stà ti, controła che el to conto el gabia na password robusta.",
 	"notification-new-unbundled-header-login-fail": "{{PLURAL:$1|Ghe xé sta '''na prova fałida'''|Ghe xé stae '''pì prove fałie'''}} de ndar drento a ła to utensa da on dispoxidivo sconosuo. Par sicuresa controła de ver na ciave d'entrada conplicada."
 }

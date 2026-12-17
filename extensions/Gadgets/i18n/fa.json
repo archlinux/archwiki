@@ -12,7 +12,8 @@
 			"Mjbmr",
 			"Reza1615",
 			"Wayiran",
-			"ZxxZxxZ"
+			"ZxxZxxZ",
+			"LProfo"
 		]
 	},
 	"gadgets-desc": "به کاربرها امکان انتخاب [[Special:Gadgets|ابزارهای شخصی سی‌اس‌اس و جاوااسکریپت]] را از طریق صفحهٔ [[Special:Preferences#mw-prefsection-gadgets|ترجیحات]] می‌دهد",
@@ -35,7 +36,7 @@
 	"gadgets-editsectiontitle": "ویرایش عنوان بخش",
 	"gadgets-viewsectiontitle": "مشاهدهٔ عنوان بخش",
 	"gadgets-uses": "برنامه",
-	"gadgets-required-rights": "به {{PLURAL:$2|امتیاز|امتیازات}} روبرو نیاز است: $1.",
+	"gadgets-required-rights": "به {{PLURAL:$2|امتیاز|امتیازات}} روبه‌رو نیاز است: $1.",
 	"gadgets-required-skins": "در دسترس برای {{PLURAL:$2|پوستهٔ $1|پوسته‌های $1}}.",
 	"gadgets-required-actions": "محدود به {{PLURAL:$2|عمل صفحهٔ «$1»|عمل‌های صفحه‌ای $1}}.",
 	"gadgets-required-namespaces": "محدود به {{PLURAL:$2|فضای نام $1|فضاهای نام $1}}.",

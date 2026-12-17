@@ -12,6 +12,7 @@ use MediaWiki\Extension\CheckUser\Investigate\Pagers\TimelinePagerFactory;
 use MediaWiki\Extension\CheckUser\Investigate\Utilities\DurationManager;
 use MediaWiki\Extension\CheckUser\Investigate\Utilities\EventLogger;
 use MediaWiki\Extension\CheckUser\Services\CheckUserLogService;
+use MediaWiki\Extension\CheckUser\Services\TokenManager;
 use MediaWiki\Extension\CheckUser\Services\TokenQueryManager;
 use MediaWiki\Html\Html;
 use MediaWiki\HTMLForm\HTMLForm;
@@ -718,7 +719,10 @@ class SpecialInvestigate extends FormSpecialPage {
 	 */
 	private function getTokenData(): array {
 		if ( $this->tokenData === null ) {
-			$this->tokenData = $this->tokenQueryManager->getDataFromRequest( $this->getRequest() );
+			$this->tokenData = $this->tokenQueryManager->getDataFromRequest(
+				$this->getRequest(),
+				TokenManager::AUDIENCE_INVESTIGATE
+			);
 		}
 
 		return $this->tokenData;
@@ -834,7 +838,8 @@ class SpecialInvestigate extends FormSpecialPage {
 	private function getUpdatedToken( array $update ): string {
 		return $this->tokenQueryManager->updateToken(
 			$this->getRequest(),
-			$update
+			$update,
+			TokenManager::AUDIENCE_INVESTIGATE
 		);
 	}
 

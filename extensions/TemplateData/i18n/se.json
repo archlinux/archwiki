@@ -90,5 +90,7 @@
 	"templatedata-modal-title-templatedesc": "Málle govvádus ($1)",
 	"templatedata-modal-title-templateformatstring": "Heivehuvvon formáhttastreaŋga",
 	"templatedata-modal-title-templateparam-details": "Paramehtera govvádus: $1",
-	"templatedata-modal-title-templateparams": "Málle paramehterat"
+	"templatedata-modal-title-templateparams": "Málle paramehterat",
+	"templatedata-search-placeholder": "Čále málle nama",
+	"templatedata-category-browser-loadmore": "…luđe lasi"
 }

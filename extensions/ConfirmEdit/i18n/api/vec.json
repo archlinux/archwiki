@@ -1,0 +1,10 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"captcha-apihelp-param-captchaword": "Risposta al CAPTCHA",
+	"captcha-apihelp-param-captchaid": "ID del CAPTCHA de ła richiesta presedente",
+	"confirmedit-hcaptcha-apihelp-param-forceshowcaptcha": "Se el CAPTCHA hCaptcha mostrà el xe stà mostrà a forsa, par exenpio come conseguensa de l'estension AbuseFilter (doparando dunca na sitekey pì restritiva). Inposta sto vałor se ła variàbiłe de configurasion JS col steso nome ła xe true o se el primo tentativo de doparar sta API el ga restituìo un eror 'forcecaptcha' co na sitekey specifegada."
+}

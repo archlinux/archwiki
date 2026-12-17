@@ -1,0 +1,29 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"timeless-desc": "Un aspeto che no’l pasa de moda, dizenjà a partir dal protòtipo Winter de Brandon Harris e da vari stiłi de ła Wikimedia Foundation",
+	"timeless-anonymous": "Anònimo",
+	"timeless-loggedinas": "Aceso fato come '''$1'''",
+	"timeless-notloggedin": "Aceso mìa fato",
+	"timeless-userpage": "Pàjina {{GENDER:$1|utensa}}",
+	"timeless-talkpage": "Discusion {{GENDER:$1|utensa}}",
+	"timeless-pagelog": "Rejistri de ła pàjina",
+	"timeless-more": "Altro",
+	"timeless-sitetools": "Strumenti de ła wiki",
+	"timeless-pageactions": "Strumenti de ła pàjina",
+	"timeless-userpagetools": "Strumenti de ła pàjina utensa",
+	"timeless-action-addsection": "Argomento novo",
+	"timeless-view-view": "Łezi",
+	"timeless-pagemisc": "Altro",
+	"timeless-namespaces": "Namespace de ła wiki",
+	"timeless-pagetools": "Asion de ła pàjina",
+	"timeless-languages": "Łengue",
+	"timeless-projects": "Altri projeti",
+	"timeless.css": "/* Tuto el CSS cua el vien cargà par łe utense de l’aspeto Timeless */",
+	"timeless.js": "/* Tuto el JavaScript cua el vien cargà par łe utense de l’aspeto Timeless */",
+	"timeless-view-history": "Cronołojìa",
+	"timeless-action-undelete": "Ripristina {{PLURAL:$1|un canbiamento|$1 canbiamenti}}"
+}

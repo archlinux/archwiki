@@ -63,6 +63,7 @@
 	"gadgets-validate-json": "Файли JSON зазначені, але вони не використовуються. Вони дійсні лише в запакованих додатках.",
 	"gadgets-validate-icons": "Іконки Codex можна включити лише в запакованих додатках.",
 	"gadgets-validate-es6default": "Додатки, які вимагають ES6, не можуть бути увімкненими за замовчуванням.",
+	"gadgets-validate-noentrypoint": "Прапорець package проігноровано, бо не вказано жодного файлу скриптів.",
 	"gadgets-validate-noscripts": "Скрипти проігноровані, бо цей додаток встановлює <code>type=styles</code>.",
 	"gadgets-validate-scriptsnotallowed": "Файли скриптів та даних не використовуються, бо цей додаток встановлює <code>type=styles</code>.",
 	"gadgets-validate-invalidjs": "Скрипт $1 не використовується через недійсну модель вмісту «$2».",

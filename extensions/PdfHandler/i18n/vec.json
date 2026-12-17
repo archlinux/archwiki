@@ -4,10 +4,15 @@
 			"Candalua",
 			"Conky77",
 			"Fierodelveneto",
-			"GatoSelvadego"
+			"GatoSelvadego",
+			"Vajotwo"
 		]
 	},
 	"pdf-desc": "Handler par vardar i file PDF in modalità imagine",
+	"pdf-file-page-warning": "El PDF el xe un formato conpleso che in çerti caxi el podaria revełar calche to informasion privata. Controła de configurar el to letor PDF in modo sicuro.",
+	"pdf-file-page-warning-header": "Nota so ła privacy",
+	"pdf-file-page-warning-footer": "Sto problema no’l riguarda soło sto file: el riguarda el formato PDF in xenerałe.",
+	"pdf-file-page-warning-info": "Sałvine de pì so sto problema.",
 	"pdf_no_metadata": "No se riesse a recuperar i metadati dal PDF",
 	"pdf_page_error": "Nùmaro de pagina mia conpreso in te l'intervalo",
 	"exif-pdf-producer": "Programa de conversion",

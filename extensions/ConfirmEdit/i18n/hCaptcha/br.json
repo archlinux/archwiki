@@ -17,5 +17,12 @@
 	"hcaptcha-privacy-policy": "Gwarezet eo al lec'hienn-mañ gant hCaptcha ha talvezout a ra e [https://www.hcaptcha.com/privacy Bolitikerezh Prevezded] hag e [https://www.hcaptcha.com/terms Dermenoù Servij].",
 	"hcaptcha-challenge-closed": "Evit kenderc'hel e rankit diskoulmañ ar captcha.",
 	"hcaptcha-challenge-expired": "Aet eo an amzer da ziskoulmañ ar c’haptcha da dermen. Klaskit en-dro mar plij.",
-	"hcaptcha-force-show-captcha-edit": "Adkasit ar furmskrid ha diskoulmit an dae evit enrollañ ho kemm."
+	"hcaptcha-generic-error": "Ur fazi zo bet en ur enkargañ ar furmskrid. Adkargañ ar bajenn a rankot ober evit kenderc'hel.",
+	"hcaptcha-internal-error": "Ur fazi diabarzh zo bet en ur gas ar furmskrid. Kalskit en-dro mar plij.",
+	"hcaptcha-network-error": "Ur fazi rouedad zo bet en ur gas ar furmskrid. Bezit sur ez a ho kennask en-dro ha klaskit arre.",
+	"hcaptcha-loading-indicator-label": "Gortozit e-pad ma echuomp enkargañ ar furmskrid...",
+	"hcaptcha-missing-token": "N'eo ket peurechu enkargañ ar furmskrid. Gortozit e-pad un nebeud eilennoù, ha klaskit en-dro.",
+	"hcaptcha-noscript": "Rekis eo JavaScript evit kenderc'hel. Gweredekait JavaScript en arventennoù ho merdeer ha freskait ar bajenn.",
+	"hcaptcha-force-show-captcha-edit": "Adkasit ar furmskrid ha diskoulmit an dae evit enrollañ ho kemm.",
+	"hcaptcha-visual-editor-error-handler-warning": "Adkasit ar furmskrid evit enrollañ ho kemm."
 }

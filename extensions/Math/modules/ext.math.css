@@ -18,6 +18,8 @@
 }
 
 .mwe-math-mathml-a11y {
+	/* Reverse the `display: none` inline style */
+	display: inline !important; /* stylelint-disable-line declaration-no-important */
 	/* We try to hide the MathML formula in a way that still makes it accessible to accessibility tools. */
 	clip: rect( 1px, 1px, 1px, 1px );
 	overflow: hidden;
@@ -80,32 +82,32 @@ mtd.mwe-math-matrix-right {
 	border-right: 0.06em solid;
 }
 
-/* see https://github.com/w3c/mathml-core/issues/245#issuecomment-2410676518 */
-menclose.menclose {
-	position: relative;
-	padding: 0.5ex 0;
+/*
+ * MathML Core rendering of cancellation notations.
+ * Values follow https://github.com/w3c/mathml-polyfills/tree/main/menclose:
+ * 0.2em is the default enclosure padding; 0.067em is the stroke width;
+ * 0.0335em is half the stroke width, centering it at 50%; and 0.268em
+ * is the arrowhead size.
+ */
+mrow.menclose {
+	display: inline-block;
+	padding: 0.2em;
 }
 
 mrow.menclose-updiagonalstrike {
-	display: inline-block;
-	position: absolute;
-	left: 0.5px;
-	bottom: 0;
-	width: 100%;
-	height: 100%;
-	background-color: currentcolor;
-	clip-path: polygon( 0.05em 100%, 0 calc( 100% - 0.05em ), calc( 100% - 0.05em ) 0, 100% 0.05em );
+	background: linear-gradient( to bottom right, transparent calc( 50% - 0.0335em ), currentcolor calc( 50% - 0.0335em ) calc( 50% + 0.0335em ), transparent calc( 50% + 0.0335em ) );
 }
 
 mrow.menclose-downdiagonalstrike {
-	display: inline-block;
-	position: absolute;
-	left: 0.5px;
-	bottom: 0;
-	width: 100%;
-	height: 100%;
-	background-color: currentcolor;
-	clip-path: polygon( 0 0, 0.05em 0, 100% 100%, calc( 100% - 0.05em ) 100% );
+	background: linear-gradient( to top right, transparent calc( 50% - 0.0335em ), currentcolor calc( 50% - 0.0335em ) calc( 50% + 0.0335em ), transparent calc( 50% + 0.0335em ) );
+}
+
+mrow.menclose-updiagonalstrike.menclose-downdiagonalstrike {
+	background: linear-gradient( to bottom right, transparent calc( 50% - 0.0335em ), currentcolor calc( 50% - 0.0335em ) calc( 50% + 0.0335em ), transparent calc( 50% + 0.0335em ) ), linear-gradient( to top right, transparent calc( 50% - 0.0335em ), currentcolor calc( 50% - 0.0335em ) calc( 50% + 0.0335em ), transparent calc( 50% + 0.0335em ) );
+}
+
+mrow.menclose-northeastarrow {
+	background: linear-gradient( currentcolor, currentcolor ) top right / 0.268em 0.067em no-repeat, linear-gradient( currentcolor, currentcolor ) top right / 0.067em 0.268em no-repeat, linear-gradient( to bottom right, transparent calc( 50% - 0.0335em ), currentcolor calc( 50% - 0.0335em ) calc( 50% + 0.0335em ), transparent calc( 50% + 0.0335em ) );
 }
 
 /* Polyfill for columnalign elements attribute menclose https://github.com/w3c/mathml-core/issues/268 */
@@ -118,6 +120,32 @@ mtd.mwe-math-columnalign-l {
 mtd.mwe-math-columnalign-r {
 	text-align: right;
 	text-align: -webkit-right;
+	padding-right: 0;
+}
+
+/*
+ * Polyfill for columnspacing, set as a class in texutil.json.
+ * 0em 2em is align, swh:1:cnt:32d2132763b2b01d0a77c2fb37dae43356a863aa;lines=116-124
+ * 0em is alignat, swh:1:cnt:976a0ed45c7bff3f119ed30c07f3ed1347fad078;lines=160
+ */
+mtable.mwe-math-columnspacing-0em-2em > mtr > mtd.mwe-math-columnalign-l {
+	padding-right: 1em;
+}
+
+mtable.mwe-math-columnspacing-0em-2em > mtr > mtd.mwe-math-columnalign-r {
+	padding-left: 1em;
+}
+
+mtable.mwe-math-columnspacing-0em > mtr > mtd {
+	padding-left: 0;
+	padding-right: 0;
+}
+
+mtable.mwe-math-columnspacing-0em-2em > mtr > mtd:first-child {
+	padding-left: 0;
+}
+
+mtable.mwe-math-columnspacing-0em-2em > mtr > mtd:last-child {
 	padding-right: 0;
 }
 

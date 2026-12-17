@@ -157,6 +157,58 @@ function test.unpackCount( t, i, j )
 	return select( '#', unpack( t, i, j ) )
 end
 
+-- Run table.move on a table of 1..size, and return the result's 1..size as a
+-- string. With a destination, the source is copied into an empty table.
+function test.tableMove( size, f, e, t, useDestination )
+	local source = {}
+	for i = 1, size do
+		source[i] = i
+	end
+	local destination = useDestination and {} or nil
+	local moveResult = table.move( source, f, e, t, destination )
+	assert( moveResult == ( destination or source ), 'table.move returned the wrong table' )
+	local values = {}
+	for i = 1, size do
+		values[i] = tostring( moveResult[i] )
+	end
+	return table.concat( values, ',' )
+end
+
+-- Call table.move by that name (not as a tail call), so that LuaSandbox's C
+-- implementation names it 'move' in argument errors.
+function test.tableMoveCall( ... )
+	local moveResult = table.move( ... )
+	return moveResult
+end
+
+function test.tableMoveSkipsOtherKeys()
+	local source = { [2] = 'b', [5] = 'e', [100] = 'z', [2.5] = 'half', label = 'x' }
+	local destination = { existing = 'kept' }
+	table.move( source, 1, 50, 1, destination )
+	return destination[2], destination[5], destination[100], destination[2.5],
+		destination.label, destination.existing
+end
+
+function test.tableMoveIgnoresMetamethods()
+	local newindexCalled = false
+	local destination = setmetatable( {}, {
+		__newindex = function () newindexCalled = true end,
+	} )
+	local source = setmetatable( { 'a' }, {
+		__index = function () return 'from __index' end,
+	} )
+	table.move( source, 1, 2, 1, destination )
+	return rawget( destination, 1 ), rawget( destination, 2 ), newindexCalled
+end
+
+function test.tableMoveHugeRange()
+	local source = { 'a', 'b' }
+	local destination = {}
+	table.move( source, 1, 2^40, 1, destination )
+	table.move( source, 1, 2^40, 2 )
+	return destination[1], destination[2], source[1], source[2], source[3]
+end
+
 function test.noLeaksViaPackageLoaded()
 	assert( package.loaded.debug == debug, "package.loaded.debug ~= debug" )
 	assert( package.loaded.string == string, "package.loaded.string ~= string" )
@@ -409,6 +461,66 @@ return testframework.getTestProvider( {
 	{ name = 'unpack non-table',
 		func = test.unpackCount, args = { 0 },
 		expect = "bad argument #1 to 'old_unpack' (table expected, got number)"
+	},
+
+	{ name = 'table.move copies to another table',
+		func = test.tableMove, args = { 3, 1, 3, 1, true },
+		expect = { '1,2,3' }
+	},
+
+	{ name = 'table.move overlapping, destination after source',
+		func = test.tableMove, args = { 10, 1, 5, 3 },
+		expect = { '1,2,1,2,3,4,5,8,9,10' }
+	},
+
+	{ name = 'table.move overlapping, destination before source',
+		func = test.tableMove, args = { 10, 3, 8, 1 },
+		expect = { '3,4,5,6,7,8,7,8,9,10' }
+	},
+
+	{ name = 'table.move long range overlapping, destination after source',
+		func = test.tableMove, args = { 15, 1, 12, 3 },
+		expect = { '1,2,1,2,3,4,5,6,7,8,9,10,11,12,15' }
+	},
+
+	{ name = 'table.move long range overlapping, destination before source',
+		func = test.tableMove, args = { 15, 3, 14, 1 },
+		expect = { '3,4,5,6,7,8,9,10,11,12,13,14,13,14,15' }
+	},
+
+	{ name = 'table.move long range to another table',
+		func = test.tableMove, args = { 15, 4, 15, 2, true },
+		expect = { 'nil,4,5,6,7,8,9,10,11,12,13,14,15,nil,nil' }
+	},
+
+	{ name = 'table.move empty range',
+		func = test.tableMove, args = { 3, 5, 3, 1 },
+		expect = { '1,2,3' }
+	},
+
+	{ name = 'table.move only moves integer keys in range',
+		func = test.tableMoveSkipsOtherKeys,
+		expect = { 'b', 'e', nil, nil, nil, 'kept' }
+	},
+
+	{ name = 'table.move ignores metamethods',
+		func = test.tableMoveIgnoresMetamethods,
+		expect = { 'a', nil, false }
+	},
+
+	{ name = 'table.move huge range on a small table',
+		func = test.tableMoveHugeRange,
+		expect = { 'a', 'b', 'a', 'a', 'b' }
+	},
+
+	{ name = 'table.move non-table source',
+		func = test.tableMoveCall, args = { 'x', 1, 2, 1 },
+		expect = "bad argument #1 to 'move' (table expected, got string)"
+	},
+
+	{ name = 'table.move non-table destination',
+		func = test.tableMoveCall, args = { {}, 1, 2, 1, 5 },
+		expect = "bad argument #5 to 'move' (table expected, got number)"
 	},
 
 	{ name = 'package.loaded does not leak references to out-of-environment objects',

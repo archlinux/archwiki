@@ -39,7 +39,7 @@
 	"echo-category-title-edit-user-talk": "{{PLURAL:$1|Editacion|Maga editacion}} na mio pagina de discusion",
 	"echo-category-title-edit-user-page": "{{PLURAL:$1|Editacion|Maga editacion}} na mio pagina de discusion",
 	"echo-category-title-article-linked": "{{PLURAL:$1|Link|Maga link}} del pagina",
-	"echo-category-title-reverted": "Edita {{PLURAL:$1|reversion|maga reversion}}",
+	"echo-category-title-reverted": "Man {{PLURAL:$1|edit reversion|edit-edit reversion}}",
 	"echo-category-title-mention": "{{PLURAL:$1|Mencion|Maga mencion}}",
 	"echo-category-title-mention-failure": "{{PLURAL:$1|Fallao mencion|Maga fallao mencion}}",
 	"echo-category-title-mention-success": "{{PLURAL:$1|Mencion ya vale|Maga mencion ya vale}}",

@@ -1409,6 +1409,7 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 			],
 		];
 		$conf->suffixes = [ 'wiki' ];
+		$conf->wikis = [ 'enwiki', 'dewiki', 'mkwiki' ];
 		$this->setMwGlobals( 'wgConf', $conf );
 	}
 

@@ -1,4 +1,6 @@
 <?php
+declare( strict_types = 1 );
+
 /**
  * @private
  */
@@ -35,6 +37,7 @@ class Less_Tree_Extend extends Less_Tree {
 		$this->selector = $selector;
 		$this->option = $option;
 		$this->index = $index;
+		$this->allowRoot = true;
 
 		switch ( $option ) {
 			case "all":
@@ -50,7 +53,6 @@ class Less_Tree_Extend extends Less_Tree {
 		// This must use a string (instead of int) so that array_merge()
 		// preserves keys on arrays that use IDs in their keys.
 		$this->object_id = 'id_' . $i++;
-
 		$this->parent_ids = [
 			$this->object_id => true
 		];
@@ -78,8 +80,8 @@ class Less_Tree_Extend extends Less_Tree {
 			$selectorElements = $selectors[$i]->elements;
 			// duplicate the logic in genCSS function inside the selector node.
 			// future TODO - move both logics into the selector joiner visitor
-			if ( $i && $selectorElements && $selectorElements[0]->combinator === "" ) {
-				$selectorElements[0]->combinator = ' ';
+			if ( $i && $selectorElements && $selectorElements[0]->combinatorVal === "" ) {
+				$selectorElements[0]->combinatorVal = ' ';
 			}
 			$selfElements = array_merge( $selfElements, $selectors[$i]->elements );
 		}

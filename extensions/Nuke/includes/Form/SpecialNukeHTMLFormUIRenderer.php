@@ -332,7 +332,13 @@ class SpecialNukeHTMLFormUIRenderer extends SpecialNukeUIRenderer {
 
 		$wordSeparator = $this->msg( 'word-separator' )->escaped();
 		$userNameText = ' <span class="mw-changeslist-separator"></span> '
-			. $this->msg( 'nuke-editby', $userName )->parse();
+			. ( $userName === false ?
+				Html::rawElement(
+					'span',
+					[ 'class' => 'history-deleted' ],
+					$this->msg( 'rev-deleted-user' )->escaped()
+				) :
+				$this->msg( 'nuke-editby', $userName )->parse() );
 
 		$name = $isAssociated ?
 			'associatedPages[]' :

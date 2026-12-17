@@ -1,0 +1,19 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-query+pageimages-summary": "Retorna informasion so łe imàjini de ła pàjina, cofà ła miniadura e ła presensa de foto.",
+	"apihelp-query+pageimages-example-1": "Recupera el nome e ła miniadura de <kbd>100</kbd> pixel de na imàjine inte ła pàjina <kbd>Albert Einstein</kbd>.",
+	"apihelp-query+pageimages-param-prop": "Cuałe informasion retornar:",
+	"apihelp-query+pageimages-paramvalue-prop-thumbnail": "URL e dimension de ła miniadura asosià a ła pàjina, se ghe n’è una.",
+	"apihelp-query+pageimages-paramvalue-prop-original": "URL e dimension orijinałi de l’imàjine asosià a ła pàjina, se ghe n’è una.",
+	"apihelp-query+pageimages-paramvalue-prop-name": "Tìtoło de l’imàjine.",
+	"apihelp-query+pageimages-param-thumbsize": "Łarghesa màsima in pixel de łe miniadure.",
+	"apihelp-query+pageimages-param-langcode": "Còdaxe de ła łengua in cui mostrar l’imàjine se pì łengue łe xe suportà",
+	"apihelp-query+pageimages-param-limit": "De cuante pàjine retornar łe proprietà.",
+	"apihelp-query+pageimages-param-license": "Lìmita łe imàjini de łe pàjine a un çerto tipo de łisensa:",
+	"apihelp-query+pageimages-paramvalue-license-free": "Soło imàjini łìbare.",
+	"apihelp-query+pageimages-paramvalue-license-any": "Mełjor imàjine, łìbara o no."
+}

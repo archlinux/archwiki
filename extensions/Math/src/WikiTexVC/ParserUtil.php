@@ -15,10 +15,8 @@ class ParserUtil {
 		$optionsBase = [
 			'usemathrm' => false,
 			'usemhchem' => false,
-			'usemhchemtexified' => false,
 			'useintent' => false,
 			'oldtexvc' => false,
-			'oldmhchem' => false,
 			'debug' => false,
 			'report_required' => false
 		];

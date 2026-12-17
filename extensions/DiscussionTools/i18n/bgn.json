@@ -1,0 +1,33 @@
+{
+	"@metadata": {
+		"authors": [
+			"Ibrahim khashrowdi"
+		]
+	},
+	"discussiontools-defaultsummary-reply": "جواب",
+	"discussiontools-newtopic-missing-title": "مِهربانی کن اِت و پَه {{GENDER:|وتی}} گَپ و تْران ءِ سَرگَپ ءَ یک سَرنَبِشتے بدَئِت.",
+	"discussiontools-newtopic-placeholder-title": "سَرگَپ",
+	"discussiontools-replylink": "{{GENDER:|جواب}}",
+	"discussiontools-replywidget-advanced": "گێشْتِرێن",
+	"discussiontools-replywidget-cancel": "بَند کُرتین",
+	"discussiontools-replywidget-mode-source": "بُنجاه",
+	"discussiontools-replywidget-mode-visual": "گِنداری",
+	"discussiontools-replywidget-newtopic": "سَرگَپ ءِ {{GENDER:|هۆر کُرتین}}",
+	"discussiontools-replywidget-placeholder-newtopic": "شَرح",
+	"discussiontools-replywidget-placeholder-reply": "{{GENDER:|جواب}} بِه {{BIDI:$1}} ءَ",
+	"discussiontools-replywidget-preview": "دیم دیست",
+	"discussiontools-replywidget-reply": "{{GENDER:|جواب داتین}}",
+	"discussiontools-replywidget-summary": "گْونڈێن شَرح",
+	"discussiontools-replywidget-watchthis": "ای تاکدیم ءَ وتی [[Special:Watchlist|چاروکی لِڑ]] ءِ تها هۆر کن ات",
+	"discussiontools-topicheader-authorcount": "$1 {{PLURAL:$1|کَس|کَسان}} بِه گَپ و تْران ءِ تها",
+	"discussiontools-topicheader-commentcount": "$1 {{PLURAL:$1|نَظَر|نَظَران}}",
+	"discussiontools-topicheader-latestcomment": "گُڈّی/ آخرین نَظَر: $1",
+	"discussiontools-topicsubscription-button-subscribe": "هۆر بوتین",
+	"discussiontools-topicsubscription-button-subscribe-label": "هۆر بوتین",
+	"discussiontools-topicsubscription-button-unsubscribe": "شه اشتراک ءَ دَر بوتین",
+	"discussiontools-topicsubscription-button-unsubscribe-label": "شه اشتراک ءَ دَر بوتین",
+	"discussiontools-topicsubscription-notify-subscribed-body": "ایدا هر حبری و گپ ءِ بیت، {{GENDER:|شما}} ای سَرگَپ ءِ تها نۆکێن نَظَرانی باره ءَ سَهی بَئِت.",
+	"discussiontools-topicsubscription-notify-subscribed-title": "{{GENDER:|شما}} اِشتِراک گِپت اِت!",
+	"discussiontools-topicsubscription-notify-unsubscribed-body": "{{GENDER:|شما}} دگه ای سَرگَپ ءِ تها نۆکێن نَظَرانی باره ءَ سَهی نَبَئِت.",
+	"discussiontools-topicsubscription-notify-unsubscribed-title": "شمئ اشتراک {{GENDER:|شما}} ویَل داته بوت."
+}
