@@ -27,6 +27,7 @@ use Wikimedia\Rdbms\IExpression;
 use Wikimedia\Rdbms\IReadableDatabase;
 use Wikimedia\Rdbms\SelectQueryBuilder;
 use Wikimedia\TestingAccessWrapper;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 /**
  * @covers \MediaWiki\Extension\CheckUser\GlobalContributions\CheckUserGlobalContributionsLookup
@@ -319,6 +320,135 @@ class CheckUserGlobalContributionsLookupTest extends MediaWikiIntegrationTestCas
 		);
 		$this->assertMetricCount( CheckUserGlobalContributionsLookup::EXTERNAL_PERMISSIONS_CACHE_MISS_METRIC_NAME, 3 );
 		$this->assertMetricCount( CheckUserGlobalContributionsLookup::EXTERNAL_PERMISSIONS_CACHE_HIT_METRIC_NAME, 1 );
+	}
+
+	/** @dataProvider provideGetTtlForPermissions */
+	public function testGetTtlForPermissions(
+		array $actions,
+		array $groupMemberships,
+		array $globalGroupExpiries,
+		int $expectedTtl
+	) {
+		ConvertibleTimestamp::setFakeTime( '20250101000000' );
+
+		$lookup = TestingAccessWrapper::newFromObject( $this->getObjectUnderTest() );
+		$this->assertSame(
+			$expectedTtl,
+			$lookup->getTtlForPermissions( $actions, $groupMemberships, $globalGroupExpiries )
+		);
+	}
+
+	public static function provideGetTtlForPermissions(): array {
+		$blockError = static fn ( string $expiry ) => [
+			'code' => 'blocked',
+			'text' => 'You are blocked',
+			'data' => [ 'blockinfo' => [ 'blockexpiry' => $expiry ] ],
+		];
+
+		return [
+			'No errors' => [
+				'actions' => [ 'deletedhistory' => [] ],
+				'groupMemberships' => [],
+				'globalGroupExpiries' => [],
+				'expectedTtl' => WANObjectCache::TTL_MONTH,
+			],
+			'Error without block info' => [
+				'actions' => [ 'deletedhistory' => [ [ 'code' => 'permissiondenied', 'text' => 'Denied' ] ] ],
+				'groupMemberships' => [],
+				'globalGroupExpiries' => [],
+				'expectedTtl' => WANObjectCache::TTL_MONTH,
+			],
+			'Infinite block' => [
+				'actions' => [ 'deletedhistory' => [ $blockError( 'infinite' ) ] ],
+				'groupMemberships' => [],
+				'globalGroupExpiries' => [],
+				'expectedTtl' => WANObjectCache::TTL_MONTH,
+			],
+			'Block expires after a month' => [
+				'actions' => [ 'deletedhistory' => [ $blockError( '2025-03-01T00:00:00Z' ) ] ],
+				'groupMemberships' => [],
+				'globalGroupExpiries' => [],
+				'expectedTtl' => WANObjectCache::TTL_MONTH,
+			],
+			'Earliest of multiple block expiries' => [
+				'actions' => [
+					'deletedhistory' => [ $blockError( '2025-01-01T02:00:00Z' ), $blockError( 'infinite' ) ],
+					'deletedtext' => [ $blockError( '2025-01-01T01:00:00Z' ) ],
+				],
+				'groupMemberships' => [],
+				'globalGroupExpiries' => [],
+				'expectedTtl' => 3600,
+			],
+			'Block that already expired' => [
+				'actions' => [ 'deletedhistory' => [ $blockError( '2024-12-31T00:00:00Z' ) ] ],
+				'groupMemberships' => [],
+				'globalGroupExpiries' => [],
+				// Has to be 1, because 0 would mean "cache indefinitely"
+				'expectedTtl' => 1,
+			],
+			'Infinite group membership' => [
+				'actions' => [ 'deletedhistory' => [] ],
+				'groupMemberships' => [ [ 'group' => 'sysop', 'expiry' => 'infinity' ] ],
+				'globalGroupExpiries' => [],
+				'expectedTtl' => WANObjectCache::TTL_MONTH,
+			],
+			'Group membership expires after a month' => [
+				'actions' => [ 'deletedhistory' => [] ],
+				'groupMemberships' => [ [ 'group' => 'sysop', 'expiry' => '2025-03-01T00:00:00Z' ] ],
+				'globalGroupExpiries' => [],
+				'expectedTtl' => WANObjectCache::TTL_MONTH,
+			],
+			'Earliest of multiple group membership expiries' => [
+				'actions' => [ 'deletedhistory' => [] ],
+				'groupMemberships' => [
+					[ 'group' => 'sysop', 'expiry' => '2025-01-01T02:00:00Z' ],
+					[ 'group' => 'checkuser', 'expiry' => 'infinity' ],
+					[ 'group' => 'suppress', 'expiry' => '2025-01-01T01:00:00Z' ],
+				],
+				'globalGroupExpiries' => [],
+				'expectedTtl' => 3600,
+			],
+			'Group membership expires before block' => [
+				'actions' => [ 'deletedhistory' => [ $blockError( '2025-01-01T02:00:00Z' ) ] ],
+				'groupMemberships' => [ [ 'group' => 'sysop', 'expiry' => '2025-01-01T01:00:00Z' ] ],
+				'globalGroupExpiries' => [],
+				'expectedTtl' => 3600,
+			],
+			'Block expires before group membership' => [
+				'actions' => [ 'deletedhistory' => [ $blockError( '2025-01-01T01:00:00Z' ) ] ],
+				'groupMemberships' => [ [ 'group' => 'sysop', 'expiry' => '2025-01-01T02:00:00Z' ] ],
+				'globalGroupExpiries' => [],
+				'expectedTtl' => 3600,
+			],
+			'Permanent global group membership' => [
+				'actions' => [ 'deletedhistory' => [] ],
+				'groupMemberships' => [],
+				'globalGroupExpiries' => [ 'steward' => null ],
+				'expectedTtl' => WANObjectCache::TTL_MONTH,
+			],
+			'Earliest of multiple global group membership expiries' => [
+				'actions' => [ 'deletedhistory' => [] ],
+				'groupMemberships' => [],
+				'globalGroupExpiries' => [
+					'steward' => '20250101020000',
+					'global-sysop' => null,
+					'global-rollbacker' => '20250101010000',
+				],
+				'expectedTtl' => 3600,
+			],
+			'Global group membership expires before local group membership and block' => [
+				'actions' => [ 'deletedhistory' => [ $blockError( '2025-01-01T03:00:00Z' ) ] ],
+				'groupMemberships' => [ [ 'group' => 'sysop', 'expiry' => '2025-01-01T02:00:00Z' ] ],
+				'globalGroupExpiries' => [ 'steward' => '20250101010000' ],
+				'expectedTtl' => 3600,
+			],
+			'Local group membership expires before global group membership' => [
+				'actions' => [ 'deletedhistory' => [] ],
+				'groupMemberships' => [ [ 'group' => 'sysop', 'expiry' => '2025-01-01T01:00:00Z' ] ],
+				'globalGroupExpiries' => [ 'steward' => '20250101020000' ],
+				'expectedTtl' => 3600,
+			],
+		];
 	}
 
 	public function testShouldInstrumentForeignApiLookupErrors(): void {

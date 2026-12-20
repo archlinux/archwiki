@@ -1,0 +1,15 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-templatedata-summary": "Recupera i dati salvà da l’estension TemplateData.",
+	"apihelp-templatedata-example-1": "Retorna i TemplateData par [[Template:Foobar]], co rexułtati anca se el modeło no’l existe o el existe ma no’l ga TemplateData",
+	"apihelp-templatedata-example-2": "Retorna i TemplateData par [[Template:Phabricator]], sensa rexułtati se el modeło no’l existe o el existe ma no’l ga TemplateData",
+	"apihelp-templatedata-param-includeMissingTitles": "Retorna dati so i tìtołi anca se i manca o no i ga TemplateData. De default, i tìtołi i vien retornà soło se i existe e i ga TemplateData.",
+	"apihelp-templatedata-param-doNotIgnoreMissingTitles": "Retorna dati so i tìtołi anca se i manca o no i ga TemplateData. De default (par conpatibiłità co łe version presedenti), i tìtołi i vien retornà soło se i existe e i ga TemplateData.",
+	"apihelp-templatedata-param-lang": "Retorna i vałori łocałixà in sta łengua. De default se retorna tute łe tradusion disponìbiłi.",
+	"apierror-templatedata-corrupt": "I TemplateData de ła pàjina #$1 i contien dati mìa vàłidi: $2",
+	"apiwarn-templatedata-deprecation-format": "In futuro el formato de uscita predefinìo el canbiarà in <kbd>jsonfm</kbd>. Speçìfega espłisitamente <kbd>format=json</kbd>."
+}

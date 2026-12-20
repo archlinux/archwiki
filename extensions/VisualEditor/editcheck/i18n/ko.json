@@ -5,7 +5,8 @@
 			"Tensama0415",
 			"YeBoy371",
 			"Ykhwong",
-			"밥풀떼기"
+			"밥풀떼기",
+			"렌즈"
 		]
 	},
 	"editchecks": "편집 검사",
@@ -53,6 +54,11 @@
 	"editcheck-copyvio-llm-description": "붙여넣은 텍스트는 AI가 생성한 것으로 보이며, 이는 일반적으로 허용되지 않습니다. 문서의 신뢰성을 유지하기 위해 [{{int:editcheck-copyvio-llm-policylink}} 이 위키의 AI 사용 정책]을 준수해 주세요.",
 	"editcheck-copyvio-llm-action-keep": "그대로 둡니다",
 	"editcheck-copyvio-llm-action-remove": "제거합니다",
+	"editcheck-copyvio-llm-keep-edited": "저는 이 텍스트를 직접 썼고, 인공지능을 사용하여 작은 수정을 했습니다.",
+	"editcheck-copyvio-llm-keep-not-ai": "이 문서는 제가 직접 썼습니다. 인공지능이 만든 것이 아닙니다.",
+	"editcheck-copyvio-llm-keep-generated": "인공지능으로 만들어낸 글이며, [{{int:editcheck-copyvio-llm-policylink}} 이 위키의 인공지능 정책]에 맞는 것을 확인했습니다.",
+	"editcheck-copyvio-llm-keep-other": "위의 것 중 해당하는 것이 없습니다.",
+	"editcheck-copyvio-llm-keep-notify": "붙여넣은 텍스트를 유지해야 하는 이유를 알려주셔서 감사합니다!",
 	"editcheck-double-bold-title": "불필요한 굵은 글씨체를 제거",
 	"editcheck-double-bold-description": "굵은 글씨는 부제목, 정의 목록 용어 및 표 머리글에 자동으로 적용됩니다. 독자의 이해를 돕기 위해 이러한 요소에서 [{{int:editcheck-double-bold-descriptionlink}} 불필요한 굵은 글씨체]를 제거하세요.",
 	"editcheck-double-bold-action-remove": "굵은 글씨체 제거",
@@ -96,6 +102,12 @@
 	"editcheck-headinglevel-title": "제목 수준 조정",
 	"editcheck-headinglevel-description": "이 제목 수준은 올바른 순차적 구조를 따르지 않을 수 있습니다. 올바른 [{{int:editcheck-headinglevel-descriptionlink}} 제목 수준]을 사용하여 독자가 콘텐츠를 더 쉽게 탐색할 수 있도록 도와주세요.",
 	"editcheck-headinglevel-action-adjust": "제목 조정",
+	"editcheck-leadlength-title": "가독성 향상",
+	"editcheck-leadlength-description": "이 도입부는 [{{int:editcheck-leadlength-descriptionlink}} {{SITENAME}} 지침]에서 권하는 길이보다 깁니다. 일부 내용을 다른 문단으로 옮기거나 긴 표현을 간단하게 바꾸어 줄여 주십시오.",
+	"editcheck-leadlength-reject-appropriate": "이 문서에 알맞은 길이입니다",
+	"editcheck-leadlength-reject-uncertain": "어떻게 줄여야 할지 잘 모르겠습니다",
+	"editcheck-leadlength-reject-other": "기타",
+	"editcheck-leadlength-thank": "도입부 길이를 고려해 주셔서 감사합니다!",
 	"editcheck-image-caption-title": "이미지 캡션 추가",
 	"editcheck-image-caption-description": "이 이미지에는 캡션이 없습니다. 독자들이 이미지의 연관성을 이해할 수 있도록 [{{int:editcheck-image-caption-descriptionlink}} 짧은 캡션]을 추가하세요.",
 	"editcheck-convertreference-title": "참조 변환",
@@ -121,6 +133,7 @@
 	"editcheck-specialeditchecks-config-matchitem": "텍스트 일치 구성",
 	"editcheck-suggestionfeedback-label-about": "제안에 대해",
 	"editcheck-suggestionfeedback-label-report": "문제점 보고",
+	"editcheck-suggestionfeedback-label-configuration": "제안 설정",
 	"editcheck-experimental-subheading-suggestion": "테스트를 위한 실험적 제안",
 	"editcheck-experimental-subheading-check": "테스트를 위한 실험적 편집 검사",
 	"editcheck-suggestionfeedback-label-experimental": "다른 실험적 제안",
@@ -132,5 +145,6 @@
 	"tag-editcheck-reference-decline-other-description": "EditCheck 출처가 미나열된 이유로 인해 거부되었습니다",
 	"tag-editcheck-reference-decline-uncertain": "편집 검사(출처)를 거부함 (이유 불확실)",
 	"tag-editcheck-reference-decline-uncertain-description": "EditCheck 출처가 불확실함을 이유로 거부되었습니다",
-	"communityconfiguration-editcheck-title": "편집 검사"
+	"communityconfiguration-editcheck-title": "편집 검사",
+	"communityconfiguration-editcheck-description": "편집 검사와 제안이 나타나는 조건과 이를 볼 사용자를 정합니다"
 }

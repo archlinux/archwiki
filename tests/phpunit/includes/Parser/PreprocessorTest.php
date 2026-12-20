@@ -8,6 +8,7 @@ use MediaWiki\Parser\Preprocessor;
 use MediaWiki\Parser\Preprocessor_Hash;
 use MediaWiki\User\User;
 use MediaWikiIntegrationTestCase;
+use ReflectionProperty;
 use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
 
@@ -138,7 +139,6 @@ class PreprocessorTest extends MediaWikiIntegrationTestCase {
 			[ "{{Foo|} Bar=}}", "<root><template><title>Foo</title><part><name>} Bar</name>=<value></value></part></template></root>" ],
 			/* [ file_get_contents( __DIR__ . '/QuoteQuran.txt' ], file_get_contents( __DIR__ . '/QuoteQuranExpanded.txt' ) ], */
 		];
-		// phpcs:enable
 	}
 
 	/**
@@ -177,6 +177,23 @@ class PreprocessorTest extends MediaWikiIntegrationTestCase {
 		return $xml;
 	}
 
+	public function testNestingDepthLimits() {
+		$reflection = new ReflectionProperty( Preprocessor::class, 'rules' );
+		$n = $reflection->getValue( $this->preprocessor )['{']['depthLimit'];
+
+		// Test enforcement of depth limit (over limit)
+		$wikitext = str_repeat( '{{TPL|', $n + 2 ) . str_repeat( '}}', $n + 2 );
+		$xml = $this->preprocessToXml( $wikitext );
+		$this->assertMatchesRegularExpression( "#^.*>TPL\|{{TPL\|{{TPL\|<.*>}}}}</root>$#", $xml );
+
+		// Test enforcement of depth limit (under limit -- so)
+		$wikitext = str_repeat( '{{TPL|', $n - 1 ) . str_repeat( '}}', $n - 1 );
+		$xml = $this->preprocessToXml( $wikitext );
+		$this->assertStringNotContainsString( "{{", $xml );
+		$this->assertStringNotContainsString( "}}", $xml );
+		$this->assertStringContainsString( ">TPL<", $xml );
+	}
+
 	/**
 	 * @dataProvider provideCases
 	 * @dataProvider provideHeadings
@@ -199,7 +216,6 @@ class PreprocessorTest extends MediaWikiIntegrationTestCase {
 			[ "Fundraising" ], # https://tl.wiktionary.org/w/index.php?title=MediaWiki:Sitenotice&oldid=5716 GFDL + CC BY-SA, copied there by Sky Harbor.
 			[ "NestedTemplates" ], # T29936
 		];
-		// phpcs:enable
 	}
 
 	/**

@@ -53,13 +53,7 @@
 		"parser": {
 			"class": "PageImages\\Hooks\\ParserFileProcessingHookHandlers",
 			"services": [
-				"MainConfig",
-				"RepoGroup",
-				"MainWANObjectCache",
-				"HttpRequestFactory",
-				"DBLoadBalancerFactory",
-				"TitleFactory",
-				"LinksMigration"
+				"PageImages.PageImageCandidateProcessor"
 			]
 		},
 		"search": {
@@ -85,6 +79,19 @@
 	},
 	"ServiceWiringFiles": [
 		"includes/ServiceWiring.php"
+	],
+	"ParsoidModules": [
+		{
+			"name": "PageImages",
+			"domProcessors": [
+				{
+					"class": "PageImages\\Parsoid\\PageImagesDOMProcessor",
+					"services": [
+						"PageImages.PageImageCandidateProcessor"
+					]
+				}
+			]
+		}
 	],
 	"callback": "PageImages\\PageImages::onRegistration",
 	"config": {

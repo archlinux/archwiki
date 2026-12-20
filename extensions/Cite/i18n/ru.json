@@ -31,7 +31,8 @@
 			"Wikisaurus",
 			"Wileyfoxyx",
 			"Yurina Tatiana",
-			"Александр Сигачёв"
+			"Александр Сигачёв",
+			"Mitte27"
 		]
 	},
 	"cite-desc": "Добавляет для сносок теги <code>&lt;ref></code> и <code>&lt;references/></code>",
@@ -96,6 +97,12 @@
 	"communityconfiguration-cite-description": "Настройте формат и внешний вид ссылок.",
 	"cite-configuration-title": "Приведите конфигурацию",
 	"cite-configuration-info": "Эти настройки влияют на все страницы, использующие Cite. Только администраторы могут изменять эти настройки.",
+	"communityconfiguration-cite-visualeditor-autonames-title": "Генерация названий сносок в Визуальном редакторе",
+	"communityconfiguration-cite-visualeditor-autonames-description": "Включите генерацию сносок на основе их содержимого в Визуальном редакторе, чтобы заменить шаблон :n собственным форматом именования.",
+	"cite-configuration-autoname-desc-intro-1": "Названия сносок, основанные на их содержимом, позволяют Визуальному редактору автоматически создавать осмысленные и понятные человеку названия для сносок.",
+	"cite-configuration-autoname-desc-intro-2": "При включении этой функции вместо используемого сейчас шаблона <code>:n</code> будут применяться имена сносок, основанные на их содержимом. Подробнее см. на [[mw:Special:MyLanguage/Help:Cite/VisualEditor reference names|странице справки]].",
+	"cite-configuration-autoname-heading": "Имена сносок на основе их содержимого в Визуальном редакторе",
+	"cite-configuration-autoname-checkbox-label": "Включить эту функцию и заменить текущий шаблон :n",
 	"cite-configuration-backlink-title": "Настройки обратной ссылки",
 	"cite-configuration-backlink-description": "Обратные ссылки отображаются в списке референсов и указывают на сноски на странице. Если референс используется более многократно, то его обратные ссылки нумеруются. Для нумерации можно задать собственный набор символов в настройках.",
 	"cite-configuration-backlink-alpha-suggestion": "Cite обнаружил алфавит для языка на вашей вики. Если вы хотите его использовать, то скопируйте и вставьте текст ниже в качестве основы для маркеров обратных ссылок. Вы можете редактировать или менять последовательность.",

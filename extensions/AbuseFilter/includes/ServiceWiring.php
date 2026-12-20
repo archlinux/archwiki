@@ -476,7 +476,8 @@ return [
 		return new AbuseFilterLogDetailsLookup(
 			$services->getConnectionProvider(),
 			$services->get( PermManager::SERVICE_NAME ),
-			$services->get( FilterLookup::SERVICE_NAME )
+			$services->get( FilterLookup::SERVICE_NAME ),
+			$services->get( VariablesBlobStore::SERVICE_NAME )
 		);
 	},
 	ServiceNames::AbuseLogConditionFactory => static function (
@@ -484,7 +485,10 @@ return [
 	): AbuseLogConditionFactory {
 		return new AbuseLogConditionFactory(
 			$services->getConnectionProvider(),
-			$services->getTempUserConfig()
+			$services->getTempUserConfig(),
+			$services->get( CentralDBManager::SERVICE_NAME ),
+			$services->get( PermManager::SERVICE_NAME ),
+			$services->get( FilterLookup::SERVICE_NAME ),
 		);
 	},
 	ServiceNames::AbuseLogLookup => static function (
@@ -492,7 +496,6 @@ return [
 	): AbuseLogLookup {
 		return new AbuseLogLookup(
 			$services->getConnectionProvider(),
-			$services->get( CentralDBManager::SERVICE_NAME ),
 			$services->get( PermManager::SERVICE_NAME ),
 			$services->get( AbuseLogConditionFactory::SERVICE_NAME ),
 		);

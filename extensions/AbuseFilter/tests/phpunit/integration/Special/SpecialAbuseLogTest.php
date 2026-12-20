@@ -47,6 +47,7 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 	private Authority $authorityCannotUseProtectedVar;
 	private Authority $authorityCanUseProtectedVar;
 	private static Authority $authorityCanRevealTempAccountIPs;
+	private static Authority $authorityCanRevealTempAccountIPsAndUseProtectedVar;
 	private static Authority $authorityNoRights;
 	/**
 	 * This property should not be set directly. Use ::setFilterIdsForTearDown.
@@ -92,6 +93,15 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 			$this->getTestUser()->getUserIdentity(),
 			[
 				'checkuser-temporary-account-no-preference'
+			]
+		);
+
+		// Create an authority who can reveal IPs of temporary accounts and see the hits of protected filters
+		self::$authorityCanRevealTempAccountIPsAndUseProtectedVar = $this->mockUserAuthorityWithPermissions(
+			$this->getTestUser()->getUserIdentity(),
+			[
+				'checkuser-temporary-account-no-preference',
+				'abusefilter-access-protected-vars',
 			]
 		);
 
@@ -385,11 +395,12 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 
 		$this->verifySearchFormFieldsValid( $html, $this->authorityCannotUseProtectedVar );
 
-		// Verify that both log entries are displayed, but that no extended details can be seen because the user
-		// lacks access to the log and filter.
-		$this->assertSame( 2, substr_count( $html, '(abusefilter-log-entry' ) );
-		// 3 public hits
+		// Verify that only the hits of the public filter are displayed. The hits of the protected filter
+		// are hidden completely, because the user lacks access to protected variables.
+		$this->assertSame( 0, substr_count( $html, '(abusefilter-log-entry' ) );
 		$this->assertSame( 4, substr_count( $html, '(abusefilter-log-detailedentry-meta' ) );
+		$this->assertStringNotContainsString( 'Filter with protected variables', $html );
+		$this->assertStringNotContainsString( 'Special:AbuseFilter/1"', $html );
 
 		// Verify some contents of the log line
 		$this->assertStringContainsString( '(abusefilter-log-noactions', $html );
@@ -454,7 +465,9 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 		[ $html ] = $this->executeSpecialPage(
 			'1', null, null, $this->authorityCannotUseProtectedVar
 		);
-		$this->assertStringContainsString( '(abusefilter-log-cannot-see-details', $html );
+		// A hit of a protected filter looks like a missing entry for a user without access
+		$this->assertStringContainsString( '(abusefilter-log-nonexistent', $html );
+		$this->assertStringNotContainsString( '(abusefilter-log-cannot-see-details', $html );
 	}
 
 	public function testShowDetailsWhenFilterSuppressed() {
@@ -528,7 +541,9 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 			$this->authorityCanUseProtectedVar
 		);
 
-		$this->assertStringContainsString( '(abusefilter-log-cannot-see-details', $html );
+		// A hit of a suppressed filter looks like a missing entry for a user who cannot see suppressed filters
+		$this->assertStringContainsString( '(abusefilter-log-nonexistent', $html );
+		$this->assertStringNotContainsString( '(abusefilter-log-cannot-see-details', $html );
 	}
 
 	public function testShowDetailsWhenUserLacksAccessToProtectedVariableValues() {
@@ -569,9 +584,9 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 		);
 
 		// Verify that even though the Filter details could not be fetched, the filter is still considered
-		// protected (through assuming the most strict restrictions).
+		// protected (through assuming the most strict restrictions), so the entry looks like a missing one.
 		$this->assertStringContainsString(
-			'(abusefilter-log-cannot-see-details)',
+			'(abusefilter-log-nonexistent)',
 			$html,
 			'Missing protected filter access error.'
 		);
@@ -607,9 +622,15 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 	public static function provideIPLookups() {
 		return [
 			'IP with temp account results, user with rights' => [
-				'performer' => static fn () => self::$authorityCanRevealTempAccountIPs,
+				'performer' => static fn () => self::$authorityCanRevealTempAccountIPsAndUseProtectedVar,
 				'target' => '1.2.3.4',
 				'expectedResultCount' => 2,
+				'tempAccountsKnown' => true,
+			],
+			'IP with temp account results of a protected filter, user without access to protected variables' => [
+				'performer' => static fn () => self::$authorityCanRevealTempAccountIPs,
+				'target' => '1.2.3.4',
+				'expectedResultCount' => 0,
 				'tempAccountsKnown' => true,
 			],
 			'IP with temp account results, user with rights, temp accounts unknown' => [
@@ -619,7 +640,7 @@ class SpecialAbuseLogTest extends SpecialPageTestBase {
 				'tempAccountsKnown' => false,
 			],
 			'IP range with temp account results, user with rights' => [
-				'performer' => static fn () => self::$authorityCanRevealTempAccountIPs,
+				'performer' => static fn () => self::$authorityCanRevealTempAccountIPsAndUseProtectedVar,
 				'target' => '1.2.3.0/16',
 				'expectedResultCount' => 2,
 				'tempAccountsKnown' => true,

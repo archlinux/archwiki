@@ -105,6 +105,7 @@
 	"discussiontools-pageframe-latestcomment-notopic": "Bình luận mới nhất: $1 bởi $2",
 	"discussiontools-pagetitle-newtopic": "Bắt đầu chủ đề mới tại $1",
 	"discussiontools-pagetitle-reply": "Đang trả lời tại $1",
+	"discussiontools-permalink-button": "Sao chép liên kết",
 	"discussiontools-permalink-comment-copied": "Liên kết tới bình luận đã được sao chép vào bảng tạm.",
 	"discussiontools-postedit-confirmation-published": "Lời bình luận của bạn đã được đăng lên.",
 	"discussiontools-postedit-confirmation-topicadded": "Đề tài của bạn đã được xuất bản.",

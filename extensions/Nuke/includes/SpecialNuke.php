@@ -20,6 +20,7 @@ use MediaWiki\Page\File\FileDeleteForm;
 use MediaWiki\Page\RedirectLookup;
 use MediaWiki\Permissions\PermissionManager;
 use MediaWiki\Request\WebRequest;
+use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\SpecialPage\SpecialPage;
 use MediaWiki\Status\Status;
 use MediaWiki\Title\NamespaceInfo;
@@ -29,6 +30,7 @@ use MediaWiki\User\Options\UserOptionsLookup;
 use MediaWiki\User\User;
 use MediaWiki\User\UserNamePrefixSearch;
 use MediaWiki\User\UserNameUtils;
+use stdClass;
 use Wikimedia\Codex\Localization\MediaWikiLocalization;
 use Wikimedia\Codex\Utility\Codex;
 use Wikimedia\IPUtils;
@@ -518,6 +520,10 @@ class SpecialNuke extends SpecialPage {
 
 		// Filter by actors, if applicable.
 		$nukeQueryBuilder->filterActor( array_filter( [ $target, ...$tempAccounts ] ) );
+		if ( $context->hasTarget() ) {
+			// Listing these rows would confirm that a hidden name created the pages
+			$nukeQueryBuilder->filterHiddenActors( $this->getAuthority() );
+		}
 
 		// Filter by namespace, if applicable.
 		$namespaces = $context->getNamespaces();
@@ -547,6 +553,7 @@ class SpecialNuke extends SpecialPage {
 		//
 		// The first element of each group must always be the main page.
 		// This array is keyed by the main page ID.
+		// Index 1 is the creator name, or false when hidden from the viewer.
 		/** @var array<array<int,array{0:Title,1:string|false,2?:string,3?:Title}>> $pageGroups */
 		$pageGroups = [];
 
@@ -558,7 +565,7 @@ class SpecialNuke extends SpecialPage {
 			// [ [ page title, actor name ], [ page title, actor name ], ... ]
 			$mainPage = [
 				Title::makeTitle( $row->page_namespace, $row->page_title ),
-				$row->actor_name
+				$this->getVisibleActorName( $row )
 			];
 			$pageGroups[ $row->page_id ] = [ $mainPage ];
 			$pages[] = $mainPage[0];
@@ -599,7 +606,7 @@ class SpecialNuke extends SpecialPage {
 							$talkPageRow->page_namespace,
 							$talkPageRow->page_title
 						),
-						$talkPageRow->actor_name,
+						$this->getVisibleActorName( $talkPageRow ),
 						"talk"
 					];
 				}
@@ -630,7 +637,7 @@ class SpecialNuke extends SpecialPage {
 							$redirectPageRow->page_namespace,
 							$redirectPageRow->page_title
 						),
-						$redirectPageRow->actor_name,
+						$this->getVisibleActorName( $redirectPageRow ),
 						"redirect"
 					];
 				}
@@ -681,6 +688,22 @@ class SpecialNuke extends SpecialPage {
 		}
 
 		return $finalPageGroups;
+	}
+
+	/**
+	 * Get the creator name of a result row, or false when the row's user field is
+	 * revision-deleted or suppressed and the viewer may not see it.
+	 *
+	 * @param stdClass $row A row with `actor_name` and `actor_deleted` fields
+	 * @return string|false False if the name is hidden from the viewer
+	 */
+	private function getVisibleActorName( stdClass $row ): string|false {
+		$canSee = RevisionRecord::userCanBitfield(
+			(int)$row->actor_deleted,
+			RevisionRecord::DELETED_USER,
+			$this->getAuthority()
+		);
+		return $canSee ? $row->actor_name : false;
 	}
 
 	/**

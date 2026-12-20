@@ -1,4 +1,5 @@
 <?php
+declare( strict_types = 1 );
 
 namespace Wikimedia\RemexHtml\Tokenizer;
 
@@ -21,7 +22,6 @@ class PlainAttributes implements Attributes {
 	/** @inheritDoc */
 	public function merge( Attributes $other ) {
 		foreach ( $other as $name => $value ) {
-			// @phan-suppress-next-line PhanRedundantConditionInLoop https://github.com/phan/phan/issues/5441
 			if ( !isset( $this[$name] ) ) {
 				$this[$name] = $value;
 			}
@@ -65,8 +65,10 @@ class PlainAttributes implements Attributes {
 	public function getObjects() {
 		if ( $this->attrObjects === null ) {
 			$result = [];
-			foreach ( $this->data as $name => $value ) {
-				$result[$name] = new Attribute( $name, null, null, $name, $value );
+			foreach ( $this->data as $key => $value ) {
+				// Undo PHP's magic conversion of numeric string keys to ints
+				$name = (string)$key;
+				$result[$key] = new Attribute( $name, null, null, $name, $value );
 			}
 			$this->attrObjects = $result;
 		}

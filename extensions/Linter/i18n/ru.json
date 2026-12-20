@@ -22,6 +22,7 @@
 		]
 	},
 	"linterrors": "Ошибки статического анализатора",
+	"linttemplateerrors": "Включения с предупреждениями линтера",
 	"linter-category-bogus-image-options": "Фиктивные параметры файлов",
 	"linter-category-bogus-image-options-desc": "Эти страницы содержат файлы с фиктивными свойствами.",
 	"linter-category-large-tables": "Большие таблицы, которые трудно просматривать на мобильных устройствах",
@@ -113,6 +114,7 @@
 	"linter-pager-multi-colon-escape-details": "Многократное экранирование двоеточием",
 	"linter-pager-multiline-html-table-in-list-details": "Многострочная таблица HTML5 внутри списка",
 	"linter-pager-multiple-unclosed-formatting-tags-details": "Несколько незакрытых тегов форматирования на странице",
+	"linter-pager-night-mode-unaware-background-color-details": "Цвет фона, указанный внутристрочно, требует цвета текста",
 	"linter-pager-obsolete-tag-details": "Устаревший HTML-тег",
 	"linter-pager-pwrap-bug-workaround-details": "Решение ошибки обёртки абзаца",
 	"linter-pager-self-closed-tag-details": "Самозакрывающийся тег",
@@ -128,8 +130,12 @@
 	"linterrors-subpage": "Ошибки статического анализатора: $1",
 	"linterrors-summary": "<strong>Примечание:</strong> Показатели для категорий не являются точными подсчётами, а основаны на оценках.",
 	"multi-part-template-block": "Из нескольких шаблонов",
+	"parser-function": "Данные из функции парсера",
 	"pageinfo-linter": "Ошибки статического анализатора",
 	"pageinfo-linter-moreinfo": "Просмотреть подробную информацию об ошибках разметки.",
+	"category-by-template": "Включения с предупреждениями линтера: $1",
 	"category-by-template-view": "Просмотр включений, содержащих эти ошибки.",
+	"category-by-template-desc": "Включения этих страниц содержат предупреждения линтера: '''[[Special:LintErrors/$1|$1]]'''. ''Некоторые включения могут появиться в этом списке из-за аргументов, переданных в место включения, а не из-за самого источника включения.''",
+	"linter-template-errors-index-desc": "Это списки с включениями страниц, содержащих предупреждения линтера. ''Некоторые включения могут появляться в этих списках из-за аргументов, переданных в функцию включения, а не из-за самого источника включения.''",
 	"linter-template-errors-pages-link": "страницы"
 }

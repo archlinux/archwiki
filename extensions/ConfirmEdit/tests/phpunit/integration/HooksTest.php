@@ -12,6 +12,7 @@ use MediaWiki\Extension\ConfirmEdit\Hooks;
 use MediaWiki\Extension\ConfirmEdit\Services\CaptchaFactory;
 use MediaWiki\Page\Article;
 use MediaWiki\Status\Status;
+use MediaWiki\Title\Title;
 use MediaWikiIntegrationTestCase;
 
 /**
@@ -101,7 +102,7 @@ class HooksTest extends MediaWikiIntegrationTestCase {
 		} );
 
 		$user = $this->getTestUser()->getUser();
-		$title = $this->getNonexistingTestPage()->getTitle();
+		$title = Title::makeTitle( $this->getDefaultWikitextNS(), 'Test page' );
 		$status = Status::newGood();
 		$context = RequestContext::getMain();
 		$context->setUser( $user );
@@ -136,7 +137,7 @@ class HooksTest extends MediaWikiIntegrationTestCase {
 		// Set up the request and context such that no captcha word is provided,
 		// so that the captcha check will fail
 		$user = $this->getTestUser()->getUser();
-		$title = $this->getNonexistingTestPage()->getTitle();
+		$title = Title::makeTitle( $this->getDefaultWikitextNS(), 'Test page' );
 		$status = Status::newGood();
 		$context = RequestContext::getMain();
 		$context->setUser( $user );

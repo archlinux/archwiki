@@ -41,7 +41,8 @@
 			"Weft",
 			"Wladek92",
 			"Wyz",
-			"לערי ריינהארט"
+			"לערי ריינהארט",
+			"Eihel"
 		]
 	},
 	"preferences": "Préférences",
@@ -87,7 +88,7 @@
 	"prefs-i18n": "Préférences langagières",
 	"yourlanguage": "Langue :",
 	"yourgender": "Comment préférez-vous qu’on vous décrive ?",
-	"gender-notknown": "Personne modifiant les pages du wiki",
+	"gender-notknown": "Personne modifiant des pages du wiki",
 	"gender-unknown": "Le logiciel utilisera quand c’est possible des mots du genre neutre pour vous mentionner",
 	"gender-female": "Elle modifie des pages du wiki",
 	"gender-male": "Il modifie des pages du wiki",
@@ -143,8 +144,8 @@
 	"prefs-custom-js": "JavaScript personnalisé",
 	"prefs-custom-cssjs-safemode": "L’utilisation de CSS et JavaScript personnalisés est actuellement indisponible, car le mode sureté a été activé. [[#mw-input-wpforcesafemode|Désactivez le mode sureté]] pour utiliser du CSS ou JavaScript personnalisé.",
 	"prefs-skin-prefs": "Préférences de l’habillage",
-	"prefs-skin-responsive": "Activer le mode réactif",
-	"prefs-help-skin-responsive": "Adaptez la mise en page à la taille de l'écran sur mobile.",
+	"prefs-skin-responsive": "Privilégier le site mobile lorsqu'il est disponible.",
+	"prefs-help-skin-responsive": "Adapter la mise en page à la taille de l'écran sur mobile lorsque c'est possible.",
 	"prefs-dateformat": "Format des dates",
 	"datedefault": "Aucune préférence",
 	"prefs-timeoffset": "Décalage horaire",

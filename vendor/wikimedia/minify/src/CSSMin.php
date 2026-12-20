@@ -103,7 +103,7 @@ class CSSMin {
 					str_starts_with( $url, '//' ) ||
 					parse_url( $url, PHP_URL_SCHEME )
 				) {
-					break;
+					continue;
 				}
 
 				// Strip trailing anchors - T115436
@@ -113,7 +113,7 @@ class CSSMin {
 
 					// '#some-anchors' is not a file
 					if ( $url === '' ) {
-						break;
+						continue;
 					}
 				}
 

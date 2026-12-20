@@ -534,5 +534,6 @@
 	"checkuser-related-tas-specialblock-confirm": "這將對$1個帳號進行封鎖。繼續此封鎖帳戶即代表您已經調查過{{PLURAL:$1|他|他們}}了。",
 	"checkuser-related-tas-specialblock-limit-exceeded-error": "關聯的臨時帳戶數量過多，以致於無法全部加入此次封鎖。我們一次最多只允許封鎖$1{{PLURAL:$1|個}}帳號。",
 	"rangecalculator": "IP區段計算機",
+	"rangecalculator-summary": "此工具可讓您計算一組IP位址清單之間的共通範圍。目前此工具僅能計算一個共通範圍，且無法混用IPv4與IPv6位址。",
 	"checkuser-suggestedinvestigations-queue-view-all-filter-dialog-title": "篩選"
 }

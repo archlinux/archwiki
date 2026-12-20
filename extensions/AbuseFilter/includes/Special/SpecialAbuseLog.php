@@ -414,7 +414,10 @@ class SpecialAbuseLog extends AbuseFilterSpecialPage {
 
 		// Generate conditions list.
 		$dbr = $this->lbFactory->getReplicaDatabase();
-		$conds = $this->getUserFilter( $performer, $this->mSearchUser );
+		$conds = array_merge(
+			$this->getUserFilter( $performer, $this->mSearchUser ),
+			$this->abuseLogConditionFactory->getFilterVisibilityConds( $performer )
+		);
 
 		if ( $this->mSearchPeriodStart ) {
 			$conds[] = $dbr->expr( 'afl_timestamp', '>=',
@@ -725,6 +728,12 @@ class SpecialAbuseLog extends AbuseFilterSpecialPage {
 			$filter = MutableFilter::newDefault();
 			$filter->setHidden( true );
 			$filter->setProtected( true );
+		}
+
+		if ( !$this->afPermissionManager->canSeeHitOfFilterIgnoringVariables( $performer, $filter ) ) {
+			// The list does not show this entry. Do not show that it exists.
+			$out->addWikiMsg( 'abusefilter-log-nonexistent' );
+			return;
 		}
 
 		if ( !$this->afPermissionManager->canSeeLogDetailsForFilter( $performer, $filter ) ) {

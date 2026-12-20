@@ -1,10 +1,16 @@
 {
 	"@metadata": {
 		"authors": [
-			"Rdwnnr"
+			"Rdwnnr",
+			"Iripseudocorus"
 		]
 	},
+	"discussiontools-defaultsummary-reply": "Bali",
 	"discussiontools-emptystate-title-self": "{{GENDER:|Salamattamaq}} ri lempa nennaqtaq",
 	"discussiontools-emptystate-title-self-anon": "{{GENDER:|Salamattamaq}} ri lempa nennaqédé",
-	"discussiontools-replywidget-newtopic": "{{GENDER:|Tamba}} topiq"
+	"discussiontools-replywidget-cancel": "Déqnajaji",
+	"discussiontools-replywidget-newtopic": "{{GENDER:|Tamba}} topiq",
+	"discussiontools-replywidget-placeholder-newtopic": "Atajangeng",
+	"discussiontools-replywidget-reply": "{{GENDER:|Bali}}",
+	"discussiontools-replywidget-watchthis": "Tambai iyyae lemma ri  [[Special:Watchlist|daptarak paita-itang]]"
 }

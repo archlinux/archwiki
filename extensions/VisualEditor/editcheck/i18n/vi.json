@@ -24,7 +24,7 @@
 	"editcheck-dialog-scroll-into-view": "Xem gợi ý",
 	"editcheck-dialog-success-suggestion": "Gợi ý hoàn tất!",
 	"editcheck-dialog-success-check": "Kiểm tra hoàn tất!",
-	"editcheck-dialog-publish-path-message": "Thay đổi của bạn đã sẵn sàng để được đăng lên {{SITENAME}}. Bạn có thể xuất bản thay đổi này ngay bây giờ hoặc tiếp tục tìm thêm những chỗ cần cải thiện.",
+	"editcheck-dialog-publish-path-message": "Bạn có thể xuất bản thay đổi này ngay bây giờ hoặc tiếp tục tìm thêm những chỗ cần cải thiện.",
 	"editcheck-dialog-action-view-more-suggestions": "Xem thêm",
 	"editcheck-dialog-action-publish": "Đăng",
 	"editcheck-dialog-toggle": "Bật/tắt hiển thị",

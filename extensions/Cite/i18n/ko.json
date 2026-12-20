@@ -15,7 +15,8 @@
 			"ToePeu",
 			"YeBoy371",
 			"Ykhwong",
-			"아라"
+			"아라",
+			"Suleiman the Magnificent Television"
 		]
 	},
 	"cite-desc": "인용에 쓰이는 <code>&lt;ref></code>와 <code>&lt;references></code> 태그를 추가합니다",
@@ -80,6 +81,12 @@
 	"communityconfiguration-cite-description": "참고 자료의 형식과 모양을 지정합니다.",
 	"cite-configuration-title": "인용 구성",
 	"cite-configuration-info": "이 설정은 Cite를 사용하는 모든 문서에 적용됩니다. 관리자만 이러한 설정을 수정할 수 있습니다.",
+	"communityconfiguration-cite-visualeditor-autonames-title": "시각편집기 내용 기반 각주 이름",
+	"communityconfiguration-cite-visualeditor-autonames-description": "시각편집기의 내용 기반 각주 이름을 활성화하면 :n 패턴을 사용자 지정 스타일로 바꿀 수 있습니다.",
+	"cite-configuration-autoname-desc-intro-1": "내용 기반 각주 이름을 사용하면 시각편집기에서 의미 있고 사람이 읽기 쉬운 자동 각주 이름을 생성할 수 있습니다.",
+	"cite-configuration-autoname-desc-intro-2": "활성화하면 콘텐츠 기반 각주 이름이 현재 기본값인 <code>:n</code> 패턴을 대체합니다. 자세한 내용은 [[mw:Special:MyLanguage/Help:Cite/VisualEditor reference names|도움말 페이지]]를 참조하세요.",
+	"cite-configuration-autoname-heading": "시각편집기 내용 기반 각주 이름",
+	"cite-configuration-autoname-checkbox-label": "이 기능을 활성화하고 현재 :n 패턴을 대체합니다",
 	"cite-configuration-backlink-title": "백링크 설정",
 	"cite-configuration-backlink-description": "백링크는 참고 문헌 목록에 나타나며 해당 문서의 각주를 가리킵니다. 동일한 참고 문헌이 두 번 이상 사용될 경우, 해당 백링크에는 번호가 매겨집니다. 설정을 통해 사용자 지정 알파벳을 사용할 수도 있습니다.",
 	"cite-configuration-backlink-alpha-suggestion": "Cite에서 위키의 언어에 대한 알파벳을 감지했습니다. 사용하려면 아래 텍스트를 복사하여 백링크 마커의 기본 텍스트로 붙여넣으세요. 순서는 자유롭게 편집하거나 재배열할 수 있습니다.",

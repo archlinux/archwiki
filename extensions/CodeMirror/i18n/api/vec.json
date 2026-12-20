@@ -1,0 +1,12 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-codemirror-validate-summary": "Controła se ghe xe erori de vałidassion inte'l contegnù indicà",
+	"apihelp-codemirror-validate-param-content": "El contegnù testuałe da vałidar",
+	"apihelp-codemirror-validate-param-contentmodel": "Modeło del contegnù",
+	"apihelp-codemirror-validate-param-title": "Tìtoło de ła pàjina a cui el contegnù el apartien.",
+	"apihelp-codemirror-validate-example": "Controła se <code>h2 {color: red}</code> el xe vàłido par sanitized-css"
+}

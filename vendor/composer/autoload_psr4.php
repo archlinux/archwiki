@@ -81,4 +81,5 @@ return array(
     'Brick\\Math\\' => array($vendorDir . '/brick/math/src'),
     'Base32\\' => array($vendorDir . '/christian-riesen/base32/src'),
     'BaconQrCode\\' => array($vendorDir . '/bacon/bacon-qr-code/src'),
+    'AESKW\\' => array($vendorDir . '/spomky-labs/aes-key-wrap/src'),
 );

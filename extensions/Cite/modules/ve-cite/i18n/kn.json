@@ -7,7 +7,8 @@
 			"Shushruth",
 			"VASANTH S.N.",
 			"Vikassy",
-			"Yogesh"
+			"Yogesh",
+			"Srf123"
 		]
 	},
 	"visualeditor-cite-tool-name-book": "ಪುಸ್ತಕ",
@@ -22,7 +23,9 @@
 	"cite-ve-dialog-reference-useexisting-tool": "ಮತ್ತೆ ಬಳಸು",
 	"cite-ve-dialog-referenceslist-contextitem-description-general": "ಸಾಮಾನ್ಯ ಉಲ್ಲೇಖಗಳ ಪಟ್ಟಿ",
 	"cite-ve-dialog-referenceslist-title": "ಉಲ್ಲೇಖಗಳ ಪಟ್ಟಿ",
+	"cite-ve-dialogbutton-reference-title": "ಉಲ್ಲೇಖ",
 	"cite-ve-dialogbutton-reference-tooltip": "ಮೂಲಭೂತ",
 	"cite-ve-dialogbutton-referenceslist-tooltip": "ಉಲ್ಲೇಖಗಳ ಪಟ್ಟಿ",
-	"cite-ve-toolbar-group-label": "ಉಲ್ಲೇಖಿಸಿ"
+	"cite-ve-toolbar-group-label": "ಉಲ್ಲೇಖಿಸಿ",
+	"cite-ve-othergroup-item": "$1 ಉಲ್ಲೇಖ"
 }

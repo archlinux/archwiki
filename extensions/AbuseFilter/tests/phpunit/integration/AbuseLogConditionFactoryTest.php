@@ -2,6 +2,7 @@
 
 namespace MediaWiki\Extension\AbuseFilter\Tests\Integration;
 
+use MediaWiki\Extension\AbuseFilter\AbuseFilterServices;
 use MediaWiki\Extension\AbuseFilter\AbuseLogConditionFactory;
 use MediaWiki\Tests\User\TempUser\TempUserTestTrait;
 use MediaWiki\User\UserIdentityValue;
@@ -28,7 +29,10 @@ class AbuseLogConditionFactoryTest extends MediaWikiIntegrationTestCase {
 
 		$this->sut = new AbuseLogConditionFactory(
 			$services->getConnectionProvider(),
-			$services->getTempUserConfig()
+			$services->getTempUserConfig(),
+			AbuseFilterServices::getCentralDBManager(),
+			AbuseFilterServices::getPermissionManager(),
+			AbuseFilterServices::getFilterLookup()
 		);
 	}
 

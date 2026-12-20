@@ -8,7 +8,9 @@
 			"Nayvik",
 			"Omshivaprakash",
 			"VASANTH S.N.",
-			"~aanzx"
+			"~aanzx",
+			"Srf123",
+			"Srt123"
 		]
 	},
 	"vector-skin-desc": "2 ವೆಕ್ಟರ್ ಚರ್ಮವನ್ನು ಒದಗಿಸುತ್ತದೆ:\n* 2011 - ತಾಜಾ ನೋಟ ಮತ್ತು ಅನೇಕ ಉಪಯುಕ್ತತೆ ಸುಧಾರಣೆಗಳೊಂದಿಗೆ ಮೊನೋಬುಕ್ ನ ಆಧುನಿಕ ಆವೃತ್ತಿ.\n* 2022 - ವೆಕ್ಟರ್ ಅನ್ನು WMF [[mw:Desktop Improvements]] ಯೋಜನೆಯ ಭಾಗವಾಗಿ ನಿರ್ಮಿಸಲಾಗಿದೆ.",
@@ -53,6 +55,7 @@
 	"vector-feature-custom-font-size-exclusion-notice": "ಈ ಪುಟವು ಯಾವಾಗಲೂ ಸಣ್ಣ ಅಕ್ಷರ ಗಾತ್ರವನ್ನು ಬಳಸುತ್ತದೆ",
 	"vector-page-tools-label": "ಉಪಕರಣಗಳು",
 	"vector-page-tools-general-label": "ಸಾಮಾನ್ಯ",
+	"vector-page-tools-actions-label": "ಕ್ರಿಯೆಗಳು",
 	"vector-unpin-element-label": "ಮರೆ ಮಾಡಿ",
 	"vector-prefs-limited-width": "ಸೀಮಿತ ಪುಟ ಅಗಲ ಮೋಡ್ಅನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಿ"
 }

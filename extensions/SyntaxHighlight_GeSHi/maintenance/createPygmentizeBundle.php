@@ -5,6 +5,8 @@
  * This maintenance script downloads the latest version of Pygments from PyPI,
  * creates an executable ZIP bundle, and updates related files.
  *
+ * @license GPL-2.0-or-later
+ * @file
  * @ingroup Maintenance
  */
 
@@ -57,8 +59,7 @@ class CreatePygmentizeBundle extends Maintenance {
 
 		// Find suitable package
 		foreach ( $data['releases'][$latestVersion] as $release ) {
-			if ( $release['packagetype'] === 'bdist_wheel' &&
-				strpos( $release['python_version'], 'py3' ) !== false ) {
+			if ( $release['packagetype'] === 'bdist_wheel' && str_contains( $release['python_version'], 'py3' ) ) {
 				$url = $release['url'];
 				$digest = $release['digests']['sha256'];
 				break;

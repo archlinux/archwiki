@@ -14,7 +14,8 @@
 			"Suleiman the Magnificent Television",
 			"Tensama0415",
 			"Ykhwong",
-			"아라"
+			"아라",
+			"렌즈"
 		]
 	},
 	"tag-editcheck-newcontent-description": "EditCheck는 새로운 내용이 페이지에 추가되었다고 간주합니다",
@@ -29,6 +30,9 @@
 	"tag-editcheck-tone-shown-description": "EditCheck는 일부 내용에 대한 어조의 조정이 필요할 수 있다고 간주하며 UI를 표시합니다",
 	"tag-editcheck-paste-shown": "편집 검사(붙여넣기)를 표시함",
 	"tag-editcheck-paste-shown-description": "EditCheck는 편집자가 붙여넣은 내용에 대한 설명을 요청하며, 그 내용은 지워져야 하거나 허용 가능한 것이 확인되어야 합니다",
+	"tag-editcheck-llm-paste-description": "편집 검사가 인공지능으로 생성된 것으로 보이는 원본에서 붙여진 내용물을 감지했습니다",
+	"tag-editcheck-llm-paste-shown": "편집 검사(LLM 붙여넣기) 표시",
+	"tag-editcheck-llm-paste-shown-description": "편집 검사가 AI가 만든 것으로 보이는 글을 붙여넣은 편집자에게 설명을 요청했고, 편집자는 그 글을 지우거나 써도 된다고 확인함",
 	"tag-editsuggestion-seen": "편집 제안 표시됨",
 	"tag-editsuggestion-seen-description": "사용자가 적어도 하나 이상의 편집 제안을 보았을 가능성이 높음",
 	"tag-editsuggestion-used": "편집 제안 사용됨",

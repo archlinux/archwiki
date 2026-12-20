@@ -28,6 +28,7 @@ use MediaWiki\Context\IContextSource;
 use MediaWiki\Extension\CentralAuth\CentralAuthDatabaseManager;
 use MediaWiki\Extension\CentralAuth\CentralAuthServices;
 use MediaWiki\Extension\CheckUser\Investigate\Services\PreliminaryCheckService;
+use MediaWiki\Extension\CheckUser\Services\TokenManager;
 use MediaWiki\Extension\CheckUser\Services\TokenQueryManager;
 use MediaWiki\Html\Html;
 use MediaWiki\Linker\LinkRenderer;
@@ -66,7 +67,10 @@ class PreliminaryCheckPager extends TablePager {
 
 		parent::__construct( $context, $linkRenderer );
 
-		$this->tokenData = $tokenQueryManager->getDataFromRequest( $context->getRequest() );
+		$this->tokenData = $tokenQueryManager->getDataFromRequest(
+			$context->getRequest(),
+			TokenManager::AUDIENCE_INVESTIGATE
+		);
 		$this->mOffset = $this->tokenData['offset'] ?? '';
 	}
 
@@ -289,7 +293,8 @@ class PreliminaryCheckPager extends TablePager {
 	public function getPagingQueries() {
 		return $this->tokenQueryManager->getPagingQueries(
 			$this->getRequest(),
-			parent::getPagingQueries()
+			parent::getPagingQueries(),
+			TokenManager::AUDIENCE_INVESTIGATE
 		);
 	}
 }

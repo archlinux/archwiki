@@ -10,7 +10,8 @@
 			"Vikashegde",
 			"Vikassy",
 			"Yogesh",
-			"ಮಲ್ನಾಡಾಚ್ ಕೊಂಕ್ಣೊ"
+			"ಮಲ್ನಾಡಾಚ್ ಕೊಂಕ್ಣೊ",
+			"Srf123"
 		]
 	},
 	"tooltip-ca-ve-edit": "ಈ ಪುಟವನ್ನು ಬದಲಾಯಿಸಿ",
@@ -35,7 +36,7 @@
 	"visualeditor-dialog-media-info-artist": "ಅಪ್ಲೋಡ್ ಮಾಡಿದ್ದು ಇವರು $1",
 	"visualeditor-dialog-media-info-audiofile": "ಆಡಿಯೋ ಕಡತ",
 	"visualeditor-dialog-media-info-created": "ಸೃಷ್ಟಿಸಲಾಗಿದೆ: $1",
-	"visualeditor-dialog-media-info-meta-artist": "ಕಲಾವಿದ: $1",
+	"visualeditor-dialog-media-info-meta-artist": "ಕರ್ತೃ: $1",
 	"visualeditor-dialog-media-info-moreinfo": "ಹೆಚ್ಚಿನ ಮಾಹಿತಿ",
 	"visualeditor-dialog-media-info-readmore": "ಇನ್ನೂ ಓದಿ",
 	"visualeditor-dialog-media-info-uploaded": "ಅಪ್ಲೋಡ್ ಆಗಿದೆ:  $1",
@@ -92,7 +93,7 @@
 	"visualeditor-dialog-meta-templatesused-noresults": "ಯಾವುದೇ ಟೆಂಪ್ಲೇಟುಗಳು ಸಿಗಲಿಲ್ಲ.",
 	"visualeditor-dialog-meta-title": "ಆಯ್ಕೆಗಳು",
 	"visualeditor-dialog-template-title": "ಟೆಂಪ್ಲೇಟು",
-	"visualeditor-dialog-transclusion-add-template": "ಟೆಂಪ್ಲೆಟ್ ಸೇರಿಸಿ",
+	"visualeditor-dialog-transclusion-add-template": "ಟೆಂಪ್ಲೇಟನ್ನು ಸೇರಿಸಿ",
 	"visualeditor-dialog-transclusion-collapse-options": "ಆಯ್ಕೆಗಳು ಅಡಗಿಸು",
 	"visualeditor-dialog-transclusion-contextitem-description": "$1: ರಿಂದ ತಯಾರಿಸಲಾಗಿದೆ",
 	"visualeditor-dialog-transclusion-expand-options": "ಆಯ್ಕೆಗಳನ್ನು ತೋರಿಸು",
@@ -106,6 +107,7 @@
 	"visualeditor-dialog-transclusion-required-parameter-dialog-cancel": "ಹಿಂದೆ ಹೋಗಿ",
 	"visualeditor-dialog-transclusion-required-parameter-dialog-ok": "ಏನೇ ಇರಲಿ ಮುಂದೆ ಸಾಗಿ",
 	"visualeditor-dialog-transclusion-required-parameter-dialog-title": "ಬೇಕಿದೆ {{PLURAL:$1|parameter|parameters}} ಕಾಣುತ್ತಿಲ್ಲ",
+	"visualeditor-dialog-transclusion-title-insert-template": "ಟೆಂಪ್ಲೇಟನ್ನು ಸೇರಿಸಿ",
 	"visualeditor-dialogbutton-media-tooltip": "ಚಿತ್ರ ಮತ್ತು ಮಾಧ್ಯಮಗಳು",
 	"visualeditor-dialogbutton-template-tooltip": "ಸಿದ್ಧವಿನ್ಯಾಸ",
 	"visualeditor-editnotices-tooltip": "ಸೂಚನೆಗಳನ್ನು ಸಂಪಾದಿಸು",

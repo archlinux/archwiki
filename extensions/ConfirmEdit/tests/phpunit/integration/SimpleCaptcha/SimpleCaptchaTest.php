@@ -5,16 +5,21 @@ declare( strict_types=1 );
 namespace MediaWiki\Extension\ConfirmEdit\Tests\Integration\SimpleCaptcha;
 
 use Generator;
+use MediaWiki\Context\DerivativeContext;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\ConfirmEdit\CaptchaTriggers;
 use MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha;
 use MediaWiki\Extension\ConfirmEdit\Store\CaptchaCacheStore;
+use MediaWiki\Extension\ConfirmEdit\Store\CaptchaHashStore;
 use MediaWiki\Extension\ConfirmEdit\Store\CaptchaStore;
+use MediaWiki\Output\OutputPage;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Request\FauxRequest;
+use MediaWiki\Tests\Unit\HtmlAssertionHelperTrait;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
 use MediaWikiIntegrationTestCase;
+use Wikimedia\Parsoid\Ext\DOMUtils;
 use Wikimedia\ScopedCallback;
 use Wikimedia\TestingAccessWrapper;
 
@@ -22,6 +27,8 @@ use Wikimedia\TestingAccessWrapper;
  * @covers \MediaWiki\Extension\ConfirmEdit\SimpleCaptcha\SimpleCaptcha
  */
 class SimpleCaptchaTest extends MediaWikiIntegrationTestCase {
+	use HtmlAssertionHelperTrait;
+
 	private const TEST_CAPTCHA_INDEX = 127;
 
 	/** @var ScopedCallback[] */
@@ -344,6 +351,43 @@ class SimpleCaptchaTest extends MediaWikiIntegrationTestCase {
 			[ true, false, false ],
 			[ false, true, true ],
 			[ true, true, true ]
+		];
+	}
+
+	/** @dataProvider provideGetFormInformation */
+	public function testGetFormInformation( bool $passOutputPage ): void {
+		$this->overrideConfigValue( 'CaptchaStorageClass', CaptchaHashStore::class );
+		CaptchaStore::unsetInstanceForTests();
+
+		if ( $passOutputPage ) {
+			$context = new DerivativeContext( RequestContext::getMain() );
+			$out = new OutputPage( $context );
+			$context->setOutput( $out );
+			$formInformation = ( new SimpleCaptcha() )->getFormInformation( 1, $out );
+		} else {
+			$out = RequestContext::getMain()->getOutput();
+			$formInformation = ( new SimpleCaptcha() )->getFormInformation();
+		}
+
+		$formHtmlDoc = DOMUtils::parseHTML( $formInformation['html'] );
+		$this->assertSelectorMatchesOneElementInNode( $formHtmlDoc, 'input[name=wpCaptchaWord]' );
+		$this->assertSelectorMatchesOneElementInNode( $formHtmlDoc, 'input[name=wpCaptchaId]' );
+		$this->assertContains(
+			'ext.confirmEdit.simpleCaptcha',
+			$formInformation['modulestyles'],
+			'Relevant stylesheet should be included'
+		);
+		$this->assertContains(
+			'oojs-ui-core.styles',
+			$out->getModuleStyles(),
+			'OOUI should be enabled on the OutputPage'
+		);
+	}
+
+	public static function provideGetFormInformation(): array {
+		return [
+			'OutputPage passed' => [ 'passOutputPage' => true ],
+			'OutputPage not passed' => [ 'passOutputPage' => false ],
 		];
 	}
 }

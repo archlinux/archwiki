@@ -6,6 +6,15 @@
 		]
 	},
 	"multimediaviewer-desc": "Схьадосту суьрташ йуьззина экран.",
+	"multimediaviewer-carousel-label": "«$1» агӀонан суьрташ, $2 {{PLURAL:$2|сурт|суьрташ}}",
+	"multimediaviewer-carousel-label-article": "йаззам",
+	"multimediaviewer-carousel-dialog-close-button-label": "ДӀачӀагӀа",
+	"multimediaviewer-carousel-dialog-scroll-button-label": "Суьртан тӀегӀо",
+	"multimediaviewer-carousel-dialog-view-button-label": "Ма-дарра хьажа",
+	"multimediaviewer-carousel-dialog-scroll-error": "Сурт йаззамехь ца карийра.",
+	"multimediaviewer-carousel-hide": "Къайлайаккха",
+	"multimediaviewer-carousel-image-count": "$1 {{PLURAL:$1|сурт}}",
+	"multimediaviewer-carousel-show": "Гайта",
 	"multimediaviewer-file-page": "Йолуш йолу файлан агӀонга дехьавала",
 	"multimediaviewer-repository-local": "Ма-дарра",
 	"multimediaviewer-datetime-created": "Кхоьллина: $1",
@@ -16,6 +25,7 @@
 	"multimediaviewer-metadata-error": "Суьртан хаамаш гайта цабелира (гӀалат: $1)",
 	"multimediaviewer-file-not-found-error": "Бехк ма билла, $1 файл гайта йиш йац, хӀунда аьлча иза карарчу агӀонан тӀехь йац.",
 	"multimediaviewer-thumbnail-error": "Бехк ма билла, файл гайта йиш йац",
+	"multimediaviewer-thumbnail-error-refresh-button": "Карлайаккха",
 	"multimediaviewer-license-cc-pd": "Йукъараллин рицкъ",
 	"multimediaviewer-license-pd": "Йукъараллин рицкъ",
 	"multimediaviewer-license-default": "Лицензига хьажар",
@@ -76,7 +86,7 @@
 	"multimediaviewer-description-page-button-text": "Мадарра",
 	"multimediaviewer-description-page-popup-text": "Мадарра ду $1 чохь",
 	"multimediaviewer-commons-subtitle": "Медиа-файлаш латайо меттиг",
-	"multimediaviewer-view-expanded": "Схьадаста хьажар",
+	"multimediaviewer-view-expanded": "Медиа-хьожургца схьаделла",
 	"multimediaviewer-view-config": "Нисйар",
 	"multimediaviewer-close-popup-text": "ДӀачӀагӀа хӀара гӀирс (Esc)",
 	"multimediaviewer-fullscreen-popup-text": "Йокха гайта",
@@ -99,5 +109,9 @@
 	"multimediaviewer-reuse-warning-generic": "Дехар до, лелоле [$1 цуьнах хаам] хьажа.",
 	"multimediaviewer-attr-plain": "Атта",
 	"multimediaviewer-optin-pref": "Латайе <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About Медиа-хьожург]</span>",
-	"multimediaviewer-loading": "Медиафайлашка хьожург чуйаккхар."
+	"multimediaviewer-enable-image-carousel-pref": "Мобилан версехь суьртийн карусель латайе",
+	"multimediaviewer-loading": "Медиафайлашка хьожург чуйаккхар.",
+	"multimediaviewer-beta-feature-name": "Суьртийн карусель",
+	"multimediaviewer-beta-feature-description": "Мобилан гӀирсаш тӀехь йаззаман суьрташ агӀонан лакхахь гайта.",
+	"multimediaviewer-dialog-label": "Медиа-хьожург"
 }

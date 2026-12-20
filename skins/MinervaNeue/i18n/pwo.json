@@ -1,8 +1,17 @@
 {
 	"@metadata": {
 		"authors": [
-			"咽頭べさ"
+			"咽頭べさ",
+			"Mahn Bwa"
 		]
 	},
-	"mobile-frontend-main-menu-logout": "အကီၭစဲၪ့ထၪ့လး"
+	"mobile-frontend-history": "ယိဘၪထဲၩ့ဆၧကွ့ၭနဲၪ့အီၪလၧဘျံၭဖၩယီၩ",
+	"mobile-frontend-language-article-heading": "လၨဆၧချဲၩ့",
+	"mobile-frontend-main-menu-login": "နုၬလၩ့လၧ အကီး",
+	"mobile-frontend-main-menu-logout": "အကီၭစဲၪ့ထၪ့လး",
+	"mobile-frontend-main-menu-nearby": "အီၪဘူၭလၧအနဲၩ့",
+	"mobile-frontend-main-menu-settings": "ဆဲၭတ့ၫ့",
+	"mobile-frontend-placeholder": "အၪ့ဎၬထဲၩ့လၧ {{SITENAME}}",
+	"mobile-frontend-random-button": "ဖျဲးဎံၩ့",
+	"minerva-page-actions-overflow": "အၪထၪ့ဂး"
 }

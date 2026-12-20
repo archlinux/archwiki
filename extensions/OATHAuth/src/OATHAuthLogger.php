@@ -8,8 +8,8 @@ declare( strict_types=1 );
 namespace MediaWiki\Extension\OATHAuth;
 
 use Exception;
-use MediaWiki\CheckUser\Services\CheckUserInsert;
 use MediaWiki\Context\IContextSource;
+use MediaWiki\Extension\CheckUser\Services\CheckUserInsert;
 use MediaWiki\Logging\ManualLogEntry;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Message\Message;

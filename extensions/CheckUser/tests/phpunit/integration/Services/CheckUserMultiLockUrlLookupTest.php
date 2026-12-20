@@ -72,6 +72,7 @@ class CheckUserMultiLockUrlLookupTest extends MediaWikiIntegrationTestCase {
 			'wgArticlePath' => [ 'centralwiki' => '/wiki/$1' ],
 		];
 		$conf->suffixes = [ 'wiki' ];
+		$conf->wikis = [ 'centralwiki' ];
 		$this->setMwGlobals( 'wgConf', $conf );
 		$this->overrideConfigValue(
 			'CheckUserCAMultiLock',

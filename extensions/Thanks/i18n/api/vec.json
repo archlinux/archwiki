@@ -1,0 +1,15 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-flowthank-summary": "Manda na notìfega pùblega de ringrasiamento par un comento Flow.",
+	"apihelp-flowthank-param-postid": "L’UUID de’l mesajo par cui ringrasiar.",
+	"apihelp-flowthank-example-1": "Manda un ringrasiamento par el comento co <kbd>UUID xyz789</kbd>",
+	"apihelp-thank-summary": "Manda na notìfega de ringrasiamento a chi che ga contribuìo.",
+	"apihelp-thank-param-rev": "ID de ła revixion par cui ringrasiar. Bisogna fornire sto paràmetro o «log».",
+	"apihelp-thank-param-log": "ID de ła voze de rejistro par cui ringrasiar. Bisogna fornire sto paràmetro o «rev».",
+	"apihelp-thank-param-source": "Na stringa curta che descrive ła fonte de ła richiesta, par exenpio <kbd>diff</kbd> o <kbd>history</kbd>.",
+	"apihelp-thank-example-1": "Manda un ringrasiamento par ła revixion co <kbd>ID 456</kbd>, co na pàjina de difarense cofà fonte"
+}

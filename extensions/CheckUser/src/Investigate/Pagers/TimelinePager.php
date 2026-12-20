@@ -10,6 +10,7 @@ use MediaWiki\Extension\CheckUser\ClientHints\ClientHintsReferenceIds;
 use MediaWiki\Extension\CheckUser\Hook\CheckUserFormatRowHook;
 use MediaWiki\Extension\CheckUser\Investigate\Services\TimelineService;
 use MediaWiki\Extension\CheckUser\Investigate\Utilities\DurationManager;
+use MediaWiki\Extension\CheckUser\Services\TokenManager;
 use MediaWiki\Extension\CheckUser\Services\TokenQueryManager;
 use MediaWiki\Extension\CheckUser\Services\UserAgentClientHintsFormatter;
 use MediaWiki\Extension\CheckUser\Services\UserAgentClientHintsLookup;
@@ -71,7 +72,10 @@ class TimelinePager extends ReverseChronologicalPager {
 	) {
 		parent::__construct( $context, $linkRenderer );
 
-		$tokenData = $tokenQueryManager->getDataFromRequest( $context->getRequest() );
+		$tokenData = $tokenQueryManager->getDataFromRequest(
+			$context->getRequest(),
+			TokenManager::AUDIENCE_INVESTIGATE
+		);
 		$this->mOffset = $tokenData['offset'] ?? '';
 		$this->excludeTempAccounts = $tokenData['FilterTempAccounts'] ?? false;
 		$this->excludeTargets = $tokenData['exclude-targets'] ?? [];
@@ -212,7 +216,8 @@ class TimelinePager extends ReverseChronologicalPager {
 	public function getPagingQueries() {
 		return $this->tokenQueryManager->getPagingQueries(
 			$this->getRequest(),
-			parent::getPagingQueries()
+			parent::getPagingQueries(),
+			TokenManager::AUDIENCE_INVESTIGATE
 		);
 	}
 

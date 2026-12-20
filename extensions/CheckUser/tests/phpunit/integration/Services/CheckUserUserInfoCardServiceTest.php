@@ -511,6 +511,7 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 		$localWikiId = WikiMap::getCurrentWikiId();
 		$conf = new SiteConfiguration();
 		$conf->suffixes = [ $localWikiId ];
+		$conf->wikis = [ $localWikiId ];
 		$conf->settings = [
 			'wgServer' => [ $localWikiId => 'https://test.example.org' ],
 			'wgCanonicalServer' => [ $localWikiId => 'https://test.example.org' ],
@@ -1581,6 +1582,7 @@ class CheckUserUserInfoCardServiceTest extends MediaWikiIntegrationTestCase {
 			],
 		];
 		$conf->suffixes = [ 'wiki' ];
+		$conf->wikis = [ 'enwiki', 'dewiki', 'mkwiki' ];
 		$this->setMwGlobals( 'wgConf', $conf );
 	}
 

@@ -1,0 +1,11 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-query+mathwbextracts-example-1": "Domanda un riepiłogo dei ełementi matemàteghi Wikibase.",
+	"apihelp-query+mathwbextracts-summary": "Retorna un riepiłogo in HTML de un ełemento matemàtego Wikibase.",
+	"apihelp-query+mathwbextracts-param-qid": "El QID de l’ełemento Wikibase da domandar.",
+	"apihelp-query+mathwbextracts-param-uselang": "Ła łengua da domandar par l’ełemento Wikibase. El vałor predefinìo el xe l’ingłexe."
+}

@@ -10,7 +10,8 @@
 			"Nikosguard",
 			"SucreRouge",
 			"ZaDiak",
-			"Ανώνυμος Βικιπαιδιστής"
+			"Ανώνυμος Βικιπαιδιστής",
+			"Jimkats"
 		]
 	},
 	"minerva-last-modified-date": "Τελευταία επεξεργασία στις $1, στις $2",
@@ -54,6 +55,9 @@
 	"minerva-page-actions-overflow": "Περισσότερα",
 	"minerva-page-actions-language-switcher": "Γλώσσες",
 	"minerva-page-actions-history": "Ιστορικό",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 γλώσσα|$1 γλώσσες}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 συζήτηση|$1 συζητήσεις}}",
+	"minerva-page-tags-talkpage-generic": "συζητήσεις",
 	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue Συζήτηση]",
 	"minerva-skin-desc": "Ένα responsive θέμα κινητού",
 	"skin-minerva-issue-learn-more": "Μάθετε περισσότερα",

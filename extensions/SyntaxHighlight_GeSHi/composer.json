@@ -8,6 +8,9 @@
 		"php-parallel-lint/php-console-highlighter": "1.0.0",
 		"php-parallel-lint/php-parallel-lint": "1.4.0"
 	},
+	"suggest": {
+		"ext-zip": "Required for the createPygmentizeBundle.php maintenance script"
+	},
 	"license": "GPL-2.0-or-later",
 	"authors": [
 		{

@@ -31,7 +31,7 @@
 	"checkuser-rest-example-global-groups": "<strong>ټوليزې ډلې</strong>: کوربه",
 	"checkuser-rest-request-property-desc-rev-id-item": "بياليدنې پېژند",
 	"checkuser-rest-request-property-desc-log-id-item": "يادښت پېژند",
-	"checkuser-rest-endpoint-summary-userinfo-blocked": "دننه‌نی کاريال‌مخبڼې‌بهير: د کارن بنديز دريځ ترلاسه کړئ",
+	"checkuser-rest-endpoint-summary-userinfo-blocked": "دننه‌ني کاريال‌بهير‌مخبڼه: د کارن بنديز دريځ ترلاسه کړئ",
 	"checkuser-rest-endpoint-summary-temp-account-ip": "وېبپتې لپاره لنډمهاله گڼونونه ترلاسه‌کول",
 	"checkuser-rest-endpoint-summary-batch-temp-account": "د لنډمهاله ډله‌ييزو گڼونو لپاره وېبپتې ترلاسه کړئ",
 	"checkuser-rest-endpoint-summary-connected-temp-accounts": "لنډمهاله گڼونونه ونښلوئ",

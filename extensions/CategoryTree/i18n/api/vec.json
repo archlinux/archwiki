@@ -1,0 +1,12 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-categorytree-summary": "Moduło interno par l'estension CategoryTree.",
+	"apihelp-categorytree-param-category": "Tìtoło inte'l spasio dei nomi de łe categorìe; el prefisso el sarà injorà se el vien fornìo.",
+	"apihelp-categorytree-param-options": "Opsion par el costrutor de CategoryTree cofà ojeto JSON. El vałor predefinìo de l'opsion <var>depth</var> el xe <kbd>1</kbd>.",
+	"apierror-categorytree-invalidjson": "Łe opsion łe ga da èser un ojeto JSON vàłido.",
+	"apierror-categorytree-invalidjson-option": "L'opsion \"$1\" ła contien un vałor mìa vàłido."
+}

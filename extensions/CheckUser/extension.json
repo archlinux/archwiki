@@ -587,6 +587,22 @@
 				"CheckUserSuggestedInvestigationsCasePropertyManager"
 			]
 		},
+		"GlobalContributionsBlockHandler": {
+			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\GlobalContributionsBlockHandler",
+			"services": [
+				"CentralIdLookup",
+				"MainWANObjectCache",
+				"SpecialPageFactory"
+			]
+		},
+		"GlobalContributionsGlobalBlockHandler": {
+			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\GlobalContributionsGlobalBlockHandler",
+			"services": [
+				"CentralIdLookup",
+				"MainWANObjectCache",
+				"SpecialPageFactory"
+			]
+		},
 		"UserInfoCardCacheInvalidationHandler": {
 			"class": "MediaWiki\\Extension\\CheckUser\\HookHandler\\UserInfoCardCacheInvalidationHandler",
 			"services": [
@@ -666,15 +682,26 @@
 		"UserGroupsChanged": "groups",
 		"BlockIpComplete": [
 			"SuggestedInvestigationsAutoCloseOnUsersBlockedHandler",
-			"UserInfoCardCacheInvalidationHandler"
+			"UserInfoCardCacheInvalidationHandler",
+			"GlobalContributionsBlockHandler"
 		],
-		"UnblockUserComplete": "UserInfoCardCacheInvalidationHandler",
+		"UnblockUserComplete": [
+			"UserInfoCardCacheInvalidationHandler",
+			"GlobalContributionsBlockHandler"
+		],
 		"GlobalBlockingGlobalBlockAudit": [
 			"SuggestedInvestigationsAutoCloseOnGlobalBlockHandler",
-			"UserInfoCardCacheInvalidationOnGlobalBlockHandler"
+			"UserInfoCardCacheInvalidationOnGlobalBlockHandler",
+			"GlobalContributionsGlobalBlockHandler"
 		],
-		"GlobalBlockingGlobalUnblockAudit": "UserInfoCardCacheInvalidationOnGlobalBlockHandler",
-		"GlobalBlockingGlobalBlockLocalStatusChangeAudit": "UserInfoCardCacheInvalidationOnGlobalBlockHandler",
+		"GlobalBlockingGlobalUnblockAudit": [
+			"UserInfoCardCacheInvalidationOnGlobalBlockHandler",
+			"GlobalContributionsGlobalBlockHandler"
+		],
+		"GlobalBlockingGlobalBlockLocalStatusChangeAudit": [
+			"UserInfoCardCacheInvalidationOnGlobalBlockHandler",
+			"GlobalContributionsGlobalBlockHandler"
+		],
 		"CentralAuthGlobalUserLockStatusChanged": [
 			"SuggestedInvestigationsAutoCloseOnGlobalLockHandler",
 			"UserInfoCardCacheInvalidationOnGlobalLockHandler"

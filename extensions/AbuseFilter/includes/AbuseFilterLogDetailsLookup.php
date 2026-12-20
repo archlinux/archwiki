@@ -2,8 +2,10 @@
 
 namespace MediaWiki\Extension\AbuseFilter;
 
+use MediaWiki\Extension\AbuseFilter\Variables\VariablesBlobStore;
 use MediaWiki\Permissions\Authority;
 use StatusValue;
+use stdClass;
 use Wikimedia\IPUtils;
 use Wikimedia\Rdbms\IConnectionProvider;
 
@@ -19,7 +21,8 @@ class AbuseFilterLogDetailsLookup {
 	public function __construct(
 		private readonly IConnectionProvider $dbProvider,
 		private readonly AbuseFilterPermissionManager $afPermissionManager,
-		private readonly FilterLookup $filterLookup
+		private readonly FilterLookup $filterLookup,
+		private readonly VariablesBlobStore $varBlobStore
 	) {
 	}
 
@@ -40,7 +43,7 @@ class AbuseFilterLogDetailsLookup {
 	 */
 	public function getIPForAbuseFilterLog( Authority $authority, int $id ): StatusValue {
 		$row = $this->dbProvider->getReplicaDatabase()->newSelectQueryBuilder()
-			->select( [ 'afl_filter_id', 'afl_global', 'afl_ip_hex', 'afl_user_text' ] )
+			->select( [ 'afl_filter_id', 'afl_global', 'afl_ip_hex', 'afl_user_text', 'afl_var_dump' ] )
 			->from( 'abuse_filter_log' )
 			->where( [ 'afl_id' => $id ] )
 			->caller( __METHOD__ )
@@ -50,8 +53,7 @@ class AbuseFilterLogDetailsLookup {
 			return StatusValue::newFatal( 'abusefilter-log-nonexistent' );
 		}
 
-		$filter = $this->filterLookup->getFilter( $row->afl_filter_id, $row->afl_global );
-		if ( !$this->afPermissionManager->canSeeIPForFilterLog( $authority, $filter, $row->afl_user_text ) ) {
+		if ( !$this->canSeeIPForLogRow( $authority, $row ) ) {
 			return StatusValue::newFatal( 'abusefilter-log-cannot-see-details' );
 		}
 
@@ -80,7 +82,7 @@ class AbuseFilterLogDetailsLookup {
 	 */
 	public function getIPsForAbuseFilterLogs( Authority $authority, array $ids ): array {
 		$rows = $this->dbProvider->getReplicaDatabase()->newSelectQueryBuilder()
-			->select( [ 'afl_filter_id', 'afl_global', 'afl_ip_hex', 'afl_id', 'afl_user_text' ] )
+			->select( [ 'afl_filter_id', 'afl_global', 'afl_ip_hex', 'afl_id', 'afl_user_text', 'afl_var_dump' ] )
 			->from( 'abuse_filter_log' )
 			->where( [ 'afl_id' => $ids ] )
 			->caller( __METHOD__ )
@@ -88,8 +90,7 @@ class AbuseFilterLogDetailsLookup {
 
 		$returnArray = array_fill_keys( $ids, '' );
 		foreach ( $rows as $row ) {
-			$filter = $this->filterLookup->getFilter( $row->afl_filter_id, $row->afl_global );
-			if ( !$this->afPermissionManager->canSeeIPForFilterLog( $authority, $filter, $row->afl_user_text ) ) {
+			if ( !$this->canSeeIPForLogRow( $authority, $row ) ) {
 				$returnArray[$row->afl_id] = false;
 			} else {
 				$returnArray[$row->afl_id] = $row->afl_ip_hex ? IPUtils::formatHex( $row->afl_ip_hex ) : '';
@@ -97,6 +98,34 @@ class AbuseFilterLogDetailsLookup {
 		}
 
 		return $returnArray;
+	}
+
+	/**
+	 * Checks whether the given {@link Authority} can see the IP address for an abuse_filter_log row.
+	 *
+	 * For protected filters this checks access to the protected variables stored in the log entry,
+	 * so that restrictions on specific variables (e.g. those added via the
+	 * AbuseFilterCanViewProtectedVariables hook) are respected.
+	 *
+	 * @param Authority $authority
+	 * @param stdClass $row Must contain afl_filter_id, afl_global, afl_ip_hex, afl_user_text and afl_var_dump
+	 */
+	private function canSeeIPForLogRow( Authority $authority, stdClass $row ): bool {
+		$filter = $this->filterLookup->getFilter( $row->afl_filter_id, $row->afl_global );
+
+		$logVariables = [];
+		// The variables only matter if the user could otherwise see the details of the log entry
+		if ( $filter->isProtected() && $this->afPermissionManager->canSeeLogDetailsForFilter( $authority, $filter ) ) {
+			$logVariables = array_keys( $this->varBlobStore->loadVarDump( $row )->getVars() );
+			if ( !$logVariables ) {
+				// The variables could not be loaded, so assume that all protected variables are present
+				$logVariables = $this->afPermissionManager->getProtectedVariables();
+			}
+		}
+
+		return $this->afPermissionManager->canSeeIPForFilterLog(
+			$authority, $filter, $row->afl_user_text, $logVariables
+		);
 	}
 
 	/**

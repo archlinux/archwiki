@@ -267,7 +267,7 @@ abstract class EchoEventPresentationModel implements JsonSerializable, MessageLo
 	}
 
 	/**
-	 * @return string[]|false ['wikitext to display', 'username for GENDER'], false if no agent
+	 * @return string[] ['wikitext to display', 'username for GENDER']
 	 *
 	 * We have to display wikitext so we can add CSS classes for revision deleted user.
 	 * The goal of this function is for callers not to worry about whether
@@ -277,11 +277,14 @@ abstract class EchoEventPresentationModel implements JsonSerializable, MessageLo
 	 * [ $formattedName, $genderName ] = $this->getAgentForOutput();
 	 * $msg->params( $formattedName, $genderName );
 	 * @endcode
+	 *
+	 * Avoid calling this method if the event has no agent.
+	 * If called anyway, it will return a placeholder entry.
 	 */
-	final protected function getAgentForOutput() {
+	final protected function getAgentForOutput(): array {
 		$agent = $this->event->getAgent();
 		if ( !$agent ) {
-			return false;
+			$agent = MediaWikiServices::getInstance()->getActorStore()->getUnknownActor();
 		}
 
 		if ( $this->userCan( RevisionRecord::DELETED_USER ) ) {

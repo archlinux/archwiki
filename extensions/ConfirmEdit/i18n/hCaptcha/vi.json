@@ -5,5 +5,24 @@
 			"Nvdtn19"
 		]
 	},
-	"hcaptcha-createaccount": "Để bảo vệ wiki khỏi việc tạo tài khoản tự động, vui lòng giải quyết hCaptcha sau:"
+	"hcaptcha-desc": "Mô đun [https://www.hcaptcha.com/ hCaptcha] dành cho Confirm Edit",
+	"hcaptcha-edit": "Để bảo vệ wiki khỏi việc spam sửa đổi tự động, vui lòng hoàn thành bước xác minh hCaptcha sau đây:",
+	"hcaptcha-addurl": "Sửa đổi của bạn có chứa liên kết bên ngoài mới. Để bảo vệ wiki khỏi spam tự động, vui lòng hoàn thành bước xác minh hCaptcha sau đây:",
+	"hcaptcha-badlogin": "Để bảo vệ wiki khỏi việc bẻ khóa mật khẩu tự động, vui lòng hoàn thành bước xác minh hCaptcha sau đây:",
+	"hcaptcha-createaccount": "Để đảm bảo an toàn cho wiki và ngăn việc đăng ký tài khoản tự động, vui lòng hoàn thành hCaptcha sau đây:",
+	"hcaptcha-createaccount-fail": "Có vẻ như bạn chưa hoàn thành hCaptcha.",
+	"hcaptcha-create": "Để bảo vệ wiki khỏi việc tạo trang tự động, vui lòng hoàn thành bước xác minh hCaptcha sau đây:",
+	"hcaptcha-help": "Vui lòng hoàn thành xác minh hCaptcha và gửi lại giá trị phản hồi dưới dạng captchaWord.",
+	"hcaptcha-privacy-policy": "Trang web này được bảo vệ bởi hCaptcha. [https://www.hcaptcha.com/privacy Chính sách quyền riêng tư] và [https://www.hcaptcha.com/term Điều khoản dịch vụ] của hCaptcha được áp dụng.",
+	"hcaptcha-challenge-closed": "Để tiếp tục, bạn phải hoàn thành captcha.",
+	"hcaptcha-challenge-expired": "Thời hạn để hoàn thành captcha đã hết hạn. Xin hãy thử lại.",
+	"hcaptcha-generic-error": "Có lỗi khi tải biểu mẫu. Để tiếp tục, bạn sẽ cần phải tải lại trang.",
+	"hcaptcha-internal-error": "Có một lỗi nội bộ khi gửi biểu mẫu. Xin hãy thử lại.",
+	"hcaptcha-network-error": "Có lỗi mạng khi gửi biểu mẫu. Xin hãy đảm bảo bạn có kết nối ổn định và thử lại.",
+	"hcaptcha-rate-limited": "Có quá nhiều lần thử hoàn thành CAPTCHA. Vui lòng đợi một lát rồi thử lại.",
+	"hcaptcha-loading-indicator-label": "Vui lòng chờ trong khi biểu mẫu đang được tải...",
+	"hcaptcha-missing-token": "Biểu mẫu vẫn đang được tải. Vui lòng chờ vài giây rồi thử lại.",
+	"hcaptcha-noscript": "Trang này yêu cầu JavaScript để hoạt động. Hãy bật JavaScript trong phần cài đặt trình duyệt, sau đó tải lại trang.",
+	"hcaptcha-force-show-captcha-edit": "Vui lòng gửi lại biểu mẫu và hoàn thành bước xác minh để lưu sửa đổi của bạn.",
+	"hcaptcha-visual-editor-error-handler-warning": "Vui lòng gửi lại biểu mẫu để lưu sửa đổi của bạn."
 }

@@ -6,7 +6,7 @@
 		]
 	},
 	"vector-languages": "taq ch'ab'äl",
-	"vector-language-button-label": "{{K'IYIL:$1|$1 ch'ab'äl|$1 taq ch'ab'äl}}",
+	"vector-language-button-label": "{{PLURAL:$1|$1 ch'ab'äl|$1 taq ch'ab'äl}}",
 	"vector-no-language-button-label": "tiya' jun chik ch'ab'äl",
 	"vector-action-addsection": "K'ak'a' peraj",
 	"vector-view-create": "Tatz'uku'",

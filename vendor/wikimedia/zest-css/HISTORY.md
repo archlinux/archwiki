@@ -1,5 +1,18 @@
 # Release History
 
+## zest-css 4.1.3 (2026-11-06)
+* Empty attribute values never match the `^=`, `$=`, or `*=` operators.
+* Unknown attribute operators now throw an InvalidArgumentException (or
+  the subclass's bad-selector exception) when the selector is parsed.
+* Allow 'scope' to be supplied via $opts in Zest::matches()
+* For consistency, allow 'scope' via $opts to override $context in
+  Zest::find().
+
+## zest-css 4.1.2 (2026-06-04)
+* Add optional ZestJQ entrypoint providing an attribute operator which
+  operates on JSON-values attributes.
+* Dependency updates.
+
 ## zest-css 4.1.1 (2026-02-13)
 * Update wikimedia/remex-html ^5.1.0 || ^6.0.0 (dev dependency)
 * Optimize ::getElementsById() on PHP 8.4

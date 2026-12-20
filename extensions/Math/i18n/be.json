@@ -16,6 +16,7 @@
 		]
 	},
 	"math-desc": "Выводзіць матэматычныя формулы, запісаныя паміж тэгамі <code>&lt;math&gt;</code> і <code>&lt;/math&gt;</code>",
+	"popups-settings-option-math-tooltip": "Тлумачэнне матэматычных формул пры навядзенні курсора",
 	"math-visualeditor-mwchemdialog-title": "Хімічную формулу",
 	"math-visualeditor-mwlatexcontextitem-quickedit": "Хуткая праўка",
 	"math-visualeditor-mwlatexdialog-card-formula": "Формула",
@@ -82,7 +83,9 @@
 	"math_unknown_error": "невядомая памылка",
 	"math_unknown_function": "невядомая функцыя \"$1\"",
 	"mw-math-latexml": "LaTeXML (эксперыментальна; ужывае MathML)",
-	"mw-math-mathml": "SVG (можна ўключыць з дапамогай дапаўнення браўзера)",
+	"mw-math-mathjax": "MathML з SVG-выявай (прамалёўка MathJax на баку карыстальніка)",
+	"mw-math-mathml": "MathML з SVG-выявай (прамалёўка MathJax на баку сервера)",
+	"mw-math-native": "толькі MathML",
 	"mw-math-source": "Пакідаць у выглядзе LaTeX (для тэкставых браўзераў)",
 	"prefs-math": "Матэматыка",
 	"mathwikibase": "Інфармацыя па матэматычных формулах",

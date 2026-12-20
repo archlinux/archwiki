@@ -47,6 +47,7 @@ class NukeAssociatedQueryBuilder {
 				'talk.page_namespace',
 				'talk.page_title',
 				'actor_name',
+				'actor_deleted' => 'first.rev_deleted',
 				'subject_page_id' => 'subject.page_id',
 			] )
 			->distinct()
@@ -96,6 +97,7 @@ class NukeAssociatedQueryBuilder {
 				'rdpage.page_namespace',
 				'rdpage.page_title',
 				'actor_name',
+				'actor_deleted' => 'first.rev_deleted',
 				'target_page_id' => 'target.page_id'
 			] )
 			->distinct()

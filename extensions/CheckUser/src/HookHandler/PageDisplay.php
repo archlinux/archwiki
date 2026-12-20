@@ -148,14 +148,13 @@ class PageDisplay implements BeforePageDisplayHook, OutputPageParserOutputHook {
 				$this->config->get( 'CheckUserSuggestedInvestigationsEnabled' );
 		}
 
+		$isSitewideBlocked = (bool)$authority->getBlock()?->isSitewide();
 		$out->addJsConfigVars( [
 			'wgCUDMaxAge' => $this->config->get( 'CUDMaxAge' ),
-			'wgCheckUserCanViewCheckUserLog' =>
-				$authority->isAllowed( 'checkuser-log' ),
+			'wgCheckUserCanViewCheckUserLog' => $authority->isAllowed( 'checkuser-log' ) && !$isSitewideBlocked,
 			'wgCheckUserCanBlock' =>
 				$authority->isAllowed( 'block' ),
-			'wgCheckUserCanPerformCheckUser' =>
-				$authority->isAllowed( 'checkuser' ),
+			'wgCheckUserCanPerformCheckUser' => $authority->isAllowed( 'checkuser' ) && !$isSitewideBlocked,
 			'wgCheckUserCanAccessTemporaryAccountLog' =>
 				$authority->isAllowed( 'checkuser-temporary-account-log' ),
 			'wgCheckUserCanViewSuggestedInvestigations' =>

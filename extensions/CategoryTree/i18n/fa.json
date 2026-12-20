@@ -11,7 +11,8 @@
 			"Leyth",
 			"Mjbmr",
 			"Rtemis",
-			"ZxxZxxZ"
+			"ZxxZxxZ",
+			"LProfo"
 		]
 	},
 	"categorytree": "درخت رده",
@@ -25,7 +26,7 @@
 	"categorytree-mode-label": "حالت:",
 	"categorytree-mode-categories": "فقط رده‌ها",
 	"categorytree-mode-pages": "صفحه‌های غیر از پرونده‌ها",
-	"categorytree-mode-all": "تمام صفحه‌ها",
+	"categorytree-mode-all": "همهٔ صفحه‌ها",
 	"categorytree-collapse": "نهفتن",
 	"categorytree-expand": "گسترش",
 	"categorytree-member-counts": "شامل {{PLURAL:$1|یک زیررده|$1 زیررده}}، {{PLURAL:$2|یک صفحه|$2 صفحه}} و {{PLURAL:$3|یک پرونده|$3 پرونده}} است",

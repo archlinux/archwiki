@@ -2,38 +2,12 @@
 
 namespace MediaWiki\Extension\AbuseFilter\Hooks\Handlers;
 
-use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\AbuseFilter\Maintenance\MigrateActorsAF;
 use MediaWiki\Extension\AbuseFilter\Maintenance\PopulateAbuseFilterLogIPHex;
 use MediaWiki\Installer\DatabaseUpdater;
 use MediaWiki\Installer\Hook\LoadExtensionSchemaUpdatesHook;
-use MediaWiki\Language\MessageLocalizer;
-use MediaWiki\MediaWikiServices;
-use MediaWiki\User\User;
-use MediaWiki\User\UserFactory;
-use MediaWiki\User\UserGroupManager;
 
 class SchemaChangesHandler implements LoadExtensionSchemaUpdatesHook {
-	public function __construct(
-		private readonly MessageLocalizer $messageLocalizer,
-		private readonly UserGroupManager $userGroupManager,
-		private readonly UserFactory $userFactory
-	) {
-	}
-
-	/**
-	 * @note The hook doesn't allow injecting services!
-	 * @codeCoverageIgnore
-	 * @return self
-	 */
-	public static function newFromGlobalState(): self {
-		return new self(
-			// @todo Use a proper MessageLocalizer once available (T247127)
-			RequestContext::getMain(),
-			MediaWikiServices::getInstance()->getUserGroupManager(),
-			MediaWikiServices::getInstance()->getUserFactory()
-		);
-	}
 
 	/**
 	 * @codeCoverageIgnore This is tested by installing or updating MediaWiki
@@ -220,26 +194,5 @@ class SchemaChangesHandler implements LoadExtensionSchemaUpdatesHook {
 			'abuse_filter_log', 'afl_ip',
 			"$dir/$dbType/patch-drop-afl_ip.sql"
 		);
-
-		$updater->addExtensionUpdate( [ [ $this, 'createAbuseFilterUser' ] ] );
-	}
-
-	/**
-	 * Updater callback to create the AbuseFilter user after the user tables have been updated.
-	 * @param DatabaseUpdater $updater
-	 * @return bool
-	 */
-	public function createAbuseFilterUser( DatabaseUpdater $updater ): bool {
-		$username = $this->messageLocalizer->msg( 'abusefilter-blocker' )->inContentLanguage()->text();
-		$user = $this->userFactory->newFromName( $username );
-
-		if ( $user && !$updater->updateRowExists( 'create abusefilter-blocker-user' ) ) {
-			$user = User::newSystemUser( $username, [ 'steal' => true ] );
-			$updater->insertUpdateRow( 'create abusefilter-blocker-user' );
-			// Promote user so it doesn't look too crazy.
-			$this->userGroupManager->addUserToGroup( $user, 'sysop' );
-			return true;
-		}
-		return false;
 	}
 }

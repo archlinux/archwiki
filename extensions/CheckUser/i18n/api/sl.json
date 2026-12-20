@@ -40,7 +40,16 @@
 	"checkuser-rest-property-desc-active-local-blocks-all": "Skupno število aktivnih blokiranj v vseh vikijih",
 	"checkuser-rest-property-desc-past-blocks-local": "Število preteklih blokiranj v lokalnem vikiju",
 	"checkuser-rest-param-desc-temp-account-name": "Ime začasnega računa za poizvedbo",
+	"checkuser-rest-response-desc-temp-account": "Odgovor, ki vsebuje IP-naslove, povezane z imenom začasnega računa",
+	"checkuser-rest-property-desc-ips": "Seznam IP-naslovov, ki jih uporablja začasni račun",
+	"checkuser-rest-property-desc-auto-reveal": "Ali je za izvajalca omogočeno samodejno razkritje začasnih računov",
 	"checkuser-rest-property-desc-temp-account-name-item": "Ime začasnega računa",
 	"checkuser-rest-request-property-desc-user-params": "Parametri za pridobitev IP-jev določenega začasnega uporabnika",
-	"checkuser-rest-response-desc-connected-temp-accounts": "Odgovor, ki vsebuje začsne račune, ki so urejali z istih IP-naslovov kot ciljni začasni račun"
+	"checkuser-rest-response-desc-batch": "Odgovor, ki vsebuje IP-naslove, preslikane na ciljne začasne račune, in zahtevane ID-je",
+	"checkuser-rest-response-desc-connected-temp-accounts": "Odgovor, ki vsebuje začsne račune, ki so urejali z istih IP-naslovov kot ciljni začasni račun",
+	"checkuser-rest-property-desc-ips-used-count": "Število IP-naslovov, ki jih uporablja ciljni začasni račun",
+	"checkuser-rest-endpoint-summary-temp-account": "Pridobitev IP-naslovov za začasni račun",
+	"checkuser-rest-endpoint-summary-temp-account-ip": "Pridobitev začasnih računov za IP-naslov",
+	"checkuser-rest-endpoint-summary-batch-temp-account": "Pridobitev IP-naslovov za paket začasnih računov",
+	"checkuser-rest-endpoint-summary-connected-temp-accounts": "Izpis povezanih začasnih računov"
 }

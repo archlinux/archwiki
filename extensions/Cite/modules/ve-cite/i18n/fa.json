@@ -58,7 +58,7 @@
 	"cite-ve-dialog-reference-editing-reused-short": "{{PLURAL:$1|یک|$1}} بار استفاده شده است",
 	"cite-ve-dialog-reference-editing-reused": "این ارجاع {{PLURAL:$1|یک|$1}} بار در این صفحه استفاده شده است.",
 	"cite-ve-dialog-reference-editing-reused-long": "این ارجاع {{PLURAL:$1|یک|2=دو|$1 بار}} در این صفحه استفاده شده است. تغییرات اینجا بر همهٔ جاهایی که این ارجاع استفاده شده است اعمال می‌شود.",
-	"cite-ve-dialog-reference-editing-details-placeholder": "محتوای اضافه شده به ورودی در اینجا نمایش داده می‌شود.",
+	"cite-ve-dialog-reference-editing-details-placeholder": "محتوای افزوده‌شده به ورودی در اینجا نمایش داده می‌شود.",
 	"cite-ve-dialog-reference-missing-parent-ref": "این جزئیات به مرجعی مرتبط هستند که یا وجود ندارد یا در یک الگو یا بلوک تولید شده دیگر تعریف شده است. در حال حاضر، فقط می‌توان آن را در حالت مبدأ اصلاح یا ویرایش کرد.",
 	"cite-ve-dialog-reference-options-group-label": "استفاده از این گروه",
 	"cite-ve-dialog-reference-options-group-placeholder": "ارجاعات عمومی",

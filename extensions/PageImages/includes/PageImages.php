@@ -34,32 +34,28 @@ class PageImages implements
 	BeforePageDisplayHook,
 	InfoActionHook
 {
-	/**
-	 * @const value for free images
-	 */
+	/** Parameter for PageImages::getPropNames */
 	public const LICENSE_FREE = 'free';
 
-	/**
-	 * @const value for images with any type of license
-	 */
+	/** Parameter for PageImages::getPropNames */
 	public const LICENSE_ANY = 'any';
 
 	/**
-	 * Page property used to store the best page image information.
+	 * Page property used to store the best page image name.
+	 *
 	 * If the best image is the same as the best image with free license,
 	 * then nothing is stored under this property.
-	 * Note changing this value is not advised as it will invalidate all
-	 * existing page property names on a production instance
-	 * and cause them to be regenerated.
+	 *
+	 * NOTE: Avoid changing this property, because it would invalidate all
+	 * existing page_prop data in production and cause data to be appear
+	 * missing until regenerated.
+	 *
 	 * @see self::PROP_NAME_FREE
 	 */
 	public const PROP_NAME = 'page_image';
 
 	/**
-	 * Page property used to store the best free page image information
-	 * Note changing this value is not advised as it will invalidate all
-	 * existing page property names on a production instance
-	 * and cause them to be regenerated.
+	 * Page property used to store the best freely-licensed page image name.
 	 */
 	public const PROP_NAME_FREE = 'page_image_free';
 
@@ -90,18 +86,10 @@ class PageImages implements
 				$settings->getConfig()->get( MainConfigNames::ContentNamespaces )
 			);
 		}
-	}
-
-	/**
-	 * Get property name used in page_props table. When a page image
-	 * is stored it will be stored under this property name on the corresponding
-	 * article.
-	 *
-	 * @param bool $isFree Whether the image is a free-license image
-	 * @return string
-	 */
-	public static function getPropName( bool $isFree ): string {
-		return $isFree ? self::PROP_NAME_FREE : self::PROP_NAME;
+		// Tests that parse images can run without database access. The denylist needs the database.
+		if ( defined( 'MW_PHPUNIT_TEST' ) ) {
+			$settings->overrideConfigValue( 'PageImagesDenylist', [] );
+		}
 	}
 
 	/**
@@ -117,16 +105,15 @@ class PageImages implements
 	 */
 	public static function getPropNames( string $license ) {
 		if ( $license === self::LICENSE_FREE ) {
-			return self::getPropName( true );
+			return self::PROP_NAME_FREE;
 		}
-		return [ self::getPropName( true ), self::getPropName( false ) ];
+		return [ self::PROP_NAME_FREE, self::PROP_NAME ];
 	}
 
 	/**
 	 * Return page image for a given title
 	 *
-	 * @param Title $title Title to get page image for
-	 * @return File|null
+	 * NOTE: Don't call during pageview to avoid DB queries (T347123), call getImageForPageview instead.
 	 */
 	public function getImage( Title $title ): ?File {
 		self::$cache ??= new MapCacheLRU( 100 );
@@ -136,28 +123,22 @@ class PageImages implements
 			fn () => $this->fetchPageImage( $title )
 		);
 
-		// Cast false to null
-		return $file ?: null;
+		return $file;
 	}
 
-	/**
-	 * @param Title $title Title to get page image for
-	 * @return File|null|false
-	 */
-	private function fetchPageImage( Title $title ) {
+	private function fetchPageImage( Title $title ): ?File {
 		if ( !$title->canExist() ) {
 			// Optimization: Do not query for special pages or other titles never in the database
-			return false;
+			return null;
 		}
 
 		if ( $title->inNamespace( NS_FILE ) ) {
-			return $this->repoGroup->findFile( $title );
+			return $this->repoGroup->findFile( $title ) ?: null;
 		}
 
 		$pageId = $title->getArticleID();
 		if ( !$pageId ) {
 			// No page id to select from
-			// Allow caching, cast null to false later
 			return null;
 		}
 
@@ -169,15 +150,36 @@ class PageImages implements
 				'pp_page' => $pageId,
 				'pp_propname' => [ self::PROP_NAME, self::PROP_NAME_FREE ]
 			] )
+			// If best and free are both set, we return best (which sorts first).
 			->orderBy( 'pp_propname' )
 			->caller( __METHOD__ )
 			->fetchField();
 		if ( !$fileName ) {
-			// Return not found without caching.
-			return false;
+			return null;
 		}
 
-		return $this->repoGroup->findFile( $fileName );
+		// Cast false to null
+		return $this->repoGroup->findFile( $fileName ) ?: null;
+	}
+
+	public function getImageForPageview( OutputPage $output ): ?File {
+		$title = $output->getTitle();
+		if ( !$title || !$title->canExist() ) {
+			return null;
+		}
+
+		if ( $title->inNamespace( NS_FILE ) ) {
+			return $this->repoGroup->findFile( $title ) ?: null;
+		}
+
+		$fileName = $output->getMetadata()->getPageProperty( self::PROP_NAME )
+			?: $output->getMetadata()->getPageProperty( self::PROP_NAME_FREE );
+		if ( !$fileName ) {
+			return null;
+		}
+
+		// Cast false to null
+		return $this->repoGroup->findFile( $fileName ) ?: null;
 	}
 
 	/**
@@ -274,7 +276,9 @@ class PageImages implements
 		if ( !$out->getConfig()->get( 'PageImagesOpenGraph' ) ) {
 			return;
 		}
-		$imageFile = $this->getImage( $out->getContext()->getTitle() );
+		$imageFile = $out->isArticle()
+			? $this->getImageForPageview( $out )
+			: $this->getImage( $out->getContext()->getTitle() );
 		if ( !$imageFile ) {
 			$fallback = $out->getConfig()->get( 'PageImagesOpenGraphFallbackImage' );
 			if ( $fallback ) {

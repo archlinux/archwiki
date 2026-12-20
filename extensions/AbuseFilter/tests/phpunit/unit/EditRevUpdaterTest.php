@@ -9,6 +9,7 @@ use MediaWiki\Linker\LinkTarget;
 use MediaWiki\Page\WikiPage;
 use MediaWiki\Revision\MutableRevisionRecord;
 use MediaWiki\Revision\RevisionLookup;
+use MediaWiki\Session\Session;
 use MediaWiki\Title\Title;
 use MediaWiki\Title\TitleValue;
 use MediaWikiUnitTestCase;
@@ -44,7 +45,8 @@ class EditRevUpdaterTest extends MediaWikiUnitTestCase {
 	private function getUpdater(
 		?IDatabase $localDB = null,
 		?IDatabase $centralDB = null,
-		?RevisionLookup $revLookup = null
+		?RevisionLookup $revLookup = null,
+		?Session $session = null
 	): EditRevUpdater {
 		$lbFactory = $this->createMock( LBFactory::class );
 		$lbFactory->method( 'getPrimaryDatabase' )
@@ -54,12 +56,38 @@ class EditRevUpdaterTest extends MediaWikiUnitTestCase {
 		$dbManager->method( 'getPrimaryDatabase' )
 			->willReturn( $centralDB ?? $this->createMock( IDatabase::class ) );
 
-		return new EditRevUpdater(
+		$updater = new EditRevUpdater(
 			$dbManager,
 			$revLookup ?? $this->createMock( RevisionLookup::class ),
 			$lbFactory,
 			'fake-wiki-id'
 		);
+		$updater->setSession( $session ?? $this->createMock( Session::class ) );
+		return $updater;
+	}
+
+	/**
+	 * @return Session A session that keeps its values in memory
+	 */
+	private function getMemorySession(): Session {
+		$data = [];
+		$session = $this->createMock( Session::class );
+		$session->method( 'get' )->willReturnCallback(
+			static function ( $key ) use ( &$data ) {
+				return $data[$key] ?? null;
+			}
+		);
+		$session->method( 'set' )->willReturnCallback(
+			static function ( $key, $value ) use ( &$data ) {
+				$data[$key] = $value;
+			}
+		);
+		$session->method( 'remove' )->willReturnCallback(
+			static function ( $key ) use ( &$data ) {
+				unset( $data[$key] );
+			}
+		);
+		return $session;
 	}
 
 	private function getPageAndRev( LinkTarget $target ): array {
@@ -159,6 +187,28 @@ class EditRevUpdaterTest extends MediaWikiUnitTestCase {
 		$updater->setLogIdsForTarget( $badTitleValue, $badIDs );
 
 		$this->assertTrue( $updater->updateRev( $page, $rev ) );
+	}
+
+	public function testUpdateRev_pendingWarnLogs() {
+		$titleValue = new TitleValue( NS_PROJECT, 'EditRevUpdater' );
+		[ $page, $rev ] = $this->getPageAndRev( $titleValue );
+		$localDB = $this->createMock( IDatabase::class );
+		$localDB->expects( $this->once() )->method( 'newUpdateQueryBuilder' )
+			->willReturnCallback( static function () use ( $localDB ) {
+				return new UpdateQueryBuilder( $localDB );
+			} );
+		$centralDB = $this->createNoOpMock( IDatabase::class );
+		$session = $this->getMemorySession();
+		$updater = $this->getUpdater( $localDB, $centralDB, null, $session );
+		$updater->setLastEditPage( $page );
+		// Logged by an earlier request that only warned the user
+		$updater->addPendingWarnLogIds( $titleValue, [ 'local' => [ 1 ], 'global' => [] ] );
+
+		$this->assertTrue( $updater->updateRev( $page, $rev ) );
+
+		// The pending IDs are used once
+		$updater->setLastEditPage( $page );
+		$this->assertFalse( $updater->updateRev( $page, $rev ) );
 	}
 
 	public function testClearLastEditPage() {

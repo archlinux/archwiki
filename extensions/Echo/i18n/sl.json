@@ -189,6 +189,7 @@
 	"notification-header-thank-you-1000000-edit": "Pravkar ste {{GENDER:$2|opravili}} {{GENDER:$2|svoje}} milijonto urejanje. Hvala vam za {{GENDER:$2|vaš}} naravnost osupljiv doprinos!",
 	"notification-header-thank-you-10000000-edit": "Pravkar ste {{GENDER:$2|opravili}} {{GENDER:$2|svoje}} milijonto urejanje. Hvala vam za {{GENDER:$2|vaš}} naravnost osupljiv doprinos!",
 	"notification-link-thank-you-edit": "{{GENDER:$1|Vaše}} urejanje",
+	"echo-category-title-edited-other-users-js": "Urejanja uporabniškega JavaScripta",
 	"notification-link-text-view-edit": "Ogled urejanja",
 	"notification-link-article-reminder": "Ogled strani",
 	"notification-link-api-triggered": "Ogled strani",

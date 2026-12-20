@@ -3,11 +3,14 @@
 		"authors": [
 			"Anzx",
 			"~aanzx",
-			"ಮಲ್ನಾಡಾಚ್ ಕೊಂಕ್ಣೊ"
+			"ಮಲ್ನಾಡಾಚ್ ಕೊಂಕ್ಣೊ",
+			"Srf123"
 		]
 	},
 	"skinname-monobook": "ಮೊನೊಬುಕ್",
 	"monobook-more-actions": "ಇನ್ನಷ್ಟು",
+	"monobook-notifications-link": "ಸೂಚನೆಗಳು ($1)",
+	"monobook-notifications-link-none": "ಸೂಚನೆಗಳು",
 	"monobook-view-history": "ಇತಿಹಾಸ",
 	"monobook-action-undelete": "{{PLURAL:$1|ಒಂದು ಸಂಪಾದನೆಯ|$1 ಸಂಪಾದನೆಗಳ}} ಅಳಿಸುವಿಕೆಯನ್ನು ತೊಡೆದುಹಾಕು"
 }

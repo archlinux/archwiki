@@ -99,7 +99,8 @@ class QueryAbuseLog extends ApiQueryBase {
 		$isCentral = $this->getConfig()->get( 'AbuseFilterIsCentral' );
 		$fld_wiki = $isCentral && isset( $prop['wiki'] );
 
-		if ( $fld_details ) {
+		if ( $fld_details || $params['filter'] ) {
+			// TODO: Tell which parameter requires the permission
 			$this->checkUserRightsAny( 'abusefilter-log-detail' );
 		}
 
@@ -231,6 +232,7 @@ class QueryAbuseLog extends ApiQueryBase {
 		}
 
 		$this->addWhereIf( [ 'afl_deleted' => 0 ], !$this->afPermManager->canSeeHiddenLogEntries( $performer ) );
+		$this->addWhere( $this->abuseLogConditionFactory->getFilterVisibilityConds( $performer ) );
 
 		if ( $searchFilters ) {
 			// @todo Avoid code duplication with SpecialAbuseLog::showList
@@ -326,25 +328,26 @@ class QueryAbuseLog extends ApiQueryBase {
 				$entry['details'] = [];
 				if ( $canSeeDetails ) {
 					$vars = $this->afVariablesBlobStore->loadVarDump( $row );
-					$varManager = $this->afVariablesManager;
-					$entry['details'] = $varManager->exportAllVars( $vars );
+					$details = $this->afVariablesManager->exportAllVars( $vars );
 
-					$usedProtectedVars = $this->afPermManager
-						->getUsedProtectedVariables( array_keys( $entry['details'] ) );
-					if ( $usedProtectedVars ) {
-						// Unset the variable if the user can't see protected variables.
-						// Additionally, a protected variable is considered used if the key exists
-						// but since it can have a null value, check isset before logging access
+					// If the log contains protected variables the user cannot see, don't show them the details
+					// even if they can see the associated filter. This can happen when the associated filter has
+					// changed what variables it uses such that a different set of users can see the filter.
+					$usedProtectedVars = $this->afPermManager->getUsedProtectedVariables( array_keys( $details ) );
+					if (
+						!$usedProtectedVars ||
+						$this->afPermManager->canViewProtectedVariables( $performer, $usedProtectedVars )->isGood()
+					) {
+						$entry['details'] = $details;
+					}
+
+					if ( $entry['details'] && $usedProtectedVars ) {
+						// A protected variable is considered used if the key exists, but since it can have
+						// a null value, check isset before logging access
 						$protectedVariableValuesShown = [];
 						foreach ( $usedProtectedVars as $protectedVariable ) {
 							if ( isset( $entry['details'][$protectedVariable] ) ) {
-								if ( $this->afPermManager->canViewProtectedVariables(
-									$performer, [ $protectedVariable ]
-								)->isGood() ) {
-									$protectedVariableValuesShown[] = $protectedVariable;
-								} else {
-									$entry['details'][$protectedVariable] = '';
-								}
+								$protectedVariableValuesShown[] = $protectedVariable;
 							}
 						}
 

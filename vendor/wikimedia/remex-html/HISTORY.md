@@ -1,5 +1,14 @@
 # Release History
 
+## RemexHtml 6.0.2 (2026-12-02)
+* Fix type error in DOMBuilder when attribute name is a number.
+* Replace deprecated spl_object_hash() with spl_object_id().
+* Update dependencies.
+
+## RemexHtml 6.0.1 (2026-05-06)
+* Fix unexpected conversion of attributes with numeric names to ints.
+* Update code style; declare strict types.
+
 ## RemexHtml 6.0.0 (2026-02-13)
 * New defaults for DOMBuilder:
   - 'domImplementationClass' defaults to \Dom\Implementation on PHP 8.4.

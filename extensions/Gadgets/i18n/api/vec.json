@@ -1,0 +1,29 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"apihelp-query+gadgetcategories-summary": "El restituise na lista de sesion de gadget.",
+	"apihelp-query+gadgetcategories-param-prop": "Cuałe informasion otègnar so łe sesion dei gadget:",
+	"apihelp-query+gadgetcategories-paramvalue-prop-name": "Nome interno de ła sesion.",
+	"apihelp-query+gadgetcategories-paramvalue-prop-title": "Tìtoło de ła sesion.",
+	"apihelp-query+gadgetcategories-paramvalue-prop-members": "Nùmaro de gadget inte ła sesion.",
+	"apihelp-query+gadgetcategories-param-names": "Nomi de łe sesion da recuparar.",
+	"apihelp-query+gadgetcategories-example-1": "Otien na lista de łe sesion de gadget esistenti",
+	"apihelp-query+gadgetcategories-example-2": "Otien tute łe informasion so łe sesion ciamàe \"foo\" e \"bar\"",
+	"apihelp-query+gadgets-summary": "El restituise na lista dei gadget doparà in sta wiki.",
+	"apihelp-query+gadgets-param-prop": "Cuałe informasion otègnar soi gadget:",
+	"apihelp-query+gadgets-paramvalue-prop-id": "ID interno del gadget.",
+	"apihelp-query+gadgets-paramvalue-prop-metadata": "I metadati del gadget.",
+	"apihelp-query+gadgets-paramvalue-prop-desc": "Descrision del gadget trasformada in HTML (ła pol èsar łenta, dòparała soło se davero nesesario).",
+	"apihelp-query+gadgets-param-categories": "Da cuałe categorie recuparar i gadget.",
+	"apihelp-query+gadgets-param-ids": "ID dei gadget da recuparar.",
+	"apihelp-query+gadgets-param-allowedonly": "Ełenca soło i gadget consentìi a l'utensa corente.",
+	"apihelp-query+gadgets-param-enabledonly": "Ełenca soło i gadget ativà da l'utensa corente.",
+	"apihelp-query+gadgets-example-1": "Otien na lista de gadget co łe so descrision",
+	"apihelp-query+gadgets-example-2": "Otien na lista de gadget co tute łe proprietà posìbiłi",
+	"apihelp-query+gadgets-example-3": "Otien na lista de gadget de ła categoria \"foo\"",
+	"apihelp-query+gadgets-example-4": "Otien informasion soi gadget \"foo\" e \"bar\"",
+	"apihelp-query+gadgets-example-5": "Otien na lista dei gadget ativà da l'utensa corente"
+}

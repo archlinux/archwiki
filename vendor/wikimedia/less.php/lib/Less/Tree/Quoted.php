@@ -1,4 +1,6 @@
 <?php
+declare( strict_types = 1 );
+
 /**
  * @private
  */
@@ -25,17 +27,13 @@ class Less_Tree_Quoted extends Less_Tree implements Less_Tree_HasValueProperty {
 	public function __construct( $str, $content = '', $escaped = true, $index = false, $currentFileInfo = null ) {
 		$this->escaped = $escaped;
 		$this->value = $content;
-		if ( $str ) {
-			$this->quote = $str[0];
-		}
+		$this->quote = $str[0] ?? '';
 		$this->index = $index;
 		$this->currentFileInfo = $currentFileInfo;
+		$this->allowRoot = $escaped;
 	}
 
-	/**
-	 * @see Less_Tree::genCSS
-	 */
-	public function genCSS( $output ) {
+	public function genCSS( ?Less_Environment $context, $output ) {
 		if ( !$this->escaped ) {
 			$output->add( $this->quote, $this->currentFileInfo, $this->index );
 		}

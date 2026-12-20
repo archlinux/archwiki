@@ -44,7 +44,7 @@ class HCaptchaDatabaseTest extends MediaWikiIntegrationTestCase {
 		// Set up the request and context such that no captcha word is provided,
 		// so that the captcha check will fail
 		$user = $this->getTestUser()->getUser();
-		$title = $this->getNonexistingTestPage()->getTitle();
+		$title = Title::makeTitle( $this->getDefaultWikitextNS(), 'Test page' );
 		$status = Status::newGood();
 		$context = RequestContext::getMain();
 		$context->setUser( $user );
@@ -100,7 +100,7 @@ class HCaptchaDatabaseTest extends MediaWikiIntegrationTestCase {
 		// causes hCaptcha to be considered not passed and so causes a CAPTCHA edit failure
 		$context = new RequestContext();
 		$context->setUser( $user );
-		$title = Title::makeTitle( NS_MAIN, 'ForceShowCaptchaTestPage' );
+		$title = Title::makeTitle( $this->getDefaultWikitextNS(), 'ForceShowCaptchaTestPage' );
 		$context->setTitle( $title );
 		$context->setRequest( new FauxRequest( [ 'captchaword' => 'abcdef' ], true ) );
 

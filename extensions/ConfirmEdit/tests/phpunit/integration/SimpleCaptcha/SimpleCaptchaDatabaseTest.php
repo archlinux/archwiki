@@ -150,7 +150,7 @@ class SimpleCaptchaDatabaseTest extends MediaWikiIntegrationTestCase {
 		);
 
 		$user = $this->getTestUser()->getUser();
-		$title = $this->getNonexistingTestPage()->getTitle();
+		$title = Title::makeTitle( $this->getDefaultWikitextNS(), 'Test page' );
 		$status = Status::newGood();
 		$context = RequestContext::getMain();
 		$context->setUser( $user );
@@ -185,7 +185,7 @@ class SimpleCaptchaDatabaseTest extends MediaWikiIntegrationTestCase {
 		$this->setGroupPermissions( 'user', 'skipcaptcha', $hasSkipCaptchaRight );
 
 		$user = $this->getTestUser()->getUser();
-		$page = $this->getNonexistingTestPage();
+		$page = $this->getNonexistingTestPage( Title::makeTitle( $this->getDefaultWikitextNS(), 'Test page' ) );
 		$title = $page->getTitle();
 
 		$context = new DerivativeContext( RequestContext::getMain() );
@@ -239,7 +239,7 @@ class SimpleCaptchaDatabaseTest extends MediaWikiIntegrationTestCase {
 		// Set up the request and context such that no captcha word is provided,
 		// so that the captcha check will fail
 		$user = $this->getTestUser()->getUser();
-		$title = $this->getNonexistingTestPage()->getTitle();
+		$title = Title::makeTitle( $this->getDefaultWikitextNS(), 'Test page' );
 		$status = Status::newGood();
 		$context = RequestContext::getMain();
 		$context->setUser( $user );
@@ -275,7 +275,7 @@ class SimpleCaptchaDatabaseTest extends MediaWikiIntegrationTestCase {
 
 		// Set up the request and context such that a captcha word is present
 		$user = $this->getTestUser()->getUser();
-		$title = $this->getNonexistingTestPage()->getTitle();
+		$title = Title::makeTitle( $this->getDefaultWikitextNS(), 'Test page' );
 		$status = Status::newGood();
 		$context = RequestContext::getMain();
 		$context->setUser( $user );

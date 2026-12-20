@@ -1,0 +1,27 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"action-tboverride": "ignorar ła łista dei tìtołi o dei nomi utensa mìa consentìi",
+	"action-tboverride-account": "ignorar ła łista dei nomi utensa mìa consentìi",
+	"action-titleblacklistlog": "vardar el rejistro de ła łista dei tìtołi mìa consentìi",
+	"log-name-titleblacklist": "Rejistro de ła łista dei tìtołi mìa consentìi",
+	"log-description-titleblacklist": "Sti eventi i rejistra łe corispondense co ła łista dei tìtołi mìa consentìi.",
+	"logentry-titleblacklist-hit-username": "$1 {{GENDER:$2|ga fato scatar}} ła łista dei tìtołi mìa consentìi provando a crear el conto $3, che el corisponde a $4.",
+	"titleblacklist-desc": "Parmete ai aministradori de inpedir ła creasion de pàjine e conti utensa secondo na [[MediaWiki:Titleblacklist|łista dei tìtołi mìa consentìi]] e una [[MediaWiki:Titlewhitelist|dei tìtołi consentìi]]",
+	"titleblacklist": "# Sta cua ła xe ła łista dei tìtołi mìa consentìi. No se poł crear tìtołi e nomi utensa che corisponde a na espresion regołare cua soto.\n# Dòpara \"#\" pai comenti.\n# Par inpostasion predefinìa, no se fa difarensa fra maiùscołe e minùscołe",
+	"titlewhitelist": "# Sta cua ła xe ła łista dei tìtołi consentìi. Dòpara \"#\" pai comenti.\n# Par inpostasion predefinìa, no se fa difarensa fra maiùscołe e minùscołe",
+	"titleblacklist-forbidden-edit": "Ła creasion de’l tìtoło «$2» ła xe stà proibìa.\nEl tìtoło el corisponde a sta voze de ła łista dei tìtołi mìa consentìi: <code>$1</code>",
+	"titleblacklist-forbidden-move": "No se poł spostar «$2» a «$3», parché ła creasion de’l tìtoło «$3» ła xe stà proibìa.\nEl tìtoło el corisponde a sta voze de ła łista dei tìtołi mìa consentìi: <code>$1</code>",
+	"titleblacklist-forbidden-upload": "Ła creasion de’l nome de file «$2» ła xe stà proibìa.\nEl nome el corisponde a sta voze de ła łista dei tìtołi mìa consentìi: <code>$1</code>",
+	"titleblacklist-forbidden-new-account": "Ła creasion de’l nome utensa «$2» ła xe stà proibìa.\nEl nome el corisponde a sta voze de ła łista dei tìtołi mìa consentìi: <code>$1</code>",
+	"titleblacklist-invalid-error": "{{PLURAL:$1|Sta riga|Ste righe}} inte ła łista dei tìtołi mìa consentìi {{PLURAL:$1|no ła xe vàłida|no łe xe vàłide}}.\n{{PLURAL:$1|Corèxiła|Corèxiłe}} prima de salvar:\n$2",
+	"titleblacklist-override": "Ignora ła łista dei tìtołi mìa consentìi se ghe xe corispondensa",
+	"titleblacklist-override-help": "Łe utense co i permisi justi łe poł ativar sta opsion par ignorar i controłi de ła łista dei tìtołi mìa consentìi.",
+	"titleblacklist-warning": "<strong>Avixo: sta pàjina ła se poł canbiar soło dai aministradori e da altre utense co’l dirito <code>tboverride</code>, parché ła corisponde a sta voze de ła łista dei tìtołi mìa consentìi:</strong><br /><code>$1</code>",
+	"right-tboverride": "Ignorar ła łista dei tìtołi o dei nomi utensa mìa consentìi",
+	"right-tboverride-account": "Ignorar ła łista dei nomi utensa mìa consentìi",
+	"right-titleblacklistlog": "Vardar el rejistro de ła łista dei tìtołi mìa consentìi"
+}

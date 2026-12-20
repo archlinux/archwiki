@@ -11,6 +11,8 @@ Change notes from older releases. The extension math does now follow the release
   $wgMathLaTeXMLTimeout, $wgMathDefaultLaTeXMLSetting, $wgMathHTTPProxy,
   $wgMathConcurrentReqs, $wgMathTexVCService and
   $wgMathEnableExperimentalInputFormats.
+* (T396080) The $wgMathValidModes setting in LocalSettings.php now replaces
+  instead of extends the default.
 
 == Math 2.0 ==
 

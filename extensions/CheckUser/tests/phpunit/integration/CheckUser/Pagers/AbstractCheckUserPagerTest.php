@@ -321,7 +321,11 @@ class AbstractCheckUserPagerTest extends MediaWikiIntegrationTestCase {
 				'period' => 0, 'limit' => 123, 'reason' => 'testing', 'offset' => '20250504050405',
 				'dir' => 'prev', 'user' => $target,
 			],
-			$tokenManager->decode( RequestContext::getMain()->getRequest()->getSession(), $actualToken ),
+			$tokenManager->decode(
+				RequestContext::getMain()->getRequest()->getSession(),
+				$actualToken,
+				TokenManager::AUDIENCE_CHECKUSER
+			),
 			false,
 			true,
 			'CheckUser JWT token for paging returned unexpected data'

@@ -1,10 +1,12 @@
 {
 	"@metadata": {
 		"authors": [
-			"Stefan2255"
+			"Stefan2255",
+			"Nirmos (Wikimedia)"
 		]
 	},
 	"hcaptcha-desc": "[https://www.hcaptcha.com/ hCaptcha]-modul för att bekräfta redigering",
+	"hcaptcha-edit": "För att skydda wikin mot automatiserat spam ber vi dig att fylla i följande hCaptcha:",
 	"hcaptcha-addurl": "Din redigering innehåller nya externa länkar. För att skydda wikin mot automatisk spam ber vi dig vänligen att lösa följande hCaptcha:",
 	"hcaptcha-badlogin": "För att skydda wikin mot automatisk lösenordsknäckning ber vi dig vänligen att lösa följande hCaptcha:",
 	"hcaptcha-createaccount-fail": "Det verkar som att du inte har löst hCaptcha-problemet.",

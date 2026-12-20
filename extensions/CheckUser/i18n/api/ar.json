@@ -9,7 +9,8 @@
 			"Mohammed Qays",
 			"أيوب",
 			"ديفيد",
-			"علاء"
+			"علاء",
+			"Mdktb"
 		]
 	},
 	"apihelp-query+checkuser-summary": "تحقق من عناوين الأيبي التي يستخدمها اسم مستخدم معين، أو من أسماء المستخدمين التي يستخدمها عنوان أيبي محدد.",
@@ -86,8 +87,8 @@
 	"checkuser-rest-property-desc-abusefilter-hit-count": "عدد سجلات فلترة إساءة الاستخدام التي تم تشغيلها بواسطة هذا المستخدم. يظهر هذا الإحصاء فقط للحسابات المؤقتة والحسابات التي لم يتم تأكيدها تلقائيًا.",
 	"checkuser-rest-property-desc-has-checkuser-data": "ما إذا كان للمستخدم أي نشاط مسجل في جداول CheckUser على هذه الويكي. يظهر هذا الخيار فقط إذا كان لدى المستخدم صلاحية التحقق من المستخدم.",
 	"checkuser-rest-property-desc-can-access-temp-account-ip": "ما إذا كان بإمكان المؤدي الوصول إلى عناوين IP المؤقتة لحساب المستخدم",
-	"checkuser-rest-property-desc-active-blocks-local": "عدد الكتل النشطة على ويكي المحلي",
-	"checkuser-rest-property-desc-active-local-blocks-all": "إجمالي عدد الكتل المحلية النشطة عبر جميع مواقع الويكي",
+	"checkuser-rest-property-desc-active-blocks-local": "عدد المنع الساري على الويكي المحلي",
+	"checkuser-rest-property-desc-active-local-blocks-all": "إجمالي أعداد المنع المحلية السارية عبر جميع مواقع الويكي",
 	"checkuser-rest-property-desc-past-blocks-local": "عدد الكتل السابقة على ويكي المحلي",
 	"checkuser-rest-property-desc-temp-accounts-ip-count": "قائمة من عددين صحيحين [min, max] يمثلان نطاق عدد الحسابات المؤقتة النشطة على أي عنوان IP يستخدمه المستخدم",
 	"checkuser-rest-property-desc-special-central-auth-url": "رابط صفحة Special:CentralAuth الخاصة بالمستخدم",

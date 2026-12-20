@@ -1,5 +1,24 @@
 # Release History
 
+## 6.1.4 (2026-06-26)
+* Bug fix to boolean reference parameters
+* Dependency updates.
+
+## 6.1.3 (2026-06-03)
+* Add array-transformation rules to --common-lang transformation,
+  which allows you to generate PHP and JavaScript parser from the same
+  grammar specification.
+* Add --esm option to wikipeg binary to allow creation of a JavaScript
+  ESM module.
+* Bug fix to parameter value assertions involving reference
+  parameters, which would previously incorrectly fail a type check.
+
+## 6.1.2 (2026-05-07)
+* Update jasmine to 7.0.0-pre.1.  This removes the reported security
+  vulnerability in the glob package even though this is only used
+  when running tests.
+* Dependency updates.
+
 ## 6.1.1 (2026-02-14)
 * Update tests from (unsupported) jasmine-node to jasmine 6.0.0.
 

@@ -171,13 +171,21 @@ class AbuseLogPager extends ReverseChronologicalPager {
 			);
 		}
 
+		// For a protected filter, this is whether the user can see the protected variables in the filter.
+		// A user who cannot see a suppressed filter does not get here.
+		$canSeeHits = $this->afPermissionManager->canSeeHitsOfFilter( $performer, $filterObj );
+		if ( $isListItem && !$canSeeHits ) {
+			// The entry shows that a protected variable matched the filter. Special:AbuseLog removes
+			// these entries in the query, but the hide view (HideAbuseLog) does not.
+			return '';
+		}
+
 		// Determine if the user has access to the associated filter and also the details of the current log
 		// These are used to determine what links to display for the log line.
 		$canSeeLogDetails = $this->afPermissionManager->canSeeLogDetailsForFilter( $performer, $filterObj );
 		$canSeeFilter = $canSeeLogDetails;
 		if ( $filterObj->isProtected() ) {
-			$canSeeFilter = $canSeeFilter &&
-				$this->afPermissionManager->canViewProtectedVariablesInFilter( $performer, $filterObj )->isGood();
+			$canSeeFilter = $canSeeFilter && $canSeeHits;
 
 			if ( $canSeeLogDetails ) {
 				$vars = $this->varBlobStore->loadVarDump( $row );

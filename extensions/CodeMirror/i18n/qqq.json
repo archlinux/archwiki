@@ -12,7 +12,8 @@
 			"Stjn",
 			"Wikan Boy 123",
 			"Wladek92",
-			"pastakhov"
+			"pastakhov",
+			"Shabe"
 		]
 	},
 	"codemirror-desc": "{{desc|name=CodeMirror|url=https://www.mediawiki.org/wiki/Extension:CodeMirror}}\n\nAdditional info: Description of \"syntax highlighting\" in wiki\n[[mw:Extension:SyntaxHighlight]]",
@@ -224,7 +225,7 @@
 	"codemirror-wikilint-ref-in-link": "Diagnostic message for ref tags in an internal or external link.",
 	"codemirror-wikilint-remove": "Short label for a quick-fix button that removes the text.",
 	"codemirror-wikilint-template-in-link": "Diagnostic message for template in an internal link target.",
-	"codemirror-wikilint-unbalanced-in-section-header": "Diagnostic message for unbalanced syntax in a section header. $1 is the syntax character.",
+	"codemirror-wikilint-unbalanced-in-section-header": "Diagnostic message for unbalanced syntax in a section header. $1 is the syntax character, e.g. {{MediaWiki:Codemirror-wikilint-italic-apostrophes}} ([[MediaWiki:Codemirror-wikilint-italic-apostrophes]]).",
 	"codemirror-wikilint-unclosed": "Diagnostic message for unclosed includeonly or noinclude tags. $1 is the name of the tag.",
 	"codemirror-wikilint-unclosed-comment": "Diagnostic message for unclosed HTML comment.",
 	"codemirror-wikilint-unclosed-quotes": "Diagnostic message for unclosed quotation marks.",

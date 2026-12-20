@@ -23,7 +23,7 @@ class UserGetRightsHookHandlerTest extends MediaWikiIntegrationTestCase {
 			'Test page',
 			'Test Content',
 			'test',
-			NS_MAIN,
+			$this->getDefaultWikitextNS(),
 			$testUser
 		);
 

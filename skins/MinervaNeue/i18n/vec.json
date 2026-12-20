@@ -6,7 +6,8 @@
 			"Fierodelveneto",
 			"Fitoschido",
 			"GatoSelvadego",
-			"Saraiki"
+			"Saraiki",
+			"Vajotwo"
 		]
 	},
 	"minerva-last-modified-date": "Ùltemo canbiamento el $1, a łe $2",
@@ -46,11 +47,19 @@
 	"mobile-frontend-user-page-talk": "Discusion",
 	"minerva-user-menu-button": "Menù utensa",
 	"minerva-user-navigation": "Navegasion de ła utensa",
+	"minerva-page-actions-editfull": "Canbia tuta ła pàjina",
 	"minerva-page-actions-overflow": "Piasè",
 	"minerva-page-actions-language-switcher": "Łéngue",
 	"minerva-page-actions-history": "Istòrego",
+	"minerva-page-tags-language-switcher": "{{PLURAL:$1|$1 łengua|$1 łengue}}",
+	"minerva-page-tags-talkpage": "{{PLURAL:$1|$1 discusion}}",
+	"minerva-page-tags-talkpage-generic": "discusion",
+	"minerva-prefs-talkpage": "[https://www.mediawiki.org/wiki/Skin_talk:Minerva_Neue Discusion]",
 	"minerva-skin-desc": "Na prima skin mòbiłe responsiva",
 	"skin-minerva-issue-learn-more": "Par savèrghene de pì",
 	"skin-minerva-mobile-option-MinervaShowCategories": "Categorie",
-	"skin-minerva-mobile-option-MinervaShowCategories-description": "Varda łe categorie de łe pàjine"
+	"skin-minerva-mobile-option-MinervaShowCategories-description": "Varda łe categorie de łe pàjine",
+	"skin-minerva-recentchanges-warning-enhanced-not-supported": "El ragrupar i rezultati par pàjina no’l xe desponìbiłe su mòbiłe. Se te vol doparar sta funsion, varda el sito par conputer.",
+	"minerva.css": "/* Tuto el CSS cua el vien cargà par łe utense de l’aspeto MinervaNeue */",
+	"minerva.js": "/* Tuto el JavaScript cua el vien cargà par łe utense de l’aspeto MinervaNeue */"
 }

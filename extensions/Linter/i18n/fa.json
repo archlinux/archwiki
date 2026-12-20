@@ -7,7 +7,8 @@
 			"Huji",
 			"Jeeputer",
 			"Reza1615",
-			"Rulebased"
+			"Rulebased",
+			"LProfo"
 		]
 	},
 	"linterrors": "خطاهای نحوی پنهان",
@@ -61,7 +62,7 @@
 	"linter-lints-prefix-search-page-desc": "جستجوی صفحه‌های دارای خطاهای نحوی پنهان بر پایهٔ پیشوند عنوان صفحه یا عنوان کامل",
 	"linter-invalid-title": "فضای نام و/یا نام صفحه یافت نشد یا بدشکل است",
 	"linter-form-exact-match": "جستجوی عنوان یک صفحهٔ خاص",
-	"linter-form-prefix-match": "جستجوی تمام صفحه‌هایی که با پیشوند عنوان منطبق هستند",
+	"linter-form-prefix-match": "جستجوی همهٔ صفحه‌هایی که با پیشوند عنوان منطبق هستند",
 	"linter-form-exact-or-prefix": "جستجوی عنوان یک صفحهٔ خاص، یا تمام صفحه‌های دارای پیشوند عنوان مشترک",
 	"linter-form-namespace": "فضای نام:",
 	"linter-form-template": "پالایش بر پایهٔ وضعیت الگو",

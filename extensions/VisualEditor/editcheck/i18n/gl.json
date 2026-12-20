@@ -6,6 +6,7 @@
 	},
 	"editchecks": "Verificacións de edicións",
 	"editcheck-toolbar-suggestions-title": "Activar ou desactivar as suxestións",
+	"editcheck-toolbar-suggestions-count": "{{PLURAL:$1|$1|100=+{{formatnum:99}}}}",
 	"editcheck-suggestions-turned-on": "Suxestións activadas",
 	"editcheck-suggestions-turned-off": "Suxestións desactivadas",
 	"editcheck-suggestions-none": "Non hai suxestións dispoñibles",

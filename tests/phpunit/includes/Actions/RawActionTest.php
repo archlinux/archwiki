@@ -17,6 +17,9 @@ class RawActionTest extends MediaWikiIntegrationTestCase {
 
 	/** @before */
 	public function fixtureSetUp(): void {
+		new TestUser( 'Exists' );
+		$this->assertNotNull( $this->getServiceContainer()->getUserIdentityLookup()->getUserIdentityByName( 'Exists' ) );
+		$this->assertNull( $this->getServiceContainer()->getUserIdentityLookup()->getUserIdentityByName( 'Missing' ) );
 		ConvertibleTimestamp::setFakeTime( '20110401090000' );
 		$this->editPage( 'MediaWiki:Foo.js', 'console.log("Hello world");' );
 		ConvertibleTimestamp::setFakeTime( '20110402090000' );
@@ -212,6 +215,132 @@ class RawActionTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame(
 			$cc,
 			$context->getRequest()->response()->getHeader( 'Cache-Control' )
+		);
+	}
+
+	public static function provideAllowContentType() {
+		$all = [ 'text/javascript', 'text/css', 'application/json' ];
+		$allNonJs = [ 'application/json', 'text/css' ];
+		$allNonCss = [ 'application/json', 'text/javascript' ];
+		$json = [ 'application/json' ];
+
+		// Format: message => [ Page title, Accepted types, Strict accepted types, Protected (yes/no/any) ]
+		// * Accepted types: List of `action=raw&ctype=...` values for which we allow a response, no error.
+		// * Strict accepted types: List of values for which we allow a response, no error and no warning.
+		//   If null, same as accepted types. Cases which warn today could, one day, be upgraded to errors.
+		// * Protected: Specify true/false if the result differs depending on whether the page is protected.
+		//   If not specified, both cases will be tested. Cases which are allowed if protected today could,
+		//   one day, be disallowed.
+
+		// For example: Normal wiki pages today allow all non-JS types if unprotected,
+		// and all types including JS if protected, but that emits a warning.
+
+		// phpcs:disable Universal.WhiteSpace, MediaWiki.WhiteSpace
+		yield 'Any normal page'             => [ 'Hello',                 $json,      null,       false ];
+		yield 'Any normal page (P)'         => [ 'Hello',                 $all,       $json,      true  ];
+
+		yield 'Site JS page'                => [ 'MediaWiki:Foo.js',      $all,       $allNonCss,       ];
+		yield 'Site CSS page'               => [ 'MediaWiki:Foo.css',     $all,       $allNonJs,        ];
+		yield 'Site JSON page'              => [ 'MediaWiki:Foo.json',    $all,       $json,            ];
+		yield 'Site wiki page'              => [ 'MediaWiki:Foo',         $all,       $json,            ];
+
+		yield 'Existing user JS page'       => [ 'User:Exists/foo.js',    $allNonCss, null,       false ];
+		yield 'Existing user JS page (P)'   => [ 'User:Exists/foo.js',    $all,       $allNonCss, true  ];
+		yield 'Existing user CSS page'      => [ 'User:Exists/foo.css',   $allNonJs,  null,       false ];
+		yield 'Existing user CSS page (P)'  => [ 'User:Exists/foo.css',   $all,       $allNonJs,  true  ];
+		yield 'Existing user JSON page'     => [ 'User:Exists/foo.json',  $json,      null,       false ];
+		yield 'Existing user JSON page (P)' => [ 'User:Exists/foo.json',  $all,       $json,      true  ];
+		yield 'Existing user wiki page'     => [ 'User:Exists/foo',       $json,      null,       false ];
+		yield 'Existing user wiki page (P)' => [ 'User:Exists/foo',       $all,       $json,      true  ];
+
+		yield 'Missing user JS page'        => [ 'User:Missing/foo.js',   [],         null,             ];
+		yield 'Missing user CSS page'       => [ 'User:Missing/foo.css',  [],         null,             ];
+		yield 'Missing user JSON page'      => [ 'User:Missing/foo.json', [],         null,             ];
+		yield 'Missing user wiki page'      => [ 'User:Missing/foo',      $json,      null,       false ];
+		yield 'Missing user wiki page (P)'  => [ 'User:Missing/foo',      $all,       $json,      true  ];
+		// phpcs:enable
+	}
+
+	/**
+	 * @dataProvider provideAllowContentType
+	 */
+	public function testAllowContentType( string $titleStr, array $validCTypes, ?array $strictValidCTypes = null, ?bool $protected = null ) {
+		if ( $protected === null ) {
+			$this->testAllowContentType( $titleStr, $validCTypes, $strictValidCTypes, true );
+			$this->testAllowContentType( $titleStr, $validCTypes, $strictValidCTypes, false );
+			return;
+		}
+		if ( $strictValidCTypes === $validCTypes ) {
+			$this->fail( 'Strict-valid types same as valid types, specify `null` instead' );
+		} elseif ( $strictValidCTypes === null ) {
+			$strictValidCTypes = $validCTypes;
+		}
+
+		static $allCTypes = [ 'text/x-wiki', 'text/javascript', 'text/css', 'application/json', '', ];
+		// Always valid
+		$validCTypes = [ ...$validCTypes, 'text/x-wiki', '' ];
+		$strictValidCTypes = [ ...$strictValidCTypes, 'text/x-wiki', '' ];
+
+		$actualValidCTypes = [];
+		$actualStrictValidCTypes = [];
+
+		foreach ( $allCTypes as $ctype ) {
+			$query = [ 'action' => 'raw', 'ctype' => $ctype ];
+			$title = Title::newFromText( $titleStr );
+
+			$this->assertStatusOK( $this->editPage( $title, '{"test": "test"}' ) );
+			$cascade = false;
+			if ( $protected ) {
+				$this->assertStatusOK( $this->getServiceContainer()->getWikiPageFactory()->newFromTitle( $title )->doUpdateRestrictions(
+					[ 'edit' => 'sysop' ], [],
+					$cascade, 'Testing', $this->getTestSysop()->getUserIdentity()
+				) );
+			} else {
+				$this->assertStatusOK( $this->getServiceContainer()->getWikiPageFactory()->newFromTitle( $title )->doUpdateRestrictions(
+					[], [],
+					$cascade, 'Testing', $this->getTestSysop()->getUserIdentity()
+				) );
+			}
+
+			$context = RequestContext::newExtraneousContext( $title, $query );
+
+			$logger = new TestLogger( true );
+			$this->setLogger( 'security', $logger );
+
+			/** @var RawAction $action */
+			$action = $this->getServiceContainer()->getActionFactory()->getAction( 'raw', $title, $context );
+			$actualException = null;
+			ob_start();
+			try {
+				$action->onView();
+				$actualValidCTypes[] = $ctype;
+			} catch ( HttpError $e ) {
+				// Not valid
+				$this->assertEquals( 403, $e->getStatusCode() );
+			} finally {
+				ob_end_clean();
+			}
+
+			if ( !$logger->getBuffer() ) {
+				$actualStrictValidCTypes[] = $ctype;
+			} else {
+				$buffer = $logger->getBuffer();
+				$this->assertCount( 1, $buffer );
+				$this->assertMatchesRegularExpression(
+					'/Unsafe|Blocked loading|Did not block loading/',
+					$buffer[0][1]
+				);
+			}
+		}
+
+		$protectedStr = " (protected=" . ( $protected ? 'yes' : 'no' ) . ")";
+		$this->assertArrayEquals(
+			$validCTypes, $actualValidCTypes,
+			message: "Accepted correct ctypes for $titleStr$protectedStr"
+		);
+		$this->assertArrayEquals(
+			$strictValidCTypes, $actualStrictValidCTypes,
+			message: "Warned about correct ctypes for $titleStr$protectedStr"
 		);
 	}
 }

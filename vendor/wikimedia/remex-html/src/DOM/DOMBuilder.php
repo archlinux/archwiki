@@ -1,4 +1,5 @@
 <?php
+declare( strict_types = 1 );
 
 namespace Wikimedia\RemexHtml\DOM;
 
@@ -366,7 +367,7 @@ class DOMBuilder implements TreeHandler {
 				!preg_match( '/[^-A-Za-z]/S', $attr->qualifiedName )
 			) {
 				// Fast path: no coercion or namespaces necessary
-				$node->setAttribute( $attr->qualifiedName, $attr->value );
+				$node->setAttribute( $attr->qualifiedName, (string)$attr->value );
 			} else {
 				$this->setAttribute( $node, $attr );
 			}

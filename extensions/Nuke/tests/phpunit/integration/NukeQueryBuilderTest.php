@@ -5,6 +5,8 @@ namespace MediaWiki\Extension\Nuke\Test\Unit;
 use LogicException;
 use MediaWiki\Extension\Nuke\NukeQueryBuilder;
 use MediaWiki\Extension\Nuke\Test\NukeIntegrationTestTrait;
+use MediaWiki\Revision\RevisionRecord;
+use MediaWiki\Tests\Unit\Permissions\MockAuthorityTrait;
 use MediaWikiIntegrationTestCase;
 
 /**
@@ -16,6 +18,7 @@ use MediaWikiIntegrationTestCase;
 class NukeQueryBuilderTest extends MediaWikiIntegrationTestCase {
 
 	use NukeIntegrationTestTrait;
+	use MockAuthorityTrait;
 
 	private function newQueryBuilder( string $table ) {
 		$serviceContainer = $this->getServiceContainer();
@@ -209,5 +212,64 @@ class NukeQueryBuilderTest extends MediaWikiIntegrationTestCase {
 			->fetchResultSet();
 
 		$this->assertCount( 3, $rows );
+	}
+
+	public static function provideFilterHiddenActors(): iterable {
+		foreach ( [ NukeQueryBuilder::TABLE_REVISION, NukeQueryBuilder::TABLE_RECENTCHANGES ] as $table ) {
+			yield "$table, no rights" => [ $table, [], [ 'Visible' ] ];
+			yield "$table, deletedhistory" => [ $table, [ 'deletedhistory' ], [ 'Visible', 'RevDeleted' ] ];
+			yield "$table, deletedhistory and viewsuppressed" => [
+				$table,
+				[ 'deletedhistory', 'viewsuppressed' ],
+				[ 'Visible', 'RevDeleted', 'Suppressed' ]
+			];
+			yield "$table, deletedhistory and suppressrevision" => [
+				$table,
+				[ 'deletedhistory', 'suppressrevision' ],
+				[ 'Visible', 'RevDeleted', 'Suppressed' ]
+			];
+		}
+	}
+
+	/**
+	 * @dataProvider provideFilterHiddenActors
+	 */
+	public function testFilterHiddenActors( string $table, array $rights, array $expected ) {
+		$user = $this->getMutableTestUser()->getAuthority();
+		$bitsByPage = [
+			'Visible' => 0,
+			'RevDeleted' => RevisionRecord::DELETED_USER,
+			'Suppressed' => RevisionRecord::DELETED_USER | RevisionRecord::DELETED_RESTRICTED,
+		];
+		foreach ( $bitsByPage as $title => $bits ) {
+			$revId = $this->editPage( $title, 'test', '', NS_MAIN, $user )->getNewRevision()->getId();
+			$this->getDb()->newUpdateQueryBuilder()
+				->update( 'revision' )
+				->set( [ 'rev_deleted' => $bits ] )
+				->where( [ 'rev_id' => $revId ] )
+				->caller( __METHOD__ )
+				->execute();
+			$this->getDb()->newUpdateQueryBuilder()
+				->update( 'recentchanges' )
+				->set( [ 'rc_deleted' => $bits ] )
+				->where( [ 'rc_this_oldid' => $revId ] )
+				->caller( __METHOD__ )
+				->execute();
+		}
+
+		$viewer = $this->mockRegisteredAuthorityWithPermissions( $rights );
+		$rows = $this->newQueryBuilder( $table )
+			->filterHiddenActors( $viewer )
+			->build()
+			->caller( __METHOD__ )
+			->fetchResultSet();
+
+		$titles = [];
+		foreach ( $rows as $row ) {
+			$titles[] = $row->page_title;
+		}
+		sort( $titles );
+		sort( $expected );
+		$this->assertSame( $expected, $titles );
 	}
 }

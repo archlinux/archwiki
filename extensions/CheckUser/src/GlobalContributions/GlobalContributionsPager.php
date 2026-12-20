@@ -25,6 +25,7 @@ use MediaWiki\Linker\UserLinkRenderer;
 use MediaWiki\Page\LinkBatchFactory;
 use MediaWiki\Pager\ContributionsPager;
 use MediaWiki\Permissions\PermissionManager;
+use MediaWiki\Permissions\SimpleAuthority;
 use MediaWiki\RecentChanges\ChangesList;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\RevisionStore;
@@ -310,7 +311,10 @@ class GlobalContributionsPager extends ContributionsPager implements CheckUserQu
 		foreach ( $wikisToQuery as $wikiId ) {
 			$dbr = $this->dbProvider->getReplicaDatabase( $wikiId );
 			$wikiConds = [];
+			$tagViewer = $this->getAuthority();
 			if ( !WikiMap::isCurrentWikiDbDomain( $wikiId ) ) {
+				// Rights on this wiki do not apply to restricted tags of another wiki.
+				$tagViewer = new SimpleAuthority( $this->getUser(), [] );
 				// Filter out results with hidden authors from external wikis, if the user shouldn't see
 				// them. These filters are added for the local query in ContributionsPager::getQueryInfo.
 				// Since external permissions are not looked up if the target is a registered user,
@@ -346,7 +350,7 @@ class GlobalContributionsPager extends ContributionsPager implements CheckUserQu
 			$changeTagsStore->addTagsToDisplayQuery(
 				$queryBuilder,
 				'revision',
-				$this->getAuthority(),
+				$tagViewer,
 				$tagFilter === false ? '' : $tagFilter,
 				$this->getTagInvert(),
 			);
@@ -1110,7 +1114,8 @@ class GlobalContributionsPager extends ContributionsPager implements CheckUserQu
 		if ( !$this->externalRevisionIsDeleted( $row ) ) {
 			return true;
 		}
-		return $this->permissions->hasPermission( 'deletedtext', $row->sourcewiki );
+
+		return $this->userCanSeeExternalDeletedField( $row, 'deletedtext' );
 	}
 
 	/**
@@ -1121,7 +1126,26 @@ class GlobalContributionsPager extends ContributionsPager implements CheckUserQu
 		if ( !$this->externalCommentIsDeleted( $row ) ) {
 			return true;
 		}
-		return $this->permissions->hasPermission( 'deletedhistory', $row->sourcewiki );
+
+		return $this->userCanSeeExternalDeletedField( $row, 'deletedhistory' );
+	}
+
+	/**
+	 * Check that the user has the given right on the source wiki of the row. If the row is
+	 * suppressed, the user must also have suppressrevision or viewsuppressed on that wiki.
+	 *
+	 * @param mixed $row
+	 * @param string $rightToViewDeleted
+	 */
+	private function userCanSeeExternalDeletedField( $row, string $rightToViewDeleted ): bool {
+		$wikiId = $row->sourcewiki;
+		if ( !$this->permissions->hasPermission( $rightToViewDeleted, $wikiId ) ) {
+			return false;
+		}
+
+		return !( $row->{$this->revisionDeletedField} & RevisionRecord::DELETED_RESTRICTED ) ||
+			$this->permissions->hasPermission( 'suppressrevision', $wikiId ) ||
+			$this->permissions->hasPermission( 'viewsuppressed', $wikiId );
 	}
 
 	/**

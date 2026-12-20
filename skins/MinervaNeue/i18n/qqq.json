@@ -15,7 +15,8 @@
 			"Shirayuki",
 			"Siebrand",
 			"Umherirrender",
-			"Xiplus"
+			"Xiplus",
+			"Srf123"
 		]
 	},
 	"minerva-last-modified-date": "Text that displays the date the page was last modified. Parameters:\n* $1 - date\n* $2 - time\n{{Related|Mobile-frontend-last-modified}}",
@@ -58,14 +59,14 @@
 	"minerva-page-actions-editfull": "In the secondary page menu, the edit full page button label",
 	"minerva-page-actions-overflow": "In the secondary page menu, short text describing the button that triggers the drop-down menu\n{{Identical|More}}",
 	"minerva-page-actions-language-switcher": "In the secondary page menu, the language switcher item button label\n{{Identical|Language}}",
-	"minerva-page-actions-history": "In the secondary page menu, a short label for the history link",
+	"minerva-page-actions-history": "In the secondary page menu, a short label for the history link\n{{Identical|History}}",
 	"minerva-page-tags-language-switcher": "Label for language switcher.\n\nArguments:\n* $1 number of languages, supports plural",
 	"minerva-page-tags-talkpage": "Label for talk page link.\n\nArguments:\n* $1 number of talk page topics, supports plural",
 	"minerva-page-tags-talkpage-generic": "Label for talk page link.",
 	"minerva-prefs-talkpage": "Link to Minerva Neue talk page which is shown before the preview link in skin preferences.",
 	"skinname-minerva": "{{name}}",
 	"minerva-skin-desc": "{{desc|name=Minerva Neue|url=https://www.mediawiki.org/wiki/Skin:Minerva_Neue|what=skin}}",
-	"skin-minerva-issue-learn-more": "Label for link that allows expanding of ambox issue templates.",
+	"skin-minerva-issue-learn-more": "Label for link that allows expanding of ambox issue templates.\n{{Identical|Learn more}}",
 	"skin-minerva-mobile-option-MinervaShowCategories": "Label for categories mobile web beta feature.\n{{Identical|Category}}",
 	"skin-minerva-mobile-option-MinervaShowCategories-description": "Description label for categories mobile web beta feature.",
 	"skin-minerva-recentchanges-warning-enhanced-not-supported": "Warning message when informing about the lack of the '''group results by page''' feature availability on the mobile site. Message should recommend visiting desktop site to access grouping results by page.",

@@ -10,9 +10,10 @@ QUnit.test( '#getTimestampRegexp', ( assert ) => {
 		parser = new Parser( require( '../data-en.json' ) );
 
 	cases.forEach( ( caseItem ) => {
+		const expected = caseItem.expected.replace( /\\-/g, mw.util.escapeRegExp( '-' ) );
 		assert.strictEqual(
 			parser.getTimestampRegexp( 'en', caseItem.format, '\\d', { UTC: 'UTC' } ),
-			caseItem.expected,
+			expected,
 			caseItem.message
 		);
 	} );

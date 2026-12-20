@@ -2,9 +2,26 @@
 	"@metadata": {
 		"authors": [
 			"Candalua",
-			"Fierodelveneto"
+			"Fierodelveneto",
+			"Vajotwo"
 		]
 	},
-	"syntaxhighlight-desc": "Evidensia la sintassi dei linguagi de programazion <code>&lt;syntaxhighlight&gt;</code> tramite [http://pygments.org/ Pygments]",
-	"syntaxhighlight-source-category": "Voxe che łe dòpara tag-source deprecai"
+	"syntaxhighlight-desc": "Evidènsia ła sintasi co <code>&lt;syntaxhighlight&gt;</code> doparando [http://pygments.org/ Pygments, strumento de evidensiasion de ła sintasi in Python]",
+	"syntaxhighlight-error-category": "Pàjine co erori de evidensiasion de ła sintasi",
+	"syntaxhighlight-error-category-desc": "Ghe xe stà un eror ne’l provar a evidensiar el còdaxe inte ła pàjina.",
+	"syntaxhighlight-enclose-category": "Pàjine che dòpara atributi enclose deprecà",
+	"syntaxhighlight-enclose-category-desc": "Ła evidensiasion de ła sintasi inte ła pàjina ła dòpara ła sintasi enclose deprecà.",
+	"syntaxhighlight-source-category": "Voxe che łe dòpara tag-source deprecai",
+	"syntaxhighlight-source-category-desc": "Ła evidensiasion de ła sintasi inte ła pàjina ła dòpara tag source deprecà.",
+	"syntaxhighlight-visualeditor-mwsyntaxhighlightinspector-code": "Còdaxe",
+	"syntaxhighlight-visualeditor-mwsyntaxhighlightinspector-language": "Łenguajo",
+	"syntaxhighlight-visualeditor-mwsyntaxhighlightinspector-none": "(Nissun)",
+	"syntaxhighlight-visualeditor-mwsyntaxhighlightinspector-showlines": "Mostra i nùmari de riga",
+	"syntaxhighlight-visualeditor-mwsyntaxhighlightinspector-startingline": "Nùmaro de riga de partensa",
+	"syntaxhighlight-visualeditor-mwsyntaxhighlightinspector-title": "Bloco de còdaxe",
+	"syntaxhighlight-error-pygments-invocation-failure": "No se ga podesto aviar Pygments",
+	"syntaxhighlight-error-unknown-language": "Łenguajo sconosesto «$1»",
+	"syntaxhighlight-error-exceeds-size-limit": "Ła dimension de’l còdaxe de $1 {{PLURAL:$1|byte}} ła supera el màsimo consentìo de $2 {{PLURAL:$2|byte}}",
+	"syntaxhighlight-button-copy": "Copia",
+	"syntaxhighlight-button-copied": "Copià!"
 }

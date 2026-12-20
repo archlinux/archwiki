@@ -25,7 +25,7 @@
 	"right-checkuser-temporary-account-log": "Ogled dnevnika dostopa do IP-naslovov začasnih računov",
 	"grant-checkuser": "Dostop do podatkov preverjanja uporabnikov",
 	"action-checkuser": "preverjati uporabnikovih IP-naslovov in drugih podatkov",
-	"action-checkuser-log": "dostopati do dnevnika preverjanj uporabnikov",
+	"action-checkuser-log": "ogled dnevnika preverjanj uporabnikov",
 	"action-checkuser-temporary-account": "ogled IP-naslovov, ki jih uporabljajo začasni računi",
 	"action-checkuser-temporary-account-log": "ogled dnevnika dostopa do IP-naslovov začasnih računov",
 	"grouppage-checkuser": "{{ns:project}}:Preverjevalci uporabnikov",
@@ -39,6 +39,8 @@
 	"checkuser-clienthints-name-platform-version": "Različica platforme",
 	"checkuser-clienthints-value-yes": "Da",
 	"checkuser-clienthints-value-no": "Ne",
+	"checkuser-clienthints-value-is-browser-likely-bot": "Verjetno bot",
+	"checkuser-clienthints-value-is-browser-likely-browser": "Verjetno brskalnik",
 	"checkuser-reason": "Razlog:",
 	"checkuser-reason-api": "API: $1",
 	"checkuser-showlog": "Dnevnik preverjanj",
@@ -53,7 +55,9 @@
 	"checkuser-month": "zadnjih 30 dni",
 	"checkuser-month-2": "zadnjih 60 dni",
 	"checkuser-all": "vse",
+	"checkuser-filter-hide-temporary-accounts": "Skrij začasne račune",
 	"checkuser-cidr-label": "Poišči skupni razpon in dotaknjene IP-naslove za seznam IP-naslovov",
+	"checkuser-cidr-no-script-message": "To orodje za delovanje potrebuje omogočen JavaScript. Za uporabo tega orodja omogočite JavaScript.",
 	"checkuser-cidr-res": "Pogost CIDR:",
 	"checkuser-cidr-affected-ips": "Zadevni IP-naslovi:",
 	"checkuser-cidr-too-small": "Razpon je prevelik",
@@ -289,5 +293,7 @@
 	"checkuser-userinfocard-temporary-account-bucketcount": "Začasni računi z vseh povezanih IP-jev: $1",
 	"checkuser-userinfocard-temporary-account-bucketcount-tooltip": "Skupno število vseh začasnih računov z vseh IP-naslovov, povezanih s tem računom",
 	"checkuser-contributions-temporary-account-bucketcount": "Začasni računi z vseh povezanih IP-jev: $1.",
-	"checkuser-contributions-temporary-accounts-related-list-toggle-hide": "Skrij"
+	"checkuser-contributions-temporary-accounts-related-list-toggle-hide": "Skrij",
+	"rangecalculator": "Kalkulator IP-razponov",
+	"rangecalculator-summary": "To orodje vam omogoča izračun skupnega razpona seznama IP-naslovov. Trenutno izračuna samo en skupni razpon in ne morete mešati naslovov IPv4 in IPv6."
 }

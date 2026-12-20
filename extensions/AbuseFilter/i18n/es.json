@@ -596,7 +596,7 @@
 	"abusefilter-revert-confirm-legend": "Confirmar la reversión",
 	"abusefilter-revert-confirm": "Confirmar",
 	"abusefilter-revert-success": "Has revertido todas las acciones tomadas por el filtro antiabusos debido al [[Special:AbuseFilter/$1|filtro $2]].",
-	"abusefilter-revert-reason": "Reversión de las acciones tomadas por el filtro $1",
+	"abusefilter-revert-reason": "Reversión de acciones tomadas por el filtro $1",
 	"abusefilter-revert-reasonfield": "Motivo:",
 	"abusefilter-test": "Probar un filtro contra ediciones previas",
 	"abusefilter-test-intro": "Esta página te permite verificar un filtro introducido en el cuadro de abajo contra {{PLURAL:$1|el último cambio|los últimos $1 cambios}}.\nPara cargar un filtro existente, escribe el Id. del filtro en el cuadro debajo del cuadro de texto de edición y haga clic en «{{int:abusefilter-test-loadfilter-load}}».",

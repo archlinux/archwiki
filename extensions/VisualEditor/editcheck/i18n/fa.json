@@ -90,7 +90,7 @@
 	"editcheck-suggestedlink-description": "این متن به مقاله دیگری پیوند ندارد. برای کمک به [{{int:editcheck-suggestedlink-descriptionlink}} خوانندگان در کسب اطلاعات] بیشتر در مورد این موضوع، پیوندی اضافه کنید.",
 	"editcheck-suggestedlink-prompt": "پیوند \"$1\" به [[$2]]؟",
 	"editcheck-suggestedlink-action-add-link": "افزودن پیوند",
-	"editcheck-suggestedlink-footer": "پیوندهای پیشنهادی توسط ماشین تولید می‌شوند. قبل از اضافه کردن، آن‌ها را بررسی کنید.",
+	"editcheck-suggestedlink-footer": "پیوندهای پیشنهادی توسط ماشین تولید می‌شوند. پیش از افزودن، آن‌ها را بررسی کنید.",
 	"editcheck-action-add-caption": "افزودن برنگاشت",
 	"editcheck-action-add-citation": "افزودن یادکرد",
 	"editcheck-action-convert-reference": "تبدیل",

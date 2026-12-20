@@ -335,11 +335,11 @@ class CheckUserUserInfoCardService {
 		}
 
 		$dbr = $this->dbProvider->getReplicaDatabase();
-		if ( $authority->isAllowed( 'checkuser' ) ) {
+		if ( $authority->isAllowed( 'checkuser' ) && !$authority->getBlock()?->isSitewide() ) {
 			$userInfo['hasCheckUserData'] = $this->hasCheckUserData( $user, $dbr );
 		}
 
-		if ( $authority->isAllowed( 'checkuser-log' ) ) {
+		if ( $authority->isAllowed( 'checkuser-log' ) && !$authority->getBlock()?->isSitewide() ) {
 			$row = $dbr->newSelectQueryBuilder()
 				->select( [
 					'count' => 'COUNT(*)',

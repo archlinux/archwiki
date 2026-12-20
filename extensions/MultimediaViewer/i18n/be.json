@@ -97,5 +97,7 @@
 	"multimediaviewer-reuse-warning-noattribution": "Гэты файл не мае атрыбутыўнай інфармацыі.",
 	"multimediaviewer-reuse-warning-generic": "Праверце [$1 яго падрабязнасці] перад яго выкарыстаннем.",
 	"multimediaviewer-attr-plain": "Просты",
-	"multimediaviewer-optin-pref": "Уключыць <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About «Праглядальнік медыяфайлаў»]</span>"
+	"multimediaviewer-optin-pref": "Уключыць <span class=\"plainlinks\">[https://www.mediawiki.org/wiki/Special:MyLanguage/Extension:Media_Viewer/About «Праглядальнік медыяфайлаў»]</span>",
+	"multimediaviewer-beta-feature-name": "Карусель выяў",
+	"multimediaviewer-beta-feature-description": "Адлюстроўвае выявы артыкула ўверсе старонкі на мабільных прыладах."
 }

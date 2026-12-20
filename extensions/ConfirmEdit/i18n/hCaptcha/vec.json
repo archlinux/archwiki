@@ -1,0 +1,27 @@
+{
+	"@metadata": {
+		"authors": [
+			"Vajotwo"
+		]
+	},
+	"hcaptcha-desc": "Moduło [https://www.hcaptcha.com/ hCaptcha] par Confirm Edit",
+	"hcaptcha-edit": "Par protèjar ła wiki dal spam de canbiamenti automàteghi, te domandemo de conpletar el seguente hCaptcha:",
+	"hcaptcha-addurl": "El to canbiamento el contien novi łigamenti esterni. Par protèjar ła wiki dal spam automàtego, te domandemo de conpletar el seguente hCaptcha:",
+	"hcaptcha-badlogin": "Par protèjar ła wiki dai tentativi automàteghi de scoprir łe password, te domandemo de conpletar el seguente hCaptcha:",
+	"hcaptcha-createaccount": "Par protèjar ła wiki da ła creasion automàtega de utense, te domandemo de conpletar el seguente hCaptcha:",
+	"hcaptcha-createaccount-fail": "Par che no te gabi conpletà hCaptcha.",
+	"hcaptcha-create": "Par protèjar ła wiki da ła creasion automàtega de pàjine, te domandemo de conpletar el seguente hCaptcha:",
+	"hcaptcha-help": "Conpleta na verìfega hCaptcha e restituisi el vałor de ła risposta come captchaWord.",
+	"hcaptcha-privacy-policy": "Sto sito el xe proteto da hCaptcha e se àplega ła so [https://www.hcaptcha.com/privacy pułitega so ła privacy] e łe so [https://www.hcaptcha.com/terms condision del servisio].",
+	"hcaptcha-challenge-closed": "Par continuar, te ghè da conpletar el CAPTCHA.",
+	"hcaptcha-challenge-expired": "El tenpo lìmite par conpletar el CAPTCHA el xe scadù. Prova da novo.",
+	"hcaptcha-generic-error": "Xe capità un eror cargando el moduło. Par continuar te ghè da recargar ła pàjina.",
+	"hcaptcha-internal-error": "Xe capità un eror interno mandando el moduło. Prova da novo.",
+	"hcaptcha-network-error": "Xe capità un eror de rete mandando el moduło. Controła che ła conesion ła funsione e prova da novo.",
+	"hcaptcha-rate-limited": "Ghe xe stà masa tentativi de conpletar el CAPTCHA. Speta un momento prima de provar da novo.",
+	"hcaptcha-loading-indicator-label": "Speta che finimo de cargar el moduło...",
+	"hcaptcha-missing-token": "No gavemo ncora finìo de cargar el moduło. Speta cualche secondo e prova da novo.",
+	"hcaptcha-noscript": "JavaScript el xe nesesario par continuar. Ativa JavaScript inte łe inpostasion del browser e ajorna ła pàjina.",
+	"hcaptcha-force-show-captcha-edit": "Manda da novo el moduło e conpleta ła verìfega par salvar el to canbiamento.",
+	"hcaptcha-visual-editor-error-handler-warning": "Manda da novo el moduło par salvar el to canbiamento."
+}

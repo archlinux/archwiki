@@ -6,7 +6,9 @@ use LogicException;
 use MediaWiki\Config\Config;
 use MediaWiki\Language\Language;
 use MediaWiki\MainConfigNames;
+use MediaWiki\Permissions\Authority;
 use MediaWiki\RecentChanges\RecentChange;
+use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Title\NamespaceInfo;
 use Wikimedia\Rdbms\IExpression;
 use Wikimedia\Rdbms\IReadableDatabase;
@@ -71,6 +73,7 @@ class NukeQueryBuilder {
 		$this->selectQueryBuilder = $dbr->newSelectQueryBuilder()
 			->select( [
 				...self::DEFAULT_FIELDS,
+				'actor_deleted' => 'rev_deleted',
 				// T415851: We unconditionally need this if we want ordering to work on PostgreSQL.
 				"rev_timestamp"
 			] )
@@ -92,6 +95,7 @@ class NukeQueryBuilder {
 		$this->selectQueryBuilder = $dbr->newSelectQueryBuilder()
 			->select( [
 				...self::DEFAULT_FIELDS,
+				'actor_deleted' => 'rc_deleted',
 				// T415851: We unconditionally need this if we want ordering to work on PostgreSQL.
 				"rc_timestamp"
 			] )
@@ -138,6 +142,29 @@ class NukeQueryBuilder {
 		}
 
 		$this->selectQueryBuilder->andWhere( [ 'actor_name' => $actors ] );
+		return $this;
+	}
+
+	/**
+	 * Exclude rows where the creator name is hidden from the given authority.
+	 *
+	 * @param Authority $authority The viewer
+	 * @return $this
+	 */
+	public function filterHiddenActors( Authority $authority ): self {
+		$dbr = $this->readableDatabase;
+		$field = $this->table === self::TABLE_REVISION ? 'rev_deleted' : 'rc_deleted';
+		// Filter in SQL, so that hidden rows do not count towards the limit
+		if ( !$authority->isAllowed( 'deletedhistory' ) ) {
+			$this->selectQueryBuilder->andWhere(
+				$dbr->bitAnd( $field, RevisionRecord::DELETED_USER ) . ' = 0'
+			);
+		} elseif ( !$authority->isAllowedAny( 'suppressrevision', 'viewsuppressed' ) ) {
+			$this->selectQueryBuilder->andWhere(
+				$dbr->bitAnd( $field, RevisionRecord::SUPPRESSED_USER ) . ' != ' .
+					RevisionRecord::SUPPRESSED_USER
+			);
+		}
 		return $this;
 	}
 

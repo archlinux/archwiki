@@ -23,6 +23,8 @@ use Wikimedia\ObjectCache\WANObjectCache;
 use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\SelectQueryBuilder;
 use Wikimedia\Stats\StatsFactory;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
+use Wikimedia\Timestamp\TimestampFormat as TS;
 
 class CheckUserGlobalContributionsLookup implements CheckUserQueryInterface {
 
@@ -340,12 +342,18 @@ class CheckUserGlobalContributionsLookup implements CheckUserQueryInterface {
 						'titles' => 'Test Title',
 						// Using `full` level checks blocks as well
 						'intestactionsdetail' => 'full',
+						// Group memberships can expire without a hook call, so use them for the TTL
+						'meta' => 'userinfo',
+						'uiprop' => 'groupmemberships',
 						'format' => 'json',
 					],
 					$wikisWithUnknownPermissions,
 					$request,
 					CheckUserApiRequestAggregator::AUTHENTICATE_CENTRAL_AUTH
 				);
+
+				// Global group memberships are the same on all wikis, and can expire without a hook call
+				$globalGroupExpiries = CentralAuthUser::getInstance( $userIdentity )->getGlobalGroupsWithExpiration();
 
 				foreach ( $wikisWithUnknownPermissions as $wikiId ) {
 					if ( !isset( $lookedUpPermissions[$wikiId]['query']['pages'][0]['actions'] ) ) {
@@ -357,7 +365,11 @@ class CheckUserGlobalContributionsLookup implements CheckUserQueryInterface {
 						continue;
 					}
 					$foundPermissions[$wikiId] = $lookedUpPermissions[$wikiId]['query']['pages'][0]['actions'];
-					$ttls[$wikiId] = $this->wanCache::TTL_MONTH;
+					$ttls[$wikiId] = $this->getTtlForPermissions(
+						$foundPermissions[$wikiId],
+						$lookedUpPermissions[$wikiId]['query']['userinfo']['groupmemberships'] ?? [],
+						$globalGroupExpiries
+					);
 					$this->statsFactory->getCounter( self::EXTERNAL_PERMISSIONS_CACHE_MISS_METRIC_NAME )
 						->increment();
 				}
@@ -384,6 +396,54 @@ class CheckUserGlobalContributionsLookup implements CheckUserQueryInterface {
 			array_combine( $wikiIds, $permissions ),
 			$externalApiLookupError
 		);
+	}
+
+	/**
+	 * Get the cache TTL for the permissions of a user on a wiki. The TTL ends no later
+	 * than the earliest expiry of a block that causes a permission error, or the earliest
+	 * expiry of a local or global group membership of the user.
+	 *
+	 * @param array $actions The 'actions' part of the intestactions API response
+	 * @param array $groupMemberships The 'groupmemberships' part of the userinfo API response
+	 * @param array<string,?string> $globalGroupExpiries Map of global group name to expiry
+	 *   (null if the membership is permanent)
+	 * @return int
+	 */
+	private function getTtlForPermissions(
+		array $actions,
+		array $groupMemberships,
+		array $globalGroupExpiries
+	): int {
+		$expiries = [];
+		foreach ( $actions as $errors ) {
+			foreach ( $errors as $error ) {
+				$expiries[] = $error['data']['blockinfo']['blockexpiry'] ?? 'infinite';
+			}
+		}
+		foreach ( $groupMemberships as $membership ) {
+			$expiries[] = $membership['expiry'] ?? 'infinite';
+		}
+		foreach ( $globalGroupExpiries as $expiry ) {
+			$expiries[] = $expiry ?? 'infinite';
+		}
+
+		$earliestExpiry = null;
+		foreach ( $expiries as $expiry ) {
+			if ( wfIsInfinity( $expiry ) ) {
+				// States that don't expire don't affect the TTL
+				continue;
+			}
+			$expiry = (int)ConvertibleTimestamp::convert( TS::UNIX, $expiry );
+			$earliestExpiry = min( $earliestExpiry ?? $expiry, $expiry );
+		}
+
+		if ( $earliestExpiry === null ) {
+			return $this->wanCache::TTL_MONTH;
+		}
+
+		// A TTL of 0 means "no expiry", so use at least 1 second
+		$remainingTime = max( 1, $earliestExpiry - ConvertibleTimestamp::time() );
+		return min( $this->wanCache::TTL_MONTH, $remainingTime );
 	}
 
 	/**

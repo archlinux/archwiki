@@ -187,15 +187,31 @@ class AbuseFilterPermissionManagerTest extends MediaWikiUnitTestCase {
 		yield 'can view private' => [ [ 'abusefilter-view-private' ], true ];
 		yield 'can view logs' => [ [ 'abusefilter-log-private' ], true ];
 		yield 'both' => [ [ 'abusefilter-view-private', 'abusefilter-log-private' ], true ];
+		yield 'sitewide blocked, can view private' => [ [ 'abusefilter-view-private' ], false, true ];
+		yield 'sitewide blocked, can view logs' => [ [ 'abusefilter-log-private' ], false, true ];
+		yield 'sitewide blocked, both' => [
+			[ 'abusefilter-view-private', 'abusefilter-log-private' ], false, true
+		];
 	}
 
 	/**
 	 * @param array $rights
 	 * @param bool $expected
+	 * @param bool $sitewideBlocked
 	 * @dataProvider provideCanViewPrivateFiltersLogs
 	 */
-	public function testCanViewPrivateFiltersLogs( array $rights, bool $expected ) {
-		$performer = $this->mockRegisteredAuthorityWithPermissions( $rights );
+	public function testCanViewPrivateFiltersLogs( array $rights, bool $expected, bool $sitewideBlocked = false ) {
+		if ( $sitewideBlocked ) {
+			$block = $this->createMock( DatabaseBlock::class );
+			$block->method( 'isSiteWide' )->willReturn( true );
+			$performer = $this->mockUserAuthorityWithBlock(
+				$this->mockRegisteredUltimateAuthority()->getUser(),
+				$block,
+				$rights
+			);
+		} else {
+			$performer = $this->mockRegisteredAuthorityWithPermissions( $rights );
+		}
 		$this->assertSame(
 			$expected,
 			$this->getPermMan()->canViewPrivateFiltersLogs( $performer )
